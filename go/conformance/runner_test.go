@@ -16,7 +16,7 @@ import (
 	"github.com/Bindles/iron/go/conformance/fixture"
 )
 
-const ironCasesHash = "9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454"
+const ironCasesHash = "3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004"
 
 func sharedCasesDir(t *testing.T) string {
 	t.Helper()
@@ -38,8 +38,8 @@ func loadShared(t *testing.T) []*conformance.Case {
 
 func TestSharedCaseHashMatchesIron(t *testing.T) {
 	cases := loadShared(t)
-	if len(cases) != 82 {
-		t.Fatalf("loaded %d cases, want 82", len(cases))
+	if len(cases) != 83 {
+		t.Fatalf("loaded %d cases, want 83", len(cases))
 	}
 	if got := conformance.HashCases(cases); got != ironCasesHash {
 		t.Fatalf("cases_hash = %s, want iron hash %s", got, ironCasesHash)
@@ -75,7 +75,7 @@ func TestGoFixturePassesSharedAuthAndORMCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth run: %v", err)
 	}
-	if authResult.ExitCode != conformance.ExitPass || authResult.Report.Summary.Total != 17 || authResult.Report.Summary.Pass != 17 {
+	if authResult.ExitCode != conformance.ExitPass || authResult.Report.Summary.Total != 18 || authResult.Report.Summary.Pass != 18 {
 		t.Fatalf("auth result = exit %d, summary %+v", authResult.ExitCode, authResult.Report.Summary)
 	}
 	if authResult.Report.Host != "go" || authResult.Report.FixtureSpec != 7 || authResult.Report.CasesHash != ironCasesHash {
@@ -130,8 +130,8 @@ func TestGoFixturePassesAllSharedCases(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitPass)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 82 || summary.Pass != 82 || summary.Fail != 0 || summary.Skip != 0 {
-		t.Fatalf("summary = %+v, want 82 pass, 0 fail, 0 skip", summary)
+	if summary.Total != 83 || summary.Pass != 83 || summary.Fail != 0 || summary.Skip != 0 {
+		t.Fatalf("summary = %+v, want 83 pass, 0 fail, 0 skip", summary)
 	}
 	if result.Report.Host != "go" || result.Report.FixtureSpec != 7 || result.Report.CasesHash != ironCasesHash {
 		t.Fatalf("report header = %+v", result.Report)
@@ -174,8 +174,8 @@ func TestGoFixtureSkipsCasesForMissingCapabilities(t *testing.T) {
 		t.Fatalf("exit = %d, want %d", result.ExitCode, conformance.ExitSkip)
 	}
 	summary := result.Report.Summary
-	if summary.Total != 82 || summary.Pass != 48 || summary.Fail != 0 || summary.Skip != 34 {
-		t.Fatalf("summary = %+v, want 48 pass, 0 fail, 34 skip", summary)
+	if summary.Total != 83 || summary.Pass != 49 || summary.Fail != 0 || summary.Skip != 34 {
+		t.Fatalf("summary = %+v, want 49 pass, 0 fail, 34 skip", summary)
 	}
 	for _, item := range result.Report.Cases {
 		if item.Status == "skip" {

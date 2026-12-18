@@ -8,7 +8,7 @@ authors.workspace = true
 description = "Rails-shaped file storage for iron"
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron" }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
 # Rails gives every blob a random key; the workspace already pins `uuid`
 # with the `v4` feature for sessions, so storage uses the same source.
 uuid.workspace = true

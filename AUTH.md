@@ -179,8 +179,10 @@ generated discarding mailer with your real mailer before deployment. The
 conformance fixture and `examples/reference` both mount `user` at `/auth` and
 `admin` at `/admin/auth`.
 
-Scope isolation is `iron: pass, go: absent`: the shared `auth.scopes` vectors
-pass in Rust. The Actix adapter remains the bearer extractor/guard seam and
+Scope isolation passes in Rust and in the in-repo Go port (`go test` plus the
+legacy `auth.scopes` vector and the shared `auth.scopes` case, GO-AUTH-01,
+2026-12-18); canonical `Bindles/ironauth` stays `go: absent` until GSC-20. The
+Actix adapter remains the bearer extractor/guard seam and
 carries `Principal.scope`; the full browser CSRF and session flow lives in
 `iron-auth-axum` and `iron::auth`.
 <a id="standalone-axum"></a>

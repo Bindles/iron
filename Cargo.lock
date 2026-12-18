@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abi-fingerprint"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "actix-codec"
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-cable",
  "iron-cache",
@@ -372,7 +372,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auth-axum"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "iron-auth-axum",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "auth-demo"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "tokio",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "axum-view"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "iron-view",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "blog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-admin",
  "iron-framework",
@@ -706,7 +706,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "conformance-fixture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-axum"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-cabi"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "libloading",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "hotreload-axum",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-demo-guest"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "hotreload-axum",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-demo-host"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "hotreload-axum",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "hotreload-hyper-guest"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hotreload-cabi",
  "http-body-util",
@@ -1876,7 +1876,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "iron-admin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "iron-pagination",
@@ -1888,7 +1888,7 @@ dependencies = [
 
 [[package]]
 name = "iron-admin-spec"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-foundation",
  "iron-framework",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "iron-audit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1909,7 +1909,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-actix"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "actix-web",
  "async-trait",
@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-api-fixture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "iron-framework",
@@ -1930,7 +1930,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-axum"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2 0.5.3",
  "async-trait",
@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-http"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "http 1.6.0",
  "iron-auth-core",
@@ -1974,7 +1974,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth-passkey"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "iron-cable"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "iron-framework",
@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "iron-cache"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "iron-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "hotreload-axum",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "iron-conformance"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "percent-encoding",
  "regex",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "iron-derive"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "iron-derive-spec"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "iron-flags"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "iron-foundation"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "serde_json",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "iron-framework"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "abi-fingerprint",
  "argon2 0.5.3",
@@ -2120,15 +2120,15 @@ dependencies = [
 
 [[package]]
 name = "iron-guard"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-health"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-i18n"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-foundation",
  "serde_json",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "iron-jobs"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "iron-schedule",
@@ -2147,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "iron-mail"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "iron-framework",
@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "iron-media"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2169,11 +2169,11 @@ dependencies = [
 
 [[package]]
 name = "iron-money"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-notifications"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-cable",
  "iron-framework",
@@ -2187,7 +2187,7 @@ dependencies = [
 
 [[package]]
 name = "iron-orm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "iron-pagination"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "serde",
@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "iron-policy"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "tokio",
@@ -2222,7 +2222,7 @@ dependencies = [
 
 [[package]]
 name = "iron-ruby-endpoint"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "serde_json",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "iron-ruby-live"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "hotreload-axum",
@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "iron-schedule"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "iron-search"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2256,19 +2256,19 @@ dependencies = [
 
 [[package]]
 name = "iron-slug"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-soft-delete"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-state"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "iron-storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hmac",
  "iron-framework",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "iron-tenancy"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "iron-throttle"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-cache",
  "iron-framework",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "iron-trace"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2308,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "iron-view"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-foundation",
  "iron-i18n",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "iron-webhooks"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hmac",
  "sha2 0.11.3",
@@ -2758,7 +2758,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "orm-axum"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "iron-orm",
@@ -3278,7 +3278,7 @@ dependencies = [
 
 [[package]]
 name = "reference"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iron-framework",
  "serde",
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "rust-anything"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "serde_json",
@@ -3510,7 +3510,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saas"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "iron-framework",

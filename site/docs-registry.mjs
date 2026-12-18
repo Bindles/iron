@@ -18,7 +18,7 @@ const pages = [
     url: "/docs/readme",
     label: "README",
     small: "The manual",
-    kicker: "Documentation · README · v0.1.0",
+    kicker: "Documentation · README · v1.0.0",
     title: "The iron manual — iron",
     description:
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
@@ -128,7 +128,7 @@ const pages = [
     url: "/docs/doctrine",
     label: "Doctrine",
     small: "The argument",
-    kicker: "Documentation · Doctrine · v0.1.0",
+    kicker: "Documentation · Doctrine · v1.0.0",
     title: "The iron doctrine — iron",
     description:
       "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.",

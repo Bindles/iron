@@ -2,13 +2,41 @@
 
 All notable changes to the iron authentication work are recorded here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
-workspace version is still 0.1.0, so these entries are **Unreleased**; no date
-or release number is claimed until an owner cuts the tag.
+workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
+**Unreleased**; no date or version is claimed for them until a release is cut.
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-18
+
 ### Added
 
+- 1.0 freeze (D8): the workspace version is `1.0.0` and every workspace crate
+  and path dependency requirement is `1.0.0`; [`VERSIONING.md`](VERSIONING.md)
+  records the SemVer 2.0 rules, the public API surface, the 1.89 MSRV policy and
+  the deprecation window; [`UPGRADING.md`](UPGRADING.md) covers 0.1 to 1.0;
+  [`RELEASE.md`](RELEASE.md) records this pass; README, DOCTRINE and the docs
+  site show 1.0.0. A local annotated tag `v1.0.0` marks the release commit;
+  push and publish stay owner-only.
+- Go scoped auth (GO-AUTH-01) in the in-repo Go port: `go/auth` now has
+  `Scope`, `DefaultConfigForScope`, `Registry`/`NewRegistry`, the `auth.v2`
+  session envelope (one JSON string keyed by scope, fail-closed on malformed
+  input, legacy flat keys read as `user` and migrated on the next write,
+  16 KiB limit, no fallback from a bad envelope to legacy keys), per-scope
+  CSRF tokens, per-scope default route prefixes and cookies (`/auth` and
+  `_iron_session` for `user`, `/<scope>/auth` and `_iron_auth_<scope>_session`
+  for named scopes), startup checks for duplicate scopes, prefixes and cookie
+  names, and sign-in, rotation and sign-out that touch only the acting scope.
+  The legacy `auth.scopes` vector `scopes-sign-in-and-logout-isolation` now
+  passes in Go, and the shared kit gains
+  `conformance/cases/auth/scopes_sign_in_and_logout_isolation.json` (ported
+  from that vector). The Go fixture mounts an `admin` scope at `/admin/auth`
+  with its own store and session cookie. The shared kit has 83 cases (82
+  core), all passing on iron and Go with `cases_hash`
+  `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`;
+  `go test ./...` and `go vet ./...` pass. Open: the canonical
+  `Bindles/ironauth` repo was not edited or tagged in this pass, so its GSC
+  cards and `devise_for :admins` in the shared fixture remain open.
 - O-02 Rails ORM test port first wave (partial): 14 shared ORM cases under
   `conformance/cases/orm/rails_*.json` port or adapt Rails ActiveRecord 8.1.4.1
   tests for persistence create/update/destroy, timestamp update, query
@@ -17,9 +45,9 @@ or release number is claimed until an owner cuts the tag.
   and presence, uniqueness and belongs_to validations. Eleven are direct ports
   and three are documented adaptations (association scope order, through order
   and stateless belongs_to lookup). Each case names its Rails source; the
-  inventory and adaptations are in `conformance/orm/README.md`. The shared kit
-  now has 82 cases (81 core, 82 with `--level all`), all passing on iron and Go
-  with `cases_hash`
+  inventory and adaptations are in `conformance/orm/README.md`. This wave
+  brought the shared kit to 82 cases (81 core, 82 with `--level all`), all
+  passing on iron and Go with `cases_hash`
   `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`. O-02
   stays partial: the wider Rails ORM model, association, query and persistence
   suite, callbacks and validation contexts are not ported, and the shared
@@ -46,8 +74,8 @@ or release number is claimed until an owner cuts the tag.
   `conformance_session` name. This wave brought the shared kit to 68 cases (67
   core, 68 with `--level all`), all passing on iron and Go with `cases_hash`
   `4b427781b08961b5b34754d5d2c422c93419d3d90a61295381755f58dbc63b5c`. AUTH-14
-  stays partial: `devise_for :admins` waits on Go scopes, timeoutable is not
-  ported because the Rust auth core uses the system clock, positive
+  stays partial: `devise_for :admins` cases are not yet ported, timeoutable is
+  not ported because the Rust auth core uses the system clock, positive
   confirm/unlock token flows are not reachable in the shared fixture, and Go
   remember resume does not rotate the token like Rust.
 - Auth 1.0 wave: auth view overrides and `iron generate auth:views`
@@ -111,7 +139,8 @@ or release number is claimed until an owner cuts the tag.
   `src/auth_<scope>.rs`, `views/auth/<scope>/.keep` and `AUTH_SETUP_<scope>.md`.
   T1–T10, facade isolation/schema tests and the fifth shared `auth.scopes`
   vector pass in Rust; the fixture and reference app mount `admin` at
-  `/admin/auth`. Go parity remains `go: absent` under `GO-AUTH-01`.
+  `/admin/auth`. At that point Go parity remained `go: absent` under
+  `GO-AUTH-01`; the in-repo port landed it on 2026-12-18 (see above).
 - Conformance webhooks host adapter (P-04, commit `7cdb23e`): fixture spec v5
   adds the `webhooks` capability with endpoint, event, signing, verification,
   replay-guard, retry and delivery routes over `iron_webhooks`, and five shared

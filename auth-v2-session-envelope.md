@@ -349,9 +349,11 @@ scope.
   `CONFORMANCE-AUTH`; one owner updates both copies and the drift test
   (`Bindles/ironauth/conformance/sync_test.go`) compares them.
 - The fifth case, `scopes-sign-in-and-logout-isolation`, is in both copies and
-  passes in the Rust runner. Go cannot run it yet; Go passes it under GSC-20.
-- Do not mark `auth.scopes` as jointly supported until both ports pass the same
-  vectors. Until then the feature table says `iron: pass, go: absent`.
+  passes in the Rust runner and in the in-repo Go port (2026-12-18); canonical
+  `Bindles/ironauth` passes it under GSC-20.
+- Do not mark `auth.scopes` as jointly supported for canonical Go until both
+  ports pass the same vectors. Until then its feature table says
+  `iron: pass, go: absent`.
 - See [`CONFORMANCE.md`](CONFORMANCE.md) §2.3 and [`GO-PARITY.md`](GO-PARITY.md)
   for the full rule and Go card plan.
 

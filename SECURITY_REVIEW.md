@@ -217,3 +217,47 @@ Passkeys and WebAuthn (ADR-001), multi-tenant isolation (accepted for 1.x),
 multi-provider OIDC (Google-only is decided for 1.x in `AUTH_OIDC.md`), a
 shared or SQL session store, host CSP and reverse-proxy configuration, the Go
 port, and dependency vulnerability scanning.
+
+---
+
+## Addendum — 2026-12-18: Go scoped auth second pass (internal, not external)
+
+This addendum is an internal second-pass code review by the same workspace, not
+an independent external review. The original review above stays the external
+baseline; its finding counts (0 critical, 0 high, 2 medium fixed, 5 low, 2 info)
+are unchanged for the Rust layer, and L3–L5 remain deferred to 2026-12-31.
+
+### What was reviewed
+
+- The new scoped auth in the in-repo `go/auth` package: `scopes.go` (scope name
+  validation, `auth.v2` envelope parse/encode, effective-envelope read, legacy
+  migration, `Registry`/`NewRegistry`, per-scope CSRF) and the edits to
+  `auth.go`, `http.go`, `session.go` and `types.go`.
+- The Go conformance fixture's second scope (`/admin/auth`).
+- No new Rust auth code landed in this pass; the Rust reference in
+  `iron-auth-core` was read for parity, not re-reviewed.
+
+### What holds (with evidence)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Envelope fails closed | A malformed, oversized, wrong-version, wrong-type or one-bad-entry `auth.v2` signs out every scope and never falls back to legacy keys; CSRF falls back to the session token, matching Rust `ScopedSession`. | `go test ./auth -run 'TestScopeEnvelopeParseMatchesTheContract\|TestScopedSessionFailsClosed'` |
+| Legacy migration | An absent `auth.v2` reads legacy flat keys as `user` only; the next write emits `auth.v2` only and removes all four legacy keys. | `TestScopedLegacyReadAndMigration` |
+| Scope isolation | Sign-in, rotation and sign-out touch only the acting scope; other scope entries and CSRF tokens survive; a token from another scope is refused (403). | `TestScopedSessionIsolationAndRotation`; shared case `auth.scopes.sign_in_and_logout_isolation` on iron and Go |
+| Scope-wipe fix | `SignOut` removes only the acting scope entry and its remember tokens; it no longer destroys the session or other scopes. | `TestScopedSessionIsolationAndRotation`; legacy vector `scopes-sign-in-and-logout-isolation` |
+| Startup collisions | Duplicate scope name, route prefix, session cookie or derived `_remember` cookie fail `NewRegistry`. | `TestRegistryRejectsCollisions` |
+| Cookies and CSRF | Session cookies are `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when configured; default names are `_iron_session` and `_iron_auth_<scope>_session`; CSRF tokens are 256-bit random values from `crypto/rand`. | `go/auth/session.go` (`cookie`), `go/auth/scopes.go` |
+| Envelope write failure | `startSession` returns the `writeScopeEnvelope` error; `completeSignIn`, `Resume` and `ResetPassword` surface it instead of reporting a signed-in session that was not stored. | `go/auth/auth.go`; `TestScopeEnvelopeEncodeRejectsInvalidEntries` covers the 16 KiB rejection |
+
+### Open, recorded honestly
+
+- **No independent external review of the Go port exists.** This addendum is
+  internal; D10's external criterion is still open.
+- The in-repo `go/auth` copy still predates TOTP and API-token management in the
+  auth package (the fixture implements API tokens separately); canonical
+  `Bindles/ironauth` GSC-00..GSC-30 were not reviewed or changed here.
+- Login throttling in the Go port uses an in-memory map; a multi-process
+  deployment needs a shared throttle store (same class as the L3/L5 notes for
+  Rust; not re-measured here).
+- No live penetration test, browser pass, or timing measurement was run for
+  the Go scoped auth code.

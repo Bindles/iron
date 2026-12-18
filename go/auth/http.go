@@ -127,8 +127,8 @@ func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 		in.serverErr = err
 		return in
 	}
-	if u == nil && in.sess.Get(sessionUserID) != "" {
-		ClearStale(in.sess)
+	if u == nil && a.hasScopeEntry(in.sess) {
+		a.clearStaleScope(in.sess)
 	}
 	if u == nil && in.rememberRaw != "" {
 		resumed, rerr := a.Resume(r.Context(), in.rememberRaw, in.sess)
@@ -194,7 +194,7 @@ func (a *Auth) csrfValid(in *incoming) bool {
 	if submitted == "" {
 		submitted = in.r.Header.Get("X-CSRF-Token")
 	}
-	return submitted != "" && constantTimeEqual(submitted, in.sess.CSRF())
+	return submitted != "" && constantTimeEqual(submitted, a.csrfToken(in.sess))
 }
 
 func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
@@ -452,7 +452,7 @@ func (a *Auth) session(in *incoming) *reply {
 		if in.user != nil {
 			user = *in.user
 		}
-		return jsonReply(http.StatusOK, map[string]any{"user": user, "csrf_token": in.sess.CSRF()})
+		return jsonReply(http.StatusOK, map[string]any{"user": user, "csrf_token": a.csrfToken(in.sess)})
 	}
 	if in.user == nil {
 		return redirectReply(http.StatusSeeOther, a.cfg.PathPrefix+"/login")
@@ -466,7 +466,7 @@ func (a *Auth) session(in *incoming) *reply {
 		}
 	}
 	return htmlReply(http.StatusOK, a.page("Your account", fmt.Sprintf("<h1>Your account</h1><p class=muted>Signed in as <strong>%s</strong>.</p><form method=post action=%q>%s<button class=secondary type=submit>Sign out</button></form><p class=links><a href=%q>Continue</a>%s</p>",
-		html.EscapeString(in.user.Email), a.cfg.PathPrefix+"/logout", csrfField(in.sess.CSRF()), a.cfg.AfterSignInPath, google)))
+		html.EscapeString(in.user.Email), a.cfg.PathPrefix+"/logout", csrfField(a.csrfToken(in.sess)), a.cfg.AfterSignInPath, google)))
 }
 
 func (a *Auth) googleStart(in *incoming) *reply {
@@ -530,7 +530,7 @@ func (a *Auth) loginHTML(in *incoming, email, errMsg string) string {
 		google = `<a class="google" href="` + a.cfg.PathPrefix + `/oauth/google/start">Continue with Google</a>`
 	}
 	return a.page("Sign in", `<h1>Welcome back</h1><p class=muted>Sign in to `+html.EscapeString(a.cfg.AppName)+`.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/login">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/login">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email value="`+html.EscapeString(email)+`" autocomplete=email required autofocus></label>`+
 		`<label>Password<input type=password name=password autocomplete=current-password required></label>`+
 		`<label class=check><input type=checkbox name=remember_me value=1> Keep me signed in</label>`+
@@ -545,7 +545,7 @@ func (a *Auth) registerHTML(in *incoming, email, errMsg string) string {
 	}
 	min := a.cfg.MinPasswordLength
 	return a.page("Create account", `<h1>Create your account</h1><p class=muted>One email, one password, no ceremony.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/register">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/register">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email value="`+html.EscapeString(email)+`" autocomplete=email required autofocus></label>`+
 		fmt.Sprintf(`<label>Password<input type=password name=password autocomplete=new-password minlength=%d required></label>`, min)+
 		fmt.Sprintf(`<label>Confirm password<input type=password name=password_confirmation autocomplete=new-password minlength=%d required></label>`, min)+
@@ -554,7 +554,7 @@ func (a *Auth) registerHTML(in *incoming, email, errMsg string) string {
 
 func (a *Auth) emailHTML(in *incoming, title, intro, action, submit string) string {
 	return a.page(title, `<h1>`+html.EscapeString(title)+`</h1><p class=muted>`+html.EscapeString(intro)+`</p>`+
-		`<form method=post action="`+html.EscapeString(action)+`">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+html.EscapeString(action)+`">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email autocomplete=email required autofocus></label><button type=submit>`+html.EscapeString(submit)+`</button></form>`+
 		`<p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)
 }
@@ -566,7 +566,7 @@ func (a *Auth) resetHTML(in *incoming, token, errMsg string) string {
 	}
 	min := a.cfg.MinPasswordLength
 	return a.page("Choose password", `<h1>Choose a new password</h1><p class=muted>The link works once. Older sessions are signed out when you save.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/password/reset">`+csrfField(in.sess.CSRF())+`<input type=hidden name=token value="`+html.EscapeString(token)+`">`+
+		`<form method=post action="`+a.cfg.PathPrefix+`/password/reset">`+csrfField(a.csrfToken(in.sess))+`<input type=hidden name=token value="`+html.EscapeString(token)+`">`+
 		fmt.Sprintf(`<label>New password<input type=password name=password autocomplete=new-password minlength=%d required autofocus></label>`, min)+
 		fmt.Sprintf(`<label>Confirm password<input type=password name=password_confirmation autocomplete=new-password minlength=%d required></label>`, min)+
 		`<button type=submit>Save password</button></form><p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)

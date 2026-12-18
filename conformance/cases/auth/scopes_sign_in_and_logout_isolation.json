@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "id": "auth.scopes.sign_in_and_logout_isolation",
+  "feature": "auth.scopes",
+  "level": "core",
+  "source": "conformance/vectors.json:scopes-sign-in-and-logout-isolation",
+  "notes": "Ported from the legacy auth.scopes vector. The user scope mounts at /auth and the admin scope at /admin/auth. Both register the same email with different passwords. A CSRF token from the user scope is refused on admin logout, signing out of user leaves admin signed in, and each scope's own token signs it out.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf_user": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf_user}"
+        },
+        "json": {
+          "email": "scope@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      },
+      "capture": {
+        "csrf_user": {
+          "from": "body.json.csrf_token",
+          "match": "(.+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/admin/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf_admin": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/admin/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf_admin}"
+        },
+        "json": {
+          "email": "scope@example.com",
+          "password": "another correct horse battery staple",
+          "password_confirmation": "another correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/admin/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      },
+      "capture": {
+        "csrf_admin": {
+          "from": "body.json.csrf_token",
+          "match": "(.+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/admin/auth/logout",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf_user}"
+        }
+      },
+      "then": { "status": 403 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/admin/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/logout",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf_user}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "signed_out": true }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "user": null }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/admin/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "scope@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/admin/auth/logout",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf_admin}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "signed_out": true }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/admin/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "user": null }
+        }
+      }
+    }
+  ]
+}

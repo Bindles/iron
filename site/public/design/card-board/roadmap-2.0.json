@@ -1,0 +1,342 @@
+{
+  "meta": {
+    "title": "Roadmap",
+    "titleEm": "to 2.0",
+    "kicker": "Next horizon",
+    "date": "18 December 2026",
+    "lede": "One executable contract, two certified runtimes, agent-native by default. The next four weeks toward 2.0, split into cards. Each card names the check that closes it; blocked cards stay open."
+  },
+  "northstars": [
+    {
+      "stream": "contract",
+      "tag": "North star · Contract",
+      "title": "One executable contract.",
+      "body": "The shared conformance kit is the product contract. Auth, ORM, jobs, mail, storage, traces and the agent surface are proved by the same case files on both hosts, with one cases_hash. A pass that only one runtime passes is not a pass.",
+      "chips": [
+        "same case files",
+        "same cases_hash",
+        "both hosts",
+        "83 cases today"
+      ]
+    },
+    {
+      "stream": "runtime",
+      "tag": "North star · Runtime",
+      "title": "Two certified runtimes.",
+      "body": "Rust/Axum is the reference; Go/net/http is a certified peer. The canonical Go auth module closes GSC-00..GSC-30 and tags go/v1.0.0; the Go host grows to traces, storage and HTTP in the same kit. Async breadth is added only with a measurement.",
+      "chips": [
+        "go/v1.0.0 tag",
+        "trace + storage cases",
+        "no unmeasured claims"
+      ]
+    },
+    {
+      "stream": "agent",
+      "tag": "North star · Agent",
+      "title": "Agent-native by default.",
+      "body": "A generated app is readable and drivable by a coding agent with no hidden state: iron describe --json, a stable CLI error envelope, a managed AGENTS.md block, /llms.txt, a read-only dev MCP bridge and iron certify --json.",
+      "chips": [
+        "iron describe --json",
+        "stable error envelope",
+        "AGENTS.md + /llms.txt",
+        "read-only MCP"
+      ]
+    },
+    {
+      "stream": "life",
+      "tag": "North star · Lifecycle",
+      "title": "Production shape on day one.",
+      "body": "Bounded graceful shutdown with /ready flipping 503 during drain, a metrics/trace seam with no forced OTel dependency, the reload budget as a CI gate, and deploy init plus smoke checks on a generated app.",
+      "chips": [
+        "drain <= 30 s",
+        "/ready 503 on drain",
+        "paint <= 20 ms",
+        "smoke included"
+      ]
+    },
+    {
+      "stream": "auth",
+      "tag": "North star · Auth depth",
+      "title": "Proven in a browser and on both runtimes.",
+      "body": "Passkeys get a real browser ceremony test (WebAuthn L3 is a W3C Recommendation since August 2026); scoped auth lands in the canonical Go module; Devise admin mounts and the remaining ORM gaps close with shared cases.",
+      "chips": [
+        "passkey ceremony test",
+        "Go scopes on canonical",
+        "devise_for :admins"
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "key": "now",
+      "label": "Week 1",
+      "note": "Close the 1.0 seams and open the agent door."
+    },
+    {
+      "key": "next",
+      "label": "Weeks 2-3",
+      "note": "Bounded lifecycle, measured reload, agent dev loop and ORM depth."
+    },
+    {
+      "key": "later",
+      "label": "Week 4 & blocked",
+      "note": "Production shape, Go breadth and cards waiting on another repository."
+    },
+    {
+      "key": "shipped",
+      "label": "Shipped",
+      "note": "Implementation and its named check pass on the integrated tree.",
+      "empty": "No 2.0 card is shipped yet."
+    }
+  ],
+  "streams": [
+    {
+      "key": "contract",
+      "label": "One contract"
+    },
+    {
+      "key": "runtime",
+      "label": "Two runtimes"
+    },
+    {
+      "key": "agent",
+      "label": "Agent-native"
+    },
+    {
+      "key": "life",
+      "label": "Lifecycle"
+    },
+    {
+      "key": "auth",
+      "label": "Auth depth"
+    }
+  ],
+  "cards": [
+    {
+      "id": "A2-01",
+      "stream": "agent",
+      "status": "now",
+      "effort": "M",
+      "title": "iron describe --json",
+      "desc": "One machine-readable description of an app: version, routes with methods, models and tables, auth scopes and mounts, capabilities and generated files. Read-only and deterministic.",
+      "done": "iron describe --json validates against a schema test and lists every route a generated app mounts; snapshot test on examples/reference.",
+      "dep": "A2-03"
+    },
+    {
+      "id": "A2-02",
+      "stream": "agent",
+      "status": "now",
+      "effort": "S",
+      "title": "Stable CLI error envelope",
+      "desc": "Every CLI failure prints one JSON object when --json is set: {schemaVersion, ok, exitCode, error: {code, summary, where, nextActions}}; human output stays unchanged.",
+      "done": "Unit tests cover exit codes 1 and 2 and one unknown-route error; existing CLI tests stay green.",
+      "dep": "A2-13"
+    },
+    {
+      "id": "A2-03",
+      "stream": "agent",
+      "status": "now",
+      "effort": "M",
+      "title": "Agent pack",
+      "desc": "iron new writes a managed AGENTS.md block with commands, architecture and the conformance rule; iron agents sync refreshes only that block; the site publishes /llms.txt with the doc map.",
+      "done": "Snapshot test of a generated app; agents sync is idempotent and preserves manual edits outside the block; docs check passes.",
+      "dep": "A2-01"
+    },
+    {
+      "id": "A2-04",
+      "stream": "contract",
+      "status": "now",
+      "effort": "M",
+      "title": "Shared trace cases",
+      "desc": "Three shared trace cases under conformance/cases/trace/ (request id echoed, status and bytes recorded, reset clears the ring) for iron and Go.",
+      "done": "Both runners pass the new cases with the same cases_hash; fixture spec stays v7.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-05",
+      "stream": "auth",
+      "status": "later",
+      "effort": "L",
+      "title": "Go scopes in canonical ironauth",
+      "desc": "Port the landed in-repo Go scoped auth to Bindles/ironauth (GSC-00..GSC-30), run its suite and tag go/v1.0.0 when parity holds.",
+      "done": "Canonical repo tests pass the same legacy vector and a drift test shows both vectors.json copies identical; tag only after that.",
+      "dep": "GO-AUTH-01",
+      "evidence": "Blocked on the separate Bindles/ironauth repository; the in-repo go/ port already passes the legacy auth.scopes vector and the shared auth.scopes case."
+    },
+    {
+      "id": "A2-06",
+      "stream": "auth",
+      "status": "now",
+      "effort": "M",
+      "title": "Passkey truth-up and browser ceremony",
+      "desc": "Fix the README stale passkeys-not-mounted paragraph; add a Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app.",
+      "done": "Browser test passes in CI; README matches the routes.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-07",
+      "stream": "life",
+      "status": "next",
+      "effort": "M",
+      "title": "Bounded shutdown and drain",
+      "desc": "A configurable drain budget (default 30 s) on the server; on SIGTERM /ready answers 503 while in-flight requests finish; /health stays up; forced exit when the budget expires.",
+      "done": "Test with a slow handler shows 503 on /ready, completion of the in-flight request, and exit at the budget; config docs added.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-08",
+      "stream": "life",
+      "status": "next",
+      "effort": "S",
+      "title": "Reload budget CI gate",
+      "desc": "Turn the measured budget in PERFORMANCE_BUDGET.md into a CI check on the reload benchmark: paint <= 20 ms, total <= 270 ms (medians over recorded runs).",
+      "done": "A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-09",
+      "stream": "life",
+      "status": "next",
+      "effort": "M",
+      "title": "HTTP metrics seam",
+      "desc": "A stable dependency-free metrics/tracing seam for request count, duration, status and route name; an optional feature wires OTel; no OTel dependency by default.",
+      "done": "Unit test with an in-memory recorder; feature-off build compiles; docs say which OTel signals are stable vs beta.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-10",
+      "stream": "contract",
+      "status": "next",
+      "effort": "M",
+      "title": "Shared storage cases",
+      "desc": "Storage cases for put/get/delete, signed URL verify/expiry and local adapter round trip in the shared kit with a storage adapter on both fixtures.",
+      "done": "Both hosts pass the new cases with one cases_hash; fixture spec bumped only if needed.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-11",
+      "stream": "contract",
+      "status": "next",
+      "effort": "L",
+      "title": "ORM uniqueness and validation contexts",
+      "desc": "Uniqueness validation (scoped by column/tenant), validation contexts, and the matching direct iron::orm tests.",
+      "done": "Shared ORM case plus direct tests on memory and SQLite; O-02 notes updated.",
+      "dep": "A2-14"
+    },
+    {
+      "id": "A2-12",
+      "stream": "agent",
+      "status": "next",
+      "effort": "L",
+      "title": "Dev MCP bridge (read-only)",
+      "desc": "Loopback-only MCP server in iron dev: get_reload_status, get_errors, get_request_trace, list_routes, check_route. Read-only; never binds public interfaces.",
+      "done": "Tests against a running dev server; tool list and JSON shapes documented; one shared HTTP-conformance case covers the route check.",
+      "dep": "A2-01"
+    },
+    {
+      "id": "A2-13",
+      "stream": "agent",
+      "status": "next",
+      "effort": "M",
+      "title": "iron certify --json",
+      "desc": "Run the shared suite for the current app/host and return the schema-1 report plus a one-line verdict and next actions.",
+      "done": "CLI test on the fixture returns exit 0 on pass and non-zero on a seeded failure; report validates against report.schema.json.",
+      "dep": "A2-02"
+    },
+    {
+      "id": "A2-14",
+      "stream": "contract",
+      "status": "next",
+      "effort": "M",
+      "title": "ORM after-commit callbacks",
+      "desc": "after_commit and after_rollback callbacks that run only after the transaction commits, with direct tests on memory and SQLite.",
+      "done": "O-02 doc lists the closed gap; tests fail if the callback runs before commit.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-15",
+      "stream": "auth",
+      "status": "next",
+      "effort": "S",
+      "title": "devise_for :admins shared case",
+      "desc": "A shared auth case covering two Devise-style scopes on /auth and /admin/auth end to end (register, sign in, isolated sign-out, cross-scope CSRF refusal).",
+      "done": "Passes on iron and the in-repo Go host with the same cases_hash; AUTH-14 notes updated.",
+      "dep": "GO-AUTH-01"
+    },
+    {
+      "id": "A2-16",
+      "stream": "runtime",
+      "status": "next",
+      "effort": "L",
+      "title": "Route table as data",
+      "desc": "Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers.",
+      "done": "A spike doc with measured numbers; no claim without a benchmark file.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-17",
+      "stream": "life",
+      "status": "later",
+      "effort": "L",
+      "title": "iron deploy:init and iron smoke",
+      "desc": "Generate a container and deploy manifest with a health check; iron smoke boots the built app and checks /, /health, /ready and one route.",
+      "done": "Generated app smoke test passes locally; no cloud credentials needed.",
+      "dep": "A2-07"
+    },
+    {
+      "id": "A2-18",
+      "stream": "life",
+      "status": "later",
+      "effort": "L",
+      "title": "Disk-spooled uploads",
+      "desc": "Stream large uploads to a temporary disk spool with size caps instead of buffering in memory.",
+      "done": "Test uploads a file above the memory cap and observes spooling and cleanup on error.",
+      "dep": "-"
+    },
+    {
+      "id": "A2-19",
+      "stream": "runtime",
+      "status": "later",
+      "effort": "XL",
+      "title": "Go request/trace core and reload spike",
+      "desc": "Define the Go host HTTP/trace parity cards and run a measured gohotreload spike (restart vs readiness-gated handoff). Spike only; no implementation claim.",
+      "done": "Spike doc with numbers and a go/no-go; canonical gohotreload brief reviewed.",
+      "dep": "A2-04"
+    },
+    {
+      "id": "A2-20",
+      "stream": "auth",
+      "status": "later",
+      "effort": "L",
+      "title": "Go passkeys parity",
+      "desc": "Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust.",
+      "done": "Shared passkey cases pass on both hosts; no partial claim.",
+      "dep": "A2-05, A2-06",
+      "evidence": "Blocked on A2-05 (canonical Bindles/ironauth repository)."
+    },
+    {
+      "id": "A2-21",
+      "stream": "life",
+      "status": "later",
+      "effort": "M",
+      "title": "Release provenance and 2.0 docs",
+      "desc": "Checksums and provenance for release artifacts in-repo (no external signing claim without keys); README/AUTH/Go truth-up; roadmap-2.0.json refreshed with measured evidence.",
+      "done": "Docs check passes; every claim links to a command or report; unverified items stay marked open.",
+      "dep": "-"
+    }
+  ],
+  "footer": {
+    "note": "Status is a plan, not a promise. A card ships only when its named check passes on the integrated tree; blocked items stay open.",
+    "legend": "A2 = 2.0 wave · S / M / L / XL = effort · five streams: contract, runtime, agent, lifecycle, auth",
+    "links": [
+      {
+        "href": "/docs/readme",
+        "label": "README"
+      },
+      {
+        "href": "/docs/auth-ports",
+        "label": "Rust and Go auth"
+      }
+    ]
+  }
+}

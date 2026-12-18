@@ -56,8 +56,9 @@ impl PostsController {
 <% end %>
 ```
 
-- **Status:** 0.1.0, a working framework and a demo application, not a
-  drop-in Rails replacement.
+- **Status:** 1.0.0, a working framework and a demo application, not a
+  drop-in Rails replacement. The versioning rules are in
+  [`VERSIONING.md`](VERSIONING.md).
 - **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional `oauth` feature adds 18 more auth tests.
 - **License:** MIT.
 
@@ -3305,9 +3306,13 @@ promised by this version; the version is what the tests prove.
 The next-horizon research — performance, lightweight deployment, stability,
 hot reload, auth and the framework-agnostic seam — is in
 [`RESEARCH_2027.md`](https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md). It is a proposal, not a promise; none
-of its targets are part of the 0.1.0 gate. The ranked card board for the next
+of its targets are part of the 1.0.0 gate. The ranked card board for the next
 layer is [`SUPREMACY.md`](https://github.com/Bindles/iron/blob/main/SUPREMACY.md);
-Wave 1 is done, and the later waves are not. The long-term port program for
+Wave 1 is done, and the later waves are not. The 2.0 plan — one executable
+contract, two certified runtimes, agent-native by default — is
+[`ROADMAP_2.0.md`](ROADMAP_2.0.md), with its board in
+[`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json).
+The long-term port program for
 the batteries and host bridges is
 [`LONGTERM_GOALS.md`](https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md).
 

@@ -93,47 +93,78 @@ func (f *Fixture) authSeedSnapshot() authSeed {
 
 func newAuthState(f *Fixture) (*authState, error) {
 	snapshot := f.authSeedSnapshot()
-	store := auth.NewMemoryStore()
-	for _, seed := range snapshot.users {
-		email := auth.NormalizeEmail(seed.email)
-		if !auth.ValidEmail(email) {
-			continue
+	seedStore := func() (*auth.MemoryStore, error) {
+		store := auth.NewMemoryStore()
+		for _, seed := range snapshot.users {
+			email := auth.NormalizeEmail(seed.email)
+			if !auth.ValidEmail(email) {
+				continue
+			}
+			if _, err := store.UserByEmail(context.Background(), email); err == nil {
+				continue
+			}
+			createdAt := time.Unix(seed.createdAt, 0).UTC()
+			updatedAt := time.Unix(seed.updatedAt, 0).UTC()
+			user := &auth.User{
+				ID:           seed.id,
+				Email:        email,
+				PasswordHash: seed.passwordHash,
+				ConfirmedAt:  createdAt,
+				CreatedAt:    createdAt,
+				UpdatedAt:    updatedAt,
+			}
+			if err := store.SeedUser(context.Background(), user); err != nil {
+				return nil, fmt.Errorf("seed auth user %s: %v", email, err)
+			}
 		}
-		if _, err := store.UserByEmail(context.Background(), email); err == nil {
-			continue
-		}
-		createdAt := time.Unix(seed.createdAt, 0).UTC()
-		updatedAt := time.Unix(seed.updatedAt, 0).UTC()
-		user := &auth.User{
-			ID:           seed.id,
-			Email:        email,
-			PasswordHash: seed.passwordHash,
-			ConfirmedAt:  createdAt,
-			CreatedAt:    createdAt,
-			UpdatedAt:    updatedAt,
-		}
-		if err := store.SeedUser(context.Background(), user); err != nil {
-			return nil, fmt.Errorf("seed auth user %s: %v", email, err)
-		}
+		return store, nil
+	}
+	now := func() time.Time {
+		return time.Unix(f.currentClock(), 0).UTC()
+	}
+	mailer := &fixtureMailer{fixture: f}
+
+	userStore, err := seedStore()
+	if err != nil {
+		return nil, err
 	}
 	cfg := auth.DefaultConfig()
 	cfg.AppName = "conformance"
 	cfg.BaseURL = "http://example.test"
 	cfg.ThrottleAttempts = 2
 	cfg.TrustProxyHeaders = true
-	cfg.Store = &fixtureStore{MemoryStore: store, fixture: f}
-	cfg.Mailer = &fixtureMailer{fixture: f}
+	cfg.Store = &fixtureStore{MemoryStore: userStore, fixture: f}
+	cfg.Mailer = mailer
 	cfg.Sessions = auth.NewSessionStore("conformance_session", 30*time.Minute)
-	cfg.Now = func() time.Time {
-		return time.Unix(f.currentClock(), 0).UTC()
-	}
-	service, err := auth.New(cfg)
+	cfg.Now = now
+
+	// The admin scope has its own store and session cookie and mounts at
+	// /admin/auth, mirroring the Rust fixture.
+	adminStore, err := seedStore()
 	if err != nil {
-		return nil, fmt.Errorf("auth.New: %v", err)
+		return nil, err
+	}
+	adminCfg := auth.DefaultConfigForScope("admin")
+	adminCfg.AppName = "conformance"
+	adminCfg.BaseURL = "http://example.test"
+	adminCfg.ThrottleAttempts = 2
+	adminCfg.TrustProxyHeaders = true
+	adminCfg.Store = &fixtureStore{MemoryStore: adminStore, fixture: f}
+	adminCfg.Mailer = mailer
+	adminCfg.Sessions = auth.NewSessionStore("_iron_auth_admin_session", 30*time.Minute)
+	adminCfg.Now = now
+
+	registry, err := auth.NewRegistry(cfg, adminCfg)
+	if err != nil {
+		return nil, fmt.Errorf("auth.NewRegistry: %v", err)
+	}
+	service, err := registry.Require("user")
+	if err != nil {
+		return nil, err
 	}
 	return &authState{
 		service:    service,
-		handler:    service.Handler(),
+		handler:    registry.Handler(),
 		generation: snapshot.generation,
 	}, nil
 }

@@ -14,7 +14,7 @@ The batteries half of this doctrine is [`BATTERIES.md`](BATTERIES.md): what a
 battery is, the current map and the done test. The product half is
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-**Status:** pre-1.0, version 0.1.0. The document is part of the project's
+**Status:** 1.0.0 (2026-12-18). The document is part of the project's
 public surface: changing a promise is a breaking change even when no Rust type
 changes. Clarifying a sentence is not. Section [How this document
 changes](#how-this-document-changes) is the procedure.

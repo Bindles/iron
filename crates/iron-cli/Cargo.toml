@@ -11,10 +11,10 @@ name = "iron"
 path = "src/main.rs"
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron" }
-iron-trace = { version = "0.1.0", path = "../iron-trace" }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+iron-trace = { version = "1.0.0", path = "../iron-trace" }
 serde_json.workspace = true
 axum = { version = "0.8", features = ["http1", "tokio"] }
-hotreload-axum = { version = "0.1.0", path = "../hotreload-axum" }
+hotreload-axum = { version = "1.0.0", path = "../hotreload-axum" }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 tokio.workspace = true

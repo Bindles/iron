@@ -171,49 +171,57 @@ as passed; a case that captures from `mail.*` also requires the capability.
 
 ## Current results
 
-Verified on 2026-12-18 with Go 1.25.0 against fixture spec v7:
+Verified on 2026-12-18 with Go 1.27.5 against fixture spec v7:
 
 | Run | Result |
 |---|---|
-| `--filter auth.` | 17 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter auth.` | 18 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm.` | 34 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm. --level all` | 35 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter tenancy.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter webhooks.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter jobs.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level core` (no filter) | 81 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 82 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 82 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 83 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454`, equal to
+`3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 82 shared cases, including 17 auth cases (13 Devise-sourced), 35 ORM
+covers all 83 shared cases, including 18 auth cases (the four ported vectors,
+the scoped auth case and 13 Devise-sourced cases), 35 ORM
 cases (14 Rails-sourced or adapted and the extended SQL case), five audit, five flags, five
 tenancy, five webhooks, five media and five jobs cases.
 
 `go test ./conformance ./conformance/fixture ./cmd/conformance-fixture -skip TestSharedVectors`
 runs the runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 82-case fixture pass and missing-capability skips), the
+captures, reports, full 83-case fixture pass and missing-capability skips), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
-auth sync with the `users` table, mailbox capture and clear, validation, `given`
+auth sync with the `users` table, the `/admin/auth` admin scope, mailbox
+capture and clear, validation, `given`
 constraints, `/posts`, SQL, `/files`, audit, flags, tenancy, webhooks, media,
 jobs and trace) and the spawned
 fixture CLI tests in `go/cmd/conformance-fixture/main_test.go` (startup line,
 ready handshake, refusal and listen failure exit 1 and bad-argument exit 2).
-`go test ./conformance` and `go test ./...` also run the legacy auth vectors,
-where
-`TestSharedVectors/scopes-sign-in-and-logout-isolation` still fails with 404
-until Go `auth.scopes` parity lands under GO-AUTH-01. `go vet ./...` passes.
+`go test ./conformance` and `go test ./...` also run the legacy auth vectors:
+the four runnable legacy cases pass, including
+`TestSharedVectors/scopes-sign-in-and-logout-isolation`; the token-lifecycle
+legacy case stays skipped in the in-repo v0.1 copy, which predates API tokens.
+`go test ./...` and `go vet ./...` pass.
 
 ## Limits and next cards
 
 `GO-00` (Go runner), `GO-01` (Go fixture), `GO-02` (one battery in Go) and
 `GO-03` (trace events in Go, event names and order matching the iron fixture)
-are complete for all 82 shared cases (auth, ORM, audit, flags, tenancy,
+are complete for all 83 shared cases (auth, ORM, audit, flags, tenancy,
 webhooks, media and jobs) and the schema-1 trace contract. The `mail` adapter
-landed with the AUTH-14 Devise test wave. `GO-AUTH-01` (scoped auth), the open
-AUTH-14 parts (`devise_for :admins`, timeoutable, positive confirm/unlock
-flows, Go remember-token rotation) and shared storage/trace cases remain open.
+landed with the AUTH-14 Devise test wave. Scoped auth landed in the in-repo
+`go/` port on 2026-12-18 under `GO-AUTH-01` (`Scope`, `Registry`, the `auth.v2`
+envelope, per-scope cookies and CSRF, `/admin/auth` in the fixture, the
+legacy vector and the shared `auth.scopes` case). The canonical
+`Bindles/ironauth` repo was not edited or tagged in this pass, so its
+GSC-00..GSC-30 cards stay open; the open AUTH-14 parts (`devise_for :admins`
+port, timeoutable, positive confirm/unlock flows, Go remember-token rotation)
+and shared storage/trace cases also remain open.
 See [`../../KANBAN.md`](../../KANBAN.md) and
 [`../../GO-PARITY.md`](../../GO-PARITY.md).

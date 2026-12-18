@@ -33,8 +33,9 @@ type suite struct {
 }
 
 type testCase struct {
-	Name  string `json:"name"`
-	Steps []step `json:"steps"`
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+	Steps  []step   `json:"steps"`
 }
 
 type step struct {
@@ -46,6 +47,7 @@ type step struct {
 	CSRF     string            `json:"csrf"`
 	ClientIP string            `json:"client_ip"`
 	Expect   expectation       `json:"expect"`
+	Capture  map[string]string `json:"capture"`
 }
 
 type expectation struct {
@@ -104,17 +106,37 @@ func TestSharedVectors(t *testing.T) {
 
 func runCase(t *testing.T, c testCase, throttleAttempts int) {
 	t.Helper()
-	cfg := auth.DefaultConfig()
-	cfg.AppName = "conformance"
-	cfg.BaseURL = "http://example.test"
-	if throttleAttempts > 0 {
-		cfg.ThrottleAttempts = throttleAttempts
+	var handler http.Handler
+	if len(c.Scopes) > 0 {
+		configs := make([]auth.Config, 0, len(c.Scopes))
+		for _, scope := range c.Scopes {
+			scopeCfg := auth.DefaultConfigForScope(scope)
+			scopeCfg.AppName = "conformance"
+			scopeCfg.BaseURL = "http://example.test"
+			if throttleAttempts > 0 {
+				scopeCfg.ThrottleAttempts = throttleAttempts
+			}
+			configs = append(configs, scopeCfg)
+		}
+		registry, err := auth.NewRegistry(configs...)
+		if err != nil {
+			t.Fatalf("auth.NewRegistry: %v", err)
+		}
+		handler = registry.Handler()
+	} else {
+		cfg := auth.DefaultConfig()
+		cfg.AppName = "conformance"
+		cfg.BaseURL = "http://example.test"
+		if throttleAttempts > 0 {
+			cfg.ThrottleAttempts = throttleAttempts
+		}
+		service, err := auth.New(cfg)
+		if err != nil {
+			t.Fatalf("auth.New: %v", err)
+		}
+		handler = mount(service.Handler())
 	}
-	service, err := auth.New(cfg)
-	if err != nil {
-		t.Fatalf("auth.New: %v", err)
-	}
-	server := httptest.NewServer(mount(service.Handler()))
+	server := httptest.NewServer(handler)
 	defer server.Close()
 
 	jar, err := cookiejar.New(nil)
@@ -249,6 +271,36 @@ func runStep(t *testing.T, client *http.Client, server *httptest.Server, name st
 		}
 		vars[s.Expect.CaptureCSRF] = token
 	}
+	for name, pointer := range s.Capture {
+		value, ok := jsonPointerString(document, pointer)
+		if !ok {
+			t.Fatalf("%s: capture %s: %q is not a string in the JSON body\nbody: %s", where, name, pointer, text)
+		}
+		vars[name] = value
+	}
+}
+
+// jsonPointerString resolves a JSON pointer to a string value. The legacy
+// vectors only use object members, for example "/csrf_token".
+func jsonPointerString(document any, pointer string) (string, bool) {
+	if document == nil || !strings.HasPrefix(pointer, "/") {
+		return "", false
+	}
+	current := document
+	for _, token := range strings.Split(pointer[1:], "/") {
+		token = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+		object, ok := current.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		next, ok := object[token]
+		if !ok {
+			return "", false
+		}
+		current = next
+	}
+	text, ok := current.(string)
+	return text, ok
 }
 
 func render(input string, vars map[string]string) (string, error) {

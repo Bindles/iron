@@ -8,7 +8,10 @@ recovery. `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` on
 scoped session handling in core, the Axum bridge and iron facade, per-scope
 prefixed tables and migrations, the `iron generate auth <Scope>` generator,
 isolation tests, shared `auth.scopes` vectors and the reference app's `admin`
-scope. Go parity remains open until `GO-AUTH-01` lands. This is the contract
+scope. Go parity in the in-repo `go/` copy landed on 2026-12-18 under
+`GO-AUTH-01` (both scopes, the `auth.v2` envelope, the legacy `auth.scopes`
+vector and the shared `auth.scopes` case); the canonical `Bindles/ironauth` GSC
+cards remain open. This is the contract
 AUTH-01 implements; the card is on [`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
 rules, migration and U1–U17/T1–T10 test IDs) is normative in
 [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is
@@ -337,8 +340,10 @@ in the claim.
 The Go auth port must implement the same scope model, or `auth.scopes` cannot
 be a doctrine feature. The Go gate already says: same cases, 100% core, trace
 parity. Add `GO-AUTH-01` for scoped tables, cookies and mounts in Go; its card
-plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). Until it passes, the
-feature table says `iron: pass, go: absent`.
+plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). The in-repo `go/`
+copy passes both scopes on the legacy `auth.scopes` vector and the shared
+`auth.scopes` case on 2026-12-18; canonical `Bindles/ironauth` still lacks
+scopes, so its feature table stays `iron: pass, go: absent` until GSC-20.
 
 Checked 2026-12-15 against canonical `Bindles/ironauth` main `00e0ee1`: Go has
 no scopes, `SignOut` destroys the whole session and revokes remember tokens,
@@ -394,9 +399,10 @@ A fresh app can add an admin scope with one command. Both scopes sign in, sign
 out and reload independently. No existing route, cookie, table or session
 changes for the default scope. Every `U1–U17` and `T1–T10` case and the
 additional scope checks pass on iron. Shared `auth.scopes` vectors are added to
-both copies of `conformance/vectors.json` first and fail in both ports until
-Rust AUTH-01 and Go GSC-20 pass. The feature table says `iron: pass, go: absent`
-until `GO-AUTH-01` lands.
+both copies of `conformance/vectors.json` first and failed in both ports until
+Rust AUTH-01 and the in-repo Go port (`GO-AUTH-01`, 2026-12-18) passed. The
+canonical `Bindles/ironauth` feature table says `iron: pass, go: absent` until
+GSC-20 passes.
 
 **Progress (2026-12-17):** `AUTH-01/C-01..C-05` landed on 2026-12-17.
 `iron-auth-core` wraps every request session in `ScopedSession`, reads and

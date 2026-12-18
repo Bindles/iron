@@ -18,7 +18,10 @@ use serde_json::json;
 fn databases() -> Vec<(&'static str, Database)> {
     vec![
         ("memory", Database::memory()),
-        ("sqlite", Database::sqlite_memory().expect("in-memory sqlite")),
+        (
+            "sqlite",
+            Database::sqlite_memory().expect("in-memory sqlite"),
+        ),
     ]
 }
 
@@ -319,7 +322,11 @@ mod relations {
             first.save(&db).await.unwrap();
             post("waiting").save(&db).await.unwrap();
 
-            let filtered = Post::query(&db).where_eq("published", false).all().await.unwrap();
+            let filtered = Post::query(&db)
+                .where_eq("published", false)
+                .all()
+                .await
+                .unwrap();
             let expected: Vec<i64> = Post::all(&db)
                 .await
                 .unwrap()
@@ -782,7 +789,10 @@ mod callbacks {
 
             assert!(row.destroy(&db).await.unwrap());
             assert_eq!(row.history, "before_destroy,after_destroy");
-            assert!(CallbackPost::find_optional(&db, id).await.unwrap().is_none());
+            assert!(CallbackPost::find_optional(&db, id)
+                .await
+                .unwrap()
+                .is_none());
         }
     }
 
@@ -1046,7 +1056,11 @@ mod locking {
             p2.first_name = "sue".to_string();
             let error = p2.save(&db).await.unwrap_err();
             assert_eq!(error.kind(), "conflict");
-            assert!(error.message().contains("stale object"), "{}", error.message());
+            assert!(
+                error.message().contains("stale object"),
+                "{}",
+                error.message()
+            );
             assert_eq!(Person::find(&db, id).await.unwrap().first_name, "stu");
         }
     }

@@ -242,18 +242,18 @@ expiring, single-use, stored only as SHA-256 digests.</li>
 <li>Remember-me cookies are separate from the session cookie, hashed at rest and
 revoked by sign-out, password change, lockout and TOTP enrollment.</li>
 <li>Trackable sign-in count, current and last time, and current and last IP.</li>
-<li>Account editing: email, password and the optional Google link, with the
-current password required where the account has one.</li>
+<li>Account editing: email, password, account deletion and optional OAuth links,
+with the current password required where the account has one.</li>
 <li>TOTP: RFC 6238, 30-second periods, one period of skew, 6 digits by default,
-recovery codes, and a challenge after password, magic-link or Google sign-in.
+recovery codes, and a challenge after password, magic-link or OAuth sign-in.
 A remember cookie never skips the second factor.</li>
-<li>Optional Google one-click with a verified email, PKCE, state bound to the
-session, the provider subject as identity, and no silent adoption of an
-existing password account.</li>
+<li>Optional OAuth sign-in (Google, GitHub and Microsoft share one seam) with a
+verified email, PKCE, state bound to the session, the provider subject as
+identity, and no silent adoption of an existing password account.</li>
 <li>The same route names: <code>/auth/login</code>, <code>/auth/register</code>, <code>/auth/account</code>,
 <code>/auth/totp</code>, <code>/auth/password/forgot</code>, <code>/auth/password/reset</code>,
 <code>/auth/confirmation</code>, <code>/auth/unlock</code>, <code>/auth/magic</code>, <code>/auth/session</code> and the
-optional <code>/auth/oauth/google/*</code> routes.</li>
+optional <code>/auth/oauth/{provider}/*</code> routes (Google, GitHub, Microsoft).</li>
 <li>The same JSON session shape (<code>user</code> plus <code>csrf_token</code>) and the same error
 shape (<code>error.message</code> plus <code>error.fields</code>).</li>
 <li>Auth responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code> and <code>X-Frame-Options: DENY</code>. Rust adapters set <code>Referrer-Policy: same-origin</code>; Go sets <code>no-referrer</code> and a restrictive CSP. The header split is
@@ -278,9 +278,10 @@ the 17 routes both ports mount. A Rust test and a Go test read the same file and
 fail if a listed route stops answering. Routes outside the list are covered by
 each port&#39;s own tests. The
 request and response contract is <a href="https://github.com/Bindles/iron/blob/main/conformance/vectors.json" target="_blank" rel="noreferrer"><code>conformance/vectors.json</code></a>:
-five cases, run by Rust (<code>iron: pass</code>) and the <code>ironauth</code> main branch (four
-core cases; <code>auth.scopes</code> is <code>go: absent</code> until GSC-20); the in-repo v0.1 Go
-copy skips the token case. The canonical Go README has the
+five cases, run by Rust (<code>iron: pass</code>), the in-repo v0.1 Go copy (four
+runnable cases, including <code>auth.scopes</code>; it skips the token case) and the
+<code>ironauth</code> main branch (four core cases; <code>auth.scopes</code> is <code>go: absent</code> until
+GSC-20). The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: <a href="/docs/auth">Rust</a> and the
@@ -486,7 +487,7 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Mail</td>
-<td><code>Mailer</code> trait; <code>iron-mail</code> supplies SMTP; <code>iron-jobs</code> supplies <code>deliver_later</code></td>
+<td><code>Mailer</code> trait; <code>iron-mail</code> supplies SMTP and <code>QueuedAuthMailer</code>; <code>iron-jobs</code> supplies <code>deliver_later</code></td>
 <td><code>Mailer</code> plus built-in <code>SMTPMailer</code> and bounded <code>QueueMailer</code></td>
 <td>Rust already has a job crate; Go keeps the queue in the package.</td>
 </tr>
@@ -498,13 +499,13 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Providers</td>
-<td>Google only in 1.x (<code>AUTH_OIDC.md</code>)</td>
+<td>Google, GitHub and Microsoft behind one optional seam; no generic OIDC</td>
 <td>Google only</td>
 <td>Neither port has a generic OIDC verifier, issuer or audience check.</td>
 </tr>
 <tr>
 <td>Tests</td>
-<td>Rust auth suite with <code>oauth</code>; 18 cover Google</td>
+<td>Rust auth suite with <code>oauth</code> covers Google and the shared GitHub/Microsoft flow</td>
 <td>Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests</td>
 <td>The same risks, not the same test code.</td>
 </tr>

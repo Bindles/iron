@@ -1,12 +1,37 @@
 # Upgrading
 
-This guide covers source-compatibility changes in the unreleased tree after
-0.1.0. There is no newer release yet and no dates are implied: the sections
-are the actions a 0.1 application must take when it moves to this tree.
+This guide covers source-compatibility changes since 0.1.0, up to the 1.0.0
+release on 2026-12-18. The sections are the actions a 0.1 application must
+take when it moves to 1.0.0. The versioning rules are in
+[`VERSIONING.md`](VERSIONING.md) and the full change list is in
+[`CHANGELOG.md`](CHANGELOG.md).
 
 Adding a defaulted trait method or a new item is marked **additive**. A change
 that stops existing code compiling, or changes an observable default, is
 marked **breaking** or **behaviour**. Every entry names the action.
+
+## Package requirements
+
+### Crate versions are now 1.0.0 — breaking for pinned 0.1 requirements
+
+The workspace version and every workspace crate moved from `0.1.0` to
+`1.0.0`. A dependency that says `iron = "0.1"` (or `version = "0.1.0"` in a
+path dependency) no longer matches the new release.
+
+**Action:** change the requirement to `"1"` or `"1.0.0"` for every iron crate
+you depend on.
+
+## Additive in 1.0.0
+
+The following are new and do not change existing signatures; no action is
+needed unless you use them. Auth scopes: `AuthConfig::scope` and
+`table_prefix`, `AuthRegistry`, the `auth.v2` session envelope, per-scope
+cookie helpers and the auth generator scope argument. Auth mail, TOTP,
+API-token management, passkey routes (optional `passkey` feature), account
+deletion and OAuth behind the `OAuthApi` seam. The Go port adds
+`Scope`, `DefaultConfigForScope`, `Registry`, `NewRegistry` and `auth.v2`
+session handling in `go/auth`. Details are under 1.0.0 in
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Toolchain
 

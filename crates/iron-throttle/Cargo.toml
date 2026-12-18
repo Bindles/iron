@@ -8,8 +8,8 @@ authors.workspace = true
 description = "Rate limiting for iron, over an iron-cache store"
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron" }
-iron-cache = { version = "0.1.0", path = "../iron-cache" }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+iron-cache = { version = "1.0.0", path = "../iron-cache" }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

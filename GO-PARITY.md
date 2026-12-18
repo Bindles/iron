@@ -19,6 +19,20 @@ plus a Postgres reference adapter in `go/auth/postgres/`. The plan below is
 checked against canonical `ironauth`; GSC-25 and GSC-29 reconcile the legacy
 copy rather than treating it as the target.
 
+**Update 2026-12-18 (GO-AUTH-01, in-repo copy only).** The legacy in-repo
+`Bindles/iron/go/` copy now implements scoped auth: `Scope` config,
+`DefaultConfigForScope`, `Registry`/`NewRegistry` with startup collision
+checks, the `auth.v2` envelope with fail-closed reads, legacy `user`
+migration, per-scope CSRF and cookies, the Go fixture's `/admin/auth` scope,
+and scope-isolated sign-in, rotation and sign-out. The legacy `auth.scopes`
+vector and the new shared case
+`conformance/cases/auth/scopes_sign_in_and_logout_isolation.json` pass in Go
+and Rust (shared kit 83/83, hash
+`3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`); `go test
+./...` and `go vet ./...` pass. Canonical `Bindles/ironauth` was not edited or
+tagged in this pass, so GSC-00..GSC-30 below remain open against it; the
+scope-wipe fix lives in the in-repo copy only.
+
 **Provenance of the cards:** the session summary preserved the GSC-00..GSC-30
 range, the "add `auth.scopes` vectors first" rule, the Go `SignOut` scope-wipe
 gap, the `MinPasswordLength` mismatch, the defaults to check, test IDs T1/T3/T7,
@@ -71,7 +85,7 @@ Checked against canonical `Bindles/ironauth` main `00e0ee1` unless noted.
 | API tokens | hashed, scoped later by AUTH-01 | hashed, issue/list/revoke/guard exist, no scope binding | bind to scope; T5 |
 | Shared session store | host-supplied seam | canonical `ironauth`: in-memory only, seam not shipped; legacy in-repo v0.1: unpublished `SessionBackend` seam + `go/auth/postgres` example | add seam or record explicit gap (GSC-25); reconcile legacy seam/copy (GSC-29) |
 | TOTP one-use replay | atomic step consume in Rust; five replay tests | open gap: code reusable in ±1 window; legacy v0.1 predates TOTP | fix in GSC-26; close gap in `PARITY.md` |
-| Shared conformance | `conformance/vectors.json` auth cases: four core + `auth.scopes`, all five pass | same copy; four core pass; no `auth.scopes` support (`go: absent`) | implement Go scopes and pass `auth.scopes` (GSC-02, GSC-20 / `GO-AUTH-01`); Rust AUTH-01/C-01..C-06 landed 2026-12-17 |
+| Shared conformance | `conformance/vectors.json` auth cases: four core + `auth.scopes`, all five pass | same copy; four core pass; `auth.scopes` passes in the in-repo `go/` copy (2026-12-18); canonical `ironauth` still `go: absent` | in-repo Go scopes landed under `GO-AUTH-01`; canonical `ironauth` still needs GSC-02/GSC-20; Rust AUTH-01/C-01..C-06 landed 2026-12-17 |
 | Legacy in-repo `go/` v0.1 copy | Rust is host one | predates API tokens and TOTP; has unpublished `SessionBackend` + Postgres adapter and min password 15 | GSC-29 decides sync to canonical or replace with pointer |
 
 Known Go gaps recorded in the chat: `SignOut` destroys the whole session
@@ -179,16 +193,17 @@ battery in Go) landed on 2026-12-17 and GO-03 (trace events and the fixture
 `trace` capability) landed on 2026-12-17, and the AUTH-14 Devise test wave
 added 13 Devise-sourced auth cases with Go `mail` capability support on
 2026-12-18. The O-02 first Rails ORM wave added 14 Rails ActiveRecord
-8.1.4.1-sourced or adapted ORM cases on 2026-12-18. The shared fixture now covers 82 cases
-(auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all 82 pass on
-Go. AUTH-14 stays partial because its `devise_for :admins` cases wait on Go
-scopes, and Go remember resume does not rotate the token like Rust; O-02 stays
-partial because only the first 14 shared Rails ORM cases are ported or adapted
+8.1.4.1-sourced or adapted ORM cases on 2026-12-18, and the in-repo Go scoped
+auth work landed on 2026-12-18. The shared fixture now covers 83 cases
+(auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all 83 pass on
+Go and iron. AUTH-14 stays partial because `devise_for :admins` cases are not
+yet ported, and Go remember resume does not rotate the token like Rust; O-02
+stays partial because only the first 14 shared Rails ORM cases are ported or adapted
 and the second wave (31 direct `iron::orm` Rails tests in
 `crates/iron/tests/rails_orm_port.rs`) is Rust-only; the wider Rails suite and
-direct-runner gaps remain open. Go `auth.scopes` parity remains open, and the legacy
-`TestSharedVectors/scopes-sign-in-and-logout-isolation` vector still fails
-with 404; see [`go/conformance/README.md`](go/conformance/README.md).
+direct-runner gaps remain open. The in-repo Go copy passes both `auth.scopes`
+vectors under `GO-AUTH-01`; the canonical `Bindles/ironauth` GSC-00..GSC-30
+cards remain open; see [`go/conformance/README.md`](go/conformance/README.md).
 GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the
 older `Bindles/iron/go/auth` v0.1 copy.
 

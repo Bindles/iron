@@ -203,7 +203,7 @@
       </aside>
 
       <article class="doc-content">
-        <p class="doc-kicker">Documentation · README · v0.1.0</p>
+        <p class="doc-kicker">Documentation · README · v1.0.0</p>
 <h1 id="iron">iron</h1>
 <blockquote>
 <p><strong>Independent project.</strong> This project is independent of the original Iron
@@ -248,8 +248,9 @@ impl PostsController {
 &lt;% end %&gt;
 </code></pre>
 <ul>
-<li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
-drop-in Rails replacement.</li>
+<li><strong>Status:</strong> 1.0.0, a working framework and a demo application, not a
+drop-in Rails replacement. The versioning rules are in
+<a href="VERSIONING.md"><code>VERSIONING.md</code></a>.</li>
 <li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
@@ -2186,8 +2187,8 @@ remember-me, tracking, passwordless magic links, account editing and TOTP with
 recovery codes. It is one <code>install_auth</code> call, and the same router mounts in an
 axum service. The core rules, the neutral HTTP seam and the Axum adapter are extracted crates;
 iron&#39;s module is the core-backed adapter over iron&#39;s database and session
-store. Optional Google one-click auth is behind the non-default <code>oauth</code>
-feature, so the simple build pays nothing for it.</p>
+store. Optional Google, GitHub and Microsoft OAuth sign-in is behind the
+non-default <code>oauth</code> feature, so the simple build pays nothing for it.</p>
 <p><strong>Build status, December 12, 2026.</strong> The core rules, the typed
 <code>Principal</code>/<code>Decision</code> API, the neutral <code>iron-auth-http</code> seam, the Axum adapter
 and a native Actix bearer extractor are in the tree. <code>iron-auth-axum</code> owns the
@@ -3703,11 +3704,12 @@ indexed with the code that causes it and the prose that names it in
 <li><p><strong>A multi-provider social table and administrator UI.</strong> <code>iron::auth</code> covers
 the Devise core (password, sessions, recovery, confirmation, lockout,
 remember-me, tracking and magic links), account editing, TOTP with recovery
-codes and optional Google one-click auth. It deliberately does not mount
-WebAuthn/passkey routes or UI, and it does not ship a multi-provider OAuth
-table, SMS/push second factors or an administrator UI; <code>AUTH.md</code> records the
-seam, and the separate <code>iron-auth-passkey</code> crate holds the ceremony layer
-that is not wired in.</p>
+codes and optional Google, GitHub and Microsoft OAuth behind one provider
+seam. It deliberately does not mount WebAuthn/passkey routes or UI, and it
+does not ship a generic OpenID Connect provider beyond that seam, SMS/push
+second factors or an administrator UI; <code>AUTH.md</code> records the seam, and the
+separate <code>iron-auth-passkey</code> crate holds the ceremony layer that is not wired
+in.</p>
 </li>
 <li><p><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level
 only, and there is no <code>CHECK</code> constraint. Uniqueness is enforced by a declared
@@ -3818,9 +3820,13 @@ promised by this version; the version is what the tests prove.</p>
 <p>The next-horizon research — performance, lightweight deployment, stability,
 hot reload, auth and the framework-agnostic seam — is in
 <a href="https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md" target="_blank" rel="noreferrer"><code>RESEARCH_2027.md</code></a>. It is a proposal, not a promise; none
-of its targets are part of the 0.1.0 gate. The ranked card board for the next
+of its targets are part of the 1.0.0 gate. The ranked card board for the next
 layer is <a href="https://github.com/Bindles/iron/blob/main/SUPREMACY.md" target="_blank" rel="noreferrer"><code>SUPREMACY.md</code></a>;
-Wave 1 is done, and the later waves are not. The long-term port program for
+Wave 1 is done, and the later waves are not. The 2.0 plan — one executable
+contract, two certified runtimes, agent-native by default — is
+<a href="ROADMAP_2.0.md"><code>ROADMAP_2.0.md</code></a>, with its board in
+<a href="site/public/design/card-board/roadmap-2.0.json"><code>site/public/design/card-board/roadmap-2.0.json</code></a>.
+The long-term port program for
 the batteries and host bridges is
 <a href="https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md" target="_blank" rel="noreferrer"><code>LONGTERM_GOALS.md</code></a>.</p>
 <hr>

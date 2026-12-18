@@ -161,6 +161,8 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#package-requirements">Package requirements</a></li>
+              <li><a href="#additive-in-100">Additive in 1.0.0</a></li>
               <li><a href="#toolchain">Toolchain</a></li>
               <li><a href="#services">Services</a></li>
               <li><a href="#routes-and-controllers">Routes and controllers</a></li>
@@ -184,12 +186,31 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Upgrading</p>
 <h1 id="upgrading">Upgrading</h1>
-<p>This guide covers source-compatibility changes in the unreleased tree after
-0.1.0. There is no newer release yet and no dates are implied: the sections
-are the actions a 0.1 application must take when it moves to this tree.</p>
+<p>This guide covers source-compatibility changes since 0.1.0, up to the 1.0.0
+release on 2026-12-18. The sections are the actions a 0.1 application must
+take when it moves to 1.0.0. The versioning rules are in
+<a href="VERSIONING.md"><code>VERSIONING.md</code></a> and the full change list is in
+<a href="CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
 <p>Adding a defaulted trait method or a new item is marked <strong>additive</strong>. A change
 that stops existing code compiling, or changes an observable default, is
 marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry names the action.</p>
+<h2 id="package-requirements">Package requirements</h2>
+<h3 id="crate-versions-are-now-100--breaking-for-pinned-01-requirements">Crate versions are now 1.0.0 — breaking for pinned 0.1 requirements</h3>
+<p>The workspace version and every workspace crate moved from <code>0.1.0</code> to
+<code>1.0.0</code>. A dependency that says <code>iron = &quot;0.1&quot;</code> (or <code>version = &quot;0.1.0&quot;</code> in a
+path dependency) no longer matches the new release.</p>
+<p><strong>Action:</strong> change the requirement to <code>&quot;1&quot;</code> or <code>&quot;1.0.0&quot;</code> for every iron crate
+you depend on.</p>
+<h2 id="additive-in-100">Additive in 1.0.0</h2>
+<p>The following are new and do not change existing signatures; no action is
+needed unless you use them. Auth scopes: <code>AuthConfig::scope</code> and
+<code>table_prefix</code>, <code>AuthRegistry</code>, the <code>auth.v2</code> session envelope, per-scope
+cookie helpers and the auth generator scope argument. Auth mail, TOTP,
+API-token management, passkey routes (optional <code>passkey</code> feature), account
+deletion and OAuth behind the <code>OAuthApi</code> seam. The Go port adds
+<code>Scope</code>, <code>DefaultConfigForScope</code>, <code>Registry</code>, <code>NewRegistry</code> and <code>auth.v2</code>
+session handling in <code>go/auth</code>. Details are under 1.0.0 in
+<a href="CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
 <h2 id="toolchain">Toolchain</h2>
 <h3 id="rust-version-is-now-189--breaking"><code>rust-version</code> is now 1.89 — breaking</h3>
 <p>The workspace claimed 1.75, but the resolved dependency tree already required

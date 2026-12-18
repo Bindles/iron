@@ -3,7 +3,7 @@
     "title": "Roadmap",
     "titleEm": "to 1.0",
     "kicker": "Delivery roadmap",
-    "date": "13 December 2026",
+    "date": "18 December 2026",
     "lede": "The work between today and 1.0, split into cards. Shipped means the implementation and its repository tests pass. Browser gates are their own cards. Every other card names the evidence that will close it."
   },
   "northstars": [
@@ -193,13 +193,13 @@
     {
       "id": "H8",
       "stream": "hot",
-      "status": "now",
+      "status": "shipped",
       "effort": "L",
       "title": "Generated-project browser gate",
       "desc": "An iron new app in a real browser: Rust edit, template edit, CSS edit and compile-error overlay, with no manual refresh.",
       "done": "CI runs that flow and fails if a reload is missed.",
       "dep": "H4 · H6",
-      "evidence": "CI has run the gate twice (16c7f5c, a4c4245) and both runs failed in the gate step. The failure screenshot and server log are uploaded as browser-gate-artifacts; GitHub needs a login to download them. The same gate passes locally on Windows. No green CI run yet, so the CI criterion stays open."
+      "evidence": "GitHub Actions Browser gate is green: run 42 (run id 50109386153) on commit 34cf2eb, job \"Generated project reloads in a browser\" completed success on 2026-12-17 with the \"Run the browser gate\" step passing in 44 s, after fix commit 004dc0d. Local Windows runs passed earlier."
     },
     {
       "id": "H9",
@@ -351,13 +351,13 @@
     {
       "id": "H17",
       "stream": "hot",
-      "status": "now",
+      "status": "later",
       "effort": "M",
       "title": "Adoption pack",
       "desc": "A cargo install guide, migration from cargo-watch, a comparison table, and two external projects.",
       "done": "Two external repos are listed with a working config and CI.",
       "dep": "H14 · H16",
-      "evidence": "HOT_RELOAD_ADOPTION.md now covers install, worker layout, the generic host, cargo-watch migration, a comparison table and an external-project checklist. No external repository has adopted it yet, so the done criterion is still open."
+      "evidence": "Blocked: needs two external repositories adopting hot reload with a working config and CI; none exists in this workspace. HOT_RELOAD_ADOPTION.md has the install, worker-layout, cargo-watch migration, comparison and external-project checklist. Not claimed."
     },
     {
       "id": "H18",
@@ -377,7 +377,8 @@
       "title": "External security review",
       "desc": "An independent review of both ports.",
       "done": "Findings are closed and published.",
-      "dep": "D8"
+      "dep": "D8",
+      "evidence": "Open: needs an independent external review of both ports. Internal second-pass addendum (2026-12-18) added to SECURITY_REVIEW.md covering the Go scoped-auth code and the scope-wipe fix; the 2026-12-14 review remains the external baseline for the Rust auth layer (0 critical/high, 2 medium fixed). No external reviewer was engaged here."
     },
     {
       "id": "D13",
@@ -393,12 +394,13 @@
     {
       "id": "D8",
       "stream": "devise",
-      "status": "later",
+      "status": "shipped",
       "effort": "M",
       "title": "1.0 freeze",
       "desc": "Semver, API review, migration guide and deprecation policy.",
       "done": "A 1.0 tag passes the conformance suite and the docs build.",
-      "dep": "D6 · D7 · D9"
+      "dep": "D6 · D7 · D9",
+      "evidence": "Workspace version 1.0.0 across Cargo.toml, workspace crates and path requirements; VERSIONING.md (SemVer 2.0, public surface, MSRV 1.89, deprecation window); CHANGELOG.md 1.0.0 dated 2026-12-18; UPGRADING.md 0.1 to 1.0; RELEASE.md updated; docs site regenerated at v1.0.0; shared conformance 83/83 on iron and Go with matching cases_hash 3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004; local annotated tag v1.0.0 on the release commit (not pushed; publish stays owner-only)."
     },
     {
       "id": "E1",
@@ -463,7 +465,7 @@
   ],
   "footer": {
     "note": "Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards.",
-          "legend": "H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort",
+    "legend": "H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort",
     "links": [
       {
         "href": "/docs/hot-reload",

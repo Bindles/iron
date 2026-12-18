@@ -244,8 +244,8 @@ auth pages.</li>
 <li><strong>Mail delivery.</strong> The demo captures messages and shows them at <code>/demo/mail</code>.
 Use a real <code>Mailer</code>, such as <code>iron_mail::AuthMailer</code>, to send recovery links.
 The auth core does not ship an SMTP client.</li>
-<li><strong>Google.</strong> It needs a Google client ID and secret plus the <code>oauth</code> feature.
-See <a href="/docs/auth#optional-google-one-click">Optional Google one-click</a>.</li>
+<li><strong>OAuth.</strong> Google, GitHub or Microsoft needs its client ID and secret plus
+the <code>oauth</code> feature. See <a href="/docs/auth#optional-oauth-sign-in">Optional OAuth sign-in</a>.</li>
 <li><strong>Durability or scale.</strong> The demo uses memory. A real deployment chooses the
 JSON, SQLite, PostgreSQL or MySQL adapter and a shared plan for sessions.</li>
 <li><strong>Production security.</strong> The demo runs over HTTP and does not set <code>Secure</code> on

@@ -24,18 +24,20 @@ Rails ORM wave added 14 Rails ActiveRecord 8.1.4.1-sourced or adapted ORM cases
 `iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs` on memory and
 SQLite. O-02 stays partial (the wider Rails ORM suite, validation contexts,
 uniqueness validation and other gaps are not ported, and the shared fixture
-model endpoint is still a SQLite shim separate from `iron::orm`). The shared core cases pass end to end on iron: 81 passed, 0
-failed, 0 skipped (34 ORM/HTTP plus 17 auth cases plus 5 audit cases plus 5
+model endpoint is still a SQLite shim separate from `iron::orm`). The shared core cases pass end to end on iron: 82 passed, 0
+failed, 0 skipped (34 ORM/HTTP plus 18 auth cases plus 5 audit cases plus 5
 flags cases plus 5 tenancy cases plus 5 webhooks cases plus 5 media cases plus
-5 jobs cases); `--level all` adds the extended SQL case (82 passed, 0 failed, 0
-skipped). The 17 auth cases include the four ported vectors and 13
+5 jobs cases); `--level all` adds the extended SQL case (83 passed, 0 failed, 0
+skipped). The 18 auth cases include the four ported vectors, the scoped auth
+case and 13
 Devise-sourced cases for registerable, recoverable, confirmable, lockable,
 rememberable and trackable (AUTH-14). The 35 ORM cases include 14
 Rails-sourced or adapted cases (O-02) and the extended SQL case.
 The Go runner (`go/conformance`) and Go fixture (`go/conformance/fixture`) run
 the same case files under fixture spec v7 with the `mail` capability and pass
-all 82 shared cases (81/81 core and 82/82 with `--level all`); the shared
-`cases_hash` matches iron's.
+all 83 shared cases (82/82 core and 83/83 with `--level all`); the shared
+`cases_hash` is `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`
+and matches iron's.
 Grounded in `origin/main` `9327bee`; auth checks reconciled against
 `Bindles/iron` `579de68` and canonical `Bindles/ironauth` `00e0ee1`.
 
@@ -87,7 +89,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical. Rust passes all five; Go passes the four core cases and stays `go: absent` for `auth.scopes` (§2.3) | exists |
+| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical. Rust passes all five; the in-repo Go port passes four (all but the token-lifecycle case, which it skips), including `auth.scopes`; canonical `ironauth` stays `go: absent` for `auth.scopes` (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -121,7 +123,7 @@ bumped the fixture to spec v7.
 |---|---|---|
 | `conformance/schema/case.schema.json` | JSON Schema for one case | I-02 — exists |
 | `conformance/schema/report.schema.json` | JSON Schema for one report | I-02 — exists |
-| `conformance/cases/` | The shared cases, by feature (34 ORM core cases including 14 Rails-sourced or adapted cases plus one extended SQL case, 17 auth cases (four ported vectors plus 13 Devise-sourced cases), five audit cases, five flags cases, five tenancy cases, five webhooks cases, five media cases and five jobs cases now; storage and trace cases later) | I-02, P-01, P-02, P-03, P-04, P-05, P-06, AUTH-14, O-02 — exists |
+| `conformance/cases/` | The shared cases, by feature (34 ORM core cases including 14 Rails-sourced or adapted cases plus one extended SQL case, 18 auth cases (four ported vectors, the scoped auth case and 13 Devise-sourced cases), five audit cases, five flags cases, five tenancy cases, five webhooks cases, five media cases and five jobs cases now; storage and trace cases later) | I-02, P-01, P-02, P-03, P-04, P-05, P-06, AUTH-14, O-02, GO-AUTH-01 — exists |
 | `conformance/fixture/spec.json` | The fixture contract, fixture spec v7 | I-02, P-01, P-02, P-03, P-04, P-05, P-06 — exists |
 | `conformance/reports/` | The last report per host (CI writes reports later) | I-02 — exists (`.gitkeep`) |
 | `crates/iron-conformance/` | The Rust runner and case loader | I-03, I-12, I-21 — exists (runner core and iron host adapter) |
@@ -130,7 +132,8 @@ bumped the fixture to spec v7.
 | `go/conformance/fixture/`, `go/cmd/conformance-fixture/` | The Go fixture app | GO-01 — exists (spec v7, capabilities `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy`, `webhooks`, `media`; auth, ORM, audit, flags, tenancy, webhooks, media and jobs scope) |
 
 **Migration rule.** Port each feature into the new envelope one feature at a
-time. The shared kit now covers all 17 auth cases (four core vectors and 13
+time. The shared kit now covers all 18 auth cases (four core vectors, the
+scoped auth case and 13
 Devise-sourced cases); `vectors.json` stays for
 its drift test until a cleanup card removes the legacy runners and the vendored
 copy. Do not delete an old file before its replacement passes. `routes.json`
@@ -150,8 +153,9 @@ auth kit now, alongside the migration above.
   updates both copies.
 - **Vectors first, red in both ports.** Write the vectors first and make them
   fail in both Rust and Go before implementation. Do not weaken a case to make
-  it pass. The `auth.scopes` case was added to both copies; Rust AUTH-01 passes
-  it, and it stays red in Go until GSC-20.
+  it pass. The `auth.scopes` case was added to both copies; Rust AUTH-01 and
+  the in-repo `go/` port pass it (GO-AUTH-01, 2026-12-18); canonical
+  `Bindles/ironauth` stays red until GSC-20.
 - **HTTP-only.** Auth cases are HTTP-only. Rust and Go may use different
   storage shapes and still pass the same case files.
 - **Two hosts or it is a parity gap.** A feature is supported only when both
@@ -161,8 +165,10 @@ auth kit now, alongside the migration above.
 - **Scope-wipe risk in Go.** Canonical `Bindles/ironauth` `SignOut` destroys
   the whole session and revokes the account's remember tokens. Under `auth.v2`
   that is a scope-wipe risk and must be fixed before the scope vectors can pass
-  (GSC-08; tests T3 and T7). The legacy in-repo `go/` v0.1 copy has the same
-  destructive sign-out; GSC-29 tracks that copy.
+  (GSC-08; tests T3 and T7). The in-repo `go/` v0.1 copy had the same destructive
+  sign-out; it was fixed on 2026-12-18 under GO-AUTH-01 and `SignOut` now
+  removes only the acting scope's entry and remember tokens. GSC-29 still tracks
+  the canonical copy.
 - **Test IDs.** Unit cases **U1–U17** and shared integration cases **T1–T10**
   are defined in [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
   §10. T1, T3 and T7 prove two scopes survive sign-in and sign-out of the other
@@ -665,13 +671,15 @@ The fixture implements fixture spec v7 with capabilities `http`, `model`,
 checks), model operations, `/posts`, `/files`, `/webhooks/test`, the webhook,
 media, queue and scheduler adapter routes, the test clock, mailbox capture in
 the `mails` table behind `/__conformance/mail` and `/__conformance/mail/clear`,
-the `go/auth` router, `/auth/api-tokens` backed by the `api_tokens` table with
+the `go/auth` router (with an `admin` scope at `/admin/auth` on its own store
+and `_iron_auth_admin_session` cookie), `/auth/api-tokens` backed by the
+`api_tokens` table with
 bearer authentication on `GET /auth/session`, in-memory audit, flags, tenancy,
 webhooks, media and jobs adapters, and auth users rebuilt from the `users`
 table after reset, `given` and `User` model changes.
 
-On the shared cases the Go runner passes all 82 cases (81 core and the extended
-SQL case) with no filter and `--level all`, reports 82 passed, 0 failed and 0
+On the shared cases the Go runner passes all 83 cases (82 core and the extended
+SQL case) with no filter and `--level all`, reports 83 passed, 0 failed and 0
 skipped, exits 0, and its `cases_hash` equals the iron runner's. GO-02 (one
 battery in Go) and GO-03 (trace events and fixture `trace` capability) are
 complete; the AUTH-14 Devise test wave added the `mail` capability and 13
@@ -679,9 +687,12 @@ Devise-sourced auth cases (AUTH-14 stays partial), and the O-02 Rails ORM first
 wave added 14 Rails ActiveRecord 8.1.4.1-sourced or adapted ORM cases (O-02
 stays partial). The O-02 second wave is a Rust-only direct `iron::orm` runner
 (`crates/iron/tests/rails_orm_port.rs`, 31 Rails tests on memory and SQLite)
-and does not change the shared cases or the Go count.
-Go `auth.scopes` parity, the legacy Go auth-vector failure, the wider O-02 Rails
-ORM suite, direct-runner gaps and shared storage/trace cases remain open.
+and does not change the shared cases or the Go count. GO-AUTH-01 added scoped
+auth to the in-repo `go/` copy and the shared `auth.scopes` case; the legacy
+`TestSharedVectors/scopes-sign-in-and-logout-isolation` vector passes in Go.
+The wider O-02 Rails
+ORM suite, direct-runner gaps, canonical `Bindles/ironauth` GSC cards and
+shared storage/trace cases remain open.
 
 ## 8. The Go gate
 
@@ -716,12 +727,12 @@ opened. The case stays. The doctrine claim waits.
 
 **Auth gate.** For auth, this gate uses the existing `conformance/vectors.json`
 now, not the wider kit. Both copies stay identical through the drift test; auth
-cases are HTTP-only; `auth.scopes` stays `iron: pass, go: absent` until both
-ports pass the shared scope vectors. Rust now passes the fifth `auth.scopes`
-case; Go toolchain conformance could not be run here and the Go runner has no
-scope support yet (`go: absent`). The canonical Go auth repo is
-`Bindles/ironauth`; the legacy in-repo `go/` v0.1 copy is reconciled under
-GSC-29.
+cases are HTTP-only; `auth.scopes` is `iron: pass, go: absent` for canonical
+`Bindles/ironauth` until it passes the shared scope vectors. Rust and the
+in-repo `go/` v0.1 copy now pass the fifth `auth.scopes` case and the shared
+`auth.scopes` case (`GO-AUTH-01` partial, 2026-12-18); canonical
+`Bindles/ironauth` still has no scope support (`go: absent`). GSC-29 tracks the
+reconciliation of the in-repo copy with the canonical repo.
 
 ## 9. Claim states
 
@@ -780,7 +791,7 @@ allowed statuses are already a shared contract.
 `conformance/orm/*.json` stays a benchmark. It is evidence for the ORM
 scorecard, not a case. Do not move it.
 
-The shared kit now covers all 17 auth cases on both hosts (see §7.1). The
+The shared kit now covers all 18 auth cases on both hosts (see §7.1). The
 old auth runner (`crates/iron-auth-core/tests/conformance.rs`) and the old Go
 runner (`go/conformance/conformance_test.go`) still cover the vendored
 `vectors.json`; remove them with that file in one cleanup card that updates both
@@ -822,6 +833,8 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 
 | 2026-12-18 | O-02 second Rails ORM wave adds direct `iron::orm` runner `crates/iron/tests/rails_orm_port.rs`: 31 Rails ActiveRecord 8.1.4.1 tests for persistence (4), timestamps (2), relations (5), associations (4), validations (2), callbacks (8), dirty tracking (4), nested attributes (1) and optimistic locking (1), run on memory and SQLite; each test names its Rails source and documents adaptations | `cargo test -p iron-framework --test rails_orm_port` passes 31/31; O-02 stays partial: the wider Rails suite, validation contexts, uniqueness validation, callback variants, association scopes/proxies and locking on destroy remain open; the shared fixture remains a SQLite shim |
 
+| 2026-12-18 | GO-AUTH-01 in-repo Go scoped auth lands: `go/auth` adds `Scope`/`DefaultConfigForScope`, `Registry`/`NewRegistry` collision checks, the `auth.v2` envelope with fail-closed parse and legacy `user` migration, per-scope CSRF and cookies, and scope-isolated sign-in/rotation/sign-out; `conformance/cases/auth/scopes_sign_in_and_logout_isolation.json` is ported from the legacy vector; the Go fixture mounts an `admin` scope at `/admin/auth` | iron and Go pass 83 shared cases (82 core, 83 with `--level all`), same `cases_hash` `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`; Go `go test ./...`, `go vet ./...` and the legacy `auth.scopes` vector pass; canonical `Bindles/ironauth` GSC cards stay open; fixture spec stays v7 |
+
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
 (flags), P-03 (tenancy), P-04 (webhooks), P-05 (media), P-06 (jobs) landed and
 the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially. P-01 added the audit adapter under fixture spec v2,
@@ -830,14 +843,18 @@ adapter under fixture spec v4, P-04 added the webhooks adapter under fixture
 spec v5, P-05 added the media adapter under fixture spec v6 and P-06 added the
 jobs adapter under fixture spec v7; five shared audit, flags, tenancy, webhook,
 media and jobs cases, plus 14 Rails-sourced or adapted ORM cases, pass on iron and Go
-(81/81 core, 82/82 with `--level all`).
+(82/82 core, 83/83 with `--level all`).
 GO-00, GO-01 and GO-02 landed the Go runner and fixture over the same case
-files for all 82 shared cases (see §7.1). The four `vectors.json` auth cases,
-13 Devise-sourced auth cases and 14 Rails-sourced or adapted ORM cases are
-ported into `conformance/cases/auth` and `conformance/cases/orm`. The O-02
+files for all 83 shared cases (see §7.1). The four `vectors.json` auth cases,
+the scoped auth case, 13 Devise-sourced auth cases and 14 Rails-sourced or
+adapted ORM cases are ported into `conformance/cases/auth` and
+`conformance/cases/orm`. The O-02
 second wave adds 31 direct `iron::orm` Rails tests in
 `crates/iron/tests/rails_orm_port.rs` (memory and SQLite).
 Rust `AUTH-01/C-01..C-06` landed, and the fifth `auth.scopes` case is in both
-copies of `conformance/vectors.json` and passes in Rust. Go GSC-00..GSC-30
-remain open (see [`GO-PARITY.md`](GO-PARITY.md)); Go 1.25.0 ran the shared suite
-on 2026-12-18, while shared storage/trace cases remain open.
+copies of `conformance/vectors.json`; it passes in Rust and in the in-repo Go
+copy (`GO-AUTH-01` partial: scope config, registry, `auth.v2` envelope,
+per-scope CSRF/cookies, `/admin/auth` fixture scope and the shared scoped
+case). Canonical `Bindles/ironauth` GSC-00..GSC-30
+remain open (see [`GO-PARITY.md`](GO-PARITY.md)); Go 1.27.5 and Rust ran the
+shared suite on 2026-12-18, while shared storage/trace cases remain open.

@@ -80,7 +80,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) serveFeature(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	if path == "/auth" || strings.HasPrefix(path, "/auth/") {
+	if path == "/auth" || strings.HasPrefix(path, "/auth/") || path == "/admin/auth" || strings.HasPrefix(path, "/admin/auth/") {
 		auth, err := s.fixture.authState()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())

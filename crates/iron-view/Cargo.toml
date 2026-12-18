@@ -13,8 +13,8 @@ name = "iron_view"
 path = "src/mod.rs"
 
 [dependencies]
-iron-foundation = { version = "0.1.0", path = "../iron-foundation" }
-iron-i18n = { version = "0.1.0", path = "../iron-i18n" }
+iron-foundation = { version = "1.0.0", path = "../iron-foundation" }
+iron-i18n = { version = "1.0.0", path = "../iron-i18n" }
 serde_json.workspace = true
 
 [dev-dependencies]

@@ -11,14 +11,16 @@ The shared case files live in `conformance/cases/` and follow fixture spec v7 in
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 81/81 core, 82/82 with `--level all`).
+  (iron host: 82/82 core, 83/83 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 81/81
-  core, 82/82 with `--level all`; same `cases_hash`; includes the audit, flags,
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 82/82
+  core, 83/83 with `--level all`; same `cases_hash`; includes the audit, flags,
   tenancy, webhooks, media and jobs adapters plus the `mail` capability).
-- The shared kit covers 17 auth cases: the four core vector cases and 13
-  Devise-sourced cases. The legacy `vectors.json` now has five cases, including
-  `auth.scopes` (passes in Rust; Go `absent` until GSC-20). The legacy `vectors.json` and
+- The shared kit covers 18 auth cases: the four core vector cases, the scoped
+  auth case (`auth.scopes`) and 13 Devise-sourced cases. The legacy `vectors.json`
+  has five cases, including `auth.scopes`: it passes in Rust and in the in-repo
+  `go/` port; canonical `ironauth` lacks `auth.scopes` support until GSC-20.
+  The legacy `vectors.json` and
   `routes.json` stay for the drift test and route table until a cleanup card
   removes them with the legacy runners; see the migration rule in
   [`../CONFORMANCE.md`](../CONFORMANCE.md).
@@ -39,7 +41,9 @@ flag on and off, the remember cookie and resume with only that cookie, and
 trackable sign-in counters including a second sign-in and `last_sign_in_ip`.
 They come from the Devise integration tests for registerable, recoverable,
 confirmable, lockable, rememberable and trackable. AUTH-14 stays partial:
-`devise_for :admins` waits on Go scopes, timeoutable is not ported because the
+`devise_for :admins` cases are not yet ported (Go scopes now exist in the
+in-repo `go/` port and the shared fixture mounts an `admin` scope at
+`/admin/auth`), timeoutable is not ported because the
 Rust auth core uses the system clock while the Go fixture auth uses the test
 clock, positive confirm/unlock token flows are not reachable in the shared
 fixture, and Go remember resume does not rotate the token like Rust.
@@ -51,12 +55,14 @@ adaptations); the source list and gaps are in [`orm/README.md`](orm/README.md).
 The O-02 second wave adds 31 direct `iron::orm` Rails tests in
 `crates/iron/tests/rails_orm_port.rs` on memory and SQLite. O-02 stays partial.
 
-Rust runs all five cases; the `ironauth` main branch runs the four core cases
-and lacks `auth.scopes` support until GSC-20. All four core cases and the 13
+Rust runs all five legacy cases; the in-repo Go port runs four (the token
+lifecycle case stays skipped because the in-repo copy predates API tokens) and
+now passes `auth.scopes`; the canonical `ironauth` main branch runs the four
+core cases and lacks `auth.scopes` support until GSC-20. All four core cases,
+the scoped auth case and the 13
 Devise-sourced cases are also ported to the shared kit under
 `conformance/cases/auth`. Published `ironauth`
-v0.2.2 and the in-repo `go/` v0.1 copy predate API tokens; v0.1 runs the other
-three. The in-repo Go throttle
+v0.2.2 predates API tokens. The in-repo Go throttle
 keys by account and client IP; published `ironauth` v0.2.2 still keys by
 account only. That remains a release gap.
 
