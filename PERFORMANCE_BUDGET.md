@@ -115,7 +115,7 @@ node scripts/perf-budget.mjs --request-file request.txt --alloc-file alloc.txt \
 `--json PATH` writes the measured values, budgets and pass/fail result as JSON.
 CI uploads that file with the bench artifacts.
 
-The reload bar has its own gate on a recorded harness result:
+The reload bar has its own gate on a recorded or live harness result:
 
 ```bash
 bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/<commit>.json
@@ -242,10 +242,12 @@ each). The previous clean run at `8584291` measured
 definition) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms, and failed
 paint only. Earlier paint medians (23.0-51.0 ms) used the two-frame definition
 and compare with the new diagnostic. The CI job `reload`
-(`.github/workflows/ci.yml`) runs `gate.test.mjs` and gates the latest recorded
-clean run (`gate.mjs --latest`); it does not run the live benchmark, so card
-A2-08 stays open until a live benchmark runs in CI on the Windows reference
-host.
+(`.github/workflows/ci.yml`) runs on `windows-latest` with the Windows GNU Rust
+host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
+`gate.test.mjs`, checks the latest recorded clean run (`gate.mjs --latest`),
+and runs the live benchmark through `gate.mjs --run`, uploading the raw result
+and gate report as the `reload-live` artifact. Card A2-08 ships with this live
+CI gate.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
@@ -514,9 +516,8 @@ The `fcfd795` pass added (with the probe change from `b2cb2bd`):
   24.0 ms), all gate rows and both safety checks pass.
 - **Recorded-results gate.** `gate.mjs --latest` checks the newest recorded
   `results/<commit>.json`; the new `reload` job in `.github/workflows/ci.yml`
-  runs `gate.test.mjs` and gates the latest recorded clean run. It does not run
-  the live benchmark; card A2-08 stays open until a live benchmark runs in CI
-  on the Windows reference host.
+  runs `gate.test.mjs` and gates the latest recorded clean run. The live CI
+  benchmark and gate landed later, closing card A2-08.
 - **Metadata and legacy label.** Result metadata now describes the persistent
   thin host and the supervised restart fallback; the
   `examples/reference/bench/measure.mjs` script keeps the historical two-frame
@@ -705,7 +706,7 @@ bun benchmarks/reload/measure.mjs --playwright-dir /path/to/gate-tools \
   --out benchmarks/reload/results/$(git rev-parse --short HEAD).json
 ```
 
-The harness is a baseline; the CI job `reload` gates the recorded clean run, and `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` gates a fresh run.
+The harness is a baseline; the CI job `reload` gates both the latest recorded clean run and a fresh live run through `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` on `windows-latest` with the Windows GNU toolchain.
 
 ## Override
 

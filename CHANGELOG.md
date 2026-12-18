@@ -9,6 +9,17 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Live reload benchmark in CI (2.0 card A2-08): the `reload` job in
+  `.github/workflows/ci.yml` runs on `windows-latest` with the Windows GNU Rust
+  host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
+  `benchmarks/reload/gate.test.mjs`, checks the latest recorded clean result,
+  and runs the live benchmark through
+  `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`, uploading the raw
+  result (`reload-live.json`) and gate report (`reload-gate.json`) as the
+  `reload-live` artifact. The live gate checks the fresh result against the
+  documented 40/200/10/20/270 ms medians and both safety checks. Card A2-08
+  ships with this live CI gate; the reference-host run at `7a2b60d` remains in
+  `benchmarks/reload/results/7a2b60d.json`.
 - Persistent rustc worker for route hot slices (`7a2b60d`): the route slice
   now keeps a second isolated `iron` child in rustc worker mode, warmed during
   setup alongside the controller worker. Profiling real `/about` add/remove
@@ -134,9 +145,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   change and the probe decoupling, the clean run at `fcfd795` (2.0 / 181.0 /
   4.0 / 9.0 ms, total 195.7 ms; two-frame diagnostic 24.0 ms) passes every row
   and both safety checks; the new CI job `reload` runs the gate tests and gates
-  the latest recorded clean run via `--latest`. It does not run the live
-  benchmark, so card A2-08 stays open until a live benchmark runs in CI on the
-  Windows reference host.
+  the latest recorded clean run via `--latest`. The live CI benchmark and gate
+  landed later (see the live reload gate entry above), closing card A2-08.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
@@ -265,8 +275,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   swap/warm 4.0, paint 9.0 ms (two-frame diagnostic 24.0), total 195.7 ms; gate
   passes every row and both safety checks. `gate.mjs --latest` checks the
   newest recorded result; the new `reload` job in `.github/workflows/ci.yml`
-  runs `gate.test.mjs` and gates the latest recorded clean run (it does not run
-  the live benchmark; A2-08 stays open). A changed-source compile probe
+  runs `gate.test.mjs` and gates the latest recorded clean run. The live CI
+  benchmark and gate landed later (see the live reload gate entry above). A
+  changed-source compile probe
   rejected `codegen-units=1` for hot slices (221.1 vs 189.4 ms controller,
   278.1 vs 239.8 ms routes, 7 samples each) and cgu 6/8/11/16 gave no
   controller-slice win; incremental helped routes (239.8 vs 272.0 ms) and was

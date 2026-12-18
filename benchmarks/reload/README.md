@@ -69,12 +69,15 @@ paint medians (23.0-51.0 ms) compare with the `paint_two_frames_ms`
 diagnostic, not with the new `paint_ms`. The clean run at `38125f3`
 (two-frame definition) recorded 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms,
 and failed paint only. The CI job `reload` (`.github/workflows/ci.yml`) runs
-`gate.test.mjs` and gates the latest recorded clean run via
-`gate.mjs --latest`; it does not run the live benchmark. The live benchmark
-and gate run on the Windows reference host:
-`bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
-`bun benchmarks/reload/measure.mjs --playwright-dir DIR`). Card A2-08 stays
-open until a live benchmark runs in CI on the Windows reference host.
+on `windows-latest` with the Windows GNU Rust host toolchain, MinGW, Bun and
+Playwright 1.55.0 Chromium. It runs `gate.test.mjs`, checks the latest recorded
+clean run, and runs the live benchmark through
+`bun benchmarks/reload/gate.mjs --run --playwright-dir ...`; the raw result
+(`reload-live.json`) and gate report (`reload-gate.json`) upload as the
+`reload-live` artifact. Card A2-08 ships with this live CI gate. Local live
+runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
+`bun benchmarks/reload/measure.mjs --playwright-dir DIR`); the published
+numbers above remain the Windows reference-host run.
 
 ## Published result
 
@@ -157,6 +160,16 @@ same-session control at `d6871ab` measured 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in [`results/d6871ab.json`](results/d6871ab.json).
 Shared-host run variation is visible in the raw trials; compare medians and the
 control together.
+
+What changed in pass 14 (live CI gate):
+
+- **Live reload gate in CI.** The `reload` job in `.github/workflows/ci.yml`
+  now runs on `windows-latest` with the Windows GNU Rust host toolchain, MinGW,
+  Bun and Playwright 1.55.0 Chromium. It runs `gate.test.mjs`, checks the latest
+  recorded clean run, and runs the live benchmark through
+  `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`, uploading the raw
+  result and gate report as the `reload-live` artifact. A failed live gate now
+  fails CI; card A2-08 ships with this live gate.
 
 What changed in pass 13 (`7a2b60d`):
 
@@ -429,9 +442,8 @@ What changed in the `fcfd795` pass (with the probe change from `b2cb2bd`):
   24.0 ms); all five gate rows and both safety checks pass.
 - **Recorded-results gate.** `gate.mjs --latest` checks the newest recorded
   `results/<commit>.json`; the new `reload` job in `.github/workflows/ci.yml`
-  runs `gate.test.mjs` and gates the latest recorded clean run. It does not
-  run the live benchmark, so card A2-08 stays open until a live benchmark runs
-  in CI on the Windows reference host.
+  runs `gate.test.mjs` and gates the latest recorded clean run. The live CI
+  benchmark and gate landed later (pass 14 above), closing card A2-08.
 - **Result metadata and legacy label.** `workload.reload_model` and
   `methodology.swap_warm_first_request_end` now describe the persistent thin
   host (with the supervised child restart fallback);

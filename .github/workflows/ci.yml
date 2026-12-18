@@ -119,11 +119,60 @@ jobs:
 
   reload:
     name: Reload gate
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # The persistent thin host and its rustc workers need the Windows GNU
+      # toolchain. RUSTUP_TOOLCHAIN overrides rust-toolchain.toml in the repo.
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
     steps:
       - uses: actions/checkout@v4
+      - name: Install the Windows GNU Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustc -vV
+      - uses: Swatinem/rust-cache@v2
+      - name: Put MinGW on PATH
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Expose the MinGW toolchain
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@1.55.0"
+          node ./node_modules/playwright/cli.js install chromium
       - name: Run the reload gate tests
+        shell: bash
         run: bun test benchmarks/reload/gate.test.mjs
       - name: Gate the latest recorded clean reload run
+        shell: bash
         run: bun benchmarks/reload/gate.mjs --latest
+      - name: Run the live reload benchmark and gate
+        shell: bash
+        run: |
+          bun benchmarks/reload/gate.mjs --run \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --out "$RUNNER_TEMP/reload-live.json" \
+            --json "$RUNNER_TEMP/reload-gate.json"
+      - name: Upload the live reload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reload-live
+          path: |
+            ${{ runner.temp }}/reload-live.json
+            ${{ runner.temp }}/reload-gate.json
+          if-no-files-found: ignore

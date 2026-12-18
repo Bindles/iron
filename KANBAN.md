@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02 and A2-16 shipped; A2-08 gate passes at `9665c00` and the CI `reload` job gates the latest recorded run, but a live benchmark is not in CI yet; the local soak harness `benchmarks/reload/soak.mjs` passes in nine phases; the other cards are open or blocked).
+(A2-01, A2-02, A2-08 and A2-16 shipped; the CI `reload` job runs `gate.test.mjs`, checks the latest recorded clean run, and runs the live reload benchmark via `gate.mjs --run` on `windows-latest` with the Windows GNU toolchain and Playwright Chromium; the local soak harness `benchmarks/reload/soak.mjs` passes in nine phases; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -314,10 +314,11 @@ two-animation-frame timestamp stays as the diagnostic `paint_two_frames_ms`.
 The official paint wait no longer waits for the diagnostic, the diagnostic is
 read best-effort after paint, and probe stamps carry their expected edition.
 Budgets, the total formula and the gate logic are unchanged. `gate.mjs
---latest` checks the newest recorded result; the new CI job `reload` runs
-`gate.test.mjs` and gates the latest recorded clean run, but it does not run
-the live benchmark, so A2-08 stays open until a live benchmark runs in CI on
-the Windows reference host. Result metadata now describes the persistent thin
+--latest` checks the newest recorded result; the new CI job `reload` ran
+`gate.test.mjs` and gated the latest recorded clean run. The live CI benchmark
+and gate landed later: the `reload` job now runs `gate.mjs --run` on
+`windows-latest` with the Windows GNU toolchain and Playwright Chromium,
+uploading `reload-live` artifacts, and A2-08 is shipped. Result metadata now describes the persistent thin
 host and the supervised restart fallback; the `examples/reference/bench`
 script keeps the historical two-frame definition and is labelled as such. A
 changed-source compile probe rejected `codegen-units=1` for hot slices (221.1
