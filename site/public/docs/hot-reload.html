@@ -389,11 +389,14 @@ connections and injects the refresh client; the client uses the status&#39;s
 <code>runtime_error</code> field for the runtime overlay described above. <code>iron doctor</code>
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.</p>
-<p>On the reference app at <code>38125f3</code> (clean seven-trial run) the median stages
-were detect 9.0 ms, rebuild 182.1 ms, swap/warm 4.2 ms and paint 32.0 ms
-(total 228.6 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
-budget and paint remains over 20 ms); the text reached the DOM in a median
-4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
+<p>On the reference app at <code>b2cb2bd</code> (clean seven-trial run) the median stages
+were detect 8.0 ms, rebuild 182.2 ms, swap/warm 4.1 ms and paint 11.0 ms
+(total 211.5 ms; all four stages and the total are inside budget, and the gate
+passes). Paint is measured with a 0 ms timer after the first animation-frame
+callback following the <code>#edition</code> change (after that frame&#39;s paint); the
+previous two-animation-frame definition stays as a diagnostic (26.0 ms, raw
+21-31 ms). The text reached the DOM in a median 4.0 ms. Source-only edits on
+Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a <code>src/</code>
 snapshot (only the single simple controller changed; same type, struct layout
@@ -426,7 +429,7 @@ hot/full plugin builds. Hot-slice activation sends <code>skip-prepare|</code> an
 <code>prepare</code> (services stay alive); full/initial activations run <code>prepare</code> on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: <code>38125f3</code> 228.6 ms, <code>d967367</code> 244.6 ms, <code>53309e0</code> 228.6 ms,
+clean runs: <code>b2cb2bd</code> 211.5 ms, <code>38125f3</code> 228.6 ms (two-frame paint), <code>d967367</code> 244.6 ms, <code>53309e0</code> 228.6 ms,
 <code>77b751f</code> 245.0 ms, <code>895e6b2</code> 260.7 ms,
 <code>0a9f515</code> 462.7 ms,
 <code>6d73d5a</code> 479.9 ms, <code>cf6cbc4</code> 1,192.6 ms, <code>57b302c</code> 1,207.4 ms, <code>ca6e32a</code>
@@ -435,9 +438,12 @@ clean runs: <code>38125f3</code> 228.6 ms, <code>d967367</code> 244.6 ms, <code>
 script-free page in place (so the EventSource stays open and the page keeps its
 scroll) and falls back to a full reload for pages with application scripts, a
 changed <code>&lt;head&gt;</code>, a redirected or non-HTML response, or a failed fetch. Paint is
-measured two animation frames after <code>#edition</code> changes, a 17-33 ms floor at
-60 Hz even when the DOM update takes 5 ms. The swap stage is a few milliseconds
-(4.2 ms median at <code>38125f3</code>; 3.5 ms at <code>0ed78dc</code>) because the DLL is loaded from
+measured with a 0 ms timer after the first animation frame following the
+<code>#edition</code> change (after that frame&#39;s paint; 11.0 ms median at <code>b2cb2bd</code>); the
+earlier two-animation-frame definition, a 17-33 ms floor at 60 Hz even when the
+DOM update takes 5 ms, stays as the diagnostic <code>paint_two_frames_ms</code> (26.0 ms
+at <code>b2cb2bd</code>). The swap stage is a few milliseconds
+(4.1 ms median at <code>b2cb2bd</code>; 4.2 ms at <code>38125f3</code>; 3.5 ms at <code>0ed78dc</code>) because the DLL is loaded from
 pipe bytes without a fresh file scan and the hot slice skips <code>prepare</code>; supervising a child restart previously paid a ~230-250 ms
 first-execution scan of each linked executable. The hot slice handles one simple
 controller and <code>src/routes.rs</code>; an edit outside those guards falls back to the
@@ -480,6 +486,13 @@ inside 200 ms, paint still over 20 ms). Pass 7 at <code>38125f3</code> added the
 <code>-L</code> search path and host-owned slots for controller and route-table hot
 slices: clean run detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0 ms
 (total 228.6 ms; rebuild, swap/warm and total inside budget, paint over).
+Pass 8 at <code>b2cb2bd</code> changed the harness paint probe to the first painted
+frame (the two-frame value stays as a diagnostic) and added the CI gate job:
+clean run detect 8.0, rebuild 182.2, swap/warm 4.1, paint 11.0 ms (two-frame
+diagnostic 26.0 ms), total 211.5 ms; all budgets met and the gate passes. A
+changed-source compile probe rejected <code>codegen-units=1</code> for hot slices
+(221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples each) and
+cgu 6/8/11/16 gave no controller-slice win; cgu 5 and incremental stay.
 The hot guard rejects other files, struct-layout changes, signature changes
 and unsupported controller shapes; those use the full plugin path. A hot compile failure retries the
 full plugin (only real compiler errors fail the build); a hot link failure

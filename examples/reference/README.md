@@ -81,10 +81,14 @@ differences as noise.
 PR-01 provides the fixed app, the committed baseline and the raw trials.
 **Save-to-screen here is the supervised `iron dev --refresh` path:** save →
 rebuild → swap → browser reload → paint. The latest clean seven-trial run at
-commit `38125f3` measured detect 9.0 ms, rebuild 182.1 ms, swap/warm/first
-request 4.2 ms and paint 32.0 ms (total 228.6 ms; detect, rebuild, swap and
-total are inside the budgets, paint is over 20 ms), with the text reaching the
-DOM in 4.0 ms; raw trials are in `benchmarks/reload/results/38125f3.json`.
+commit `b2cb2bd` measured detect 8.0 ms, rebuild 182.2 ms, swap/warm/first
+request 4.1 ms and paint 11.0 ms (total 211.5 ms; all four stages and the total
+are inside the budgets), with the text reaching the DOM in 4.0 ms and the old
+two-frame paint diagnostic at 26.0 ms; raw trials are in
+`benchmarks/reload/results/b2cb2bd.json`. Paint is measured with a 0 ms timer
+after the first animation frame following the DOM change. The previous clean run
+at `38125f3` measured 9.0 / 182.1 / 4.2 / 32.0 ms (total 228.6 ms; paint over
+20 ms under the two-frame probe; `benchmarks/reload/results/38125f3.json`).
 A route-edit benchmark (`benchmarks/reload/routes.mjs`) at `9998387` measured
 detect 3.0, rebuild 238.3, swap 9.0, request 4.0 ms, total 253.7 ms median,
 against 554.2 ms total for a full plugin fallback edit in the same run; raw

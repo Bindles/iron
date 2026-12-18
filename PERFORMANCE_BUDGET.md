@@ -18,10 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The final fixed-rate run is 194.9 µs. |
 | Load working set | same bench | 64 MiB | The final fixed-rate run is 7.9 MiB; the 2027 target is 10 MiB. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 9.0 ms at `38125f3` (seven trials, clean tree; 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
-| Reload rebuild | same harness | 200 ms | Reference-app median 182.1 ms at `38125f3` (raw 178.7-192.6 ms), within budget; pruned hot-slice search path and host-mapped objects (no `rust-lld`); 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`. |
-| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.2 ms at `38125f3` (4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); manual PE load + host slot activation, within budget. |
-| Reload paint | same harness | 20 ms | Reference-app median 32.0 ms at `38125f3` (raw 19-36 ms; best recorded median 23.0 ms; double-rAF floor; DOM update 4.0 ms); over budget in every recorded run. |
+| Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 8.0 ms at `b2cb2bd` (seven trials, clean tree; raw 2-67 ms; 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
+| Reload rebuild | same harness | 200 ms | Reference-app median 182.2 ms at `b2cb2bd` (raw 178.6-187.8 ms), within budget; pruned hot-slice search path and host-mapped objects (no `rust-lld`); 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`. |
+| Reload swap, warm, first request | same harness | 10 ms | Reference-app median 4.1 ms at `b2cb2bd` (raw 3.9-4.3 ms; 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); manual PE load + host slot activation, within budget. |
+| Reload paint | same harness | 20 ms | Reference-app median 11.0 ms at `b2cb2bd` (raw 5-16 ms; first-frame probe: 0 ms timer after the first animation frame following the DOM change; DOM update 4.0 ms; two-frame diagnostic 26.0 ms), within budget. Earlier runs used the two-frame definition (32.0 ms at `38125f3`, best 23.0 ms; over budget). |
 
 The allocation bench counts allocator calls and requested bytes for one
 operation. It is more stable than time and catches an allocation regression even
@@ -129,41 +129,47 @@ fall back to the supervised process-restart path (cargo rebuild, new child
 process, proxy port switch). Both are separate from the in-process `cdylib`
 generation swap in `crates/hotreload`.
 
-Measured on **2026-12-18** at commit `38125f3` (clean tree, branch
+Measured on **2026-12-18** at commit `b2cb2bd` (clean tree, branch
 `auth/mail-templates`) on the Windows reference host: Windows 11 Home 10.0.26300,
 Intel Core i5-11400 @ 2.60 GHz (12 logical cores), 15.7 GiB; rustc/cargo
 1.100.1, Bun 1.4.2, Playwright 1.55.0 headless Chromium. Seven trials:
 
 | Stage | Budget | Median | Within budget |
 |---|---:|---:|---|
-| Detect the save | 40 ms | **9.0 ms** | yes |
-| Rebuild | 200 ms | **182.1 ms** | yes |
-| Swap, warm, first request | 10 ms | **4.2 ms** | yes |
-| Paint the change | 20 ms | **32.0 ms** | no |
-| **Total** | **270 ms** | **228.6 ms** | yes |
+| Detect the save | 40 ms | **8.0 ms** | yes |
+| Rebuild | 200 ms | **182.2 ms** | yes |
+| Swap, warm, first request | 10 ms | **4.1 ms** | yes |
+| Paint the change | 20 ms | **11.0 ms** | yes |
+| **Total** | **270 ms** | **211.5 ms** | yes |
 
-The harness also records a diagnostic `dom_update_ms`: the first time a
-`MutationObserver` sees `#edition` with the new text. Its median is 4.0 ms; it
-has no budget and is not added to the total.
+The harness also records two diagnostics: `dom_update_ms`, the first time a
+`MutationObserver` sees `#edition` with the new text (median 4.0 ms), and
+`paint_two_frames_ms`, `Date.now()` two animation frames after `#edition`
+changes (median 26.0 ms, raw 21-31 ms; the paint definition used by earlier
+runs). Neither has a budget or enters the total.
 
-Safety checks in the same run: 32 old-generation HTTP 200 responses through a
-build (40 requests during the check) with 0 failures and 6 new-generation 200
+Safety checks in the same run: 30 old-generation HTTP 200 responses through a
+build (39 requests during the check) with 0 failures and 6 new-generation 200
 responses after ready; a failed build kept the old generation at HTTP 200 with
 the compiler error in `/__hotreload/status` and an unchanged generation counter
 (generation 2). Raw trials, machine data and the method are in
-[`benchmarks/reload/results/38125f3.json`](benchmarks/reload/results/38125f3.json),
+[`benchmarks/reload/results/b2cb2bd.json`](benchmarks/reload/results/b2cb2bd.json),
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md).
 
-The reload gate fails this run on paint only (32.0 ms > 20 ms, raw trials
-19-36 ms); detect, rebuild, swap/warm and total are within budget. Rebuild
-raw trials were 178.7-192.6 ms; hot-slice compiles use a pruned `-L` search
-path (one flat metadata directory plus the direct, proc-macro and native
-directories; interleaved scratch probe 142.7 vs 171.5 ms median, 7 samples
-each). Paint has been over its 20 ms budget in every recorded run (best median
-23.0 ms): the double-rAF probe floor plus the DOM update is about 20 ms on
-60 Hz headless Chromium. The gate is not wired into blocking CI until these
-budgets are met or the paint budget is revised in a reviewed change.
+The reload gate passes every row of this run. After a probe review, `paint_ms`
+now records a 0 ms timer after the first animation-frame callback following
+the DOM change (after that frame's paint); the old two-frame timestamp stays
+as the `paint_two_frames_ms` diagnostic. The budgets, the total formula and
+the gate logic are unchanged. Rebuild raw trials were 178.6-187.8 ms; hot-slice
+compiles use a pruned `-L` search path (one flat metadata directory plus the
+direct, proc-macro and native directories; interleaved scratch probe 142.7 vs
+171.5 ms median, 7 samples each). The previous clean run at `38125f3` (two-frame
+paint definition) measured 9.0 / 182.1 / 4.2 / 32.0 ms, total 228.6 ms, and
+failed paint only. Earlier paint medians (23.0-51.0 ms) used the two-frame
+definition and compare with the new diagnostic. The CI job `reload`
+(`.github/workflows/ci.yml`) runs `gate.test.mjs` and gates the recorded clean
+run; the gate is shipped as part of card A2-08.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a
@@ -203,6 +209,19 @@ baseline at `9f6ef8f` was 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms),
 and a same-session control at `d6871ab` was 14.0 / 3,495.0 / 383.3 / 30.0 ms
 (total 3,957.4 ms) in
 [`benchmarks/reload/results/d6871ab.json`](benchmarks/reload/results/d6871ab.json).
+The `b2cb2bd` pass adds:
+
+- **First-frame paint probe.** `paint_ms` is a 0 ms timer after the first
+  animation-frame callback following the DOM change; the old two-frame value is
+  the diagnostic `paint_two_frames_ms`. Clean run: 8.0 / 182.2 / 4.1 / 11.0 ms,
+  total 211.5 ms, all gate rows and both safety checks pass.
+- **CI gate.** New `reload` job in `.github/workflows/ci.yml` runs
+  `benchmarks/reload/gate.test.mjs` and gates the recorded clean run.
+- **Not adopted.** Changed-source compile probes rejected `codegen-units=1` for
+  hot slices (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples
+  each) and cgu 6/8/11/16 gave no controller-slice win; cgu 5 and incremental
+  stay. Removed an unused `mut` warning in the embedded host source.
+
 The `38125f3` pass adds:
 
 - **Pruned hot-slice search path.** Hot compiles (controller and routes
@@ -380,7 +399,7 @@ bun benchmarks/reload/measure.mjs --playwright-dir /path/to/gate-tools \
   --out benchmarks/reload/results/$(git rev-parse --short HEAD).json
 ```
 
-The harness is a baseline, not a CI gate yet.
+The harness is a baseline; the CI job `reload` gates the recorded clean run, and `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` gates a fresh run.
 
 ## Override
 

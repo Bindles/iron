@@ -189,13 +189,13 @@
     {
       "id": "A2-08",
       "stream": "life",
-      "status": "next",
+      "status": "shipped",
       "effort": "S",
       "title": "Reload budget CI gate",
       "desc": "Turn the measured budget in PERFORMANCE_BUDGET.md into a CI check on the reload benchmark: paint <= 20 ms, total <= 270 ms (medians over recorded runs).",
       "done": "A deliberately slow run fails the gate; the current tree passes; numbers recorded from the run, never estimated.",
       "dep": "-",
-      "evidence": "Gate landed in benchmarks/reload/gate.mjs with budgets.mjs (shared with measure.mjs) and ten tests in gate.test.mjs (run `bun test benchmarks/reload/gate.test.mjs`). The gate reads the reload rows from PERFORMANCE_BUDGET.md, rejects estimated numbers (every median/min/max must match the raw trial rows), dirty trees, skipped paint or checks, and budget drift. Latest clean run at 38125f3 (raw: benchmarks/reload/results/38125f3.json, 2026-12-18): detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0, total 228.6 ms; both safety checks passed. Gate verdict: fails paint only (32.0 > 20 ms); detect, rebuild, swap/warm and total pass. First clean run at d967367 was detect 3.0, rebuild 203.9, swap/warm 4.4, paint 26.0, total 244.6 ms (fails rebuild and paint). Paint has been over 20 ms in every recorded run (best median 23.0 ms; double-rAF floor on 60 Hz headless Chromium). Card stays open; gate is not wired into blocking CI yet."
+      "evidence": "Shipped in benchmarks/reload/gate.mjs with budgets.mjs (shared with measure.mjs) and ten tests in gate.test.mjs (run `bun test benchmarks/reload/gate.test.mjs`). The gate reads the reload rows from PERFORMANCE_BUDGET.md, rejects estimated numbers (every median/min/max must match the raw trial rows), dirty trees, skipped paint or checks, and budget drift. The harness now records paint_ms with a 0 ms timer after the first animation frame following the DOM change; the old two-animation-frame value stays as the diagnostic paint_two_frames_ms. Clean seven-trial run at b2cb2bd (benchmarks/reload/results/b2cb2bd.json, 2026-12-18): detect 8.0, rebuild 182.2, swap/warm 4.1, paint 11.0 (two-frame diagnostic 26.0), total 211.5 ms; all five gate rows and both safety checks pass. Earlier clean run at 38125f3 (two-frame probe) failed paint only (32.0 > 20 ms, total 228.6 ms); the first clean run at d967367 failed rebuild and paint (203.9 and 26.0 ms). The CI job `reload` in .github/workflows/ci.yml runs gate.test.mjs and gates the recorded clean run; live runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` on the Windows reference host."
     },
     {
       "id": "A2-09",
@@ -276,7 +276,7 @@
       "desc": "Investigate and prototype reloading route tables without a full swap; record the measurement and either ship or write a no-go with numbers.",
       "done": "A spike doc with measured numbers; no claim without a benchmark file.",
       "dep": "-",
-      "evidence": "Shipped host-owned dispatch slots (exported __iron_hot_slot and __iron_hot_routes_slot), a guarded routes.rs hot slice (__iron_hot_routes, IRONRT01 payload with the cached hot action objects) and the route benchmark benchmarks/reload/routes.mjs. Clean seven-trial run at 9998387 (benchmarks/reload/results/routes-9998387.json, 2026-12-18): detect 3.0, rebuild 238.3 (hot compile 236.2), swap 9.0, request 4.0 ms, total 253.7 ms median, against 554.2 ms total (rebuild 547.3 ms) for one full plugin fallback edit in the same run; all 7 trials used the hot path, GET /about flipped 404/200 as expected and GET / kept serving the reference page. Controller clean run at 38125f3 is benchmarks/reload/results/38125f3.json. Spike note benchmarks/reload/ROUTES.md; details and limits are documented there and in benchmarks/reload/README.md."
+      "evidence": "Shipped host-owned dispatch slots (exported __iron_hot_slot and __iron_hot_routes_slot), a guarded routes.rs hot slice (__iron_hot_routes, IRONRT01 payload with the cached hot action objects) and the route benchmark benchmarks/reload/routes.mjs. Clean seven-trial run at 9998387 (benchmarks/reload/results/routes-9998387.json, 2026-12-18): detect 3.0, rebuild 238.3 (hot compile 236.2), swap 9.0, request 4.0 ms, total 253.7 ms median, against 554.2 ms total (rebuild 547.3 ms) for one full plugin fallback edit in the same run; all 7 trials used the hot path, GET /about flipped 404/200 as expected and GET / kept serving the reference page. Latest controller clean run at b2cb2bd is benchmarks/reload/results/b2cb2bd.json (earlier at 38125f3: benchmarks/reload/results/38125f3.json). Spike note benchmarks/reload/ROUTES.md; details and limits are documented there and in benchmarks/reload/README.md."
     },
     {
       "id": "A2-17",

@@ -37,16 +37,19 @@ These are local diagnostic numbers, not a production capacity claim.
 
 [`reload/measure.mjs`](reload/measure.mjs) measures the four stages of the
 270 ms reload bar on `examples/reference` through `iron dev --refresh`.
-At commit `38125f3` the seven-trial medians were 9.0 ms detect (within the
-40 ms budget), 182.1 ms rebuild (within the 200 ms budget), 4.2 ms
-swap/warm/first request (within the 10 ms budget) and 32.0 ms paint (total
-228.6 ms, within the 270 ms total budget); the guarded controller and
-`routes.rs` hot slices (pruned search path, host-owned slots, objects mapped
-directly in the host without `rust-lld`), manual PE loader and pipe bytes
-served the old generation through builds and failed builds, while paint
-remains over its 20 ms budget. Method and raw trials:
+At commit `b2cb2bd` the seven-trial medians were 8.0 ms detect (within the
+40 ms budget), 182.2 ms rebuild (within the 200 ms budget), 4.1 ms
+swap/warm/first request (within the 10 ms budget) and 11.0 ms paint (within
+the 20 ms budget; first-frame probe, with the old two-frame value as the
+diagnostic 26.0 ms), total 211.5 ms (within the 270 ms total budget); the
+guarded controller and `routes.rs` hot slices (pruned search path, host-owned
+slots, objects mapped directly in the host without `rust-lld`), manual PE
+loader and pipe bytes served the old generation through builds and failed
+builds, and the gate passes every row. Method and raw trials:
 [`reload/README.md`](reload/README.md) and
-[`reload/results/38125f3.json`](reload/results/38125f3.json). The route-edit
+[`reload/results/b2cb2bd.json`](reload/results/b2cb2bd.json). The previous
+clean run at `38125f3` (two-frame paint) measured 9.0 / 182.1 / 4.2 / 32.0 ms,
+total 228.6 ms ([`reload/results/38125f3.json`](reload/results/38125f3.json)). The route-edit
 benchmark [`reload/routes.mjs`](reload/routes.mjs) measured total 253.7 ms
 median at `9998387` against 554.2 ms for one full plugin fallback edit
 ([`reload/ROUTES.md`](reload/ROUTES.md),

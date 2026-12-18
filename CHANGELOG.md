@@ -24,8 +24,11 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   244.6 ms) the gate fails rebuild (203.9 > 200 ms) and paint (26.0 > 20 ms);
   detect, swap/warm and total pass. A second clean run at `38125f3` (9.0 /
   182.1 / 4.2 / 32.0 ms, total 228.6 ms) passes rebuild, swap/warm and total
-  and fails paint only (32.0 > 20 ms). Card A2-08 stays open and the gate is
-  not wired into blocking CI yet.
+  and fails paint only (32.0 > 20 ms). After the first-frame paint probe
+  change, the clean run at `b2cb2bd` (8.0 / 182.2 / 4.1 / 11.0 ms, total
+  211.5 ms; two-frame diagnostic 26.0 ms) passes every row and both safety
+  checks; the new CI job `reload` runs the gate tests and gates the recorded
+  clean run. Card A2-08 is shipped.
 - 2.0 card A2-02 (CLI error envelope): `iron` accepts `--json` on every
   command. A failure prints one JSON object to stdout with the keys
   `schemaVersion` (1), `ok` (`false`), `exitCode` and `error` (`code`,
@@ -70,6 +73,19 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Reload paint probe and gate (2.0 card A2-08): `benchmarks/reload/measure.mjs`
+  now records `paint_ms` in a 0 ms timer after the first animation-frame
+  callback following the DOM change (after that frame's paint); the previous
+  two-animation-frame timestamp stays as the diagnostic `paint_two_frames_ms`.
+  Budgets, the total formula and the gate logic are unchanged. Clean run at
+  `b2cb2bd` (`benchmarks/reload/results/b2cb2bd.json`): detect 8.0, rebuild
+  182.2, swap/warm 4.1, paint 11.0 ms (two-frame diagnostic 26.0), total
+  211.5 ms; gate passes every row and both safety checks. New `reload` job in
+  `.github/workflows/ci.yml` runs `gate.test.mjs` and gates the recorded run.
+  A changed-source compile probe rejected `codegen-units=1` for hot slices
+  (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples each) and
+  cgu 6/8/11/16 gave no controller-slice win; cgu 5 and incremental stay. The
+  embedded host source no longer has an unused `mut` warning.
 - Hot reload hot-slice speed and scope (2.0 card A2-16): hot compiles now use
   a pruned `-L` search path (one flat hard-link directory of dependency
   metadata plus the direct extern, proc-macro and native directories; scratch

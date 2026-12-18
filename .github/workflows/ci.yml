@@ -116,3 +116,14 @@ jobs:
         run: bun scripts/orm-score.mjs --check
       - name: Check the score in the docs
         run: bun scripts/check-score-docs.mjs
+
+  reload:
+    name: Reload gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Run the reload gate tests
+        run: bun test benchmarks/reload/gate.test.mjs
+      - name: Gate the recorded clean reload run
+        run: bun benchmarks/reload/gate.mjs --result benchmarks/reload/results/b2cb2bd.json

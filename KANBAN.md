@@ -12,7 +12,7 @@ cards shipped (H17 blocked on external adopters, D10 open on an external
 review), the workspace is version 1.0.0 with a local tag `v1.0.0`, and the
 next horizon is [`ROADMAP_2.0.md`](ROADMAP_2.0.md) with its board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-(A2-01, A2-02 and A2-16 shipped; A2-08 gate landed, run fails paint only; the other cards are open or blocked).
+(A2-01, A2-02, A2-08 and A2-16 shipped; the other cards are open or blocked).
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in
@@ -227,6 +227,22 @@ from 2,327.1 ms to 1,841.5 ms and tested the experimental routes below.
 | S-02 | Refresh client swaps a script-free page's body in place instead of navigating (EventSource stays open, scroll kept; script pages, changed `<head>`, redirects and fetch failures fall back to reload; a pending fetch keeps a fresh error overlay); harness probe re-arms for in-page updates and records diagnostic `dom_update_ms` | Clean run at `ca6e32a`: paint median 26.0 ms (was 36.0 ms), `dom_update_ms` 4.0 ms; `cargo test -p hotreload-axum --lib` (46 passed); safety checks passed: 310 old-generation HTTP 200 responses during build, 0 failures, failed build kept old generation; `cargo fmt --check` |
 | S-03 | Fix the inverted early-exit closure in `activate`: the previous audit fix returned true while the child was alive, so every refresh swap reported "exited before it was ready" | Reproduced with a real `iron dev --refresh` run, fixed to `status.is_some()` and extracted into a tested `child_exited` helper; re-ran the clean harness exit 0 and `cargo test -p iron-cli dev::` (36 passed) |
 | S-04 | Experimental routes measured and rejected: nightly Cranelift (~5-10% gain), parallel frontend (no incremental gain), in-process `cdylib` prototype (249.5 ms fresh `dlopen`, no swap win), paint prototypes (reload 38 ms double-rAF vs DOM swap 22 ms; uncapping flags rejected), published hot patchers (`subsecond`/`rustd`/`blaze`/`Relax`; MSVC-only or untested on Windows GNU) | Numbers and links in `PERFORMANCE_BUDGET.md` (Reload speed experiments) and `HOT_RELOAD.md`; prototypes were kept out of the tree |
+
+### Reload speed pass 8 (verified 2026-12-18)
+
+The eighth pass changed the harness paint probe to the first painted frame: a
+0 ms timer after the first `requestAnimationFrame` callback following the DOM
+change replaces the two-animation-frame timestamp, which stays as the
+diagnostic `paint_two_frames_ms`. Budgets, the total formula and the gate logic
+are unchanged. A changed-source compile probe rejected `codegen-units=1` for
+hot slices (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7 samples
+each; cgu 6/8/11/16 gave no controller-slice win), so cgu 5 and incremental
+stay; the embedded host source lost an unused `mut` warning. Clean run at
+`b2cb2bd`: detect 8.0 ms, rebuild 182.2 ms, swap/warm 4.1 ms, paint 11.0 ms
+(two-frame diagnostic 26.0 ms), total 211.5 ms; all five gate rows and both
+safety checks pass. New CI job `reload` runs `gate.test.mjs` and gates the
+recorded clean run; A2-08 is shipped. Raw trials:
+`benchmarks/reload/results/b2cb2bd.json`.
 
 ### Reload speed pass 7 (verified 2026-12-18)
 

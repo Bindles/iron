@@ -810,10 +810,11 @@ four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
 new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 `examples/reference` through `iron dev --refresh`, the clean seven-trial run at
-`38125f3` measured detect 9.0 ms, rebuild 182.1 ms, swap/warm 4.2 ms and paint
-32.0 ms (total 228.6 ms; inside the 270 ms total budget, rebuild inside 200 ms,
-paint still over 20 ms); raw trials are in
-`benchmarks/reload/results/38125f3.json`. Controller and `routes.rs` edits use
+`b2cb2bd` measured detect 8.0 ms, rebuild 182.2 ms, swap/warm 4.1 ms and paint
+11.0 ms (total 211.5 ms; all four stages and the total inside budget; paint is
+measured after the first painted frame, with the old two-frame probe as the
+diagnostic 26.0 ms); raw trials are in
+`benchmarks/reload/results/b2cb2bd.json`. Controller and `routes.rs` edits use
 hot slices (pruned search path, host-owned slots, direct object mapping); a
 route-edit run at `9998387` (`benchmarks/reload/routes.mjs`) measured total
 253.7 ms against 554.2 ms for a full plugin fallback edit. The method is in
