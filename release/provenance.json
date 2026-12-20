@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "0512689906e35d8a69a9efdc6d594b69b84e0f57",
+    "commit": "12bb791e84a5f40fae8c434dc02aa37ed15b85b8",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-20T16:27:32.368Z",
+  "generated_at_utc": "2026-12-20T16:35:02.324Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -207,8 +207,8 @@
     },
     {
       "path": "CONFORMANCE.md",
-      "bytes": 67375,
-      "sha256": "91b9cb0b481b3a098937f2f25271072480a265087adadb4a2e1529615c8fb67a"
+      "bytes": 67378,
+      "sha256": "7cccb2e42b5ee975694f089db2324a05478b19b9e92aa0f1de22cbc94f84cf06"
     },
     {
       "path": "Cargo.lock",
@@ -4963,7 +4963,7 @@
     {
       "path": "go/conformance/README.md",
       "bytes": 16332,
-      "sha256": "d8792c99b7c7f9bbbe0172c2dcf3a5747fcfa49291cbae385af617c878b8b953"
+      "sha256": "3e306e6f34fd2eb7cbc0941bbe08e80a40bb13cfda5b6df6ac3a0cb5867b6505"
     },
     {
       "path": "go/conformance/case.go",
@@ -5092,8 +5092,8 @@
     },
     {
       "path": "go/host/host_test.go",
-      "bytes": 22939,
-      "sha256": "e00982271e81b700a387fc3901fbefc2f9d263381bc8796a28f9d10a0d892272"
+      "bytes": 22940,
+      "sha256": "0ae21c8c37c90f107da19bb539865844cbe0fbbe5e640051c603671a58834cd0"
     },
     {
       "path": "go/host/response.go",
