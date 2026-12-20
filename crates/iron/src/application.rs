@@ -1252,11 +1252,17 @@ impl Application {
         // One outer layer measures every completed response exactly once:
         // controller routes, mounted routers, method mismatches and the
         // fallback. MatchedPath is absent for the fallback, which is recorded
-        // as `unmatched`. See `metrics.rs` and `METRICS.md`.
-        router.layer(axum::middleware::from_fn_with_state(
-            metrics,
-            observe_http_metrics,
-        ))
+        // as `unmatched`. See `metrics.rs` and `METRICS.md`. Without a
+        // recorder the layer is omitted, so the default path pays no
+        // middleware or allocation cost.
+        if metrics.enabled() {
+            router.layer(axum::middleware::from_fn_with_state(
+                metrics,
+                observe_http_metrics,
+            ))
+        } else {
+            router
+        }
     }
 
     /// The router shared by in-process test calls.

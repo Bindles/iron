@@ -54,6 +54,7 @@ pub trait PasskeyBackend: Send + Sync {
     async fn list(&self, user_id: i64) -> AuthResult<Vec<PasskeySummary>>;
 
     /// Start enrollment after a fresh authentication.
+    #[allow(clippy::too_many_arguments)]
     async fn start_registration(
         &self,
         scope: &str,

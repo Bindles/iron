@@ -150,7 +150,7 @@ fn reference_app_describe_matches_the_snapshot_and_schema() {
     assert_eq!(document["models"][0]["name"], "Note");
     assert_eq!(
         document["capabilities"]["features"],
-        serde_json::json!(["auth", "sqlite"])
+        serde_json::json!(["auth", "passkey", "sqlite"])
     );
 }
 

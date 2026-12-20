@@ -23,6 +23,7 @@
     "auth": true,
     "features": [
       "auth",
+      "passkey",
       "sqlite"
     ],
     "migrations": true,

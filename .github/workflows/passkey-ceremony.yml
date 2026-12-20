@@ -19,7 +19,7 @@ env:
 jobs:
   passkey-ceremony:
     name: Passkey enroll and sign-in in Chromium
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4

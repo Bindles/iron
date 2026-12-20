@@ -301,7 +301,7 @@ async fn timeout_expires_a_session() {
         .await
         .unwrap();
     assert!(auth.current_user(&session).await.unwrap().is_some());
-    let mut envelope = iron_auth_core::read_session_envelope(&session)
+    let envelope = iron_auth_core::read_session_envelope(&session)
         .await
         .unwrap();
     let user = envelope.get("user").unwrap().clone();

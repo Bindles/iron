@@ -170,6 +170,7 @@ pub(crate) fn register(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn email_form(
     config: &AuthConfig,
     csrf: &str,
@@ -937,6 +938,7 @@ pub(crate) fn passkey_sign_in(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn passkey_challenge(
     config: &AuthConfig,
     title: &str,
