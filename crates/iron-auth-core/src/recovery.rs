@@ -235,6 +235,10 @@ impl Auth {
             )
             .await
             .map_err(AuthError::from_store)?;
+        // Unlocking restores sign-in: clear the per-account login throttle so
+        // the next correct password is not blocked by the failed attempts that
+        // caused the lockout.
+        self.clear_throttle(&format!("login:{}", user.email));
         self.audit(AuthAuditEvent::new("auth.unlock", AuditResult::Success).with_user_id(user.id))
             .await;
         self.public_user(&user).await

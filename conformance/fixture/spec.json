@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 9,
+  "fixture_spec": 10,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 9,
+    "fixture_spec": 10,
     "protocol_version": 1,
     "seed": 1,
     "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v9 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint and the model validation-context/transaction callback contract."
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v10 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint and the model validation-context/transaction callback contract."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -29,9 +29,10 @@
     "notes": "The fixture uses a test clock. No case path reads the real clock. POST /__conformance/reset restores the clock to starts_at; cases that set clock.at or advance move it from there."
   },
   "auth": {
+    "maximum_attempts": 2,
     "throttle_attempts": 2,
     "trust_proxy_headers": true,
-    "notes": "The auth router uses the conformance/vectors.json config throttle_attempts and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. With throttle_attempts 2 the account budget is 2 and the per-IP budget is 8 (2 * 4)."
+    "notes": "The auth router sets maximum_attempts 2, uses the conformance/vectors.json config throttle_attempts 2, and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. The account budget is 2 and the per-IP budget is 8 (2 * 4). With maximum_attempts 2, two bad passwords lock the account and send an unlock mail; unlocking clears the account's login throttle so the next sign-in can succeed."
   },
   "audit": {
     "store": "The host-owned in-memory audit store (iron: Application::audit, an iron_audit::MemoryAuditStore). POST /__conformance/reset clears every event and restarts ids at 1.",
@@ -1247,6 +1248,6 @@
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=9."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=10."
   ]
 }

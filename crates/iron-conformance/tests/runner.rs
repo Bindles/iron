@@ -1140,7 +1140,7 @@ fn setup_failures_are_setup_errors_not_case_failures() {
     assert_eq!(
         error,
         SetupError::FixtureSpec {
-            expected: 9,
+            expected: 10,
             actual: 7
         }
     );
@@ -1374,7 +1374,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(result.report.schema, 1);
     assert_eq!(result.report.host, "fake");
     assert_eq!(result.report.host_version, "9.9.9");
-    assert_eq!(result.report.fixture_spec, 9);
+    assert_eq!(result.report.fixture_spec, 10);
     assert!(
         result.report.runner.starts_with("iron-conformance "),
         "{}",
@@ -1388,7 +1388,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(value["schema"], 1);
     assert_eq!(value["host"], "fake");
     assert_eq!(value["host_version"], "9.9.9");
-    assert_eq!(value["fixture_spec"], 9);
+    assert_eq!(value["fixture_spec"], 10);
     assert_eq!(value["started"], STARTED);
     assert_eq!(value["cases_hash"], hash_cases(&cases));
     assert_eq!(value["summary"]["total"], 3);

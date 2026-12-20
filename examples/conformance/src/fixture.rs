@@ -1,4 +1,4 @@
-//! Full fixture implementation for fixture spec v9.
+//! Full fixture implementation for fixture spec v10.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
 //! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy,
@@ -208,6 +208,7 @@ impl Fixture {
         let config = AuthConfig {
             app_name: "conformance-fixture".to_string(),
             base_url: self.base_url.clone(),
+            maximum_attempts: spec().auth.maximum_attempts,
             throttle_attempts: spec().auth.throttle_attempts,
             trust_proxy_headers: spec().auth.trust_proxy_headers,
             ..AuthConfig::default()
@@ -228,6 +229,7 @@ impl Fixture {
         let mut admin_config = AuthConfig::for_scope("admin").map_err(|error| error.to_string())?;
         admin_config.app_name = "conformance-fixture".to_string();
         admin_config.base_url = self.base_url.clone();
+        admin_config.maximum_attempts = spec().auth.maximum_attempts;
         admin_config.throttle_attempts = spec().auth.throttle_attempts;
         admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
         let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
@@ -2745,6 +2747,9 @@ pub fn validate_spec() -> Result<(), String> {
     }
     if spec.clock.starts_at != spec.default_seed.clock_at {
         return Err("fixture clock starts_at does not match default seed clock".to_string());
+    }
+    if spec.auth.maximum_attempts == 0 {
+        return Err("fixture auth maximum_attempts must be greater than zero".to_string());
     }
     if spec.auth.throttle_attempts == 0 {
         return Err("fixture auth throttle_attempts must be greater than zero".to_string());

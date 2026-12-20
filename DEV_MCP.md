@@ -231,7 +231,7 @@ first-match, `:param`, wildcard and normalization rules.
 
 The Rust implementation is one source:
 `crates/iron-conformance/src/route_check.rs` owns the route table (checked
-against `route_check.routes` in fixture spec v9) and the normalization and
+against `route_check.routes` in fixture spec v10) and the normalization and
 matching functions. The Rust conformance fixture and the dev MCP bridge both
 call it, and the bridge test
 `check_routes_matches_the_shared_route_check_contract_case` runs the same case
@@ -250,6 +250,6 @@ Two test layers cover the bridge:
   loopback `/_iron/trace` endpoint, so the test calls `initialize`, `tools/list`,
   `get_reload_status`, `get_errors`, `list_routes`, `check_route` and the
   success path of `get_request_trace` over the real process, then stops the
-  process tree and the recorded child PID. Both hosts pass the shared suite at 97/97
-  (96 core) with the same `cases_hash`
-  `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`.
+  process tree and the recorded child PID. Both hosts pass the shared suite at 98/98
+  (97 core) with the same `cases_hash`
+  `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`.

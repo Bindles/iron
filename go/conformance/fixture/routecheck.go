@@ -10,7 +10,7 @@ type routeCheckEntry struct {
 	pattern string
 }
 
-// routeCheckTable mirrors the static route_check.routes list in fixture spec v9.
+// routeCheckTable mirrors the static route_check.routes list in fixture spec v10.
 var routeCheckTable = []routeCheckEntry{
 	{"GET", "/posts"},
 	{"POST", "/posts"},

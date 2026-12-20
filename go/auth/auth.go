@@ -741,6 +741,10 @@ func (a *Auth) Unlock(ctx context.Context, raw string) (PublicUser, error) {
 	}); err != nil {
 		return PublicUser{}, internalError(err)
 	}
+	// Unlocking restores sign-in: clear the per-account login throttle so the
+	// next correct password is not blocked by the failed attempts that caused
+	// the lockout.
+	a.clearThrottle("login:" + u.Email)
 	return u.public(), nil
 }
 

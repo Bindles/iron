@@ -270,7 +270,7 @@ context tests cover create/update/named contexts, duplicate same-scope rows,
 different tenants, self-exclusion on update, multiple scope columns and the
 default/custom messages.
 
-**Shared ORM cases (fixture spec v9).** The shared contract now exposes the
+**Shared ORM cases (fixture spec v10).** The shared contract now exposes the
 A2-11 slice on both fixtures:
 
 - Model validation rules may carry optional `scope` columns for uniqueness and
@@ -304,7 +304,7 @@ persistence suite, callback variants (conditional/around callbacks), cached
 association proxies, association-scope declarations and locking on destroy
 are not ported. Validation contexts, scoped uniqueness validation and
 `after_commit`/`after_rollback` are implemented in `iron::orm`, directly tested
-on memory and SQLite, and covered by the two shared fixture spec v9 cases
+on memory and SQLite, and covered by the two shared fixture spec v10 cases
 above. The Rails suite itself was not run in this workspace; the sources were
 read from Rails 8.1.4.1 and mapped to the fixture spec and the `iron::orm` API.
 

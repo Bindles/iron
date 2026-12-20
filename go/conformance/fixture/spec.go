@@ -2,7 +2,7 @@
 // the shared auth and ORM cases.
 //
 // The fixture follows CONFORMANCE.md section 6 and conformance/fixture/spec.json
-// fixture spec v9 for the http, model, clock, mail, trace, audit, flags, tenancy,
+// fixture spec v10 for the http, model, clock, mail, trace, audit, flags, tenancy,
 // webhooks, media, storage and jobs capabilities. The Go auth port
 // is mounted at /auth and the /posts pipeline uses the same model rules.
 package fixture
@@ -17,7 +17,7 @@ import (
 
 const (
 	// SpecVersion is the fixture spec version reported in the handshake.
-	SpecVersion = 9
+	SpecVersion = 10
 	// ProtocolVersion is the fixture protocol version.
 	ProtocolVersion = 1
 	// Seed is the fixed handshake seed.
@@ -28,6 +28,12 @@ const (
 	HostVersion = "0.1.0"
 	// DefaultClockAt is the clock start restored by reset.
 	DefaultClockAt = "2026-01-01T00:00:00Z"
+	// AuthMaximumAttempts is the fixture lockout threshold from spec.json auth.
+	AuthMaximumAttempts = 2
+	// AuthThrottleAttempts is the account login throttle budget from spec.json auth.
+	AuthThrottleAttempts = 2
+	// AuthTrustProxyHeaders matches spec.json auth trust_proxy_headers.
+	AuthTrustProxyHeaders = true
 )
 
 // ReferenceDef is a foreign key reference from a column to a table column.

@@ -13,13 +13,18 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   case under `conformance/cases/http/`, the `devise_for :admins` admin-scope
   case under `conformance/cases/auth/devise_for_admins_scopes.json`, three
   storage cases under `conformance/cases/storage/`, the shared route-check
-  case and the ORM depth shared case all pass on iron and in-repo Go at fixture
-  spec v9 with `cases_hash`
-  `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda` (97/97,
-  96 core, 0 failed, 0 skipped). The fixture spec route table now names the
-  already-mounted `/admin/auth/*` router; both fixtures add a local disk
-  storage adapter and the contract additions. AUTH-14 stays partial for timeoutable,
-  positive confirm/unlock and the real Rails/Devise suite. Shared ORM cases `orm.validation_contexts_scoped_uniqueness` and
+  case, the ORM depth shared case and the AUTH-14 positive unlock case under
+  `conformance/cases/auth/devise_lockable_positive_unlock.json` all pass on iron
+  and in-repo Go at fixture spec v10 with `cases_hash`
+  `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6` (98/98,
+  97 core, 0 failed, 0 skipped). Fixture spec v10 adds `auth.maximum_attempts` 2
+  and both hosts clear the account login throttle on unlock; the positive
+  unlock case sends two bad passwords to reach lockout, captures the unlock mail
+  token, unlocks and signs in again. The fixture spec route table names the
+  already-mounted `/admin/auth/*` router; both fixtures have a local disk
+  storage adapter and the contract additions. AUTH-14 stays partial for
+  timeoutable, positive confirmation and the real Rails/Devise suite. Shared
+  ORM cases `orm.validation_contexts_scoped_uniqueness` and
   `orm.transaction_callbacks` pass on iron and in-repo Go; the shared
   route-check case `http.route_check` passes on both hosts.
 - Agent pack (A2-03): `iron new` writes a managed `AGENTS.md` block with the
@@ -69,7 +74,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   Host headers. `DEV_MCP.md` documents port selection, transport and JSON
   shapes. `crates/iron-conformance/src/route_check.rs` is the shared Rust route
   table and matcher for the Rust fixture and the bridge, checked against fixture
-  spec v9 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
+  spec v10 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
   contract tests, and a real `iron dev` process integration test pass
   (`crates/iron-cli/tests/dev_mcp_process.rs`, 1 pass in 1.08 s); the probe app
   serves a schema-1 trace on loopback `/_iron/trace`, so the test exercises the
@@ -135,8 +140,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `auth.rememberable.remember_flag` case now checks the remember cookie on
   resume, captures the rotated token, proves the rotated token resumes in a
   fresh jar and proves the old token returns no user. Both real conformance
-  CLIs pass 97/97 (96/96 core, 0 failed, 0 skipped) with `cases_hash`
-  `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `go test ./...`,
+  CLIs pass 98/98 (97/97 core, 0 failed, 0 skipped) at fixture spec v10 with
+  `cases_hash`
+  `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`; `go test ./...`,
   `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass.
 - Go request/trace reload spike (A2-19): the spike measured restart versus
   readiness-gated handoff for a prebuilt Go fixture (7 trials: restart median

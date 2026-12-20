@@ -102,8 +102,8 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 9 {
-		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != SpecVersion {
+		t.Fatalf("fixture_spec = %v, want %d", ready["fixture_spec"], SpecVersion)
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
 		t.Fatalf("handshake host = %v %v", ready["host"], ready["host_version"])
@@ -1522,6 +1522,35 @@ func TestHostHTTPNegativeSemantics(t *testing.T) {
 	}
 	if !sawHead {
 		t.Fatalf("HEAD trace host-req-2 is missing")
+	}
+}
+
+func TestFixtureSpecAuthMatchesJSON(t *testing.T) {
+	_, sourceFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate fixture test source")
+	}
+	specPath := filepath.Join(filepath.Dir(sourceFile), "..", "..", "..", "conformance", "fixture", "spec.json")
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("read fixture spec: %v", err)
+	}
+	var spec struct {
+		FixtureSpec int `json:"fixture_spec"`
+		Auth        struct {
+			MaximumAttempts  int  `json:"maximum_attempts"`
+			ThrottleAttempts int  `json:"throttle_attempts"`
+			TrustProxy       bool `json:"trust_proxy_headers"`
+		} `json:"auth"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("parse fixture spec: %v", err)
+	}
+	if spec.FixtureSpec != SpecVersion {
+		t.Fatalf("spec fixture_spec = %d, Go fixture reports %d", spec.FixtureSpec, SpecVersion)
+	}
+	if spec.Auth.MaximumAttempts != AuthMaximumAttempts || spec.Auth.ThrottleAttempts != AuthThrottleAttempts || spec.Auth.TrustProxy != AuthTrustProxyHeaders {
+		t.Fatalf("spec auth = max %d throttle %d trust %v; Go fixture uses max %d throttle %d trust %v", spec.Auth.MaximumAttempts, spec.Auth.ThrottleAttempts, spec.Auth.TrustProxy, AuthMaximumAttempts, AuthThrottleAttempts, AuthTrustProxyHeaders)
 	}
 }
 

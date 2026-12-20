@@ -221,25 +221,25 @@
 holds the canonical copy; this repository keeps an identical vendored copy so a
 standalone Rust checkout runs. The Go drift test fails when the copies differ.</p>
 <h2 id="shared-conformance-kit">Shared conformance kit</h2>
-<p>The shared case files live in <code>conformance/cases/</code> and follow fixture spec v9 in
+<p>The shared case files live in <code>conformance/cases/</code> and follow fixture spec v10 in
 <code>conformance/fixture/spec.json</code>. Read <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>../CONFORMANCE.md</code></a>
 for the case format, runner contract and Go gate.</p>
 <ul>
 <li>Rust runner and fixture: <code>crates/iron-conformance</code> and <code>examples/conformance</code>
-(iron host: 96/96 core, 97/97 with <code>--level all</code>).</li>
+(iron host: 97/97 core, 98/98 with <code>--level all</code>).</li>
 <li>Go runner and fixture:
-<a href="https://github.com/Bindles/iron/blob/main/go/conformance/README.md" target="_blank" rel="noreferrer"><code>../go/conformance/README.md</code></a> (Go host: 96/96
-core, 97/97 with <code>--level all</code>; same <code>cases_hash</code>; includes the audit, flags,
+<a href="https://github.com/Bindles/iron/blob/main/go/conformance/README.md" target="_blank" rel="noreferrer"><code>../go/conformance/README.md</code></a> (Go host: 97/97
+core, 98/98 with <code>--level all</code>; same <code>cases_hash</code>; includes the audit, flags,
 tenancy, webhooks, media, storage, jobs and trace adapters plus the <code>mail</code>
 capability and the reusable <code>go/host</code> HTTP and trace middleware).</li>
-<li>The shared kit covers 19 auth cases: the four core vector cases, the scoped
-auth case (<code>auth.scopes</code>), the <code>devise_for :admins</code> admin-scope case and 13
+<li>The shared kit covers 20 auth cases: the four core vector cases, the scoped
+auth case (<code>auth.scopes</code>), the <code>devise_for :admins</code> admin-scope case and 14
 Devise-sourced cases, plus six shared trace cases, three shared storage
 cases (blob put/get/delete, signed URL verify/expiry and local adapter reset),
 the shared route-check and host HTTP semantics cases (<code>http.route_check</code> and
 <code>http.host_semantics</code>) and two shared ORM depth cases
 (<code>orm.validation_contexts_scoped_uniqueness</code> and
-<code>orm.transaction_callbacks</code>) under fixture spec v9.
+<code>orm.transaction_callbacks</code>) under fixture spec v10.
 The legacy <code>vectors.json</code>
 has five cases, including <code>auth.scopes</code>: it passes in Rust and in the in-repo
 <code>go/</code> port; canonical <code>ironauth</code> lacks <code>auth.scopes</code> support until GSC-20.
@@ -273,25 +273,29 @@ removes them with the legacy runners; see the migration rule in
 <td>Eight failed sign-ins from one address pass, the ninth is refused.</td>
 </tr>
 </tbody></table></div>
-<p>The 13 Devise-sourced cases under <code>conformance/cases/auth/</code> cover register
+<p>The 14 Devise-sourced cases under <code>conformance/cases/auth/</code> cover register
 validation and duplicate email, JSON signup, reset flow and invalid or unknown
-tokens, confirmation and unlock no-mail and invalid-token behavior, remember
-flag on and off, the remember cookie, resume with only that cookie, rotated
-remember-cookie issue, rotated-token resume and old-token refusal, and
+tokens, confirmation and unlock no-mail and invalid-token behavior, lockout,
+the positive unlock flow (two bad passwords reach fixture <code>maximum_attempts</code> 2,
+the unlock token from the mail is used, and the account signs in again),
+remember flag on and off, the remember cookie, resume with only that cookie,
+rotated remember-cookie issue, rotated-token resume and old-token refusal, and
 trackable sign-in counters including a second sign-in and <code>last_sign_in_ip</code>.
 They come from the Devise integration tests for registerable, recoverable,
-confirmable, lockable, rememberable and trackable. The <code>devise_for :admins</code>
+confirmable, lockable, rememberable and trackable. Unlock clears the account
+login throttle so immediate sign-in works on both hosts. The <code>devise_for :admins</code>
 admin-scope case (<code>auth.devise.admin_scopes</code>) covers two Devise-style scopes on
 <code>/auth</code> and <code>/admin/auth</code> end to end: register both, sign in, isolated sign-out
 and cross-scope CSRF refusal. AUTH-14 stays partial: timeoutable is not ported
 because the Rust auth core uses the system clock while the Go fixture auth uses
-the test clock, positive confirm/unlock token flows are not reachable in the
-shared fixture, and the real Rails/Devise suite was not run in this workspace.</p>
+the test clock, the positive confirmation token flow is not reachable in the
+shared fixture (confirmable is off), and the real Rails/Devise suite was not run
+in this workspace.</p>
 <p>The 14 Rails ORM-sourced cases under <code>conformance/cases/orm/rails_*.json</code> port
 or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,
 associations and validations to the shared kit (11 direct ports and 3 documented
 adaptations); the source list and gaps are in <a href="https://github.com/Bindles/iron/blob/main/conformance/orm/README.md" target="_blank" rel="noreferrer"><code>orm/README.md</code></a>.
-Fixture spec v9 adds the two A2-11 shared ORM cases
+Fixture spec v10 adds <code>auth.maximum_attempts</code> 2 for lockout; fixture spec v9 added the two A2-11 shared ORM cases
 <code>orm.validation_contexts_scoped_uniqueness</code> (create/update/custom contexts,
 scoped uniqueness, tenant isolation, self-exclusion and default-context skip)
 and <code>orm.transaction_callbacks</code> (deferred commit and rollback hooks with a
@@ -303,7 +307,7 @@ both backends. O-02 stays partial for the wider Rails suite.</p>
 lifecycle case stays skipped because the in-repo copy predates API tokens) and
 now passes <code>auth.scopes</code>; the canonical <code>ironauth</code> main branch runs the four
 core cases and lacks <code>auth.scopes</code> support until GSC-20. All four core cases,
-the scoped auth case and the 13
+the scoped auth case and the 14
 Devise-sourced cases are also ported to the shared kit under
 <code>conformance/cases/auth</code>. Published <code>ironauth</code>
 v0.2.2 predates API tokens. The in-repo Go throttle

@@ -131,8 +131,9 @@ func newAuthState(f *Fixture) (*authState, error) {
 	cfg := auth.DefaultConfig()
 	cfg.AppName = "conformance"
 	cfg.BaseURL = "http://example.test"
-	cfg.ThrottleAttempts = 2
-	cfg.TrustProxyHeaders = true
+	cfg.MaxAttempts = AuthMaximumAttempts
+	cfg.ThrottleAttempts = AuthThrottleAttempts
+	cfg.TrustProxyHeaders = AuthTrustProxyHeaders
 	cfg.Store = &fixtureStore{MemoryStore: userStore, fixture: f}
 	cfg.Mailer = mailer
 	cfg.Sessions = auth.NewSessionStore("conformance_session", 30*time.Minute)
@@ -147,8 +148,9 @@ func newAuthState(f *Fixture) (*authState, error) {
 	adminCfg := auth.DefaultConfigForScope("admin")
 	adminCfg.AppName = "conformance"
 	adminCfg.BaseURL = "http://example.test"
-	adminCfg.ThrottleAttempts = 2
-	adminCfg.TrustProxyHeaders = true
+	adminCfg.MaxAttempts = AuthMaximumAttempts
+	adminCfg.ThrottleAttempts = AuthThrottleAttempts
+	adminCfg.TrustProxyHeaders = AuthTrustProxyHeaders
 	adminCfg.Store = &fixtureStore{MemoryStore: adminStore, fixture: f}
 	adminCfg.Mailer = mailer
 	adminCfg.Sessions = auth.NewSessionStore("_iron_auth_admin_session", 30*time.Minute)

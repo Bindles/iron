@@ -1018,6 +1018,10 @@ fn fixture_spec_matches_contract_and_shared_cases() {
     assert!(spec["storage"].is_object());
     assert!(spec["jobs"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
+    let auth = spec["auth"].as_object().expect("auth object");
+    assert_eq!(auth.get("maximum_attempts"), Some(&json!(2)));
+    assert_eq!(auth.get("throttle_attempts"), Some(&json!(2)));
+    assert_eq!(auth.get("trust_proxy_headers"), Some(&json!(true)));
 
     let tables = tables_by_name(&spec);
     let expected_tables: BTreeSet<String> = [

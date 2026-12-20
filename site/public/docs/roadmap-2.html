@@ -280,9 +280,10 @@ job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>15622632810
   adapter test, GSC-29 legacy in-repo Go copy decision not made and GSC-30
   merge/tag/board closeout pending. <strong>A2-20</strong> stays blocked on the A2-05 merge/tag and on an owner
   decision to change <code>DECISIONS.md</code> ADR-001, which keeps passkeys out of scope
-  for 1.x. The shared kit passes <strong>97/97</strong> cases (<strong>96/96 core</strong>) on iron and
-  in-repo Go under fixture spec <strong>v9</strong>, with the same <code>cases_hash</code>
-  <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>.
+  for 1.x. The shared kit passes <strong>98/98</strong> cases (<strong>97/97 core</strong>) on iron and
+  in-repo Go under fixture spec <strong>v10</strong>, with the same <code>cases_hash</code>
+  <code>96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6</code>. AUTH-14
+  positive unlock landed as the 14th Devise-sourced auth case.
   Evidence per card is below and in <code>site/public/design/card-board/roadmap-2.0.json</code>;
   the dated log is in <code>BATTERIES.md</code>.</p>
 <h2 id="the-20-goal">The 2.0 goal</h2>
@@ -481,7 +482,7 @@ for a green CI run.</li>
 <td>A2-12 Dev MCP bridge (read-only)</td>
 <td><strong>Shipped 2026-12-20</strong></td>
 <td align="right">L</td>
-<td>Loopback-only bridge in <code>iron dev</code> with the five read-only tools, Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> documents shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v9 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (11 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass) and <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass, 1.08 s; starts a real <code>iron dev</code> process, and a loopback probe serving <code>/_iron/trace</code> lets the test call all five tools including the <code>get_request_trace</code> success path) pass.</td>
+<td>Loopback-only bridge in <code>iron dev</code> with the five read-only tools, Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> documents shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v10 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (11 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass) and <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass, 1.08 s; starts a real <code>iron dev</code> process, and a loopback probe serving <code>/_iron/trace</code> lets the test call all five tools including the <code>get_request_trace</code> success path) pass.</td>
 </tr>
 <tr>
 <td>A2-13 <code>iron certify --json</code></td>
@@ -528,7 +529,7 @@ for a green CI run.</li>
 <td>A2-19 Go request/trace core + reload spike</td>
 <td><strong>Open: GO-04..GO-06 shipped in-repo; spike complete, canonical brief unavailable</strong></td>
 <td align="right">XL</td>
-<td>GO-04 (Go HTTP request core), GO-05 (Go trace middleware) and GO-06 (shared HTTP/trace negative cases) shipped in <code>go/host</code> on 2026-12-20 with four shared cases; both real conformance CLIs pass 97/97 (96/96 core, same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>); <code>go test ./...</code>, <code>go vet ./...</code>, <code>cargo test -p iron-conformance</code>, <code>cargo test -p conformance-fixture</code> and the <code>mount_with_fallback_router</code> test pass; shared <code>http.host_semantics</code> pins exact <code>Allow</code> order for <code>/posts/:id</code>, and the storage blob shared case pins <code>/storage/blobs/*</code> order plus bare-wildcard 404; direct Go and Rust fixture tests pin <code>Allow</code> ordering, bare-wildcard 404, HEAD trace bytes and the table jobs routes; the Go fixture&#39;s single route registry owns handlers and trace metadata and is checked against every route in <code>spec.json</code> (<code>trace.go</code> derives labels from it; 405 traces keep the route label when the table sets one, with router fallback labels; direct Go and Rust fixture tests pin <code>/auth</code> roots and the JSON 404 response on trailing-slash paths), and <code>go/host</code> tests cover explicit auth roots, <code>Recorder.AddBytes</code> and the zero-value 50-entry ring bound. <code>GO_RELOAD_SPIKE.md</code> + <code>go/spike/</code> measure 7 trials: restart median failed window 70.430 ms and 3,109 failed requests; readiness-gated handoff 65.508 ms first new-generation request and 0 failed requests across 5,143 load requests; 7/7 held in-flight POST completed, drain 7/7 clean. Verdict: go for process handoff; no-go for shared-library/in-process Go hot slicing for 2.0. Canonical <code>Bindles/gohotreload</code> returned HTTP 404, so only the in-repo brief was reviewed; the card stays open until the canonical brief is reviewed and the external library benchmarked. GO-RELOAD-01 stays open; GO-RELOAD-02 parked.</td>
+<td>GO-04 (Go HTTP request core), GO-05 (Go trace middleware) and GO-06 (shared HTTP/trace negative cases) shipped in <code>go/host</code> on 2026-12-20 with four shared cases; both real conformance CLIs pass 98/98 (97/97 core, same <code>cases_hash</code> <code>96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6</code>); <code>go test ./...</code>, <code>go vet ./...</code>, <code>cargo test -p iron-conformance</code>, <code>cargo test -p conformance-fixture</code> and the <code>mount_with_fallback_router</code> test pass; shared <code>http.host_semantics</code> pins exact <code>Allow</code> order for <code>/posts/:id</code>, and the storage blob shared case pins <code>/storage/blobs/*</code> order plus bare-wildcard 404; direct Go and Rust fixture tests pin <code>Allow</code> ordering, bare-wildcard 404, HEAD trace bytes and the table jobs routes; the Go fixture&#39;s single route registry owns handlers and trace metadata and is checked against every route in <code>spec.json</code> (<code>trace.go</code> derives labels from it; 405 traces keep the route label when the table sets one, with router fallback labels; direct Go and Rust fixture tests pin <code>/auth</code> roots and the JSON 404 response on trailing-slash paths), and <code>go/host</code> tests cover explicit auth roots, <code>Recorder.AddBytes</code> and the zero-value 50-entry ring bound. <code>GO_RELOAD_SPIKE.md</code> + <code>go/spike/</code> measure 7 trials: restart median failed window 70.430 ms and 3,109 failed requests; readiness-gated handoff 65.508 ms first new-generation request and 0 failed requests across 5,143 load requests; 7/7 held in-flight POST completed, drain 7/7 clean. Verdict: go for process handoff; no-go for shared-library/in-process Go hot slicing for 2.0. Canonical <code>Bindles/gohotreload</code> returned HTTP 404, so only the in-repo brief was reviewed; the card stays open until the canonical brief is reviewed and the external library benchmarked. GO-RELOAD-01 stays open; GO-RELOAD-02 parked.</td>
 </tr>
 <tr>
 <td>A2-21 Release provenance and 2.0 docs</td>
@@ -581,7 +582,7 @@ for a green CI run.</li>
 <tr>
 <td>A2-04 Shared trace cases</td>
 <td align="right">M</td>
-<td>Three trace cases under <code>conformance/cases/trace/</code> (six trace cases today after GO-05/GO-06) pass on iron and Go under spec v9 (97/97 all, 96/96 core, same hash).</td>
+<td>Three trace cases under <code>conformance/cases/trace/</code> (six trace cases today after GO-05/GO-06) pass on iron and Go under spec v10 (98/98 all, 97/97 core, same hash).</td>
 </tr>
 <tr>
 <td>A2-07 Bounded shutdown and drain</td>
@@ -611,7 +612,7 @@ for a green CI run.</li>
 <tr>
 <td>A2-15 <code>devise_for :admins</code> shared case</td>
 <td align="right">S</td>
-<td>Two-scope admin case passes on iron and Go under spec v9; AUTH-14 notes updated.</td>
+<td>Two-scope admin case passes on iron and Go under spec v10; AUTH-14 notes updated.</td>
 </tr>
 <tr>
 <td>A2-16 Route table as data</td>
