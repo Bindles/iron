@@ -35,7 +35,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   Playwright 1.55.0 Chromium through a CDP virtual authenticator to enroll,
   sign out and sign in; it passed locally on 2026-12-20 and in live GitHub
   Actions run `50629977190` (job `156226327986`, commit `f4d513c`,
-  `ubuntu-24.04`) on 2026-12-20.
+  `ubuntu-24.04`) on 2026-12-20; it passed again in run `50632354672` (job
+  `156233818302`, commit `ef7e5fc`) on 2026-12-20.
 - Bounded shutdown and HTTP metrics seam (A2-07, A2-09):
   `Config::drain_timeout` defaults to 30 s (`IRON_DRAIN_TIMEOUT_SECONDS`); on
   shutdown `/ready` answers 503 while `/health` stays up, in-flight requests
@@ -50,7 +51,11 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `156226328109`, commit `f4d513c`, `windows-latest`): 11 gate tests, live
   medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total
   12.9 ms against 40/200/10/20/270 ms budgets, both safety checks, and the
-  `reload-live` artifact uploaded.
+  `reload-live` artifact uploaded. It passed again in CI run `50632354673`
+  (job `156233818414`, commit `ef7e5fc`): 11 gate tests, live medians detect
+  1.0 / rebuild 2.5 / swap+warm 1.9 / paint 9.0 / total 25.4 ms against
+  40/200/10/20/270 ms budgets, both safety checks, and the `reload-live`
+  artifact uploaded.
 - ORM constraints and callbacks (A2-11, merges A2-14): validation contexts
   (`create`, `update`, named contexts), scoped uniqueness validation and
   `after_commit` / `after_rollback` hooks deferred to the outermost
@@ -156,9 +161,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `--check --build`. Generated release records are excluded from the source
   snapshot, so the two records do not invalidate each other. Both records are
   unsigned in-repo evidence with no Sigstore/GPG/external signing claim; both
-  record `dirty: true` (source provenance refreshed at base `f4d513c`; built-artifact record on base `701f08c`), crate tarballs are not covered,
-  and clean-commit regeneration, a reproducible-build proof and external
-  signing stay open.
+  record `dirty: true` (source provenance refreshed at base `f4d513c`; built-artifact record on base `701f08c`), their `--check` commands reject a later `HEAD`, crate tarballs are not covered, and clean-commit regeneration, a reproducible-build proof and external signing stay open.
 - Hot-reload pass 16 (`8b7d1d1`, code `1f57efe`..`8b7d1d1`): `WorkerSession`
   now owns worker start, warm compile, compile, failure fallback, prestarted
   replacement, disablement and idle expiry; PE export parsing moved to
@@ -447,7 +450,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   active cards (Now 4, Next 5, Later 5 active, 2 blocked, 3 shipped) and refresh
   evidence to reload pass 15 (`109abf9` / `0511ae3` / `1a95111`). README,
   BATTERIES, CONFORMANCE, SUBDOCTRINE and DOCTRINE reload text updated to the
-  same local runs; the live CI `reload` job remains unrun and A2-08 stays open.
+  same local runs; at that point the live CI `reload` job was unrun and A2-08 was open (closed 2026-12-20; CI runs `50629977150` and `50632354673`).
 - Reload speed passes 10-11 (2.0 cards A2-16 and A2-08): the guarded controller
   hot slice has a same-length plain string-literal fast path hardened in pass
   11. Before invoking rustc, it requires every byte outside plain, non-escaped

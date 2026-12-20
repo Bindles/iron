@@ -57,7 +57,7 @@ impl PostsController {
 ```
 
 - **Status:** 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, `iron certify --json`, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth). The versioning rules are in [`VERSIONING.md`](VERSIONING.md); release checks and closure evidence are in [`RELEASE.md`](RELEASE.md) and [`release/README.md`](release/README.md).
-- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 97/97 on both hosts (96/96 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact). Live S3, the external security review and the canonical Go repo cards stay open.
+- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 97/97 on both hosts (96/96 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit `ef7e5fc`. Live S3, the external security review and the canonical Go repo cards stay open.
 - **License:** MIT.
 
 ---
@@ -2099,7 +2099,8 @@ no username-less sign-in). The reference app (`examples/reference`) enables
 passkeys on the `user` scope, and `scripts/passkey-ceremony.mjs` drives a
 Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
 and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
-(Passkey ceremony run `50629977190`, job `156226327986`, commit `f4d513c`).
+(Passkey ceremony run `50629977190`, job `156226327986`, commit `f4d513c`;
+again run `50632354672`, job `156233818302`, commit `ef7e5fc`).
 [`AUTH.md`](AUTH.md) documents the passkey routes and ceremony. The SQLx,
 SeaORM and Diesel stores are still open. Read
 [the product map](AUTH_MULTI_FRAMEWORK.md),
@@ -2646,11 +2647,12 @@ live service or external review stay open there.
   `release/BUILT_ARTIFACTS.sha256` records the sizes and SHA-256 checksums of
   the locally built `target/release/iron.exe` and its 473-component CycloneDX
   SBOM at `target/sbom.cdx.json`. Neither record is external attestation or a
-  reproducible-build proof; crate tarballs are not covered. The recorded tree
-  is dirty (uncommitted 2.0 work) and both records must be regenerated on the
-  clean release commit. Verify them with
+  reproducible-build proof; crate tarballs are not covered. Both records are
+  dirty: the source snapshot is at base `f4d513c` and the built-artifact record
+  is at base `701f08c`. Regenerate both on the clean release commit;
   `bun scripts/release-provenance.mjs --check` and
-  `bun scripts/release-artifacts.mjs --check`.
+  `bun scripts/release-artifacts.mjs --check` reject a recorded commit that
+  does not match `HEAD`.
 
 ---
 

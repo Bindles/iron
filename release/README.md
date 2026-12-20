@@ -73,7 +73,8 @@ skip or repeat the build.
 - They record the working tree honestly. The checked-in source record says
   `dirty: true` and names base `f4d513c`; the built-artifact record says
   `dirty: true` and names base `701f08c`. Regenerate both on the clean release
-  commit before tagging.
+  commit before tagging. Both `--check` commands require the recorded commit
+  to equal `HEAD`, so on a later commit they fail until regenerated.
 - On 2026-12-20 the built record covers two artifacts:
   `target/release/iron.exe`, 8,215,040 bytes, SHA-256
   `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78`, built

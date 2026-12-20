@@ -1627,7 +1627,8 @@ account-known WebAuthn flow; username-less discoverable sign-in is not included,
 and the Go port has no passkeys. The built-in pages contain no WebAuthn client
 script. The reference app&#39;s browser ceremony test passes locally in Chromium
 (<code>scripts/passkey-ceremony.mjs</code>) and in live CI (Passkey ceremony run
-<code>50629977190</code>, job <code>156226327986</code>, commit <code>f4d513c</code>).
+<code>50629977190</code>, job <code>156226327986</code>, commit <code>f4d513c</code>; again run <code>50632354672</code>,
+job <code>156233818302</code>, commit <code>ef7e5fc</code>).
 No passkey table is added to the core schema by default: the in-memory store is
 for tests and single-process hosts, while a deployment supplies a shared
 <code>PasskeyStore</code> and sticky sessions or an external challenge store. The
@@ -1683,7 +1684,8 @@ account-deletion cleanup; <code>iron-auth-passkey</code> covers scope isolation 
 store for two scopes with the same numeric user id; <code>iron-auth-core</code>&#39;s
 <code>passkey_routes</code> tests cover the full route flow with a scripted backend and
 the HTML challenge form. A real browser WebAuthn ceremony passed locally in
-Chromium via <code>scripts/passkey-ceremony.mjs</code>; the live CI workflow is pending.</p>
+Chromium via <code>scripts/passkey-ceremony.mjs</code>, and it passed in live CI (run
+<code>50629977190</code>, commit <code>f4d513c</code>; run <code>50632354672</code>, commit <code>ef7e5fc</code>).</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/provenance"><span>Previous</span>Release provenance</a>

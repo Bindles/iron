@@ -996,7 +996,8 @@ account-known WebAuthn flow; username-less discoverable sign-in is not included,
 and the Go port has no passkeys. The built-in pages contain no WebAuthn client
 script. The reference app's browser ceremony test passes locally in Chromium
 (`scripts/passkey-ceremony.mjs`) and in live CI (Passkey ceremony run
-`50629977190`, job `156226327986`, commit `f4d513c`).
+`50629977190`, job `156226327986`, commit `f4d513c`; again run `50632354672`,
+job `156233818302`, commit `ef7e5fc`).
 No passkey table is added to the core schema by default: the in-memory store is
 for tests and single-process hosts, while a deployment supplies a shared
 `PasskeyStore` and sticky sessions or an external challenge store. The
@@ -1062,4 +1063,5 @@ account-deletion cleanup; `iron-auth-passkey` covers scope isolation in a shared
 store for two scopes with the same numeric user id; `iron-auth-core`'s
 `passkey_routes` tests cover the full route flow with a scripted backend and
 the HTML challenge form. A real browser WebAuthn ceremony passed locally in
-Chromium via `scripts/passkey-ceremony.mjs`; the live CI workflow is pending.
+Chromium via `scripts/passkey-ceremony.mjs`, and it passed in live CI (run
+`50629977190`, commit `f4d513c`; run `50632354672`, commit `ef7e5fc`).

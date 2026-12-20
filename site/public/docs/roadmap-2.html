@@ -243,7 +243,7 @@ marked <code>(shipped)</code>.</li>
 <li><strong>Evidence is current to reload pass 16.</strong> Local Windows reference-host runs
 pass at <code>109abf9</code> (controller gate), <code>8b7d1d1</code> (route edit 147.5 ms and
 ten-phase soak) and <code>1a95111</code> (prior nine-phase soak). The live reload-budget CI
-job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>156226328109</code>).</li>
+job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>156226328109</code>), and again at commit <code>ef7e5fc</code> (CI run <code>50632354673</code>, job <code>156233818414</code>; 11 gate tests, total 25.4 ms vs 270 ms, both safety checks).</li>
 </ul>
 <p><strong>Status on 2026-12-20 (updated):</strong> 16 of 19 cards are shipped on the integrated
   tree. A2-06 and A2-08 closed on 2026-12-20 after green live GitHub Actions
@@ -252,7 +252,11 @@ job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>15622632810
   sign-in passed) and CI run <code>50629977150</code> (Reload gate job <code>156226328109</code>,
   <code>windows-latest</code>: 11 gate tests, live medians detect 1.0 / rebuild 1.3 /
   swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs 270 ms, both safety checks,
-  <code>reload-live</code> artifact uploaded). A2-19 is spike complete and its
+  <code>reload-live</code> artifact uploaded). Both also passed at commit <code>ef7e5fc</code>:
+  Passkey ceremony run <code>50632354672</code> (job <code>156233818302</code>) and CI run
+  <code>50632354673</code> (Reload gate job <code>156233818414</code>: 11 gate tests, total 25.4 ms
+  vs 270 ms, both safety checks, <code>reload-live</code> artifact uploaded). All seven
+  pull-request workflows passed at commit <code>ef7e5fc</code>. A2-19 is spike complete and its
   in-repo follow-up cards GO-04, GO-05 and GO-06 shipped on 2026-12-20; the card
   stays open because the canonical <code>Bindles/gohotreload</code> brief was not available
   (HTTP 404, rechecked 2026-12-20). Two cards stay blocked on the separate

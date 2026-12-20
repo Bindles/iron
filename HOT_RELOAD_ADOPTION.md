@@ -166,5 +166,6 @@ request bodies. The CI bench matrix passed on Linux, macOS and Windows at
 commit `a4c4245`
 ([run 48988469685](https://github.com/Bindles/iron/actions/runs/48988469685)),
 but this pack transcribes the Windows numbers it measured. The dedicated
-`hotreload` test job has not run yet. The browser gate was also run locally on
-Windows only.
+`hotreload` test job runs on `ubuntu-latest` and `macos-latest` in CI, and the
+Browser gate workflow runs the browser gate; both passed in live CI at commit
+`f4d513c` (CI run `50629977150`; Browser gate run `50629977142`).

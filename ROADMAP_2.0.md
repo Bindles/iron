@@ -25,7 +25,7 @@ The first draft had 21 cards in four weekly lanes. This revision cuts it to
 - **Evidence is current to reload pass 16.** Local Windows reference-host runs
   pass at `109abf9` (controller gate), `8b7d1d1` (route edit 147.5 ms and
 ten-phase soak) and `1a95111` (prior nine-phase soak). The live reload-budget CI
-  job passed on 2026-12-20 (CI run `50629977150`, job `156226328109`).
+  job passed on 2026-12-20 (CI run `50629977150`, job `156226328109`), and again at commit `ef7e5fc` (CI run `50632354673`, job `156233818414`; 11 gate tests, total 25.4 ms vs 270 ms, both safety checks).
 
 **Status on 2026-12-20 (updated):** 16 of 19 cards are shipped on the integrated
   tree. A2-06 and A2-08 closed on 2026-12-20 after green live GitHub Actions
@@ -34,7 +34,11 @@ ten-phase soak) and `1a95111` (prior nine-phase soak). The live reload-budget CI
   sign-in passed) and CI run `50629977150` (Reload gate job `156226328109`,
   `windows-latest`: 11 gate tests, live medians detect 1.0 / rebuild 1.3 /
   swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs 270 ms, both safety checks,
-  `reload-live` artifact uploaded). A2-19 is spike complete and its
+  `reload-live` artifact uploaded). Both also passed at commit `ef7e5fc`:
+  Passkey ceremony run `50632354672` (job `156233818302`) and CI run
+  `50632354673` (Reload gate job `156233818414`: 11 gate tests, total 25.4 ms
+  vs 270 ms, both safety checks, `reload-live` artifact uploaded). All seven
+  pull-request workflows passed at commit `ef7e5fc`. A2-19 is spike complete and its
   in-repo follow-up cards GO-04, GO-05 and GO-06 shipped on 2026-12-20; the card
   stays open because the canonical `Bindles/gohotreload` brief was not available
   (HTTP 404, rechecked 2026-12-20). Two cards stay blocked on the separate
