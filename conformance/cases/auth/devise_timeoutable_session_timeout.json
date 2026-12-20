@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "auth.timeoutable.session_timeout",
+  "feature": "auth.timeoutable",
+  "level": "core",
+  "source": "devise:test/integration/timeoutable_test.rb#user should time out",
+  "notes": "Ported from the Devise timeoutable test. The session stays readable before the 30-minute absolute timeout, then expires on the fixture test clock and the session endpoint returns user null. Both fixtures use the auth core default timeout and read the fixture test clock through the auth clock seam.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        },
+        "cookies": {
+          "conformance_session": {
+            "value": "$not_null",
+            "http_only": true
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 1799 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "now": "2026-01-01T00:29:59Z" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 2 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "now": "2026-01-01T00:30:01Z" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": null
+          }
+        }
+      }
+    }
+  ]
+}

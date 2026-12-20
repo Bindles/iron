@@ -93,9 +93,9 @@ scope-wipe fix lived in the in-repo copy only until the 2026-12-20 PR #1
 A2-04, A2-10, A2-11, A2-12, A2-15, A2-19, GO-04..GO-06).** The shared kit adds
 six trace cases, the `devise_for :admins` admin-scope case, three storage cases,
 the shared route-check and host HTTP semantics cases and the ORM depth shared
-case. Iron and in-repo Go pass at fixture spec 10: 98 cases, 0 failed, 0 skipped
-(97 core), with the same `cases_hash`
-`96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`. The
+case. Iron and in-repo Go pass at fixture spec 10: 99 cases, 0 failed, 0 skipped
+(98 core), with the same `cases_hash`
+`7194185cb90d490d54c9c88c4f530b88bd9522efd6ed470b732fd0fd9510b8fd`. The
 in-repo Go fixture includes the local disk storage adapter
 (`go/conformance/fixture/storage.go`), the static route-check adapter
 (`go/conformance/fixture/routecheck.go`) and the reusable `go/host` HTTP router,
@@ -311,20 +311,24 @@ battery in Go) landed on 2026-12-17 and GO-03 (trace events and the fixture
 `trace` capability) landed on 2026-12-17, and the AUTH-14 Devise test wave
 added 13 Devise-sourced auth cases with Go `mail` capability support on
 2026-12-18; AUTH-14 positive unlock added a 14th case under fixture spec v10
-with `auth.maximum_attempts` 2 and unlock clearing the account login throttle.
+with `auth.maximum_attempts` 2 and unlock clearing the account login throttle,
+and AUTH-14 timeoutable added a 15th case under the same spec v10 with the
+Rust `Auth::with_clock` host clock seam in the core and fixture (Go uses
+`Config.Now`).
 The O-02 first Rails ORM wave added 14 Rails ActiveRecord
 8.1.4.1-sourced or adapted ORM cases on 2026-12-18, and the in-repo Go scoped
-auth work landed on 2026-12-18. The shared fixture now covers 98 cases (auth,
+auth work landed on 2026-12-18. The shared fixture now covers 99 cases (auth,
 ORM, audit, flags, tenancy, webhooks, media, storage, jobs, six trace cases,
-HTTP route check and host semantics, and the ORM depth cases) and all 98 pass
-on Go and iron at fixture spec 10 (97 core, 98 with `--level all`, same
-`cases_hash` `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`). GO-07
+HTTP route check and host semantics, and the ORM depth cases) and all 99 pass
+on Go and iron at fixture spec 10 (98 core, 99 with `--level all`, same
+`cases_hash` `7194185cb90d490d54c9c88c4f530b88bd9522efd6ed470b732fd0fd9510b8fd`). GO-07
 lands Go remember-token rotation parity: `Resume` consumes the presented
 token, issues one replacement token and returns `*Resumed`; the HTTP handler
 sends the rotated cookie once; the shared rememberable case proves rotated
 resume and old-token refusal on both hosts. AUTH-14 stays partial because
-timeoutable, the positive confirmation flow and the real Rails/Devise suite
-remain open; the shared positive unlock case and `devise_for :admins`
+the positive confirmation flow and the real Rails/Devise suite
+remain open; the shared positive unlock and timeoutable cases and
+`devise_for :admins`
 admin-scope case pass on both hosts. O-02 stays partial because only the
 first 14 shared Rails ORM cases are ported or adapted, the second wave (31
 direct `iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs`) is

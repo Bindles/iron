@@ -80,8 +80,8 @@ impl Auth {
             user_id,
             secret: secret.clone(),
             enabled_at: String::new(),
-            created_at: crate::time::now(),
-            updated_at: crate::time::now(),
+            created_at: crate::time::format(self.now_unix()),
+            updated_at: crate::time::format(self.now_unix()),
             last_used_step: None,
         };
         self.inner
@@ -115,7 +115,7 @@ impl Auth {
         if !totp_verify(
             &row.secret,
             code,
-            crate::time::now_unix(),
+            self.now_unix(),
             &self.inner.config.totp,
         ) {
             return Err(AuthError::field(
@@ -133,9 +133,9 @@ impl Auth {
                 id: row.id,
                 user_id,
                 secret: row.secret,
-                enabled_at: crate::time::now(),
+                enabled_at: crate::time::format(self.now_unix()),
                 created_at: row.created_at,
-                updated_at: crate::time::now(),
+                updated_at: crate::time::format(self.now_unix()),
                 last_used_step: row.last_used_step,
             })
             .await
@@ -186,7 +186,7 @@ impl Auth {
                 secret: String::new(),
                 enabled_at: String::new(),
                 created_at: row.created_at,
-                updated_at: crate::time::now(),
+                updated_at: crate::time::format(self.now_unix()),
                 // The row is inert until a new secret is confirmed, and a new
                 // secret must not inherit an old code's step.
                 last_used_step: None,
@@ -266,7 +266,7 @@ impl Auth {
             .map_err(AuthError::from_session)?
             .unwrap_or_default();
         if started.is_none_or(|started| {
-            crate::time::now_unix() - started
+            self.now_unix() - started
                 > self.inner.config.totp.challenge_ttl.as_secs() as i64
         }) {
             self.clear_totp_challenge(session).await?;
@@ -297,7 +297,7 @@ impl Auth {
         }
         if self.inner.config.modules.lockable
             && user.locked()
-            && !lock_expired(&user, self.inner.config.unlock_in)
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
         {
             self.clear_totp_challenge(session).await?;
             return Err(AuthError::locked());
@@ -443,7 +443,7 @@ impl Auth {
         session
             .set(
                 &self.totp_key(SESSION_TOTP_STARTED),
-                crate::time::now_unix().to_string(),
+                self.now_unix().to_string(),
             )
             .await
             .map_err(AuthError::from_session)?;
@@ -499,7 +499,7 @@ impl Auth {
     }
 
     async fn store_recovery_tokens(&self, user_id: i64, hashes: &[String]) -> AuthResult<()> {
-        let expires_at = crate::time::format(crate::time::now_unix() + 100 * 365 * 24 * 60 * 60);
+        let expires_at = crate::time::format(self.now_unix() + 100 * 365 * 24 * 60 * 60);
         let tokens = hashes
             .iter()
             .map(|hash| {
@@ -532,7 +532,7 @@ impl Auth {
         if let Some(step) = totp_verified_step(
             secret,
             code,
-            crate::time::now_unix(),
+            self.now_unix(),
             &self.inner.config.totp,
         ) {
             return Ok(if self.consume_totp_step(user_id, step).await? {

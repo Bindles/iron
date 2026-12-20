@@ -203,7 +203,11 @@ impl AuthToken {
 
     /// Whether the token's stored expiry has passed.
     pub fn expired(&self) -> bool {
-        let now = crate::time::now_unix();
+        self.expired_at(crate::time::now_unix())
+    }
+
+    /// Whether the token's stored expiry has passed at `now` Unix seconds.
+    pub fn expired_at(&self, now: i64) -> bool {
         crate::time::parse(&self.expires_at)
             .map(|expires| expires <= now)
             .unwrap_or(true)
@@ -241,7 +245,11 @@ pub struct ApiToken {
 impl ApiToken {
     /// Whether the token's stored expiry has passed.
     pub fn expired(&self) -> bool {
-        let now = crate::time::now_unix();
+        self.expired_at(crate::time::now_unix())
+    }
+
+    /// Whether the token's stored expiry has passed at `now` Unix seconds.
+    pub fn expired_at(&self, now: i64) -> bool {
         crate::time::parse(&self.expires_at)
             .map(|expires| expires <= now)
             .unwrap_or(true)

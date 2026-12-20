@@ -319,6 +319,32 @@ async fn timeout_expires_a_session() {
 }
 
 #[tokio::test]
+async fn host_clock_drives_session_timeout_without_sleeping() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let store = Arc::new(MemoryStore::new());
+    let clock = Arc::new(AtomicI64::new(1_767_225_600));
+    let auth = Auth::new(store, AuthConfig::default(), CookieConfig::default())
+        .unwrap()
+        .with_clock({
+            let clock = clock.clone();
+            move || clock.load(Ordering::SeqCst)
+        });
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut session = MemorySession::new();
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+    clock.store(1_767_225_600 + 1_799, Ordering::SeqCst);
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+    clock.store(1_767_225_600 + 1_801, Ordering::SeqCst);
+    assert!(auth.current_user(&session).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn duplicate_email_and_bad_password_do_not_reveal_an_account() {
     let (auth, _) = service();
     auth.register("ada@example.com", PASSWORD, PASSWORD)

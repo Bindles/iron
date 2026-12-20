@@ -11,14 +11,14 @@ The shared case files live in `conformance/cases/` and follow fixture spec v10 i
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 97/97 core, 98/98 with `--level all`).
+  (iron host: 98/98 core, 99/99 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 97/97
-  core, 98/98 with `--level all`; same `cases_hash`; includes the audit, flags,
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 98/98
+  core, 99/99 with `--level all`; same `cases_hash`; includes the audit, flags,
   tenancy, webhooks, media, storage, jobs and trace adapters plus the `mail`
   capability and the reusable `go/host` HTTP and trace middleware).
-- The shared kit covers 20 auth cases: the four core vector cases, the scoped
-  auth case (`auth.scopes`), the `devise_for :admins` admin-scope case and 14
+- The shared kit covers 21 auth cases: the four core vector cases, the scoped
+  auth case (`auth.scopes`), the `devise_for :admins` admin-scope case and 15
   Devise-sourced cases, plus six shared trace cases, three shared storage
   cases (blob put/get/delete, signed URL verify/expiry and local adapter reset),
   the shared route-check and host HTTP semantics cases (`http.route_check` and
@@ -42,24 +42,26 @@ for the case format, runner contract and Go gate.
 | `csrf-is-required-on-login` | A state-changing POST without a CSRF token is refused before the password is checked. |
 | `ip-spray-is-throttled` | Eight failed sign-ins from one address pass, the ninth is refused. |
 
-The 14 Devise-sourced cases under `conformance/cases/auth/` cover register
+The 15 Devise-sourced cases under `conformance/cases/auth/` cover register
 validation and duplicate email, JSON signup, reset flow and invalid or unknown
 tokens, confirmation and unlock no-mail and invalid-token behavior, lockout,
 the positive unlock flow (two bad passwords reach fixture `maximum_attempts` 2,
 the unlock token from the mail is used, and the account signs in again),
 remember flag on and off, the remember cookie, resume with only that cookie,
-rotated remember-cookie issue, rotated-token resume and old-token refusal, and
-trackable sign-in counters including a second sign-in and `last_sign_in_ip`.
-They come from the Devise integration tests for registerable, recoverable,
-confirmable, lockable, rememberable and trackable. Unlock clears the account
-login throttle so immediate sign-in works on both hosts. The `devise_for :admins`
+rotated remember-cookie issue, rotated-token resume and old-token refusal,
+trackable sign-in counters including a second sign-in and `last_sign_in_ip`, and
+session timeout (a sign-in stays valid at 1,799 seconds on the fixture test
+clock, then the session returns `user: null` at 1,801 seconds). They come from
+the Devise integration tests for registerable, recoverable, confirmable,
+lockable, rememberable, trackable and timeoutable. Unlock clears the account
+login throttle so immediate sign-in works on both hosts. The Rust auth core
+adds `Auth::with_clock` and the fixture reads the test clock on every auth
+check; Go already uses `Config.Now`. The `devise_for :admins`
 admin-scope case (`auth.devise.admin_scopes`) covers two Devise-style scopes on
 `/auth` and `/admin/auth` end to end: register both, sign in, isolated sign-out
-and cross-scope CSRF refusal. AUTH-14 stays partial: timeoutable is not ported
-because the Rust auth core uses the system clock while the Go fixture auth uses
-the test clock, the positive confirmation token flow is not reachable in the
-shared fixture (confirmable is off), and the real Rails/Devise suite was not run
-in this workspace.
+and cross-scope CSRF refusal. AUTH-14 stays partial: the positive confirmation
+token flow is not reachable in the shared fixture (confirmable is off), and the
+real Rails/Devise suite was not run in this workspace.
 
 The 14 Rails ORM-sourced cases under `conformance/cases/orm/rails_*.json` port
 or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,

@@ -405,6 +405,17 @@ while `email_rules.require_presence` still applies. Clearing
 but it never bypasses an existing TOTP enrollment: such an account gets `403`
 on sign-in until the module is enabled again.
 
+### Test clock
+
+`Auth::with_clock(|| unix_seconds)` in `iron-auth-core`, and the same method on
+`iron::auth::Auth`, replaces the system clock for auth. Session timeout,
+lockout expiry, throttle windows, reset, confirmation, unlock, magic, remember,
+TOTP and API-token expiry, and page/decision grace checks read that clock on
+each call. The default is the system clock. A host with a test clock passes a
+function that reads it; the conformance fixture does this so the shared
+timeout case advances time without sleeping. Go uses `Config.Now` for the same
+purpose.
+
 ### Email rules
 
 `AuthConfig::email_rules` holds `require_presence` and an `EmailFormat`:
@@ -964,7 +975,7 @@ returns the success, failure, lockout and reset totals; a host renders them.
 | `validatable` | unique normalized email, password length |
 | `confirmable` | `confirm`, `resend_confirmation` |
 | `lockable` | failed attempts, lockout, `unlock` |
-| `timeoutable` | `AuthConfig::timeout` |
+| `timeoutable` | `AuthConfig::timeout`, checked against the host clock (`Auth::with_clock`; Go `Config.Now`) |
 | `omniauthable` | optional Google, GitHub and Microsoft OAuth behind one seam (`oauth` feature) |
 | magic links | `request_magic_link`, `magic_sign_in` (modern addition) |
 | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, `disable_totp`, recovery codes |

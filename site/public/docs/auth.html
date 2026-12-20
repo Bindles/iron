@@ -890,6 +890,15 @@ while <code>email_rules.require_presence</code> still applies. Clearing
 <code>two_factor_authenticatable</code> hides TOTP pages and refuses TOTP service calls,
 but it never bypasses an existing TOTP enrollment: such an account gets <code>403</code>
 on sign-in until the module is enabled again.</p>
+<h3 id="test-clock">Test clock</h3>
+<p><code>Auth::with_clock(|| unix_seconds)</code> in <code>iron-auth-core</code>, and the same method on
+<code>iron::auth::Auth</code>, replaces the system clock for auth. Session timeout,
+lockout expiry, throttle windows, reset, confirmation, unlock, magic, remember,
+TOTP and API-token expiry, and page/decision grace checks read that clock on
+each call. The default is the system clock. A host with a test clock passes a
+function that reads it; the conformance fixture does this so the shared
+timeout case advances time without sleeping. Go uses <code>Config.Now</code> for the same
+purpose.</p>
 <h3 id="email-rules">Email rules</h3>
 <p><code>AuthConfig::email_rules</code> holds <code>require_presence</code> and an <code>EmailFormat</code>:
 <code>Standard</code> (the original conservative shape check), <code>Any</code> (a non-empty address
@@ -1558,7 +1567,7 @@ returns the success, failure, lockout and reset totals; a host renders them.
 </tr>
 <tr>
 <td><code>timeoutable</code></td>
-<td><code>AuthConfig::timeout</code></td>
+<td><code>AuthConfig::timeout</code>, checked against the host clock (<code>Auth::with_clock</code>; Go <code>Config.Now</code>)</td>
 </tr>
 <tr>
 <td><code>omniauthable</code></td>

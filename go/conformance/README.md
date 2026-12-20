@@ -109,7 +109,7 @@ Implemented routes and behavior:
 - `/files` upload, `/files/:id` download (in memory, cleared by reset) and
   `/webhooks/test`.
 - `/auth/*` through the in-repo `go/auth` package, including the shared auth
-  cases (four core vectors, 14 Devise-sourced cases and the scoped/admin cases), plus
+  cases (four core vectors, 15 Devise-sourced cases and the scoped/admin cases), plus
   `/auth/api-tokens` list, create and revoke. The fixture session cookie uses
   the shared `conformance_session` name so remember-cookie assertions match the
   iron fixture. Issued tokens
@@ -186,7 +186,7 @@ Verified on 2026-12-20 with Go 1.27.5 against fixture spec v10:
 
 | Run | Result |
 |---|---|
-| `--filter auth.` | 20 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter auth.` | 21 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter trace.` | 6 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter http.` | 2 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm.` | 36 passed, 0 failed, 0 skipped; exit 0 |
@@ -196,22 +196,22 @@ Verified on 2026-12-20 with Go 1.27.5 against fixture spec v10:
 | `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter storage.` | 3 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter jobs.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level core` (no filter) | 97 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 98 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 98 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 99 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`, equal to
+`7194185cb90d490d54c9c88c4f530b88bd9522efd6ed470b732fd0fd9510b8fd`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 98 shared cases, including 20 auth cases (the four ported vectors,
-the scoped auth case, the `devise_for :admins` admin-scope case, 14
-Devise-sourced cases including positive unlock), six trace cases, 37 ORM cases (14 Rails-sourced or
+covers all 99 shared cases, including 21 auth cases (the four ported vectors,
+the scoped auth case, the `devise_for :admins` admin-scope case, 15
+Devise-sourced cases including positive unlock and timeoutable), six trace cases, 37 ORM cases (14 Rails-sourced or
 adapted, two A2-11 context/callback cases and the extended SQL case), two HTTP
 cases (`http.route_check` and `http.host_semantics` with exact `/posts/:id` `Allow` order; the storage blob case also pins `/storage/blobs/*` order and bare-wildcard 404), five audit, five flags,
 five tenancy, five webhooks, five media, three storage and five jobs cases.
 
 `go test ./host ./conformance ./conformance/fixture ./cmd/conformance-fixture -skip TestSharedVectors`
 runs the runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 98-case fixture pass and missing-capability skips), the
+captures, reports, full 99-case fixture pass and missing-capability skips), the
 host tests (router methods/params/wildcards/HEAD/404/405, request context echo,
 trace failure/skip/status-zero, bounded concurrent ring and reset), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
@@ -234,18 +234,21 @@ legacy case stays skipped in the in-repo v0.1 copy, which predates API tokens.
 `GO-04` (Go HTTP request core parity), `GO-05` (Go trace middleware parity),
 `GO-06` (shared HTTP/trace negative cases) and `GO-07` (Go remember-token
 rotation; shared rememberable case checks rotated resume and old-token
-refusal) are complete for all 98 shared cases
+refusal) are complete for all 99 shared cases
 (auth, ORM, audit, flags, tenancy, webhooks, media, storage, jobs, six trace
 cases, HTTP route check and host semantics, and ORM depth) and the schema-1
 trace contract. GO-RELOAD-01 stays open pending the canonical
 `Bindles/gohotreload` repo. The `mail`
-adapter landed with the AUTH-14 Devise test wave. Scoped auth landed in the
+adapter landed with the AUTH-14 Devise test wave. The fixture auth uses
+`Config.Now`, so the shared timeoutable case advances time without sleeping;
+the Rust fixture reads the same test clock through `Auth::with_clock`. Scoped
+auth landed in the
 in-repo `go/` port on 2026-12-18 under `GO-AUTH-01` (`Scope`, `Registry`, the
 `auth.v2` envelope, per-scope cookies and CSRF, `/admin/auth` in the fixture,
 the legacy vector and the shared `auth.scopes` case); the shared
 `devise_for :admins` admin-scope case passes on both hosts. The canonical
 `Bindles/ironauth` repo was not edited or tagged in this pass, so its
-GSC-00..GSC-30 cards stay open; the open AUTH-14 parts (timeoutable and
-the positive confirmation flow) also remain open.
+GSC-00..GSC-30 cards stay open; the open AUTH-14 parts (the positive
+confirmation flow and the real Rails/Devise suite) also remain open.
 See [`../../KANBAN.md`](../../KANBAN.md) and
 [`../../GO-PARITY.md`](../../GO-PARITY.md).

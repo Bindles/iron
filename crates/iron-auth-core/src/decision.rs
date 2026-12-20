@@ -396,7 +396,7 @@ impl Authenticator for Auth {
 
 impl Authorizer for Auth {
     fn authorize(&self, principal: &Principal, context: &AuthContext) -> Decision {
-        if principal.is_expired_at(crate::time::now_unix()) {
+        if principal.is_expired_at(self.now_unix()) {
             return Decision::Deny(Challenge::expired());
         }
         if let Some(scope) = context.required_scope.as_deref() {
@@ -440,7 +440,7 @@ impl Auth {
         let signed_in_at = envelope
             .get(&scope)
             .map(|entry| entry.started_at)
-            .unwrap_or_else(crate::time::now_unix);
+            .unwrap_or_else(|| self.now_unix());
         let timeout = self.config().timeout.as_secs() as i64;
         let expires_at = (timeout > 0).then_some(signed_in_at.saturating_add(timeout));
         let methods = session_methods(session, &user, &scope).await;
@@ -472,7 +472,7 @@ impl Auth {
         else {
             return Ok(Decision::Deny(Challenge::invalid()));
         };
-        if token.expired() {
+        if token.expired_at(self.now_unix()) {
             return Ok(Decision::Deny(Challenge::expired()));
         }
         if let Some(scope) = context.required_scope.as_deref() {
@@ -485,7 +485,7 @@ impl Auth {
             Ok(None) => return Ok(Decision::Deny(Challenge::invalid())),
             Err(error) => return Ok(Decision::Deny(challenge_from_error(&error))),
         };
-        let now = crate::time::now_unix();
+        let now = self.now_unix();
         let expires_at = crate::time::parse(&token.expires_at);
         let mut principal =
             principal_from_user(&user, now, expires_at, vec![AuthenticationMethod::ApiToken]);

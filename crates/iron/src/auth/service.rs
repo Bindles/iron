@@ -290,6 +290,20 @@ impl Auth {
         &self.inner.sessions
     }
 
+    /// Use a host clock in Unix seconds for auth timestamps and expiry.
+    ///
+    /// The default is the system clock. A host with a test clock passes a
+    /// function that reads it, so sign-in, timeout, token, throttle and lock
+    /// checks all follow that clock. The core clone shares its inner state, so
+    /// this updates the installed service.
+    pub fn with_clock<F>(&self, clock: F) -> &Self
+    where
+        F: Fn() -> i64 + Send + Sync + 'static,
+    {
+        let _ = self.inner.core.clone().with_clock(clock);
+        self
+    }
+
     /// Use application translations for auth mail, merged over the built-in
     /// catalogs.
     ///

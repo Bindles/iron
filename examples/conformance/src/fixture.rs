@@ -216,8 +216,19 @@ impl Fixture {
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
+        let fixture_clock = Arc::downgrade(self);
+        let user_clock = {
+            let fixture = fixture_clock.clone();
+            move || {
+                fixture
+                    .upgrade()
+                    .map(|fixture| lock_fixture(&fixture).clock)
+                    .unwrap_or_default()
+            }
+        };
         let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
             .map_err(|error| error.to_string())?;
+        auth.with_clock(user_clock);
         for user in &users {
             seed_auth_user(&auth, &db, user).await?;
         }
@@ -233,8 +244,15 @@ impl Fixture {
         admin_config.throttle_attempts = spec().auth.throttle_attempts;
         admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
         let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
+        let admin_clock = move || {
+            fixture_clock
+                .upgrade()
+                .map(|fixture| lock_fixture(&fixture).clock)
+                .unwrap_or_default()
+        };
         let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
             .map_err(|error| error.to_string())?;
+        admin.with_clock(admin_clock);
         for user in &users {
             seed_auth_user(&admin, &db, user).await?;
         }

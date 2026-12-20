@@ -1153,7 +1153,7 @@ this is a common Axum mistake.
 - Repo: `C:\Project\ironruby\ironruby\1403ac42-e6ce-4892-9d6a-1a93c2fcae0a`
 - rustc 1.100.1, cargo 1.100.1, Axum 0.8.9, Windows x86_64.
 - Scorecard: 86.8 capability (includes the A2-11 constraints/callbacks slice), 295.7 performance, 170.3 total.
-- Shared conformance: 98 cases on iron and Go under fixture spec v10 (97 core, same `cases_hash`), including the two A2-11 cases `orm.validation_contexts_scoped_uniqueness` and `orm.transaction_callbacks`; direct A2-11 proof is `crates/iron/tests/orm_constraints.rs` (10 tests on memory and SQLite).
+- Shared conformance: 99 cases on iron and Go under fixture spec v10 (98 core, same `cases_hash`), including the two A2-11 cases `orm.validation_contexts_scoped_uniqueness` and `orm.transaction_callbacks`; direct A2-11 proof is `crates/iron/tests/orm_constraints.rs` (10 tests on memory and SQLite).
 - SQLite benchmark: 17 scenarios, 10,000 posts, 20,000 comments, release,
   thin LTO, one codegen unit.
 - Row-cost harness: `crates/iron/examples/orm_row_cost.rs`, one 8-column row,

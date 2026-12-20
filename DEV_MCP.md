@@ -250,6 +250,6 @@ Two test layers cover the bridge:
   loopback `/_iron/trace` endpoint, so the test calls `initialize`, `tools/list`,
   `get_reload_status`, `get_errors`, `list_routes`, `check_route` and the
   success path of `get_request_trace` over the real process, then stops the
-  process tree and the recorded child PID. Both hosts pass the shared suite at 98/98
-  (97 core) with the same `cases_hash`
-  `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`.
+  process tree and the recorded child PID. Both hosts pass the shared suite at 99/99
+  (98 core) with the same `cases_hash`
+  `7194185cb90d490d54c9c88c4f530b88bd9522efd6ed470b732fd0fd9510b8fd`.

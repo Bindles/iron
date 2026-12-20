@@ -119,8 +119,9 @@ impl Auth {
         };
         let raw = new_raw_token();
         let seconds = i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
-        let expires_at = crate::time::format(crate::time::now_unix().saturating_add(seconds));
-        let now = crate::time::now();
+        let now_unix = self.now_unix();
+        let expires_at = crate::time::format(now_unix.saturating_add(seconds));
+        let now = crate::time::format(now_unix);
         let token = self
             .inner
             .store
@@ -166,7 +167,7 @@ impl Auth {
             .into_iter()
             .find(|token| token.id == Some(token_id))
             .ok_or_else(|| AuthError::new(StatusCode::NOT_FOUND, "API token not found."))?;
-        if old.expired() {
+        if old.expired_at(self.now_unix()) {
             return Err(AuthError::new(
                 StatusCode::NOT_FOUND,
                 "API token not found.",
@@ -174,14 +175,15 @@ impl Auth {
         }
 
         let raw = new_raw_token();
-        let now = crate::time::now();
+        let now_unix = self.now_unix();
+        let now = crate::time::format(now_unix);
         let seconds = i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
         let replacement = ApiToken {
             user_id,
             name: old.name.clone(),
             digest: digest(&raw),
             scopes: old.scopes.clone(),
-            expires_at: crate::time::format(crate::time::now_unix().saturating_add(seconds)),
+            expires_at: crate::time::format(now_unix.saturating_add(seconds)),
             created_at: now.clone(),
             updated_at: now,
             ..ApiToken::default()
@@ -189,7 +191,6 @@ impl Auth {
         // Rotation may shorten the old token's life, never extend it. A token
         // that had one minute left must not gain a month because the caller
         // passed a longer overlap than the remaining lifetime.
-        let now_unix = crate::time::now_unix();
         let overlap_end =
             now_unix.saturating_add(i64::try_from(overlap.as_secs()).unwrap_or(i64::MAX));
         let original_end = crate::time::parse(&old.expires_at).unwrap_or(overlap_end);
@@ -294,7 +295,7 @@ impl Auth {
         else {
             return Ok(None);
         };
-        if token.expired() {
+        if token.expired_at(self.now_unix()) {
             if let Some(id) = token.id {
                 let _ = self.inner.store.delete_api_token(token.user_id, id).await;
             }
@@ -319,14 +320,14 @@ impl Auth {
         };
         if self.inner.config.modules.lockable
             && user.locked()
-            && !lock_expired(&user, self.inner.config.unlock_in)
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
         {
             return Ok(None);
         }
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
             return Ok(None);
         }
-        let now = crate::time::now_unix();
+        let now = self.now_unix();
         if let Some(id) = token.id {
             let stale = token
                 .last_used_at

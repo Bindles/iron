@@ -147,7 +147,7 @@ impl Auth {
             return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
         }
         let mut user = self.consume_user(token, TokenPurpose::Confirmation).await?;
-        user.confirmed_at = crate::time::now();
+        user.confirmed_at = crate::time::format(self.now_unix());
         self.inner
             .store
             .update_user(
@@ -287,7 +287,7 @@ impl Auth {
         let user = self.consume_user(token, TokenPurpose::MagicLink).await?;
         if self.inner.config.modules.lockable
             && user.locked()
-            && !lock_expired(&user, self.inner.config.unlock_in)
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
         {
             return Err(AuthError::locked());
         }
@@ -396,7 +396,7 @@ impl Auth {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let expires_at = crate::time::format(crate::time::now_unix() + ttl.as_secs() as i64);
+        let expires_at = crate::time::format(self.now_unix() + ttl.as_secs() as i64);
         let token = AuthToken::new(user_id, purpose, digest(&raw), expires_at);
         self.inner
             .store
@@ -416,7 +416,7 @@ impl Auth {
         else {
             return Ok(None);
         };
-        Ok((!token.expired()).then_some(token.user_id))
+        Ok((!token.expired_at(self.now_unix())).then_some(token.user_id))
     }
 
     async fn consume_user(

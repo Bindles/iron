@@ -186,6 +186,8 @@ pub(crate) struct Inner {
     pub(crate) directory: RwLock<Option<Arc<dyn SessionDirectory>>>,
     /// Application auth mail catalogs, laid over the built-in catalogs.
     pub(crate) mail_translations: RwLock<Option<Arc<iron_i18n::Translations>>>,
+    /// Host clock in Unix seconds; reads the system clock by default.
+    clock: RwLock<Arc<dyn Fn() -> i64 + Send + Sync>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -314,6 +316,7 @@ impl Auth {
                 audit,
                 directory: RwLock::new(None),
                 mail_translations: RwLock::new(None),
+                clock: RwLock::new(Arc::new(crate::time::now_unix)),
             }),
         })
     }
@@ -353,6 +356,36 @@ impl Auth {
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> &str {
         &self.inner.remember_cookie_name
+    }
+
+    /// Use a host clock in Unix seconds for auth timestamps and expiry.
+    ///
+    /// The default reads the system clock. A host with a test clock can pass
+    /// a function that reads it so sign-in, timeout, token, throttle and lock
+    /// checks all follow that clock.
+    pub fn with_clock<F>(self, clock: F) -> Auth
+    where
+        F: Fn() -> i64 + Send + Sync + 'static,
+    {
+        let mut guard = self
+            .inner
+            .clock
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Arc::new(clock);
+        drop(guard);
+        self
+    }
+
+    /// The current time in Unix seconds from the configured clock.
+    pub(crate) fn now_unix(&self) -> i64 {
+        let clock = self
+            .inner
+            .clock
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        clock()
     }
 
     /// Attach a session directory so the account can list and revoke its
@@ -481,7 +514,7 @@ impl Auth {
                 "has already been taken",
             ));
         }
-        let now = crate::time::now();
+        let now = crate::time::format(self.now_unix());
         let encrypted_password = self.hash_password(password).await?;
         let user = AuthUser {
             email,
@@ -556,7 +589,7 @@ impl Auth {
         };
 
         if self.inner.config.modules.lockable && user.locked() {
-            if !lock_expired(&user, self.inner.config.unlock_in) {
+            if !lock_expired(&user, self.inner.config.unlock_in, self.now_unix()) {
                 self.audit_sign_in_failure(user.id, "locked", ip).await;
                 return Err(AuthError::locked());
             }
@@ -622,7 +655,7 @@ impl Auth {
         }
         if self.inner.config.modules.lockable
             && user.locked()
-            && !lock_expired(&user, self.inner.config.unlock_in)
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
         {
             return Ok(None);
         }
@@ -632,7 +665,7 @@ impl Auth {
         let timeout = self.inner.config.timeout.as_secs() as i64;
         if self.inner.config.modules.timeoutable
             && timeout > 0
-            && crate::time::now_unix() - entry.started_at >= timeout
+            && self.now_unix() - entry.started_at >= timeout
         {
             return Ok(None);
         }
@@ -661,7 +694,7 @@ impl Auth {
         else {
             return Ok(None);
         };
-        if token.expired() {
+        if token.expired_at(self.now_unix()) {
             return Ok(None);
         }
         let Some(user) = self
@@ -675,7 +708,7 @@ impl Auth {
         };
         if self.inner.config.modules.lockable
             && user.locked()
-            && !lock_expired(&user, self.inner.config.unlock_in)
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
         {
             return Ok(None);
         }
@@ -717,7 +750,7 @@ impl Auth {
             TokenPurpose::Remember,
             digest(&renewed),
             crate::time::format(
-                crate::time::now_unix() + self.inner.config.remember_for.as_secs() as i64,
+                self.now_unix() + self.inner.config.remember_for.as_secs() as i64,
             ),
         );
         // One live remember token per account, as on sign-in. The old row is
@@ -1197,6 +1230,7 @@ impl Auth {
                                     &tokens,
                                     None,
                                     None,
+                                    self.now_unix(),
                                 ),
                             ))
                         }
@@ -1266,6 +1300,7 @@ impl Auth {
                                         &tokens,
                                         Some(&issued.raw),
                                         None,
+                                        self.now_unix(),
                                     ),
                                 )),
                                 Err(error) => self.token_error(error, &request, session),
@@ -1836,7 +1871,7 @@ impl Auth {
                     Ok(value) => value,
                     Err(error) => return self.passkey_error(error, &request, session),
                 };
-                let now = crate::time::now_unix();
+                let now = self.now_unix();
                 let started = backend
                     .start_registration(
                         &self.inner.config.scope,
@@ -1953,7 +1988,7 @@ impl Auth {
                 };
                 if self.inner.config.modules.lockable
                     && user.locked()
-                    && !lock_expired(&user, self.inner.config.unlock_in)
+                    && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
                 {
                     return self.passkey_error(generic(), &request, session);
                 }
@@ -2026,7 +2061,7 @@ impl Auth {
                 };
                 if self.inner.config.modules.lockable
                     && user.locked()
-                    && !lock_expired(&user, self.inner.config.unlock_in)
+                    && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
                 {
                     return self.passkey_error(AuthError::locked(), &request, session);
                 }
@@ -2126,7 +2161,7 @@ impl Auth {
                 }
                 match backend.finish_authentication(&state_id, credential).await {
                     Ok(authenticated) if authenticated == user.id => {
-                        let now = crate::time::now_unix();
+                        let now = self.now_unix();
                         if let Err(error) = session
                             .set(
                                 &self.scope_meta_key(SESSION_PASSKEY_LAST_AUTH),
@@ -2227,7 +2262,7 @@ impl Auth {
                         &credential_id,
                         summary,
                         last_auth,
-                        crate::time::now_unix(),
+                        self.now_unix(),
                         self.inner.config.passkey_step_up_within,
                     )
                     .await
@@ -2468,7 +2503,7 @@ impl Auth {
             .ok_or_else(|| AuthError::internal("user has no id"))?;
         let remember = remember && self.inner.config.modules.rememberable;
         let trackable = self.inner.config.modules.trackable;
-        let now = crate::time::now();
+        let now = crate::time::format(self.now_unix());
         let raw_remember = remember.then(|| remember_token(user.session_version));
         let remember_row = raw_remember.as_ref().map(|raw| {
             AuthToken::new(
@@ -2476,7 +2511,7 @@ impl Auth {
                 TokenPurpose::Remember,
                 digest(raw),
                 crate::time::format(
-                    crate::time::now_unix() + self.inner.config.remember_for.as_secs() as i64,
+                    self.now_unix() + self.inner.config.remember_for.as_secs() as i64,
                 ),
             )
         });
@@ -2573,7 +2608,7 @@ impl Auth {
             } else {
                 csrf
             },
-            crate::time::now_unix(),
+            self.now_unix(),
         )
         .map_err(|error| envelope_error(error.into()))?;
         envelope
@@ -2612,7 +2647,7 @@ impl Auth {
             .await
             .map_err(AuthError::from_session)?;
         Ok(envelope.get(&self.inner.config.scope).is_some_and(|entry| {
-            crate::time::now_unix().saturating_sub(entry.started_at) <= RECENT_SIGN_IN_SECONDS
+            self.now_unix().saturating_sub(entry.started_at) <= RECENT_SIGN_IN_SECONDS
         }))
     }
 
@@ -2627,7 +2662,7 @@ impl Auth {
         {
             let lock = UserPatch {
                 failed_attempts: Some(attempts),
-                locked_at: Some(crate::time::now()),
+                locked_at: Some(crate::time::format(self.now_unix())),
                 session_version: Some(user.session_version + 1),
                 ..UserPatch::default()
             };
@@ -2663,7 +2698,7 @@ impl Auth {
         let Some(created) = crate::time::parse(&user.created_at) else {
             return false;
         };
-        crate::time::now_unix() - created < allowance
+        self.now_unix() - created < allowance
     }
 
     fn csrf_valid(&self, request: &RequestData, session: &dyn Session) -> bool {
@@ -2936,7 +2971,7 @@ impl Auth {
             .map_err(AuthError::from_session)?
             .get(&self.inner.config.scope)
             .map(|entry| entry.started_at);
-        if signed_in.is_some_and(|at| crate::time::now_unix() - at <= 300) {
+        if signed_in.is_some_and(|at| self.now_unix() - at <= 300) {
             return Ok(());
         }
         Err(AuthError::new(
@@ -3136,7 +3171,7 @@ impl Auth {
     }
 
     pub(crate) fn throttle_with_limit(&self, key: &str, limit: u32) -> bool {
-        let now = crate::time::now_unix();
+        let now = self.now_unix();
         let window = self.inner.config.throttle_window.as_secs() as i64;
         let mut map = self
             .inner
@@ -3743,11 +3778,11 @@ fn digest(token: &str) -> String {
     hex
 }
 
-pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration) -> bool {
+pub(crate) fn lock_expired(user: &AuthUser, unlock_in: Duration, now: i64) -> bool {
     let Some(locked) = crate::time::parse(&user.locked_at) else {
         return true;
     };
-    crate::time::now_unix() - locked >= unlock_in.as_secs() as i64
+    now - locked >= unlock_in.as_secs() as i64
 }
 
 fn public_session(summary: &SessionSummary) -> serde_json::Value {

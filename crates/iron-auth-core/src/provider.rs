@@ -188,7 +188,7 @@ impl Auth {
                     ));
                 }
             }
-            if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+            if user.locked() && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix()) {
                 return Err(AuthError::locked());
             }
             user
@@ -240,7 +240,7 @@ impl Auth {
                     ),
                 ));
             }
-            if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+            if user.locked() && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix()) {
                 return Err(AuthError::locked());
             }
             user
@@ -270,7 +270,7 @@ impl Auth {
                 None => AuthUser {
                     email: email.clone(),
                     encrypted_password: String::new(),
-                    confirmed_at: crate::time::now(),
+                    confirmed_at: crate::time::format(self.now_unix()),
                     ..AuthUser::default()
                 },
             }
@@ -295,7 +295,7 @@ impl Auth {
             }
         }
         if !user.confirmed() {
-            user.confirmed_at = crate::time::now();
+            user.confirmed_at = crate::time::format(self.now_unix());
         }
         let email_changed = user.email != email;
         if email_changed {

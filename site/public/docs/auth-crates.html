@@ -580,6 +580,8 @@ impl Auth {
     pub fn config(&amp;self) -&gt; &amp;AuthConfig;
     pub fn cookies(&amp;self) -&gt; &amp;CookieConfig;
     pub fn remember_cookie_name(&amp;self) -&gt; &amp;str;
+    pub fn with_clock&lt;F&gt;(self, clock: F) -&gt; Auth
+    where F: Fn() -&gt; i64 + Send + Sync + &#39;static;
 
     // The Phase 1 public service surface.
     pub async fn register(&amp;self, email: &amp;str, password: &amp;str,
