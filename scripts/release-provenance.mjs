@@ -6,8 +6,11 @@
 //
 // This is unsigned, in-repo provenance. It records SHA-256 checksums of the
 // full release source snapshot (every tracked and untracked non-ignored file,
-// except the provenance outputs themselves) and honest metadata about the
-// working tree. It does not sign anything and makes no Sigstore, GPG, key-based
+// except the generated release records) and honest metadata about the
+// working tree. The four generated release records do not count as dirty
+// source files, so a clean commit can record dirty=false and the records can
+// be committed as a records-only follow-up; --check accepts that follow-up
+// while only release records changed after the recorded commit. It does not sign anything and makes no Sigstore, GPG, key-based
 // or external attestation claim. Publication and tags stay owner-only (see
 // RELEASE.md).
 //
@@ -161,13 +164,39 @@ function gitState() {
   const commit = commandOutput("git", ["rev-parse", "HEAD"]);
   const branch = commandOutput("git", ["branch", "--show-current"]) || null;
   const status = commandOutput("git", ["status", "--porcelain=v1", "--untracked-files=normal"]);
-  const dirtyFiles = status ? status.split(/\r?\n/).filter(Boolean) : [];
+  const dirtyFiles = status
+    ? status
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .filter((line) => !provenanceOutputs.has(line.slice(3).replaceAll("\\", "/")))
+    : [];
   return {
     commit,
     branch,
     dirty: dirtyFiles.length > 0,
     dirty_file_count: dirtyFiles.length,
   };
+}
+
+function recordsOnlyDescendant(recorded, head) {
+  if (commandOutput("git", ["merge-base", "--is-ancestor", recorded, head]) === null) {
+    return { ok: false, detail: "recorded commit is not an ancestor of HEAD" };
+  }
+  const changed = commandOutput("git", ["diff", "--name-only", recorded, head]);
+  const files = changed
+    ? changed
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((path) => path.replaceAll("\\", "/"))
+    : [];
+  if (files.length === 0) {
+    return { ok: false, detail: "no file changes between recorded commit and HEAD" };
+  }
+  const outside = files.filter((path) => !provenanceOutputs.has(path));
+  if (outside.length > 0) {
+    return { ok: false, detail: `non-release files changed: ${outside.join(", ")}` };
+  }
+  return { ok: true, files };
 }
 
 function buildArtifacts(paths = artifactPaths()) {
@@ -211,7 +240,7 @@ function writeProvenance({ manifest, sums }) {
       go: goVersion,
     },
     artifact_set:
-      "Full release source snapshot: every tracked and untracked non-ignored repository file (crate sources and tests, docs, manifests, lockfile, conformance contract and cases, Go sources, scripts, generated site docs and CI workflows) except generated release records (release/provenance.json, release/SHA256SUMS, release/built-artifacts.json and release/BUILT_ARTIFACTS.sha256). Built binaries, the SBOM, crate tarballs and vendored dependencies are not included; this is an unsigned source-snapshot provenance on the recorded commit and dirty state, not an external attestation.",
+      "Full release source snapshot: every tracked and untracked non-ignored repository file (crate sources and tests, docs, manifests, lockfile, conformance contract and cases, Go sources, scripts, generated site docs and CI workflows) except generated release records (release/provenance.json, release/SHA256SUMS, release/built-artifacts.json and release/BUILT_ARTIFACTS.sha256). Built binaries, the SBOM, crate tarballs and vendored dependencies are not included; the four release records may be committed as a records-only follow-up to the recorded commit. This is an unsigned source-snapshot provenance on the recorded commit and dirty state, not an external attestation.",
     reproduce: [
       "bun scripts/release-provenance.mjs",
       "bun scripts/release-provenance.mjs --check",
@@ -243,10 +272,16 @@ function checkProvenance({ manifest, sums }) {
   const document = JSON.parse(readFileSync(manifestPath, "utf8"));
   const problems = [];
   const head = commandOutput("git", ["rev-parse", "HEAD"]);
+  let recordsFollowUp = false;
   if (document.subject?.commit && head && document.subject.commit !== head) {
-    problems.push(
-      `recorded commit ${document.subject.commit} does not match HEAD ${head}; regenerate provenance for this commit`,
-    );
+    const relation = recordsOnlyDescendant(document.subject.commit, head);
+    if (relation.ok) {
+      recordsFollowUp = true;
+    } else {
+      problems.push(
+        `recorded commit ${document.subject.commit} does not match HEAD ${head} or a records-only child commit; regenerate provenance for this commit (${relation.detail})`,
+      );
+    }
   }
   if (document.schemaVersion !== 1) problems.push("schemaVersion is not 1");
   if (document.kind !== "in-repo-provenance") problems.push("kind is not in-repo-provenance");
@@ -302,7 +337,7 @@ function checkProvenance({ manifest, sums }) {
     process.exit(1);
   }
   console.log(
-    `provenance check passed: ${artifacts.length} artifacts match ${manifest} and ${sums} (recorded dirty=${document.subject?.dirty}, no signing claim)`,
+    `provenance check passed: ${artifacts.length} artifacts match ${manifest} and ${sums} (recorded commit ${document.subject?.commit}${recordsFollowUp ? " with release records committed after it" : " at HEAD"}, recorded dirty=${document.subject?.dirty}, no signing claim)`,
   );
 }
 

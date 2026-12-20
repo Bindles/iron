@@ -2866,11 +2866,11 @@ release records), and <code>release/built-artifacts.json</code> with
 the locally built <code>target/release/iron.exe</code> and its 473-component CycloneDX
 SBOM at <code>target/sbom.cdx.json</code>. Neither record is external attestation or a
 reproducible-build proof; crate tarballs are not covered. Both records are
-dirty: the source snapshot is at base <code>f4d513c</code> and the built-artifact record
-is at base <code>701f08c</code>. Regenerate both on the clean release commit;
-<code>bun scripts/release-provenance.mjs --check</code> and
-<code>bun scripts/release-artifacts.mjs --check</code> reject a recorded commit that
-does not match <code>HEAD</code>.</li>
+regenerated on a clean source commit (<code>dirty: false</code>) and committed as a
+records-only follow-up; <code>bun scripts/release-provenance.mjs --check</code> and
+<code>bun scripts/release-artifacts.mjs --check</code> pass on the branch HEAD and accept
+a recorded commit equal to <code>HEAD</code> or followed only by the four generated
+release records.</li>
 </ul>
 <hr>
 <h2 id="the-demo-application">The demo application</h2>

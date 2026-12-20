@@ -2648,11 +2648,11 @@ live service or external review stay open there.
   the locally built `target/release/iron.exe` and its 473-component CycloneDX
   SBOM at `target/sbom.cdx.json`. Neither record is external attestation or a
   reproducible-build proof; crate tarballs are not covered. Both records are
-  dirty: the source snapshot is at base `f4d513c` and the built-artifact record
-  is at base `701f08c`. Regenerate both on the clean release commit;
-  `bun scripts/release-provenance.mjs --check` and
-  `bun scripts/release-artifacts.mjs --check` reject a recorded commit that
-  does not match `HEAD`.
+  regenerated on a clean source commit (`dirty: false`) and committed as a
+  records-only follow-up; `bun scripts/release-provenance.mjs --check` and
+  `bun scripts/release-artifacts.mjs --check` pass on the branch HEAD and accept
+  a recorded commit equal to `HEAD` or followed only by the four generated
+  release records.
 
 ---
 

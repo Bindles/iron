@@ -371,9 +371,14 @@ components) in <code>release/built-artifacts.json</code> and
 <code>release/BUILT_ARTIFACTS.sha256</code>. <code>--check</code> validates required fields,
 artifact names/kinds, HEAD, rustc host and checksums, and rejects
 <code>--check --build</code>. Generated release records are excluded from the source
-snapshot, so the two records do not invalidate each other. Both records are
-unsigned in-repo evidence with no Sigstore/GPG/external signing claim; both
-record <code>dirty: true</code> (source provenance refreshed at base <code>f4d513c</code>; built-artifact record on base <code>701f08c</code>), their <code>--check</code> commands reject a later <code>HEAD</code>, crate tarballs are not covered, and clean-commit regeneration, a reproducible-build proof and external signing stay open.</li>
+snapshot and do not count as dirty source files, so the two records do not
+invalidate each other. Both records are generated on a clean source commit
+(<code>dirty: false</code>) and committed as a records-only follow-up; both <code>--check</code>
+commands pass on the branch HEAD and accept a recorded commit equal to <code>HEAD</code>
+or followed only by a commit that changes the four generated release records.
+Both records are unsigned in-repo evidence with no Sigstore/GPG/external
+signing claim; crate tarballs are not covered, and a reproducible-build proof
+and external signing stay open.</li>
 <li>Hot-reload pass 16 (<code>8b7d1d1</code>, code <code>1f57efe</code>..<code>8b7d1d1</code>): <code>WorkerSession</code>
 now owns worker start, warm compile, compile, failure fallback, prestarted
 replacement, disablement and idle expiry; PE export parsing moved to

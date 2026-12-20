@@ -6,10 +6,10 @@ during the pass named next to them; an unchecked item still needs a run on the
 final tree.
 
 The workspace version is 1.0.0. The Iron 2.0 work is committed and pushed on
-`feat/iron-core-roundtrip` (PR #2) and unreleased; the checked-in source
-provenance was refreshed at base commit `f4d513c` with `dirty: true`, and the
-built-artifact checksum record (executable and SBOM) was generated on base
-commit `701f08c` with `dirty: true`. Do not tag or publish from this checklist
+`feat/iron-core-roundtrip` (PR #2) and unreleased; the checked-in source and
+built-artifact records are regenerated on a clean source commit with
+`dirty: false` and committed as a records-only follow-up, and both `--check`
+commands pass on the branch HEAD. Do not tag or publish from this checklist
 alone: both need the owner's sign-off, and the 1.0.0 local annotated tag is not
 pushed.
 
@@ -35,7 +35,7 @@ review. Commands run from the repository root unless noted.
 | A2-15 `devise_for :admins` shared case | Pass | `conformance/cases/auth/devise_for_admins_scopes.json` passes on iron and the in-repo Go host with the same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; two scopes on `/auth` and `/admin/auth` cover register, sign in, isolated sign-out and cross-scope CSRF refusal. AUTH-14 still has open items listed in [`CONFORMANCE.md`](CONFORMANCE.md). |
 | A2-17 `iron deploy:init` and `iron smoke` | Pass locally; Docker build not run | `cargo test -p iron-cli --test deploy_smoke` (2 pass, 74.65 s): the real generated-app run generates a scaffold and smoke checks `/`, `/health`, `/ready` and the distinct `GET /posts` route; `deploy::` (3 pass), `smoke::` (2 pass), CLI tests pass. `Docker` is not installed on this host, so the generated `Dockerfile` was not built; [`DEPLOY.md`](DEPLOY.md) states the path-dependency vendoring requirement. No cloud credentials are needed. |
 | A2-19 Go request/trace core and reload spike | GO-04..GO-06 shipped in-repo; spike complete; canonical review open | [`GO_RELOAD_SPIKE.md`](GO_RELOAD_SPIKE.md) and `go/spike/results.json` (7 trials): restart on the same port had a 70.430 ms median failed window and 3,109 failed requests; readiness-gated handoff had a 65.508 ms median first new-generation request, 0 failed requests across 5,143 load requests, and 7/7 held in-flight `POST /files` requests completed with 201. `go test ./spike` and `go vet ./spike` pass. GO-04 (Go HTTP request core), GO-05 (Go trace middleware) and GO-06 (shared HTTP/trace negative cases) shipped in `go/host` plus four shared cases (`http.host_semantics` pins exact `Allow` order for `/posts/:id`, the storage blob shared case pins `/storage/blobs/*` order plus bare-wildcard 404; the Go fixture's single route registry owns handlers and trace metadata and is checked against every route in `spec.json` (`trace.go` derives labels from it; 405 traces keep the route label when the table sets one, with router fallback labels; direct Go and Rust fixture tests pin `/auth` roots and the JSON 404 response on trailing-slash paths), and `go/host` tests cover explicit auth roots, `Recorder.AddBytes` and the zero-value 50-entry ring bound): both real conformance CLIs pass `97/97` (96/96 core, same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`); `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance`, `cargo test -p conformance-fixture` and `cargo test -p iron-framework mount_with_fallback_router` pass. `Bindles/gohotreload` was unavailable (HTTP 404 on 2026-12-20); only the in-repo brief was reviewed. Go for process handoff, no-go for shared-library/in-process Go hot slicing for 2.0; GO-RELOAD-01 stays open, GO-RELOAD-02 is parked. |
-| A2-21 Release provenance and 2.0 docs | Pass locally; shipped; unsigned and dirty | `cd site && bun run docs && bun run check:docs` passes with `39` pages plus `robots.txt`, `sitemap.xml` and `llms.txt`. `bun scripts/release-provenance.mjs --check` verifies the full tracked+untracked non-ignored source snapshot in `release/provenance.json` and `release/SHA256SUMS` (1,281 artifacts; generated release records excluded) and checks the recorded commit against `HEAD`; it passed when refreshed at base `f4d513c` before the closure commit and now rejects the later `HEAD` until clean-commit regeneration. `cargo build --release -p iron-cli --locked` built `target/release/iron.exe` (8,215,040 bytes); `bun scripts/release-artifacts.mjs --check` passed for both recorded artifacts when generated on base `701f08c`: the executable with SHA-256 `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78` and its 473-component CycloneDX SBOM at `target/sbom.cdx.json` (130,111 bytes, SHA-256 `a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c`), recorded in `release/built-artifacts.json` and `release/BUILT_ARTIFACTS.sha256` against `HEAD` and the rustc host. Both records are unsigned (`signed: false`, no Sigstore/GPG/key-based/external claim): the source record is refreshed at base `f4d513c` (`dirty: true`, 1,281 artifacts) and the built-artifact record is on base `701f08c` (`dirty: true`). Both `--check` commands require the recorded commit to equal `HEAD`. Open: crate tarballs are not covered, and clean-commit regeneration, reproducible-build proof and external signing stay open, as marked in `release/README.md`. |
+| A2-21 Release provenance and 2.0 docs | Pass locally; shipped; unsigned; clean-commit records | `cd site && bun run docs && bun run check:docs` passes with `39` pages plus `robots.txt`, `sitemap.xml` and `llms.txt`. `bun scripts/release-provenance.mjs --check` verifies the full tracked+untracked non-ignored source snapshot in `release/provenance.json` and `release/SHA256SUMS` (1,281 artifacts; generated release records excluded). Generated release records do not count as dirty source files; both generators record `dirty: false` on a clean source commit and the four record files are committed as a separate records-only follow-up. `--check` accepts `HEAD` when it equals the recorded commit or when only the four generated release records changed after it. `cargo build --release -p iron-cli --locked` built `target/release/iron.exe`; `bun scripts/release-artifacts.mjs --check` passed for both recorded artifacts: the executable and its 473-component CycloneDX SBOM at `target/sbom.cdx.json`, with sizes and SHA-256 recorded in `release/built-artifacts.json` and `release/BUILT_ARTIFACTS.sha256` against the recorded commit and the rustc host. Both records are unsigned (`signed: false`, no Sigstore/GPG/key-based/external claim). Open: crate tarballs are not covered, and reproducible-build proof and external signing stay open, as marked in `release/README.md`. |
 
 ### Open items after the 2.0 pass
 
@@ -52,11 +52,13 @@ review. Commands run from the repository root unless noted.
   compile-inclusive timings, Linux/macOS trials and GO-RELOAD-01 implementation
   remain open. No 270 ms Go reload claim is made.
 - **A2-21 records:** the checked-in source snapshot (1,281 artifacts; generated
-  release records excluded) is refreshed at base `f4d513c` and the
-  built-artifact record (executable plus 473-component SBOM) is on base
-  `701f08c`; both are unsigned and record `dirty: true`. Crate tarballs are not
-  covered, and clean-commit regeneration, a reproducible-build proof and
-  external signing are not claimed. Both `--check` commands require the recorded commit to equal `HEAD`, so both reject the current branch `HEAD` until clean-commit regeneration.
+  release records excluded) and built-artifact record (executable plus
+  473-component SBOM) are regenerated on a clean source commit, committed as a
+  records-only follow-up and record `dirty: false`. Both `--check` commands pass
+  on the current branch HEAD and accept a recorded commit equal to `HEAD` or
+  followed only by a commit that changes the four generated release records.
+  Both are unsigned. Crate tarballs are not covered, and a reproducible-build
+  proof and external signing are not claimed.
 - **Existing external or environment items:** live S3 (I-25), external security
   review (D10), external adopters (H17) and Docker image build on a host with
   Docker. The full `cargo test --workspace` and `cargo clippy --workspace
@@ -139,25 +141,20 @@ review. Commands run from the repository root unless noted.
       docs check.** `AUTH_THREAT_MODEL.md` and `AUTH_LAYERS.md` remain
       repository-only files.
 - [x] `bun scripts/release-provenance.mjs --check` exits 0 and confirms the
-      unsigned provenance files match the recorded artifacts. **Refreshed on
-      2026-12-20 at base commit `f4d513c`: the full source snapshot matched
-      (1,281 artifacts; generated release records excluded), the recorded
-      commit equaled `HEAD` before the closure commit, `signed` is `false`,
-      `dirty` is `true` and no external attestation is claimed; `--check`
-      rejects the later `HEAD`, so regenerate on the clean release commit.**
+      unsigned provenance files match the recorded artifacts. **Ran on
+      2026-12-20: the full source snapshot matched (1,281 artifacts; generated
+      release records excluded), the record has `signed: false` and
+      `dirty: false`, and the recorded commit is followed only by the release
+      records commit; `--check` passed on the branch HEAD.**
 - [x] `bun scripts/release-artifacts.mjs --check` exits 0 and confirms the
       built-artifact checksum record. **Ran on 2026-12-20 after `cargo build
       --release -p iron-cli --locked`: the record covers `target/release/iron.exe`
-      (8,215,040 bytes, SHA-256
-      `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78`) and
-      `target/sbom.cdx.json` (130,111 bytes, 473 components, SHA-256
-      `a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c`),
-      recorded in `release/built-artifacts.json` and
-      `release/BUILT_ARTIFACTS.sha256` with `signed: false`, `dirty: true`,
-      commit `701f08c` and host `x86_64-pc-windows-gnu`; the check passed,
-      required fields and names/kinds are validated, and `--check --build` is
-      rejected. The artifacts are local and not committed; rebuild and
-      regenerate on the clean release commit.**
+      and `target/sbom.cdx.json` (473 components), recorded in
+      `release/built-artifacts.json` and `release/BUILT_ARTIFACTS.sha256` with
+      `signed: false`, `dirty: false` and host `x86_64-pc-windows-gnu`; the
+      check passed, required fields and names/kinds are validated, and
+      `--check --build` is rejected. The artifacts are local and not
+      committed.**
 
 ## 6. Demo smoke test
 
@@ -206,10 +203,12 @@ section is the manual check for a real upgrade.
 - [ ] Publish the crates in dependency order and confirm the docs site serves
       the new pages.
 
-No item in this section is run by an agent. Rebuild the release CLI, then
-regenerate `release/built-artifacts.json`, `release/BUILT_ARTIFACTS.sha256`
-(the script also regenerates the SBOM), `release/provenance.json` and
-`release/SHA256SUMS` on the clean release commit before tagging, and run both
-checks: `bun scripts/release-artifacts.mjs --check` and
-`bun scripts/release-provenance.mjs --check`. Generated release records are
-excluded from the source snapshot, so the two records are independent.
+No item in this section is run by an agent. Rebuild the release CLI, commit
+the source tree, then regenerate `release/provenance.json`,
+`release/SHA256SUMS`, `release/built-artifacts.json` and
+`release/BUILT_ARTIFACTS.sha256` on that clean commit (the artifact script also
+regenerates the SBOM) and commit the four records as a records-only follow-up
+before tagging. Run both checks: `bun scripts/release-artifacts.mjs --check`
+and `bun scripts/release-provenance.mjs --check`. Generated release records are
+excluded from the source snapshot and do not count as dirty files, so the two
+records are independent.

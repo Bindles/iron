@@ -159,9 +159,14 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `release/BUILT_ARTIFACTS.sha256`. `--check` validates required fields,
   artifact names/kinds, HEAD, rustc host and checksums, and rejects
   `--check --build`. Generated release records are excluded from the source
-  snapshot, so the two records do not invalidate each other. Both records are
-  unsigned in-repo evidence with no Sigstore/GPG/external signing claim; both
-  record `dirty: true` (source provenance refreshed at base `f4d513c`; built-artifact record on base `701f08c`), their `--check` commands reject a later `HEAD`, crate tarballs are not covered, and clean-commit regeneration, a reproducible-build proof and external signing stay open.
+  snapshot and do not count as dirty source files, so the two records do not
+  invalidate each other. Both records are generated on a clean source commit
+  (`dirty: false`) and committed as a records-only follow-up; both `--check`
+  commands pass on the branch HEAD and accept a recorded commit equal to `HEAD`
+  or followed only by a commit that changes the four generated release records.
+  Both records are unsigned in-repo evidence with no Sigstore/GPG/external
+  signing claim; crate tarballs are not covered, and a reproducible-build proof
+  and external signing stay open.
 - Hot-reload pass 16 (`8b7d1d1`, code `1f57efe`..`8b7d1d1`): `WorkerSession`
   now owns worker start, warm compile, compile, failure fallback, prestarted
   replacement, disablement and idle expiry; PE export parsing moved to

@@ -8,9 +8,11 @@
 // This is unsigned, in-repo evidence for locally built release artifacts: the
 // release CLI executable and the CycloneDX SBOM. They stay under target/ and
 // are not committed. It makes no Sigstore, GPG, key-based or external
-// attestation claim, and it is not a reproducible-build proof. Clean-commit
-// provenance still comes from scripts/release-provenance.mjs and stays open
-// until the release commit exists.
+// attestation claim, and it is not a reproducible-build proof. Generated
+// release records do not count as dirty source files, so a clean commit can
+// record dirty=false and the records can be committed as a records-only
+// follow-up; --check accepts that follow-up while only release records changed
+// after the recorded commit.
 //
 // Usage options:
 //   --build          run `cargo build --release -p iron-cli --locked` first (--check cannot combine with it)
@@ -36,6 +38,12 @@ const defaultManifest = "release/built-artifacts.json";
 const defaultSums = "release/BUILT_ARTIFACTS.sha256";
 const buildArguments = ["build", "--release", "-p", "iron-cli", "--locked"];
 const buildCommand = `cargo ${buildArguments.join(" ")}`;
+const generatedRecords = new Set([
+  "release/provenance.json",
+  "release/SHA256SUMS",
+  "release/built-artifacts.json",
+  "release/BUILT_ARTIFACTS.sha256",
+]);
 
 function parseArgs(argv) {
   const options = {
@@ -110,13 +118,39 @@ function gitState() {
   const commit = commandOutput("git", ["rev-parse", "HEAD"]);
   const branch = commandOutput("git", ["branch", "--show-current"]) || null;
   const status = commandOutput("git", ["status", "--porcelain=v1", "--untracked-files=normal"]);
-  const dirtyFiles = status ? status.split(/\r?\n/).filter(Boolean) : [];
+  const dirtyFiles = status
+    ? status
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .filter((line) => !generatedRecords.has(line.slice(3).replaceAll("\\", "/")))
+    : [];
   return {
     commit,
     branch,
     dirty: dirtyFiles.length > 0,
     dirty_file_count: dirtyFiles.length,
   };
+}
+
+function recordsOnlyDescendant(recorded, head) {
+  if (commandOutput("git", ["merge-base", "--is-ancestor", recorded, head]) === null) {
+    return { ok: false, detail: "recorded commit is not an ancestor of HEAD" };
+  }
+  const changed = commandOutput("git", ["diff", "--name-only", recorded, head]);
+  const files = changed
+    ? changed
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((path) => path.replaceAll("\\", "/"))
+    : [];
+  if (files.length === 0) {
+    return { ok: false, detail: "no file changes between recorded commit and HEAD" };
+  }
+  const outside = files.filter((path) => !generatedRecords.has(path));
+  if (outside.length > 0) {
+    return { ok: false, detail: `non-release files changed: ${outside.join(", ")}` };
+  }
+  return { ok: true, files };
 }
 
 function recordedPath(binary) {
@@ -192,7 +226,7 @@ function writeRecord(options) {
     },
     build_command: buildCommand,
     artifact_set:
-      "Locally built release artifacts under target/ (not committed): the iron CLI executable and its CycloneDX 1.5 SBOM (scripts/sbom.mjs). Their SHA-256 and size are recorded for the working tree named in subject; this is not a reproducible-build proof, makes no external attestation claim, and does not include crate tarballs. Clean-commit provenance and external signing stay open.",
+      "Locally built release artifacts under target/ (not committed): the iron CLI executable and its CycloneDX 1.5 SBOM (scripts/sbom.mjs). Their SHA-256 and size are recorded for the working tree named in subject; this is not a reproducible-build proof, makes no external attestation claim, and does not include crate tarballs. The record can be generated on a clean commit and committed as a records-only follow-up; external signing and reproducible-build proof stay open.",
     reproduce: [
       buildCommand,
       "bun scripts/release-artifacts.mjs",
@@ -251,6 +285,7 @@ function checkRecord(options) {
     problems.push("generated_at_utc must be a timestamp string");
   }
   const head = commandOutput("git", ["rev-parse", "HEAD"]);
+  let recordsFollowUp = false;
   const subject = record.subject;
   if (!subject || typeof subject !== "object") {
     problems.push("subject is required");
@@ -258,9 +293,14 @@ function checkRecord(options) {
     if (typeof subject.commit !== "string" || !subject.commit) {
       problems.push("subject.commit is required");
     } else if (head && subject.commit !== head) {
-      problems.push(
-        `recorded commit ${subject.commit} does not match HEAD ${head}; rebuild and regenerate the artifact record for this commit`,
-      );
+      const relation = recordsOnlyDescendant(subject.commit, head);
+      if (relation.ok) {
+        recordsFollowUp = true;
+      } else {
+        problems.push(
+          `recorded commit ${subject.commit} does not match HEAD ${head} or a records-only child commit; rebuild and regenerate the artifact record for this commit (${relation.detail})`,
+        );
+      }
     }
     if (typeof subject.dirty !== "boolean") problems.push("subject.dirty must be a boolean");
   }
@@ -360,7 +400,7 @@ function checkRecord(options) {
     .map((artifact) => `${artifact.path} sha256 ${artifact.sha256}`)
     .join("; ");
   console.log(
-    `artifact check passed: ${artifacts.length} artifacts match ${options.manifest} and ${options.sums} (${summary}; recorded dirty=${record.subject.dirty}, no signing claim)`,
+    `artifact check passed: ${artifacts.length} artifacts match ${options.manifest} and ${options.sums} (${summary}; recorded commit ${subject?.commit}${recordsFollowUp ? " with release records committed after it" : " at HEAD"}, recorded dirty=${record.subject.dirty}, no signing claim)`,
   );
 }
 
