@@ -82,7 +82,11 @@ clean run, and runs the live benchmark through
 (`reload-live.json`) and gate report (`reload-gate.json`) upload as the
 `reload-live` artifact. The CI runner is GitHub's `windows-latest` host, so
 its hardware differs from the Windows reference host; the same absolute
-budgets apply. Card A2-08 closes on the first green live CI run. Local live
+budgets apply. Card A2-08 closed on the first green live CI run (CI run
+`50629977150`, Reload gate job `156226328109`, commit `f4d513c`, 2026-12-20:
+11 gate tests; live medians detect 1.0, rebuild 1.3, swap/warm 1.5, paint
+10.0, total 12.9 ms vs 270 ms; both safety checks; `reload-live` artifact).
+Local live
 runs use `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` (or
 `bun benchmarks/reload/measure.mjs --playwright-dir DIR`); the published
 numbers above remain the Windows reference-host run.
@@ -346,7 +350,8 @@ What changed in pass 14 (live CI gate):
   `bun benchmarks/reload/gate.mjs --run --playwright-dir ...`, uploading the raw
   result and gate report as the `reload-live` artifact. A failed live gate now
   fails CI. The job runs on GitHub's `windows-latest` host with the same
-  absolute budgets; card A2-08 closes on its first green live CI run.
+  absolute budgets; card A2-08 closed on its first green live CI run
+  (2026-12-20, CI run `50629977150`, job `156226328109`, commit `f4d513c`).
 
 What changed in pass 13 (`7a2b60d`):
 

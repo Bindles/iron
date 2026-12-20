@@ -35,10 +35,11 @@ invalidate each other, so they can be regenerated in either order.
 The built record covers `target/release/iron.exe` and `target/sbom.cdx.json`
 on the host that ran the build; neither file is committed. `scripts/sbom.mjs`
 generates the CycloneDX 1.5 SBOM (473 components on the recorded tree). Crate
-tarballs and vendored dependencies are not included. The recorded tree is
-dirty because the 2.0 slice is uncommitted; regenerate both records on the
-clean release commit before tagging, and `--check` rejects a recorded commit
-that no longer matches `HEAD`.
+tarballs and vendored dependencies are not included. The source record is
+refreshed at base `f4d513c` with `dirty: true` (1,281 artifacts); the
+built-artifact record was generated on base `701f08c` with `dirty: true`.
+Regenerate both records on the clean release commit before tagging; `--check`
+rejects a recorded commit that no longer matches `HEAD`.
 
 ## Reproduce and verify
 
@@ -69,9 +70,10 @@ skip or repeat the build.
 
 ## What the records do and do not claim
 
-- They record the working tree honestly. On this branch the 2.0 work is
-  uncommitted, so the checked-in records say `dirty: true` and name base
-  `701f08c`. Regenerate both on the clean release commit before tagging.
+- They record the working tree honestly. The checked-in source record says
+  `dirty: true` and names base `f4d513c`; the built-artifact record says
+  `dirty: true` and names base `701f08c`. Regenerate both on the clean release
+  commit before tagging.
 - On 2026-12-20 the built record covers two artifacts:
   `target/release/iron.exe`, 8,215,040 bytes, SHA-256
   `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78`, built
@@ -91,5 +93,6 @@ skip or repeat the build.
 - Neither record is a signature, transparency-log entry, reproducible-build
   proof or statement that the artifacts were published. No external keys exist
   in this workspace and none are claimed.
-- Live CI, the canonical Go repository, live S3 and external security review
-  remain open as listed in [`RELEASE.md`](../RELEASE.md).
+- The canonical Go repository, live S3 and external security review remain
+  open as listed in [`RELEASE.md`](../RELEASE.md); live CI passed for A2-06 and
+  A2-08 at commit `f4d513c`.

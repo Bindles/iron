@@ -57,7 +57,7 @@ impl PostsController {
 ```
 
 - **Status:** 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, `iron certify --json`, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth). The versioning rules are in [`VERSIONING.md`](VERSIONING.md); release checks and closure evidence are in [`RELEASE.md`](RELEASE.md) and [`release/README.md`](release/README.md).
-- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, but a new full-workspace test count has not been recorded on this tree. The shared kit passes 97/97 on both hosts (96/96 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and its CI workflow has not run on GitHub yet. The reload gate passes locally (11 tests; 30.3 ms latest clean run); live CI, live S3, the external security review and the canonical Go repo cards stay open.
+- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 97/97 on both hosts (96/96 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact). Live S3, the external security review and the canonical Go repo cards stay open.
 - **License:** MIT.
 
 ---
@@ -841,8 +841,11 @@ the prestarted worker, route add/remove 161/147 ms, worker idle stop and
 restart at 10 s (8.8 s observed) with the page still served; raw results are in
 `benchmarks/reload/results/soak-8b7d1d1.json` with the normal-priority
 comparison in `benchmarks/reload/results/soak-normal-8b7d1d1.json`. These are
-local Windows reference-host runs, not CI; the live CI job closes A2-08 on its
-first green run. The method is in
+local Windows reference-host runs; the live CI Reload gate passed on
+2026-12-20 in run `50629977150` (job `156226328109`, commit `f4d513c`) with 11
+gate tests, live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint
+10.0 / total 12.9 ms vs 270 ms, both safety checks and the `reload-live`
+artifact, closing A2-08. The method is in
 [`benchmarks/reload/README.md`](benchmarks/reload/README.md) and
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md). A
 custom Axum host can use
@@ -2095,8 +2098,8 @@ behind the non-default `passkey` feature and `AuthConfig::passkey`
 no username-less sign-in). The reference app (`examples/reference`) enables
 passkeys on the `user` scope, and `scripts/passkey-ceremony.mjs` drives a
 Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
-and passkey sign-in. That ceremony passed locally on 2026-12-20; the new
-`.github/workflows/passkey-ceremony.yml` workflow has not run on GitHub yet.
+and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
+(Passkey ceremony run `50629977190`, job `156226327986`, commit `f4d513c`).
 [`AUTH.md`](AUTH.md) documents the passkey routes and ceremony. The SQLx,
 SeaORM and Diesel stores are still open. Read
 [the product map](AUTH_MULTI_FRAMEWORK.md),
@@ -3441,13 +3444,14 @@ shipped (95%), with H17 and D10 open as external horizon items. The 2.0 plan —
 one executable contract, two certified runtimes, agent-native by default — is
 [`ROADMAP_2.0.md`](ROADMAP_2.0.md), with its 19-card board in
 [`site/public/design/card-board/roadmap-2.0.json`](site/public/design/card-board/roadmap-2.0.json)
-and the rendered board at `/roadmap-2.0`. The 19 cards are 14 shipped, 2 open in
-Now (A2-06 and A2-08 await live CI), 1 open in Later (A2-19 spike complete,
-GO-04..GO-06 shipped in-repo; canonical brief returned 404) and 2 blocked (A2-05/A2-20 need owner writes in
-the canonical `Bindles/ironauth` repo, whose ADR-001 keeps passkeys out of
-scope for 1.x); A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
-The 2.0 cards completed in this working tree, the checks behind them and the
-items still open (live CI, the external Go repo, live S3, external security
+and the rendered board at `/roadmap-2.0`. The 19 cards are 16 shipped (A2-06 and
+A2-08 closed on live CI at commit `f4d513c`), 0 open in Now, 1 open in Later
+(A2-19 spike complete, GO-04..GO-06 shipped in-repo; canonical brief returned
+404) and 2 blocked (A2-05/A2-20 need owner writes in the canonical
+`Bindles/ironauth` repo, whose ADR-001 keeps passkeys out of scope for 1.x);
+A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
+The 2.0 cards completed on `feat/iron-core-roundtrip`, the checks behind them
+and the items still open (the external Go repo, live S3, external security
 review and Go passkeys) are recorded in [`RELEASE.md`](RELEASE.md).
 The long-term port program for
 the batteries and host bridges is

@@ -294,7 +294,7 @@ impl PostsController {
 </code></pre>
 <ul>
 <li><strong>Status:</strong> 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, <code>iron certify --json</code>, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth). The versioning rules are in <a href="/docs/versioning"><code>VERSIONING.md</code></a>; release checks and closure evidence are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <a href="/docs/provenance"><code>release/README.md</code></a>.</li>
-<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, but a new full-workspace test count has not been recorded on this tree. The shared kit passes 97/97 on both hosts (96/96 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and its CI workflow has not run on GitHub yet. The reload gate passes locally (11 tests; 30.3 ms latest clean run); live CI, live S3, the external security review and the canonical Go repo cards stay open.</li>
+<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, and the full <code>cargo test --workspace</code> plus <code>cargo clippy --workspace --all-targets</code> passed in live CI run <code>50629977150</code> at commit <code>f4d513c</code> on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 97/97 on both hosts (96/96 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact). Live S3, the external security review and the canonical Go repo cards stay open.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -1041,8 +1041,11 @@ the prestarted worker, route add/remove 161/147 ms, worker idle stop and
 restart at 10 s (8.8 s observed) with the page still served; raw results are in
 <code>benchmarks/reload/results/soak-8b7d1d1.json</code> with the normal-priority
 comparison in <code>benchmarks/reload/results/soak-normal-8b7d1d1.json</code>. These are
-local Windows reference-host runs, not CI; the live CI job closes A2-08 on its
-first green run. The method is in
+local Windows reference-host runs; the live CI Reload gate passed on
+2026-12-20 in run <code>50629977150</code> (job <code>156226328109</code>, commit <code>f4d513c</code>) with 11
+gate tests, live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint
+10.0 / total 12.9 ms vs 270 ms, both safety checks and the <code>reload-live</code>
+artifact, closing A2-08. The method is in
 <a href="https://github.com/Bindles/iron/blob/main/benchmarks/reload/README.md" target="_blank" rel="noreferrer"><code>benchmarks/reload/README.md</code></a> and
 <a href="/docs/reload-routes"><code>benchmarks/reload/ROUTES.md</code></a>. A
 custom Axum host can use
@@ -2286,8 +2289,8 @@ behind the non-default <code>passkey</code> feature and <code>AuthConfig::passke
 no username-less sign-in). The reference app (<code>examples/reference</code>) enables
 passkeys on the <code>user</code> scope, and <code>scripts/passkey-ceremony.mjs</code> drives a
 Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
-and passkey sign-in. That ceremony passed locally on 2026-12-20; the new
-<code>.github/workflows/passkey-ceremony.yml</code> workflow has not run on GitHub yet.
+and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
+(Passkey ceremony run <code>50629977190</code>, job <code>156226327986</code>, commit <code>f4d513c</code>).
 <a href="/docs/auth"><code>AUTH.md</code></a> documents the passkey routes and ceremony. The SQLx,
 SeaORM and Diesel stores are still open. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
@@ -4000,13 +4003,14 @@ shipped (95%), with H17 and D10 open as external horizon items. The 2.0 plan —
 one executable contract, two certified runtimes, agent-native by default — is
 <a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, with its 19-card board in
 <a href="/design/card-board/roadmap-2.0.json"><code>site/public/design/card-board/roadmap-2.0.json</code></a>
-and the rendered board at <code>/roadmap-2.0</code>. The 19 cards are 14 shipped, 2 open in
-Now (A2-06 and A2-08 await live CI), 1 open in Later (A2-19 spike complete,
-GO-04..GO-06 shipped in-repo; canonical brief returned 404) and 2 blocked (A2-05/A2-20 need owner writes in
-the canonical <code>Bindles/ironauth</code> repo, whose ADR-001 keeps passkeys out of
-scope for 1.x); A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
-The 2.0 cards completed in this working tree, the checks behind them and the
-items still open (live CI, the external Go repo, live S3, external security
+and the rendered board at <code>/roadmap-2.0</code>. The 19 cards are 16 shipped (A2-06 and
+A2-08 closed on live CI at commit <code>f4d513c</code>), 0 open in Now, 1 open in Later
+(A2-19 spike complete, GO-04..GO-06 shipped in-repo; canonical brief returned
+404) and 2 blocked (A2-05/A2-20 need owner writes in the canonical
+<code>Bindles/ironauth</code> repo, whose ADR-001 keeps passkeys out of scope for 1.x);
+A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
+The 2.0 cards completed on <code>feat/iron-core-roundtrip</code>, the checks behind them
+and the items still open (the external Go repo, live S3, external security
 review and Go passkeys) are recorded in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.
 The long-term port program for
 the batteries and host bridges is

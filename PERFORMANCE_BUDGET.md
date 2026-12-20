@@ -305,7 +305,11 @@ host toolchain, MinGW, Bun and Playwright 1.55.0 Chromium. It runs
 and runs the live benchmark through `gate.mjs --run`, uploading the raw result
 and gate report as the `reload-live` artifact. The CI runner is GitHub's
 `windows-latest` host, not the Windows reference host; the same absolute
-budgets apply. Card A2-08 closes on its first green live CI run.
+budgets apply. Card A2-08 closed on 2026-12-20 with live CI run `50629977150`
+(Reload gate job `156226328109`, commit `f4d513c`): 11 gate tests pass and the
+live 7-trial run measured medians detect 1.0, rebuild 1.3, swap/warm 1.5,
+paint 10.0, total 12.9 ms against 40/200/10/20/270 ms budgets; both safety
+checks pass and the `reload-live` artifact uploaded.
 
 The route-edit benchmark (`bun benchmarks/reload/routes.mjs`, spike note
 [`benchmarks/reload/ROUTES.md`](benchmarks/reload/ROUTES.md)) measured a

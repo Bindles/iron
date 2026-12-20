@@ -79,7 +79,10 @@ pass 15 at `0511ae3` measured 148.0 ms against 531.8 ms). Method and raw trials:
 [`reload/results/109abf9.json`](reload/results/109abf9.json) and
 [`reload/results/soak-1a95111.json`](reload/results/soak-1a95111.json). Earlier
 clean runs are in `reload/results/`. These are local Windows reference-host
-runs, not CI; the live CI job closes A2-08 on its first green run.
+runs; the live CI Reload gate passed on 2026-12-20 in run `50629977150` (job
+`156226328109`, commit `f4d513c`) with live medians 1.0 / 1.3 / 1.5 / 10.0 ms,
+total 12.9 ms vs 270 ms, both safety checks and the `reload-live` artifact;
+A2-08 is closed.
 
 ## Harness
 

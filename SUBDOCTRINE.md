@@ -247,8 +247,11 @@ edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-8b7d1d1.json`,
 spike note `benchmarks/reload/ROUTES.md`) measured 147.5 ms total median for a
 `routes.rs` edit against 545.9 ms for one full plugin fallback edit; pass 15 at
 `0511ae3` measured 148.0 ms against 531.8 ms in the same
-run. These are local Windows reference-host runs, not CI; the live reload CI job
-closes A2-08 on its first green run. The earliest baseline at `9f6ef8f` measured
+run. These are local Windows reference-host runs; the live reload CI job passed
+on 2026-12-20 in run `50629977150` (job `156226328109`, commit `f4d513c`) and
+closed A2-08 (11 gate tests; live medians 1.0 / 1.3 / 1.5 / 10.0 ms, total
+12.9 ms vs 270 ms; both safety checks; `reload-live` artifact uploaded). The
+earliest baseline at `9f6ef8f` measured
 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect inside
 budget. The budget numbers are unchanged. The 2026-12-12 handoff measurement of
 the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms and p95 9.53 ms)

@@ -1,6 +1,6 @@
 # Iron Core v0 round-trip report
 
-Branch: `feat/iron-core-roundtrip` (new branch, not pushed).
+Branch: `feat/iron-core-roundtrip` (pushed to origin; PR #2 open).
 Crate: `crates/up` (`iron-up`). Workspace member added; no existing Iron behaviour was changed.
 
 ## What is proven

@@ -33,8 +33,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   rp id `localhost`) and `REFERENCE_ORIGIN` / `REFERENCE_PASSKEY_RP_ID`
   overrides; `admin` stays password-only. `scripts/passkey-ceremony.mjs` drives
   Playwright 1.55.0 Chromium through a CDP virtual authenticator to enroll,
-  sign out and sign in; it passed locally on 2026-12-20. The new
-  `.github/workflows/passkey-ceremony.yml` workflow has not run on GitHub yet.
+  sign out and sign in; it passed locally on 2026-12-20 and in live GitHub
+  Actions run `50629977190` (job `156226327986`, commit `f4d513c`,
+  `ubuntu-24.04`) on 2026-12-20.
 - Bounded shutdown and HTTP metrics seam (A2-07, A2-09):
   `Config::drain_timeout` defaults to 30 s (`IRON_DRAIN_TIMEOUT_SECONDS`); on
   shutdown `/ready` answers 503 while `/health` stays up, in-flight requests
@@ -44,8 +45,12 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   real drain socket, router metrics and config; `METRICS.md` documents the
   stable/beta OTel signal boundary.
 - Reload budget CI gate (A2-08): local checks pass (`gate.test.mjs` 11 tests;
-  latest clean run 30.3 ms total against the 270 ms budget); the first green
-  live GitHub Actions `reload` run is still pending.
+  latest clean run 30.3 ms total against the 270 ms budget). The live GitHub
+  Actions `reload` job passed on 2026-12-20 in CI run `50629977150` (job
+  `156226328109`, commit `f4d513c`, `windows-latest`): 11 gate tests, live
+  medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total
+  12.9 ms against 40/200/10/20/270 ms budgets, both safety checks, and the
+  `reload-live` artifact uploaded.
 - ORM constraints and callbacks (A2-11, merges A2-14): validation contexts
   (`create`, `update`, named contexts), scoped uniqueness validation and
   `after_commit` / `after_rollback` hooks deferred to the outermost
@@ -151,7 +156,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `--check --build`. Generated release records are excluded from the source
   snapshot, so the two records do not invalidate each other. Both records are
   unsigned in-repo evidence with no Sigstore/GPG/external signing claim; both
-  record `dirty: true` on the uncommitted tree, crate tarballs are not covered,
+  record `dirty: true` (source provenance refreshed at base `f4d513c`; built-artifact record on base `701f08c`), crate tarballs are not covered,
   and clean-commit regeneration, a reproducible-build proof and external
   signing stay open.
 - Hot-reload pass 16 (`8b7d1d1`, code `1f57efe`..`8b7d1d1`): `WorkerSession`
@@ -234,8 +239,11 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `reload-live` artifact. The live gate checks the fresh result against the
   documented 40/200/10/20/270 ms medians and both safety checks. The CI runner
   is GitHub's `windows-latest` host, so hardware differs from the Windows
-  reference host; the same absolute budgets apply. Card A2-08 closes on its
-  first green live CI run; clean reference-host results at `109abf9`
+  reference host; the same absolute budgets apply. Card A2-08 closed on its
+  first green live CI run (2026-12-20, CI run `50629977150`, Reload gate job
+  `156226328109`, commit `f4d513c`: 11 gate tests; live medians 1.0 / 1.3 /
+  1.5 / 10.0 ms, total 12.9 ms vs 270 ms; both safety checks; `reload-live`
+  artifact); clean reference-host results at `109abf9`
   (controller gate), `0511ae3` (routes) and `1a95111` (soak) are in
   `benchmarks/reload/results/`, and `7a2b60d` remains in
   `benchmarks/reload/results/7a2b60d.json`.

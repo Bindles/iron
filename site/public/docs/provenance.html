@@ -248,10 +248,11 @@ invalidate each other, so they can be regenerated in either order.</p>
 <p>The built record covers <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code>
 on the host that ran the build; neither file is committed. <code>scripts/sbom.mjs</code>
 generates the CycloneDX 1.5 SBOM (473 components on the recorded tree). Crate
-tarballs and vendored dependencies are not included. The recorded tree is
-dirty because the 2.0 slice is uncommitted; regenerate both records on the
-clean release commit before tagging, and <code>--check</code> rejects a recorded commit
-that no longer matches <code>HEAD</code>.</p>
+tarballs and vendored dependencies are not included. The source record is
+refreshed at base <code>f4d513c</code> with <code>dirty: true</code> (1,281 artifacts); the
+built-artifact record was generated on base <code>701f08c</code> with <code>dirty: true</code>.
+Regenerate both records on the clean release commit before tagging; <code>--check</code>
+rejects a recorded commit that no longer matches <code>HEAD</code>.</p>
 <h2 id="reproduce-and-verify">Reproduce and verify</h2>
 <pre><code class="language-bash"># Build the release CLI (or use an existing target/release/iron.exe), then
 # regenerate the SBOM and write and verify the built-artifact checksum record
@@ -277,9 +278,10 @@ run. Passing <code>--check</code> with <code>--build</code> is rejected so a che
 skip or repeat the build.</p>
 <h2 id="what-the-records-do-and-do-not-claim">What the records do and do not claim</h2>
 <ul>
-<li>They record the working tree honestly. On this branch the 2.0 work is
-uncommitted, so the checked-in records say <code>dirty: true</code> and name base
-<code>701f08c</code>. Regenerate both on the clean release commit before tagging.</li>
+<li>They record the working tree honestly. The checked-in source record says
+<code>dirty: true</code> and names base <code>f4d513c</code>; the built-artifact record says
+<code>dirty: true</code> and names base <code>701f08c</code>. Regenerate both on the clean release
+commit before tagging.</li>
 <li>On 2026-12-20 the built record covers two artifacts:
 <code>target/release/iron.exe</code>, 8,215,040 bytes, SHA-256
 <code>f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78</code>, built
@@ -299,8 +301,9 @@ name, kind or SBOM path, or a <code>BUILT_ARTIFACTS.sha256</code> mismatch.</li>
 <li>Neither record is a signature, transparency-log entry, reproducible-build
 proof or statement that the artifacts were published. No external keys exist
 in this workspace and none are claimed.</li>
-<li>Live CI, the canonical Go repository, live S3 and external security review
-remain open as listed in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.</li>
+<li>The canonical Go repository, live S3 and external security review remain
+open as listed in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>; live CI passed for A2-06 and
+A2-08 at commit <code>f4d513c</code>.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">

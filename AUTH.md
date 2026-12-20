@@ -460,8 +460,10 @@ override them for another host. The `admin` scope stays password-only.
 `scripts/passkey-ceremony.mjs` starts the reference app and drives headless
 Chromium (Playwright 1.55.0) through a CDP virtual authenticator: it enrolls a
 passkey, signs out and signs in with the passkey. The local run on 2026-12-20
-passed on Chromium 1187; `.github/workflows/passkey-ceremony.yml` adds the
-same check to CI, but that workflow has not run on GitHub yet. The script takes
+passed on Chromium 1187; the GitHub Actions Passkey ceremony workflow passed
+live on 2026-12-20 in run `50629977190` (job `156226327986`, commit `f4d513c`,
+`ubuntu-24.04`, Playwright 1.55.0 Chromium) with register, enroll, sign-out and
+passkey sign-in all passing. The script takes
 `--reference`, `--playwright-dir`, `--port` and optional artifact paths; see
 `examples/reference/README.md` for the command and prerequisites.
 
@@ -993,7 +995,8 @@ Passkeys are available behind the non-default `passkey` feature with the
 account-known WebAuthn flow; username-less discoverable sign-in is not included,
 and the Go port has no passkeys. The built-in pages contain no WebAuthn client
 script. The reference app's browser ceremony test passes locally in Chromium
-(`scripts/passkey-ceremony.mjs`); its CI workflow has not run on GitHub yet.
+(`scripts/passkey-ceremony.mjs`) and in live CI (Passkey ceremony run
+`50629977190`, job `156226327986`, commit `f4d513c`).
 No passkey table is added to the core schema by default: the in-memory store is
 for tests and single-process hosts, while a deployment supplies a shared
 `PasskeyStore` and sticky sessions or an external challenge store. The

@@ -235,12 +235,16 @@ storage, six trace cases, host HTTP semantics, route-check, ORM depth and
 admin-scope cases are covered. GO-04, GO-05 and GO-06 shipped in-repo in
 <code>go/host</code>, and GO-07 shipped Go remember-token rotation and shared rememberable
 rotation checks. The
-passkey ceremony and reload gate pass locally (live CI pending), deploy/smoke
-passes locally (Docker build unverified), the Go reload spike is complete but
-the canonical brief returned 404 (<code>GO_RELOAD_SPIKE.md</code>), and provenance is an
-unsigned full-source snapshot plus built CLI checksums on a dirty tree
-(<code>release/README.md</code>). A2-12 and A2-21 are shipped; A2-06/A2-08 wait on live CI,
-A2-19 on the canonical brief, and A2-05/A2-20 on writes to the now-public
+passkey ceremony and reload gate pass locally and in live CI at commit
+<code>f4d513c</code> on 2026-12-20 (Passkey ceremony run <code>50629977190</code>; CI Reload gate
+job <code>156226328109</code> in run <code>50629977150</code>: 11 gate tests, live medians detect
+1.0, rebuild 1.3, swap/warm 1.5, paint 10.0 ms, total 12.9 ms vs 270 ms, both
+safety checks, <code>reload-live</code> artifact), deploy/smoke passes locally (Docker
+build unverified), the Go reload spike is complete but the canonical brief
+returned 404 (<code>GO_RELOAD_SPIKE.md</code>), and provenance is an unsigned full-source
+snapshot plus built CLI checksums on a dirty tree (<code>release/README.md</code>).
+A2-12 and A2-21 are shipped; A2-06 and A2-08 are shipped; A2-19 stays open on
+the canonical brief, and A2-05/A2-20 stay blocked on writes to the now-public
 <code>Bindles/ironauth</code> repo (baseline tests pass; no scopes code; ADR-001 keeps
 passkeys out of scope for 1.x).</p>
 <p>This file is the source of truth for what ships, what is missing, and what
@@ -667,7 +671,7 @@ retry of failed occurrences and timezone-rule fingerprints.</p>
 <tr>
 <td>Hot reload</td>
 <td>●</td>
-<td>Generation swap; clean reference-host controller run at <code>109abf9</code> measured detect 4.0, rebuild 2.1 (literal-patch median; trial 1 worker rebuild 180.3 ms; trials 2-7 1.7-2.6 ms), swap/warm 1.6, paint 10.0 (two-frame diagnostic 25.0; detect outliers 53 and 67 ms), total 30.3 ms; all five gate rows and both safety checks pass. Route hot slice at <code>0511ae3</code> (code <code>109abf9</code>): 148.0 ms total vs 531.8 ms full-plugin fallback. Soak at <code>1a95111</code> (code <code>109abf9</code>) passed nine phases: 3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48 MiB private. Local Windows runs, not CI; 2026-12-20 local gate tests 11 pass and latest gate passes at 30.3 ms vs 270 ms; A2-08 waits for the first green live CI run</td>
+<td>Generation swap; clean reference-host controller run at <code>109abf9</code> measured detect 4.0, rebuild 2.1 (literal-patch median; trial 1 worker rebuild 180.3 ms; trials 2-7 1.7-2.6 ms), swap/warm 1.6, paint 10.0 (two-frame diagnostic 25.0; detect outliers 53 and 67 ms), total 30.3 ms; all five gate rows and both safety checks pass. Route hot slice at <code>0511ae3</code> (code <code>109abf9</code>): 148.0 ms total vs 531.8 ms full-plugin fallback. Soak at <code>1a95111</code> (code <code>109abf9</code>) passed nine phases: 3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48 MiB private. Local Windows runs; 2026-12-20 local gate tests 11 pass and latest gate passes at 30.3 ms vs 270 ms; live CI Reload gate job 156226328109 in run 50629977150 passed on windows-latest at commit f4d513c (11 gate tests; live medians detect 1.0, rebuild 1.3, swap/warm 1.5, paint 10.0, total 12.9 ms vs 270 ms; both safety checks; reload-live artifact uploaded)</td>
 </tr>
 <tr>
 <td>Trace and viewer</td>
@@ -875,8 +879,9 @@ off and throttle 2 blocks reaching lockout 5, and the real Rails/Devise
 suite was not run in this workspace. (AUTH-14)</li>
 <li><strong>Passkeys use an in-memory ceremony store by default and have no discoverable
 sign-in.</strong> A multi-process host supplies a shared store. The real browser
-WebAuthn ceremony passes locally in Chromium via
-<code>scripts/passkey-ceremony.mjs</code>; the new CI workflow has not run on GitHub yet.</li>
+WebAuthn ceremony passes in Chromium via <code>scripts/passkey-ceremony.mjs</code>
+locally and in live CI (Passkey ceremony run <code>50629977190</code>, job
+<code>156226327986</code>, commit <code>f4d513c</code>).</li>
 <li><strong>Generic OIDC and Go scoped-auth parity</strong> remain outside the built-in seam
 (<code>GO-AUTH-01</code>).</li>
 </ul>
@@ -1511,8 +1516,8 @@ cargo run -p rust-anything -- prove .
 </tr>
 <tr>
 <td>2026-12-20</td>
-<td>Iron 2.0 roadmap pass: 14 of 19 cards shipped; two open (A2-06/A2-08 wait on live CI), A2-19 spike complete but open pending canonical brief (404), and A2-05/A2-20 blocked on canonical <code>Bindles/ironauth</code>. A2-12 closed with one shared route-check contract in <code>iron-conformance/src/route_check.rs</code>, 2 contract tests, 11 MCP tests and a real <code>iron dev</code> process test (1 pass, 1.08 s; the probe app serves a trace so <code>get_request_trace</code> success is covered). A2-21 closed with docs, full-source provenance (generated release records excluded) and built-artifact checksums for the CLI executable plus its 473-component CycloneDX SBOM (<code>scripts/release-artifacts.mjs</code>, <code>release/built-artifacts.json</code>, <code>release/BUILT_ARTIFACTS.sha256</code>). Canonical <code>Bindles/ironauth</code> rechecked public at main <code>d58f4f5</code>: <code>go test ./...</code> and <code>go vet ./...</code> pass (63 pass, 0 fail, 1 skip), but no scopes code, sync test fails against workspace vectors, ADR-001 keeps passkeys out of scope for 1.x.</td>
-<td>Both real conformance CLIs pass 93/93 <code>--level all</code> (92/92 core) with the same <code>cases_hash</code> <code>92e9cbac0199de7736ad85e82895f94c2970ea6b7383bb3b5873dc1887741c5f</code>; <code>cargo test -p iron-conformance route_check</code>, <code>cargo test -p iron-cli --bin iron mcp</code>, <code>cargo test -p iron-cli --test dev_mcp_process</code>, <code>cargo fmt --check</code>, docs check, provenance check and built-artifact check pass; Docker build, live CI, live S3, external review and canonical Go port/tag stay open</td>
+<td>Iron 2.0 roadmap pass: 16 of 19 cards shipped; A2-06 and A2-08 closed on live CI at commit f4d513c (Passkey ceremony run 50629977190; CI run 50629977150 Reload gate job 156226328109: 11 gate tests, live medians 1.0/1.3/1.5/10.0 ms, total 12.9 ms vs 270 ms, both safety checks), A2-19 spike complete but open pending canonical brief (404), and A2-05/A2-20 blocked on canonical <code>Bindles/ironauth</code>. A2-12 closed with one shared route-check contract in <code>iron-conformance/src/route_check.rs</code>, 2 contract tests, 11 MCP tests and a real <code>iron dev</code> process test (1 pass, 1.08 s; the probe app serves a trace so <code>get_request_trace</code> success is covered). A2-21 closed with docs, full-source provenance (generated release records excluded) and built-artifact checksums for the CLI executable plus its 473-component CycloneDX SBOM (<code>scripts/release-artifacts.mjs</code>, <code>release/built-artifacts.json</code>, <code>release/BUILT_ARTIFACTS.sha256</code>). Canonical <code>Bindles/ironauth</code> rechecked public at main <code>d58f4f5</code>: <code>go test ./...</code> and <code>go vet ./...</code> pass (63 pass, 0 fail, 1 skip), but no scopes code, sync test fails against workspace vectors, ADR-001 keeps passkeys out of scope for 1.x.</td>
+<td>Both real conformance CLIs pass 97/97 <code>--level all</code> (96/96 core) with the same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>; <code>cargo test -p iron-conformance route_check</code>, <code>cargo test -p iron-cli --bin iron mcp</code>, <code>cargo test -p iron-cli --test dev_mcp_process</code>, <code>cargo fmt --check</code>, docs check, provenance check and built-artifact check pass; Docker build, live S3, external review and canonical Go port/tag stay open (live CI for A2-06/A2-08 passed at f4d513c)</td>
 </tr>
 <tr>
 <td>2026-12-20</td>
@@ -1531,7 +1536,7 @@ cargo run -p rust-anything -- prove .
 </tr>
 </tbody></table></div>
 <p>| 2026-12-20 | GO-07 lands Go remember-token rotation parity: <code>Resume</code> consumes the presented remember token atomically, issues one replacement token and returns <code>*Resumed</code> (user plus new raw token); expired, missing and blocked accounts get no replacement, and a session-start failure deletes the replacement. The Go HTTP handler validates CSRF before resuming, sends the rotated remember cookie on the resuming response and suppresses duplicate cookies; a sign-in, register, reset, magic or Google action revokes the rotated replacement before it replaces or clears the cookie, and a failed resume leaves the presented cookie untouched so it cannot clear a concurrent winner&#39;s fresh cookie. The shared <code>auth.rememberable.remember_flag</code> case now asserts the remember cookie on resume, captures the rotated token, proves the rotated token resumes in a fresh jar and proves the old token returns no user | <code>go test ./...</code> and <code>go vet ./...</code> pass; iron and Go pass 97/97 <code>--level all</code> (96/96 core, 0 failed, 0 skipped) with the same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>; <code>cargo test -p iron-conformance -p conformance-fixture</code> passes; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |</p>
-<p><strong>Next action:</strong> B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes <code>auth.scopes</code> and the canonical <code>Bindles/ironauth</code> GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM suite and direct-runner gaps, canonical Go parity (A2-05/A2-20), live CI for A2-06/A2-08, A2-19&#39;s canonical brief review and GO-RELOAD-01, and the release-time clean-commit provenance regeneration (an open release-checklist step, not a 2.0 card).</p>
+<p><strong>Next action:</strong> B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes <code>auth.scopes</code> and the canonical <code>Bindles/ironauth</code> GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM suite and direct-runner gaps, canonical Go parity (A2-05/A2-20), A2-19&#39;s canonical brief review and GO-RELOAD-01, and the release-time clean-commit provenance regeneration (an open release-checklist step, not a 2.0 card).</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
