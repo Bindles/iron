@@ -6,19 +6,19 @@
   "subject": {
     "name": "iron",
     "binary": "iron",
-    "commit": "701f08c24f097872ace58053351ee7422f12b49a",
+    "commit": "28572cfa2d786d5caab5300943986706d3e4ebb7",
     "branch": "feat/iron-core-roundtrip",
-    "dirty": true,
-    "dirty_file_count": 152
+    "dirty": false,
+    "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-20T07:17:38.114Z",
+  "generated_at_utc": "2026-12-20T15:50:15.390Z",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
     "host": "x86_64-pc-windows-gnu"
   },
   "build_command": "cargo build --release -p iron-cli --locked",
-  "artifact_set": "Locally built release artifacts under target/ (not committed): the iron CLI executable and its CycloneDX 1.5 SBOM (scripts/sbom.mjs). Their SHA-256 and size are recorded for the working tree named in subject; this is not a reproducible-build proof, makes no external attestation claim, and does not include crate tarballs. Clean-commit provenance and external signing stay open.",
+  "artifact_set": "Locally built release artifacts under target/ (not committed): the iron CLI executable and its CycloneDX 1.5 SBOM (scripts/sbom.mjs). Their SHA-256 and size are recorded for the working tree named in subject; this is not a reproducible-build proof, makes no external attestation claim, and does not include crate tarballs. The record can be generated on a clean commit and committed as a records-only follow-up; external signing and reproducible-build proof stay open.",
   "reproduce": [
     "cargo build --release -p iron-cli --locked",
     "bun scripts/release-artifacts.mjs",
@@ -30,7 +30,7 @@
       "kind": "executable",
       "path": "target/release/iron.exe",
       "bytes": 8215040,
-      "sha256": "f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78"
+      "sha256": "5d7b38dd17726daa8f4a761d8a9be9fd7dd7131351b6b1f3a94c3daa937eb91b"
     },
     {
       "name": "iron-sbom",
