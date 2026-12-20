@@ -132,7 +132,7 @@ The score does not come from tuning alone. These are new, tested surfaces:
   direct tests cover memory and SQLite in `crates/iron/tests/orm_constraints.rs`,
   and the `orm.validation_contexts_scoped_uniqueness` and
   `orm.transaction_callbacks` shared cases cover the same contract on iron and
-  Go under fixture spec v10 (99/99 cases, 98 core, same `cases_hash`).
+  Go under fixture spec v11 (100/100 cases, 99 core, same `cases_hash`).
 - **Query safety:** bulk writes reject an unknown column and a mixed column
   list before the backend sees them.
 

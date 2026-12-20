@@ -1,4 +1,4 @@
-//! Full fixture implementation for fixture spec v10.
+//! Full fixture implementation for fixture spec v11.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
 //! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy,
@@ -125,6 +125,7 @@ pub(crate) struct FixtureInner {
     trace_seq: u64,
     pub(crate) audit: MemoryAuditStore,
     users_generation: u64,
+    auth_confirmable: bool,
 }
 
 struct StoredFile {
@@ -191,7 +192,10 @@ impl Fixture {
     }
 
     pub async fn auth_router(self: &Arc<Self>) -> Result<Router, String> {
-        let generation = lock_fixture(self).users_generation;
+        let (generation, confirmable) = {
+            let inner = lock_fixture(self);
+            (inner.users_generation, inner.auth_confirmable)
+        };
         let mut guard = self.auth_router.lock().await;
         if let Some((stored_generation, router)) = guard.as_ref() {
             if *stored_generation == generation {
@@ -211,18 +215,29 @@ impl Fixture {
             maximum_attempts: spec().auth.maximum_attempts,
             throttle_attempts: spec().auth.throttle_attempts,
             trust_proxy_headers: spec().auth.trust_proxy_headers,
+            confirmable,
             ..AuthConfig::default()
         };
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
-        let user_clock = fixture_clock(Arc::downgrade(self));
-        let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
-            .map_err(|error| error.to_string())?;
-        auth.with_clock(user_clock);
-        for user in &users {
-            seed_auth_user(&auth, &db, user).await?;
-        }
+        let auth = {
+            let seed_config = AuthConfig {
+                confirmable: false,
+                ..config.clone()
+            };
+            let seeder =
+                Auth::new_with_mailer(db.clone(), sessions.clone(), seed_config, mailer.clone())
+                    .map_err(|error| error.to_string())?;
+            seeder.with_clock(fixture_clock(Arc::downgrade(self)));
+            for user in &users {
+                seed_auth_user(&seeder, &db, user).await?;
+            }
+            let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
+                .map_err(|error| error.to_string())?;
+            auth.with_clock(fixture_clock(Arc::downgrade(self)));
+            auth
+        };
         // AUTH-01: the admin scope lives in the same database under prefixed
         // tables and mounts at /admin/auth.
         db.migrate(&iron::auth::scoped_migrations("admin", "admin_"))
@@ -234,14 +249,29 @@ impl Fixture {
         admin_config.maximum_attempts = spec().auth.maximum_attempts;
         admin_config.throttle_attempts = spec().auth.throttle_attempts;
         admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
+        admin_config.confirmable = confirmable;
         let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
-        let admin_clock = fixture_clock(Arc::downgrade(self));
-        let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
+        let admin = {
+            let seed_config = AuthConfig {
+                confirmable: false,
+                ..admin_config.clone()
+            };
+            let seeder = Auth::new_with_mailer(
+                db.clone(),
+                admin_sessions.clone(),
+                seed_config,
+                mailer.clone(),
+            )
             .map_err(|error| error.to_string())?;
-        admin.with_clock(admin_clock);
-        for user in &users {
-            seed_auth_user(&admin, &db, user).await?;
-        }
+            seeder.with_clock(fixture_clock(Arc::downgrade(self)));
+            for user in &users {
+                seed_auth_user(&seeder, &db, user).await?;
+            }
+            let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
+                .map_err(|error| error.to_string())?;
+            admin.with_clock(fixture_clock(Arc::downgrade(self)));
+            admin
+        };
         let router = auth.router().merge(admin.router());
         *guard = Some((generation, router.clone()));
         Ok(router)
@@ -294,6 +324,7 @@ async fn seed_auth_user(auth: &Auth, db: &Database, user: &FixtureUserSeed) -> R
         "encrypted_password".to_string(),
         json!(user.encrypted_password),
     );
+    changes.insert("confirmed_at".to_string(), json!(user.created_at));
     changes.insert("created_at".to_string(), json!(user.created_at));
     changes.insert("updated_at".to_string(), json!(user.updated_at));
     let table = format!("{}users", auth.config().table_prefix);
@@ -358,6 +389,7 @@ impl FixtureInner {
             trace_seq: 0,
             audit,
             users_generation: 0,
+            auth_confirmable: false,
         };
         reset_inner(&mut inner)?;
         Ok(inner)
@@ -501,6 +533,7 @@ fn reset_inner(inner: &mut FixtureInner) -> Result<(), String> {
     let starts_at = parse_utc(&spec().default_seed.clock_at)
         .ok_or_else(|| "invalid fixture clock starts_at".to_string())?;
     inner.clock = starts_at;
+    inner.auth_confirmable = spec().auth.confirmable;
     let clock_string = format_utc(inner.clock);
 
     let tx = inner
@@ -1995,6 +2028,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/__conformance/ready", get(ready))
         .route("/__conformance/reset", post(conformance_reset))
         .route("/__conformance/clock", post(conformance_clock))
+        .route(
+            "/__conformance/auth/confirmable",
+            post(conformance_auth_confirmable),
+        )
         .route("/__conformance/given", post(conformance_given))
         .route("/__conformance/model", post(conformance_model))
         .route("/__conformance/route-check", get(conformance_route_check))
@@ -2098,6 +2135,38 @@ async fn conformance_clock(State(state): State<Arc<AppState>>, body: Bytes) -> R
         );
     }
     json_response(StatusCode::OK, json!({ "now": format_utc(guard.clock) }))
+}
+
+async fn conformance_auth_confirmable(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    if let Some(response) = require_enabled(&state) {
+        return response;
+    }
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(error) => return json_error(StatusCode::BAD_REQUEST, format!("invalid JSON: {error}")),
+    };
+    let Some(object) = value.as_object() else {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "confirmable body must be a JSON object",
+        );
+    };
+    if object.len() != 1 || !object.contains_key("confirmable") {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "confirmable body must contain exactly `confirmable`",
+        );
+    }
+    let Some(enabled) = object.get("confirmable").and_then(Value::as_bool) else {
+        return json_error(StatusCode::BAD_REQUEST, "`confirmable` must be a boolean");
+    };
+    let mut guard = lock_fixture(&state.fixture);
+    guard.auth_confirmable = enabled;
+    guard.users_generation += 1;
+    json_response(
+        StatusCode::OK,
+        json!({ "ok": true, "confirmable": enabled }),
+    )
 }
 
 async fn conformance_given(State(state): State<Arc<AppState>>, body: Bytes) -> Response {

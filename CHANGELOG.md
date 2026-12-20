@@ -14,11 +14,19 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   case under `conformance/cases/auth/devise_for_admins_scopes.json`, three
   storage cases under `conformance/cases/storage/`, the shared route-check
   case, the ORM depth shared case, the AUTH-14 positive unlock case under
-  `conformance/cases/auth/devise_lockable_positive_unlock.json` and the AUTH-14
+  `conformance/cases/auth/devise_lockable_positive_unlock.json`, the AUTH-14
   timeoutable case under `conformance/cases/auth/devise_timeoutable_session_timeout.json`
-  all pass on iron and in-repo Go at fixture spec v10 with `cases_hash`
-  `99c7f1d6778ec21e5b86c927536cfd583e85dfeea2aa35ffcd9e6866ca4b6bda` (99/99,
-  98 core, 0 failed, 0 skipped). Fixture spec v10 adds `auth.maximum_attempts` 2
+  and the AUTH-14 positive confirmation case under
+  `conformance/cases/auth/devise_confirmable_positive_confirmation.json`
+  all pass on iron and in-repo Go at fixture spec v11 with `cases_hash`
+  `e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a` (100/100,
+  99 core, 0 failed, 0 skipped). Fixture spec v11 adds `auth.confirmable`
+  (default `false`) and the `POST /__conformance/auth/confirmable` control route;
+  seeded users stay confirmed, the user and admin auth scopes rebuild with the
+  selected mode, and reset restores the default (off). The positive confirmation
+  case turns confirmation on, registers a new account, captures the confirmation
+  mail token, proves unconfirmed sign-in is refused, confirms the account and
+  signs in. Fixture spec v10 adds `auth.maximum_attempts` 2
   and both hosts clear the account login throttle on unlock; the positive
   unlock case sends two bad passwords to reach lockout, captures the unlock mail
   token, unlocks and signs in again. The timeoutable case signs in, keeps the
@@ -29,8 +37,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   and the Rust fixture reads the live test clock (Go uses `Config.Now`). The
   fixture spec route table names the
   already-mounted `/admin/auth/*` router; both fixtures have a local disk
-  storage adapter and the contract additions. AUTH-14 stays partial for
-  positive confirmation and the real Rails/Devise suite. Shared
+  storage adapter and the contract additions. AUTH-14 stays partial for the
+  real Rails/Devise suite. Shared
   ORM cases `orm.validation_contexts_scoped_uniqueness` and
   `orm.transaction_callbacks` pass on iron and in-repo Go; the shared
   route-check case `http.route_check` passes on both hosts.
@@ -81,7 +89,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   Host headers. `DEV_MCP.md` documents port selection, transport and JSON
   shapes. `crates/iron-conformance/src/route_check.rs` is the shared Rust route
   table and matcher for the Rust fixture and the bridge, checked against fixture
-  spec v10 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
+  spec v11 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
   contract tests, and a real `iron dev` process integration test pass
   (`crates/iron-cli/tests/dev_mcp_process.rs`, 1 pass in 1.08 s); the probe app
   serves a schema-1 trace on loopback `/_iron/trace`, so the test exercises the
@@ -147,9 +155,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `auth.rememberable.remember_flag` case now checks the remember cookie on
   resume, captures the rotated token, proves the rotated token resumes in a
   fresh jar and proves the old token returns no user. Both real conformance
-  CLIs pass 99/99 (98/98 core, 0 failed, 0 skipped) at fixture spec v10 with
+  CLIs pass 100/100 (99/99 core, 0 failed, 0 skipped) at fixture spec v11 with
   `cases_hash`
-  `99c7f1d6778ec21e5b86c927536cfd583e85dfeea2aa35ffcd9e6866ca4b6bda`; `go test ./...`,
+  `e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`; `go test ./...`,
   `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass.
 - Go request/trace reload spike (A2-19): the spike measured restart versus
   readiness-gated handoff for a prebuilt Go fixture (7 trials: restart median

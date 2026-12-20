@@ -1,4 +1,4 @@
-//! Storage host adapter routes for fixture spec v10.
+//! Storage host adapter routes for fixture spec v11.
 //!
 //! The routes expose `iron_storage::DiskService` (a local disk adapter rooted
 //! in a temporary directory), blob metadata and signed-URL verification at the

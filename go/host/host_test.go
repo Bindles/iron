@@ -308,7 +308,7 @@ func TestTraceMiddlewareContextEchoFailureSkipAndStatusZero(t *testing.T) {
 	})
 	router.HandleFunc(http.MethodGet, "/zero", func(w http.ResponseWriter, r *http.Request) {})
 	router.HandleFunc(http.MethodGet, "/__conformance/ready", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, map[string]any{"fixture_spec": 10})
+		WriteJSON(w, http.StatusOK, map[string]any{"fixture_spec": 11})
 	})
 	middleware := TraceMiddleware(TraceConfig{
 		Recorder: recorder,

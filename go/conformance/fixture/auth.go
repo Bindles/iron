@@ -50,15 +50,16 @@ type authSeedUser struct {
 }
 
 type authSeed struct {
-	generation uint64
-	clock      int64
-	users      []authSeedUser
+	generation  uint64
+	clock       int64
+	confirmable bool
+	users       []authSeedUser
 }
 
 func (f *Fixture) authSeedSnapshot() authSeed {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	snapshot := authSeed{generation: f.usersGeneration, clock: f.clock}
+	snapshot := authSeed{generation: f.usersGeneration, clock: f.clock, confirmable: f.authConfirmable}
 	table, err := tableByName("users")
 	if err != nil {
 		return snapshot
@@ -134,6 +135,7 @@ func newAuthState(f *Fixture) (*authState, error) {
 	cfg.MaxAttempts = AuthMaximumAttempts
 	cfg.ThrottleAttempts = AuthThrottleAttempts
 	cfg.TrustProxyHeaders = AuthTrustProxyHeaders
+	cfg.Confirmable = snapshot.confirmable
 	cfg.Store = &fixtureStore{MemoryStore: userStore, fixture: f}
 	cfg.Mailer = mailer
 	cfg.Sessions = auth.NewSessionStore("conformance_session", 30*time.Minute)
@@ -151,6 +153,7 @@ func newAuthState(f *Fixture) (*authState, error) {
 	adminCfg.MaxAttempts = AuthMaximumAttempts
 	adminCfg.ThrottleAttempts = AuthThrottleAttempts
 	adminCfg.TrustProxyHeaders = AuthTrustProxyHeaders
+	adminCfg.Confirmable = snapshot.confirmable
 	adminCfg.Store = &fixtureStore{MemoryStore: adminStore, fixture: f}
 	adminCfg.Mailer = mailer
 	adminCfg.Sessions = auth.NewSessionStore("_iron_auth_admin_session", 30*time.Minute)
@@ -171,8 +174,31 @@ func newAuthState(f *Fixture) (*authState, error) {
 	}, nil
 }
 
+// SetAuthConfirmable validates the conformance toggle body, sets the user and
+// admin scopes' confirmation mode and invalidates the cached auth state. Reset
+// restores the spec default (off).
+func (f *Fixture) SetAuthConfirmable(value any) (bool, *apiError) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return false, bad("confirmable body must be a JSON object")
+	}
+	if len(object) != 1 {
+		return false, bad("confirmable body must contain exactly `confirmable`")
+	}
+	enabled, ok := object["confirmable"].(bool)
+	if !ok {
+		return false, bad("`confirmable` must be a boolean")
+	}
+	f.mu.Lock()
+	f.authConfirmable = enabled
+	f.usersGeneration++
+	f.mu.Unlock()
+	return enabled, nil
+}
+
 // authState returns the auth service for the current fixture users table. The
-// service is rebuilt when reset, given or User model operations change users.
+// service is rebuilt when reset, given, confirmation mode or User model
+// operations change users.
 func (f *Fixture) authState() (*authState, error) {
 	f.mu.Lock()
 	generation := f.usersGeneration

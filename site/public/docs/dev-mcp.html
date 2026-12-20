@@ -412,7 +412,7 @@ in <code>route</code>; the dev tool returns its route object, and both use the s
 first-match, <code>:param</code>, wildcard and normalization rules.</p>
 <p>The Rust implementation is one source:
 <code>crates/iron-conformance/src/route_check.rs</code> owns the route table (checked
-against <code>route_check.routes</code> in fixture spec v10) and the normalization and
+against <code>route_check.routes</code> in fixture spec v11) and the normalization and
 matching functions. The Rust conformance fixture and the dev MCP bridge both
 call it, and the bridge test
 <code>check_routes_matches_the_shared_route_check_contract_case</code> runs the same case
@@ -430,9 +430,9 @@ the printed loopback MCP URL. The probe app serves a schema-1 trace on its
 loopback <code>/_iron/trace</code> endpoint, so the test calls <code>initialize</code>, <code>tools/list</code>,
 <code>get_reload_status</code>, <code>get_errors</code>, <code>list_routes</code>, <code>check_route</code> and the
 success path of <code>get_request_trace</code> over the real process, then stops the
-process tree and the recorded child PID. Both hosts pass the shared suite at 99/99
-(98 core) with the same <code>cases_hash</code>
-<code>99c7f1d6778ec21e5b86c927536cfd583e85dfeea2aa35ffcd9e6866ca4b6bda</code>.</li>
+process tree and the recorded child PID. Both hosts pass the shared suite at 100/100
+(99 core) with the same <code>cases_hash</code>
+<code>e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a</code>.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">

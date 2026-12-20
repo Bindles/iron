@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 10,
+  "fixture_spec": 11,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 10,
+    "fixture_spec": 11,
     "protocol_version": 1,
     "seed": 1,
     "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v10 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint and the model validation-context/transaction callback contract."
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v11 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint, the model validation-context/transaction callback contract and the auth confirmation control route."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -32,7 +32,8 @@
     "maximum_attempts": 2,
     "throttle_attempts": 2,
     "trust_proxy_headers": true,
-    "notes": "The auth router sets maximum_attempts 2, uses the conformance/vectors.json config throttle_attempts 2, and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. The account budget is 2 and the per-IP budget is 8 (2 * 4). With maximum_attempts 2, two bad passwords lock the account and send an unlock mail; unlocking clears the account's login throttle so the next sign-in can succeed."
+    "confirmable": false,
+    "notes": "The auth router sets maximum_attempts 2, uses the conformance/vectors.json config throttle_attempts 2, and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. The account budget is 2 and the per-IP budget is 8 (2 * 4). With maximum_attempts 2, two bad passwords lock the account and send an unlock mail; unlocking clears the account's login throttle so the next sign-in can succeed. Email confirmation is off by default. Seeded users are always confirmed. POST /__conformance/auth/confirmable with {\"confirmable\": true} turns confirmation on for the user and admin scopes for the current case; POST /__conformance/reset restores the default (off)."
   },
   "audit": {
     "store": "The host-owned in-memory audit store (iron: Application::audit, an iron_audit::MemoryAuditStore). POST /__conformance/reset clears every event and restarts ids at 1.",
@@ -1143,7 +1144,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, storage blobs and metadata, the job queue file, scheduler definitions and scheduler state and lease files, files and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, storage blobs and metadata, the job queue file, scheduler definitions and scheduler state and lease files, files, clock and auth confirmation mode (off); inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -1151,6 +1152,13 @@
       "purpose": "Set or advance the test clock.",
       "request": "application/json with exactly one of at (ISO 8601 UTC string) or advance (non-negative integer seconds).",
       "response": "200 application/json {\"now\": \"YYYY-MM-DDTHH:MM:SSZ\"}. Existing rows keep their stored timestamps. Invalid bodies return 400 {\"error\": \"message\"}."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/auth/confirmable",
+      "purpose": "Set email confirmation mode for the user and admin auth scopes and rebuild their auth state; seeded users stay confirmed and no mail is sent.",
+      "request": "application/json {\"confirmable\": true|false}. Missing key, unknown key or non-boolean value returns 400 {\"error\": \"message\"}.",
+      "response": "200 application/json {\"ok\": true, \"confirmable\": true|false}. POST /__conformance/reset restores the default (off)."
     },
     {
       "method": "POST",
@@ -1248,6 +1256,6 @@
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=10."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=11."
   ]
 }

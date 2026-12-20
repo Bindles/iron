@@ -31,6 +31,7 @@ type Fixture struct {
 	traces          *host.TraceRecorder
 	traceSeq        int64
 	usersGeneration uint64
+	authConfirmable bool
 	authMu          sync.RWMutex
 	auth            *authState
 }
@@ -82,6 +83,7 @@ func New() (*Fixture, error) {
 func (f *Fixture) Reset() error {
 	f.mu.Lock()
 	f.clock = mustParseUTC(DefaultClockAt)
+	f.authConfirmable = AuthConfirmable
 	f.data = map[string][]map[string]any{}
 	f.files = map[string]storedFile{}
 	f.audit = nil

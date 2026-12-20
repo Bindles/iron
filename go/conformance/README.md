@@ -3,7 +3,7 @@
 The Go host runs the shared cases in `conformance/cases/` through a runner
 (`go/cmd/conformance`) and a loopback fixture (`go/cmd/conformance-fixture`).
 Both read the contract in [`../../CONFORMANCE.md`](../../CONFORMANCE.md) and
-fixture spec v10 in
+fixture spec v11 in
 [`../../conformance/fixture/spec.json`](../../conformance/fixture/spec.json).
 The Go runner loads the same files as the iron runner and computes the same
 `cases_hash`.
@@ -80,7 +80,7 @@ The fixture refuses to start unless `CONFORMANCE=1` is set (exit 1), binds
 `0`; bad or unknown arguments exit 2), and prints one line:
 
 ```text
-conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=10
+conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=11
 ```
 
 It runs until terminated; startup, listen or server errors exit 1, and bad or
@@ -88,7 +88,7 @@ unknown arguments exit 2. `go test ./cmd/conformance-fixture` builds and spawns
 the real binary to check the startup line, ready handshake, refusal and listen
 failure exit 1 and bad-argument exit 2.
 
-The handshake at `GET /__conformance/ready` reports `fixture_spec: 10`,
+The handshake at `GET /__conformance/ready` reports `fixture_spec: 11`,
 `protocol_version: 1`, `host: "go"`, `host_version: "0.1.0"`, `seed: 1` and
 capabilities `["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"]`.
 
@@ -98,7 +98,7 @@ Implemented routes and behavior:
   `/__conformance/given` and `/__conformance/model`. The model endpoint
   implements `find`, `all`, `count`, `association`, `save`, `update`,
   `destroy` and the extended `sql` query shape, with the seed rows, validation
-  rules and error messages from fixture spec v10. Rules can carry a `scope` list
+  rules and error messages from fixture spec v11. Rules can carry a `scope` list
   for scoped uniqueness and an `on` context list selected by save/update
   `context`; the model endpoint also has the `transaction` op with deferred
   `after_commit`/`after_rollback` callback logs and `GET /__conformance/route-check`
@@ -109,15 +109,19 @@ Implemented routes and behavior:
 - `/files` upload, `/files/:id` download (in memory, cleared by reset) and
   `/webhooks/test`.
 - `/auth/*` through the in-repo `go/auth` package, including the shared auth
-  cases (four core vectors, 15 Devise-sourced cases and the scoped/admin cases), plus
+  cases (four core vectors, 16 Devise-sourced cases and the scoped/admin cases), plus
   `/auth/api-tokens` list, create and revoke. The fixture session cookie uses
   the shared `conformance_session` name so remember-cookie assertions match the
   iron fixture. Issued tokens
   are stored in the `api_tokens` table as SHA-256 digests; the seed bearer
   token `iron_api_conformance_seed` and issued bearer tokens authenticate
-  `GET /auth/session` until they expire on the test clock. Auth users are
-  rebuilt from the `users` table after reset, `given` changes to `users`, and
-  `User` model save, update or destroy, using the table's IDs, emails, password
+  `GET /auth/session` until they expire on the test clock. Confirmation is off
+  by default; `POST /__conformance/auth/confirmable` with
+  `{"confirmable": true|false}` sets `Config.Confirmable` for the user and
+  admin scopes, rebuilds auth state, keeps seeded users confirmed without
+  sending mail, and reset restores the default (off). Auth users are rebuilt
+  from the `users` table after reset, `given` changes to `users`, and `User`
+  model save, update or destroy, using the table's IDs, emails, password
   hashes and timestamps. Auth route writes stay in the auth store and do not
   change the `users` table.
 - `/audit` record and list with subject filter, `/audit/:id/restore` and
@@ -182,11 +186,11 @@ as passed; a case that captures from `mail.*` also requires the capability.
 
 ## Current results
 
-Verified on 2026-12-20 with Go 1.27.5 against fixture spec v10:
+Verified on 2026-12-20 with Go 1.27.5 against fixture spec v11:
 
 | Run | Result |
 |---|---|
-| `--filter auth.` | 21 passed, 0 failed, 0 skipped; exit 0 |
+| `--filter auth.` | 22 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter trace.` | 6 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter http.` | 2 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter orm.` | 36 passed, 0 failed, 0 skipped; exit 0 |
@@ -196,22 +200,23 @@ Verified on 2026-12-20 with Go 1.27.5 against fixture spec v10:
 | `--filter media.` | 5 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter storage.` | 3 passed, 0 failed, 0 skipped; exit 0 |
 | `--filter jobs.` | 5 passed, 0 failed, 0 skipped; exit 0 |
-| `--level core` (no filter) | 98 passed, 0 failed, 0 skipped; exit 0 |
-| `--level all` (no filter) | 99 passed, 0 failed, 0 skipped; exit 0 |
+| `--level core` (no filter) | 99 passed, 0 failed, 0 skipped; exit 0 |
+| `--level all` (no filter) | 100 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`99c7f1d6778ec21e5b86c927536cfd583e85dfeea2aa35ffcd9e6866ca4b6bda`, equal to
+`e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
-covers all 99 shared cases, including 21 auth cases (the four ported vectors,
-the scoped auth case, the `devise_for :admins` admin-scope case, 15
-Devise-sourced cases including positive unlock and timeoutable), six trace cases, 37 ORM cases (14 Rails-sourced or
+covers all 100 shared cases, including 22 auth cases (the four ported vectors,
+the scoped auth case, the `devise_for :admins` admin-scope case, 16
+Devise-sourced cases including positive unlock, timeoutable and positive
+confirmation), six trace cases, 37 ORM cases (14 Rails-sourced or
 adapted, two A2-11 context/callback cases and the extended SQL case), two HTTP
 cases (`http.route_check` and `http.host_semantics` with exact `/posts/:id` `Allow` order; the storage blob case also pins `/storage/blobs/*` order and bare-wildcard 404), five audit, five flags,
 five tenancy, five webhooks, five media, three storage and five jobs cases.
 
 `go test ./host ./conformance ./conformance/fixture ./cmd/conformance-fixture -skip TestSharedVectors`
 runs the runner unit tests (case parsing, canonical hash, matchers, cookies, state
-captures, reports, full 99-case fixture pass and missing-capability skips), the
+captures, reports, full 100-case fixture pass and missing-capability skips), the
 host tests (router methods/params/wildcards/HEAD/404/405, request context echo,
 trace failure/skip/status-zero, bounded concurrent ring and reset), the
 fixture tests (handshake, seed login, bearer session, API-token table sync,
@@ -234,7 +239,7 @@ legacy case stays skipped in the in-repo v0.1 copy, which predates API tokens.
 `GO-04` (Go HTTP request core parity), `GO-05` (Go trace middleware parity),
 `GO-06` (shared HTTP/trace negative cases) and `GO-07` (Go remember-token
 rotation; shared rememberable case checks rotated resume and old-token
-refusal) are complete for all 99 shared cases
+refusal) are complete for all 100 shared cases
 (auth, ORM, audit, flags, tenancy, webhooks, media, storage, jobs, six trace
 cases, HTTP route check and host semantics, and ORM depth) and the schema-1
 trace contract. GO-RELOAD-01 stays open pending the canonical

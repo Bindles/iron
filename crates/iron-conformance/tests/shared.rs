@@ -416,6 +416,7 @@ fn shared_cases_match_the_case_schema_and_load() {
         "auth.recoverable.invalid_token",
         "auth.confirmable.confirmed_email_no_mail",
         "auth.confirmable.invalid_token",
+        "auth.confirmable.positive_confirmation",
         "auth.lockable.unlocked_email_no_mail",
         "auth.lockable.invalid_token",
         "auth.lockable.positive_unlock",

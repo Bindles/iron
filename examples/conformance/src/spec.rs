@@ -2,7 +2,7 @@
 //!
 //! The fixture compiles the spec into the binary and reads tables, seed rows,
 //! models, associations and validation rules from it. That keeps the host
-//! implementation tied to fixture spec v10 rather than a second hand-copied
+//! implementation tied to fixture spec v11 rather than a second hand-copied
 //! description.
 
 use std::collections::BTreeMap;
@@ -51,6 +51,7 @@ pub struct AuthSpec {
     pub maximum_attempts: u32,
     pub throttle_attempts: u32,
     pub trust_proxy_headers: bool,
+    pub confirmable: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

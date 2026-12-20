@@ -987,6 +987,133 @@ async fn auth_seed_bearer_given_users_and_fk_given_follow_the_spec() {
 }
 
 #[tokio::test]
+async fn auth_confirmable_toggle_validates_and_resets() {
+    let app = build_app(true).unwrap();
+
+    let (status, body) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(body, json!({ "ok": true, "confirmable": true }));
+
+    for value in [
+        json!({}),
+        json!({ "confirmable": true, "extra": 1 }),
+        json!({ "confirmable": "yes" }),
+        json!([]),
+    ] {
+        let (status, _) = json_call(
+            &app,
+            json_request("POST", "/__conformance/auth/confirmable", value),
+        )
+        .await;
+        assert_eq!(status, Status::BAD_REQUEST);
+    }
+    let malformed = app
+        .call(
+            Request::post("/__conformance/auth/confirmable")
+                .header("content-type", "application/json")
+                .body("{"),
+        )
+        .await;
+    assert_eq!(malformed.status, Status::BAD_REQUEST);
+
+    let (status, body) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": false }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(body["confirmable"], false);
+
+    // Enable confirmation, then reset: the spec default is off, so a new
+    // registration is immediately confirmed and signed in.
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    let (mail_status, mails) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(mail_status, Status::OK);
+    assert_eq!(mails, json!([]));
+    let seeded_page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    let seeded_body = seeded_page.body_string();
+    let seeded_cookie = seeded_page
+        .cookie("conformance_session")
+        .expect("anonymous session");
+    let seeded_csrf = csrf_from_html(&seeded_body);
+    let seeded_login = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("conformance_session={seeded_cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &seeded_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        seeded_login.status,
+        Status::OK,
+        "seeded login body: {}",
+        seeded_login.body_string()
+    );
+    let (status, _) = json_call(
+        &app,
+        json_request("POST", "/__conformance/reset", json!({})),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+
+    let page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    let body = page.body_string();
+    let cookie = page
+        .cookie("conformance_session")
+        .expect("anonymous session");
+    let csrf = csrf_from_html(&body);
+    let register = app
+        .call(
+            Request::post("/auth/register")
+                .header("cookie", format!("conformance_session={cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(
+                    r#"{"email":"reset-check@example.com","password":"correct horse battery staple","password_confirmation":"correct horse battery staple"}"#,
+                ),
+        )
+        .await;
+    assert_eq!(
+        register.status,
+        Status::CREATED,
+        "register body: {}",
+        register.body_string()
+    );
+    let register_body: Value = serde_json::from_str(&register.body_string()).unwrap();
+    assert_eq!(register_body["user"]["confirmed"], true);
+    assert!(register_body.get("confirmation_required").is_none());
+}
+
+#[tokio::test]
 async fn auth_mail_uses_the_fixture_base_url_and_test_clock() {
     let app = build_app_with_base_url(true, "http://127.0.0.1:4567").unwrap();
     let (status, _) = json_call(

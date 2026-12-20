@@ -375,6 +375,67 @@ func TestAuthMailRecordedInFixtureMailbox(t *testing.T) {
 	}
 }
 
+func TestAuthConfirmableToggleValidationAndReset(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, _ := sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/auth/confirmable", map[string]any{"confirmable": true}, nil)
+	if status != 200 || decodeObject(t, raw)["confirmable"] != true {
+		t.Fatalf("enable confirmable = %d %s", status, raw)
+	}
+	for _, body := range []map[string]any{
+		{},
+		{"confirmable": "yes"},
+		{"confirmable": true, "extra": 1},
+	} {
+		status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/auth/confirmable", body, nil)
+		if status != 400 || !strings.Contains(string(raw), "error") {
+			t.Fatalf("invalid confirmable body %v = %d %s", body, status, raw)
+		}
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/auth/confirmable", map[string]any{"confirmable": false}, nil)
+	if status != 200 || decodeObject(t, raw)["confirmable"] != false {
+		t.Fatalf("disable confirmable = %d %s", status, raw)
+	}
+
+	// Enable confirmation, then reset: the spec default is off, so a new
+	// registration is immediately confirmed.
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/auth/confirmable", map[string]any{"confirmable": true}, nil)
+	if status != 200 {
+		t.Fatalf("enable confirmable before reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("mail after enabling confirmable = %d %s", status, raw)
+	}
+	if decoded, err := decodeJSON(raw); err != nil {
+		t.Fatalf("decode mail after enabling confirmable: %v", err)
+	} else if mails, ok := decoded.([]any); !ok || len(mails) != 0 {
+		t.Fatalf("mail after enabling confirmable = %s, want none", raw)
+	}
+	csrf := loginCSRF(t, client, server)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/login", map[string]any{
+		"email": "ada@example.com", "password": "correct horse battery staple",
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 200 {
+		t.Fatalf("seeded login with confirmable on = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", nil, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	csrf = loginCSRF(t, client, server)
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/auth/register", map[string]any{
+		"email": "reset-check@example.com", "password": "correct horse battery staple", "password_confirmation": "correct horse battery staple",
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if status != 201 {
+		t.Fatalf("register after reset = %d %s", status, raw)
+	}
+	registered := decodeObject(t, raw)
+	user, _ := registered["user"].(map[string]any)
+	if user["confirmed"] != true || registered["confirmation_required"] != false {
+		t.Fatalf("register after reset body = %s", raw)
+	}
+}
+
 func TestGivenUniqueConstraintsAndFilesRoutes(t *testing.T) {
 	_, server, client := newTestServer(t)
 	duplicateUser := map[string]any{"records": map[string]any{"users": []any{map[string]any{
@@ -1541,6 +1602,7 @@ func TestFixtureSpecAuthMatchesJSON(t *testing.T) {
 			MaximumAttempts  int  `json:"maximum_attempts"`
 			ThrottleAttempts int  `json:"throttle_attempts"`
 			TrustProxy       bool `json:"trust_proxy_headers"`
+			Confirmable      bool `json:"confirmable"`
 		} `json:"auth"`
 	}
 	if err := json.Unmarshal(raw, &spec); err != nil {
@@ -1549,8 +1611,8 @@ func TestFixtureSpecAuthMatchesJSON(t *testing.T) {
 	if spec.FixtureSpec != SpecVersion {
 		t.Fatalf("spec fixture_spec = %d, Go fixture reports %d", spec.FixtureSpec, SpecVersion)
 	}
-	if spec.Auth.MaximumAttempts != AuthMaximumAttempts || spec.Auth.ThrottleAttempts != AuthThrottleAttempts || spec.Auth.TrustProxy != AuthTrustProxyHeaders {
-		t.Fatalf("spec auth = max %d throttle %d trust %v; Go fixture uses max %d throttle %d trust %v", spec.Auth.MaximumAttempts, spec.Auth.ThrottleAttempts, spec.Auth.TrustProxy, AuthMaximumAttempts, AuthThrottleAttempts, AuthTrustProxyHeaders)
+	if spec.Auth.MaximumAttempts != AuthMaximumAttempts || spec.Auth.ThrottleAttempts != AuthThrottleAttempts || spec.Auth.TrustProxy != AuthTrustProxyHeaders || spec.Auth.Confirmable != AuthConfirmable {
+		t.Fatalf("spec auth = max %d throttle %d trust %v confirmable %v; Go fixture uses max %d throttle %d trust %v confirmable %v", spec.Auth.MaximumAttempts, spec.Auth.ThrottleAttempts, spec.Auth.TrustProxy, spec.Auth.Confirmable, AuthMaximumAttempts, AuthThrottleAttempts, AuthTrustProxyHeaders, AuthConfirmable)
 	}
 }
 

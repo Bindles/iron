@@ -1,4 +1,4 @@
-//! Shared static route-check contract for fixture spec v10 and `iron dev`'s
+//! Shared static route-check contract for fixture spec v11 and `iron dev`'s
 //! `check_route` tool.
 //!
 //! [`ROUTE_CHECK_ROUTES`] is the single route table for the Rust conformance
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 /// The static route table `GET /__conformance/route-check` checks against.
 ///
-/// This matches `route_check.routes` in fixture spec v10 in order.
+/// This matches `route_check.routes` in fixture spec v11 in order.
 pub const ROUTE_CHECK_ROUTES: &[(&str, &str)] = &[
     ("GET", "/posts"),
     ("POST", "/posts"),

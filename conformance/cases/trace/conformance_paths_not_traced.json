@@ -17,7 +17,7 @@
       },
       "then": {
         "status": 200,
-        "body": { "json": { "fixture_spec": 10 } },
+        "body": { "json": { "fixture_spec": 11 } },
         "trace": []
       }
     },

@@ -245,6 +245,27 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"now": now})
+	case "/__conformance/auth/confirmable":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		raw, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		value, err := decodeJSON(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		confirmable, apiErr := s.fixture.SetAuthConfirmable(value)
+		if apiErr != nil {
+			writeError(w, apiErr.status, apiErr.message)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "confirmable": confirmable})
 	case "/__conformance/given":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, "not found")
