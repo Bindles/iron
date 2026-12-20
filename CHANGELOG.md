@@ -162,8 +162,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   snapshot and do not count as dirty source files, so the two records do not
   invalidate each other. Both records are generated on a clean source commit
   (`dirty: false`) and committed as a records-only follow-up; both `--check`
-  commands pass on the branch HEAD and accept a recorded commit equal to `HEAD`
-  or followed only by a commit that changes the four generated release records.
+  commands pass on the branch HEAD, accept a recorded commit equal to `HEAD` or
+  one records-only follow-up commit, and reject `dirty: true` records and
+  uncommitted source changes outside generated records.
   Both records are unsigned in-repo evidence with no Sigstore/GPG/external
   signing claim; crate tarballs are not covered, and a reproducible-build proof
   and external signing stay open.

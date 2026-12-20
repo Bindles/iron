@@ -374,8 +374,9 @@ artifact names/kinds, HEAD, rustc host and checksums, and rejects
 snapshot and do not count as dirty source files, so the two records do not
 invalidate each other. Both records are generated on a clean source commit
 (<code>dirty: false</code>) and committed as a records-only follow-up; both <code>--check</code>
-commands pass on the branch HEAD and accept a recorded commit equal to <code>HEAD</code>
-or followed only by a commit that changes the four generated release records.
+commands pass on the branch HEAD, accept a recorded commit equal to <code>HEAD</code> or
+one records-only follow-up commit, and reject <code>dirty: true</code> records and
+uncommitted source changes outside generated records.
 Both records are unsigned in-repo evidence with no Sigstore/GPG/external
 signing claim; crate tarballs are not covered, and a reproducible-build proof
 and external signing stay open.</li>

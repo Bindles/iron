@@ -2869,8 +2869,9 @@ reproducible-build proof; crate tarballs are not covered. Both records are
 regenerated on a clean source commit (<code>dirty: false</code>) and committed as a
 records-only follow-up; <code>bun scripts/release-provenance.mjs --check</code> and
 <code>bun scripts/release-artifacts.mjs --check</code> pass on the branch HEAD and accept
-a recorded commit equal to <code>HEAD</code> or followed only by the four generated
-release records.</li>
+a recorded commit equal to <code>HEAD</code> or one records-only follow-up commit, and
+reject <code>dirty: true</code> records and uncommitted source changes outside generated
+records.</li>
 </ul>
 <hr>
 <h2 id="the-demo-application">The demo application</h2>

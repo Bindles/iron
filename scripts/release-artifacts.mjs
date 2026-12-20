@@ -32,18 +32,18 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  GENERATED_RELEASE_RECORDS,
+  gitState,
+  recordsOnlyFollowUp,
+  statusLines,
+} from "./release-records.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const defaultManifest = "release/built-artifacts.json";
 const defaultSums = "release/BUILT_ARTIFACTS.sha256";
 const buildArguments = ["build", "--release", "-p", "iron-cli", "--locked"];
 const buildCommand = `cargo ${buildArguments.join(" ")}`;
-const generatedRecords = new Set([
-  "release/provenance.json",
-  "release/SHA256SUMS",
-  "release/built-artifacts.json",
-  "release/BUILT_ARTIFACTS.sha256",
-]);
 
 function parseArgs(argv) {
   const options = {
@@ -114,53 +114,6 @@ function rustHost() {
   return match ? match[1] : null;
 }
 
-function gitState() {
-  const commit = commandOutput("git", ["rev-parse", "HEAD"]);
-  const branch = commandOutput("git", ["branch", "--show-current"]) || null;
-  let statusLines = [];
-  try {
-    statusLines = execFileSync("git", ["status", "--porcelain=v1", "--untracked-files=normal"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-      .split(/\r?\n/)
-      .filter(Boolean);
-  } catch {
-    statusLines = [];
-  }
-  const dirtyFiles = statusLines
-    .map((line) => line.slice(3).replaceAll("\\", "/"))
-    .filter((path) => !generatedRecords.has(path));
-  return {
-    commit,
-    branch,
-    dirty: dirtyFiles.length > 0,
-    dirty_file_count: dirtyFiles.length,
-  };
-}
-
-function recordsOnlyDescendant(recorded, head) {
-  if (commandOutput("git", ["merge-base", "--is-ancestor", recorded, head]) === null) {
-    return { ok: false, detail: "recorded commit is not an ancestor of HEAD" };
-  }
-  const changed = commandOutput("git", ["diff", "--name-only", recorded, head]);
-  const files = changed
-    ? changed
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .map((path) => path.replaceAll("\\", "/"))
-    : [];
-  if (files.length === 0) {
-    return { ok: false, detail: "no file changes between recorded commit and HEAD" };
-  }
-  const outside = files.filter((path) => !generatedRecords.has(path));
-  if (outside.length > 0) {
-    return { ok: false, detail: `non-release files changed: ${outside.join(", ")}` };
-  }
-  return { ok: true, files };
-}
-
 function recordedPath(binary) {
   const absolute = isAbsolute(binary) ? binary : resolve(root, binary);
   if (existsSync(absolute)) {
@@ -224,7 +177,7 @@ function writeRecord(options) {
     subject: {
       name: "iron",
       binary: "iron",
-      ...gitState(),
+      ...gitState(root),
     },
     generated_at_utc: new Date().toISOString(),
     toolchain: {
@@ -300,17 +253,33 @@ function checkRecord(options) {
   } else {
     if (typeof subject.commit !== "string" || !subject.commit) {
       problems.push("subject.commit is required");
-    } else if (head && subject.commit !== head) {
-      const relation = recordsOnlyDescendant(subject.commit, head);
+    } else if (!head) {
+      problems.push("could not read git HEAD; run inside a git checkout");
+    } else if (subject.commit !== head) {
+      const relation = recordsOnlyFollowUp(root, subject.commit, head);
       if (relation.ok) {
         recordsFollowUp = true;
       } else {
         problems.push(
-          `recorded commit ${subject.commit} does not match HEAD ${head} or a records-only child commit; rebuild and regenerate the artifact record for this commit (${relation.detail})`,
+          `recorded commit ${subject.commit} does not match HEAD ${head} or a records-only follow-up commit; rebuild and regenerate the artifact record for this commit (${relation.detail})`,
         );
       }
     }
-    if (typeof subject.dirty !== "boolean") problems.push("subject.dirty must be a boolean");
+    if (subject.dirty !== false) {
+      problems.push("subject.dirty must be false; regenerate the artifact record on a clean commit");
+    }
+  }
+  try {
+    const dirty = statusLines(root)
+      .map((line) => line.slice(3).replaceAll("\\", "/"))
+      .filter((path) => !GENERATED_RELEASE_RECORDS.has(path));
+    if (dirty.length > 0) {
+      problems.push(
+        `working tree has uncommitted changes outside generated release records: ${dirty.join(", ")}`,
+      );
+    }
+  } catch {
+    problems.push("could not read git status; run inside a git checkout");
   }
   const host = rustHost();
   if (!record.toolchain || typeof record.toolchain !== "object") {
@@ -408,7 +377,7 @@ function checkRecord(options) {
     .map((artifact) => `${artifact.path} sha256 ${artifact.sha256}`)
     .join("; ");
   console.log(
-    `artifact check passed: ${artifacts.length} artifacts match ${options.manifest} and ${options.sums} (${summary}; recorded commit ${subject?.commit}${recordsFollowUp ? " with release records committed after it" : " at HEAD"}, recorded dirty=${record.subject.dirty}, no signing claim)`,
+    `artifact check passed: ${artifacts.length} artifacts match ${options.manifest} and ${options.sums} (${summary}; recorded commit ${subject?.commit}${recordsFollowUp ? " with a records-only follow-up commit" : " at HEAD"}, recorded dirty=${record.subject.dirty}, no signing claim)`,
   );
 }
 

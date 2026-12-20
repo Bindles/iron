@@ -2651,8 +2651,9 @@ live service or external review stay open there.
   regenerated on a clean source commit (`dirty: false`) and committed as a
   records-only follow-up; `bun scripts/release-provenance.mjs --check` and
   `bun scripts/release-artifacts.mjs --check` pass on the branch HEAD and accept
-  a recorded commit equal to `HEAD` or followed only by the four generated
-  release records.
+  a recorded commit equal to `HEAD` or one records-only follow-up commit, and
+  reject `dirty: true` records and uncommitted source changes outside generated
+  records.
 
 ---
 

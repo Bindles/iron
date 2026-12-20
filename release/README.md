@@ -33,9 +33,13 @@ Excluding generated records means the source and built-artifact records never
 invalidate each other, so they can be regenerated in either order. The four
 generated records also do not count as dirty source files. On a clean source
 commit, both generators record `dirty: false` and that commit. Commit the four
-record files as a separate records-only commit. `--check` accepts `HEAD` when
-it equals the recorded commit or when only the four generated release records
-changed after it; any other later commit still fails.
+record files as a separate records-only commit. `--check` requires the record
+to have `dirty: false` and the working tree to have no uncommitted changes
+outside the four generated records. It accepts `HEAD` when it equals the
+recorded commit or when `HEAD` is one records-only commit whose parent is the
+recorded commit and that changes only the four generated release records; any
+other commit fails. The shared git rules live in `scripts/release-records.mjs`
+and are tested by `bun test scripts/release-records.test.mjs`.
 
 The built record covers `target/release/iron.exe` and `target/sbom.cdx.json`
 on the host that ran the build; neither file is committed. `scripts/sbom.mjs`
@@ -63,6 +67,9 @@ bun scripts/release-provenance.mjs
 # Verify every recorded source size and SHA-256 against the working tree
 bun scripts/release-provenance.mjs --check
 
+# Test the shared release-record git checks
+bun test scripts/release-records.test.mjs
+
 # Clean-commit workflow: commit the source tree first, then regenerate both
 # records on that clean commit and commit the four record files as a separate
 # records-only follow-up commit
@@ -76,11 +83,12 @@ bun scripts/release-artifacts.mjs --check
 
 Set `GO=/path/to/go` if the Go toolchain is not on `PATH` and you want its
 version recorded in the source provenance. `release-artifacts.mjs --check`
-accepts a recorded commit equal to `HEAD` or followed only by a commit that
-changes the four generated release records, and requires the recorded rustc
-host to match this host. It reads both `target/release/iron.exe` and
-`target/sbom.cdx.json`; a missing artifact fails with the build command to
-run. Passing `--check` with `--build` is rejected so a check cannot silently
+accepts a recorded commit equal to `HEAD` or one records-only follow-up commit
+whose parent is the recorded commit and that changes only the four generated
+release records, rejects `dirty: true` records and uncommitted source changes,
+and requires the recorded rustc host to match this host. It reads both
+`target/release/iron.exe` and `target/sbom.cdx.json`; a missing artifact fails
+with the build command to run. Passing `--check` with `--build` is rejected so a check cannot silently
 skip or repeat the build.
 
 ## What the records do and do not claim
@@ -89,8 +97,10 @@ skip or repeat the build.
   on a clean source commit with `dirty: false` and committed as a records-only
   follow-up; both `--check` commands pass on the current branch HEAD. Any later
   source commit needs new records before tagging. `--check` accepts `HEAD`
-  when it equals the recorded commit or when only the four generated release
-  records changed after it.
+  when it equals the recorded commit or when `HEAD` is one records-only commit
+  whose parent is the recorded commit and that changes only the four generated
+  release records, and rejects `dirty: true` records and uncommitted source
+  changes.
 - The current built record covers two artifacts: `target/release/iron.exe`
   built with `cargo build --release -p iron-cli --locked` on
   `x86_64-pc-windows-gnu` with rustc 1.100.1; and `target/sbom.cdx.json`, 473
@@ -101,12 +111,15 @@ skip or repeat the build.
   SBOM does not cover crate tarballs.
 - Source `--check` reads raw file bytes and fails on a changed size, a changed
   SHA-256, a missing artifact, an unrecorded release input, a malformed
-  manifest, a `SHA256SUMS` mismatch, or a recorded commit that is not `HEAD` or
-  followed only by release records. Built `--check` fails on a missing
-  executable or SBOM, a size or SHA-256 mismatch, a recorded commit that is not
-  `HEAD` or followed only by release records, a different rustc host, missing
-  or malformed required fields, an unexpected artifact name, kind or SBOM path,
-  or a `BUILT_ARTIFACTS.sha256` mismatch.
+  manifest, a `SHA256SUMS` mismatch, a record without `dirty: false`, an
+  uncommitted source change outside generated records, or a recorded commit
+  that is neither `HEAD` nor the parent of a records-only `HEAD` commit. Built
+  `--check` fails on a missing executable or SBOM, a size or SHA-256 mismatch, a
+  record without `dirty: false`, an uncommitted source change outside generated
+  records, a recorded commit that is neither `HEAD` nor the parent of a
+  records-only `HEAD` commit, a different rustc host, missing or malformed
+  required fields, an unexpected artifact name, kind or SBOM path, or a
+  `BUILT_ARTIFACTS.sha256` mismatch.
 - Neither record is a signature, transparency-log entry, reproducible-build
   proof or statement that the artifacts were published. No external keys exist
   in this workspace and none are claimed.

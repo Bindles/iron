@@ -29,6 +29,12 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  GENERATED_RELEASE_RECORDS,
+  gitState,
+  recordsOnlyFollowUp,
+  statusLines,
+} from "./release-records.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const defaultManifest = "release/provenance.json";
@@ -103,14 +109,6 @@ function walkManifests(directory, found = []) {
   return found;
 }
 
-// Generated release records are excluded from the source snapshot so the
-// source and built-artifact records never invalidate each other.
-const provenanceOutputs = new Set([
-  "release/provenance.json",
-  "release/SHA256SUMS",
-  "release/built-artifacts.json",
-  "release/BUILT_ARTIFACTS.sha256",
-]);
 
 function gitSourceFiles() {
   const output = commandOutput("git", ["ls-files", "--cached", "--others", "--exclude-standard"]);
@@ -124,7 +122,7 @@ function artifactPaths() {
     ...walkManifests("examples"),
     ...gitSourceFiles(),
   ]);
-  for (const output of provenanceOutputs) paths.delete(output);
+  for (const output of GENERATED_RELEASE_RECORDS) paths.delete(output);
   return [...paths]
     .filter((path) => {
       const full = resolve(root, path);
@@ -160,53 +158,6 @@ function optionalVersion(command, args) {
   return output ? output.split(/\r?\n/)[0] : null;
 }
 
-function gitState() {
-  const commit = commandOutput("git", ["rev-parse", "HEAD"]);
-  const branch = commandOutput("git", ["branch", "--show-current"]) || null;
-  let statusLines = [];
-  try {
-    statusLines = execFileSync("git", ["status", "--porcelain=v1", "--untracked-files=normal"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-      .split(/\r?\n/)
-      .filter(Boolean);
-  } catch {
-    statusLines = [];
-  }
-  const dirtyFiles = statusLines
-    .map((line) => line.slice(3).replaceAll("\\", "/"))
-    .filter((path) => !provenanceOutputs.has(path));
-  return {
-    commit,
-    branch,
-    dirty: dirtyFiles.length > 0,
-    dirty_file_count: dirtyFiles.length,
-  };
-}
-
-function recordsOnlyDescendant(recorded, head) {
-  if (commandOutput("git", ["merge-base", "--is-ancestor", recorded, head]) === null) {
-    return { ok: false, detail: "recorded commit is not an ancestor of HEAD" };
-  }
-  const changed = commandOutput("git", ["diff", "--name-only", recorded, head]);
-  const files = changed
-    ? changed
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .map((path) => path.replaceAll("\\", "/"))
-    : [];
-  if (files.length === 0) {
-    return { ok: false, detail: "no file changes between recorded commit and HEAD" };
-  }
-  const outside = files.filter((path) => !provenanceOutputs.has(path));
-  if (outside.length > 0) {
-    return { ok: false, detail: `non-release files changed: ${outside.join(", ")}` };
-  }
-  return { ok: true, files };
-}
-
 function buildArtifacts(paths = artifactPaths()) {
   return paths.map((path) => {
     const full = resolve(root, path);
@@ -237,7 +188,7 @@ function writeProvenance({ manifest, sums }) {
     subject: {
       name: "iron",
       version: workspaceVersion(),
-      ...gitState(),
+      ...gitState(root),
     },
     generated_at_utc: new Date().toISOString(),
     toolchain: {
@@ -281,15 +232,35 @@ function checkProvenance({ manifest, sums }) {
   const problems = [];
   const head = commandOutput("git", ["rev-parse", "HEAD"]);
   let recordsFollowUp = false;
-  if (document.subject?.commit && head && document.subject.commit !== head) {
-    const relation = recordsOnlyDescendant(document.subject.commit, head);
+  const recordedCommit = document.subject?.commit;
+  if (typeof recordedCommit !== "string" || !recordedCommit) {
+    problems.push("subject.commit is required");
+  } else if (!head) {
+    problems.push("could not read git HEAD; run inside a git checkout");
+  } else if (recordedCommit !== head) {
+    const relation = recordsOnlyFollowUp(root, recordedCommit, head);
     if (relation.ok) {
       recordsFollowUp = true;
     } else {
       problems.push(
-        `recorded commit ${document.subject.commit} does not match HEAD ${head} or a records-only child commit; regenerate provenance for this commit (${relation.detail})`,
+        `recorded commit ${recordedCommit} does not match HEAD ${head} or a records-only follow-up commit; regenerate provenance for this commit (${relation.detail})`,
       );
     }
+  }
+  if (document.subject?.dirty !== false) {
+    problems.push("subject.dirty must be false; regenerate provenance on a clean commit");
+  }
+  try {
+    const dirty = statusLines(root)
+      .map((line) => line.slice(3).replaceAll("\\", "/"))
+      .filter((path) => !GENERATED_RELEASE_RECORDS.has(path));
+    if (dirty.length > 0) {
+      problems.push(
+        `working tree has uncommitted changes outside generated release records: ${dirty.join(", ")}`,
+      );
+    }
+  } catch {
+    problems.push("could not read git status; run inside a git checkout");
   }
   if (document.schemaVersion !== 1) problems.push("schemaVersion is not 1");
   if (document.kind !== "in-repo-provenance") problems.push("kind is not in-repo-provenance");
@@ -345,7 +316,7 @@ function checkProvenance({ manifest, sums }) {
     process.exit(1);
   }
   console.log(
-    `provenance check passed: ${artifacts.length} artifacts match ${manifest} and ${sums} (recorded commit ${document.subject?.commit}${recordsFollowUp ? " with release records committed after it" : " at HEAD"}, recorded dirty=${document.subject?.dirty}, no signing claim)`,
+    `provenance check passed: ${artifacts.length} artifacts match ${manifest} and ${sums} (recorded commit ${document.subject?.commit}${recordsFollowUp ? " with a records-only follow-up commit" : " at HEAD"}, recorded dirty=${document.subject?.dirty}, no signing claim)`,
   );
 }
 
