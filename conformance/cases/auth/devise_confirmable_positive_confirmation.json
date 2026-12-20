@@ -61,7 +61,17 @@
             },
             "confirmation_required": true
           }
-        }
+        },
+        "mail": [
+          {
+            "id": 1,
+            "from_address": "noreply@example.com",
+            "to_address": "confirm-me@example.com",
+            "subject": "Confirm your email",
+            "body": "$contains:/auth/confirmation?token=",
+            "created_at": "2026-01-01T00:00:00Z"
+          }
+        ]
       },
       "capture": {
         "confirm": {

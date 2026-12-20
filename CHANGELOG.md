@@ -19,7 +19,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   and the AUTH-14 positive confirmation case under
   `conformance/cases/auth/devise_confirmable_positive_confirmation.json`
   all pass on iron and in-repo Go at fixture spec v11 with `cases_hash`
-  `e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a` (100/100,
+  `6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb` (100/100,
   99 core, 0 failed, 0 skipped). Fixture spec v11 adds `auth.confirmable`
   (default `false`) and the `POST /__conformance/auth/confirmable` control route;
   seeded users stay confirmed, the user and admin auth scopes rebuild with the
@@ -157,7 +157,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   fresh jar and proves the old token returns no user. Both real conformance
   CLIs pass 100/100 (99/99 core, 0 failed, 0 skipped) at fixture spec v11 with
   `cases_hash`
-  `e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`; `go test ./...`,
+  `6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`; `go test ./...`,
   `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass.
 - Go request/trace reload spike (A2-19): the spike measured restart versus
   readiness-gated handoff for a prebuilt Go fixture (7 trials: restart median

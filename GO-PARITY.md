@@ -95,7 +95,7 @@ six trace cases, the `devise_for :admins` admin-scope case, three storage cases,
 the shared route-check and host HTTP semantics cases and the ORM depth shared
 case. Iron and in-repo Go pass at fixture spec 11: 100 cases, 0 failed, 0 skipped
 (99 core), with the same `cases_hash`
-`e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`. The
+`6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`. The
 in-repo Go fixture includes the local disk storage adapter
 (`go/conformance/fixture/storage.go`), the static route-check adapter
 (`go/conformance/fixture/routecheck.go`) and the reusable `go/host` HTTP router,
@@ -323,7 +323,7 @@ auth work landed on 2026-12-18. The shared fixture now covers 100 cases (auth,
 ORM, audit, flags, tenancy, webhooks, media, storage, jobs, six trace cases,
 HTTP route check and host semantics, and the ORM depth cases) and all 100 pass
 on Go and iron at fixture spec 11 (99 core, 100 with `--level all`, same
-`cases_hash` `e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`). GO-07
+`cases_hash` `6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`). GO-07
 lands Go remember-token rotation parity: `Resume` consumes the presented
 token, issues one replacement token and returns `*Resumed`; the HTTP handler
 sends the rotated cookie once; the shared rememberable case proves rotated

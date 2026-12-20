@@ -231,7 +231,7 @@ timeoutable case under <code>conformance/cases/auth/devise_timeoutable_session_t
 and the AUTH-14 positive confirmation case under
 <code>conformance/cases/auth/devise_confirmable_positive_confirmation.json</code>
 all pass on iron and in-repo Go at fixture spec v11 with <code>cases_hash</code>
-<code>e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a</code> (100/100,
+<code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code> (100/100,
 99 core, 0 failed, 0 skipped). Fixture spec v11 adds <code>auth.confirmable</code>
 (default <code>false</code>) and the <code>POST /__conformance/auth/confirmable</code> control route;
 seeded users stay confirmed, the user and admin auth scopes rebuild with the
@@ -369,7 +369,7 @@ resume, captures the rotated token, proves the rotated token resumes in a
 fresh jar and proves the old token returns no user. Both real conformance
 CLIs pass 100/100 (99/99 core, 0 failed, 0 skipped) at fixture spec v11 with
 <code>cases_hash</code>
-<code>e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a</code>; <code>go test ./...</code>,
+<code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code>; <code>go test ./...</code>,
 <code>go vet ./...</code>, <code>cargo test -p iron-conformance -p conformance-fixture</code> pass.</li>
 <li>Go request/trace reload spike (A2-19): the spike measured restart versus
 readiness-gated handoff for a prebuilt Go fixture (7 trials: restart median

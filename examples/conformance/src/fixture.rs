@@ -168,6 +168,15 @@ impl Fixture {
         *self.auth_router.lock().await = None;
     }
 
+    /// Set email confirmation for the user and admin auth scopes and force the
+    /// next auth request to rebuild the router. Reset restores the spec default.
+    fn set_auth_confirmable(&self, enabled: bool) -> bool {
+        let mut guard = lock_fixture(self);
+        guard.auth_confirmable = enabled;
+        guard.users_generation += 1;
+        enabled
+    }
+
     /// Clear the host-owned flag store. Resets every flag definition.
     fn clear_flags(&self) {
         let mut guard = self
@@ -221,23 +230,9 @@ impl Fixture {
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
-        let auth = {
-            let seed_config = AuthConfig {
-                confirmable: false,
-                ..config.clone()
-            };
-            let seeder =
-                Auth::new_with_mailer(db.clone(), sessions.clone(), seed_config, mailer.clone())
-                    .map_err(|error| error.to_string())?;
-            seeder.with_clock(fixture_clock(Arc::downgrade(self)));
-            for user in &users {
-                seed_auth_user(&seeder, &db, user).await?;
-            }
-            let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
-                .map_err(|error| error.to_string())?;
-            auth.with_clock(fixture_clock(Arc::downgrade(self)));
-            auth
-        };
+        let auth =
+            build_auth_with_confirmed_seed(self, &db, &users, sessions, config, mailer.clone())
+                .await?;
         // AUTH-01: the admin scope lives in the same database under prefixed
         // tables and mounts at /admin/auth.
         db.migrate(&iron::auth::scoped_migrations("admin", "admin_"))
@@ -251,31 +246,39 @@ impl Fixture {
         admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
         admin_config.confirmable = confirmable;
         let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
-        let admin = {
-            let seed_config = AuthConfig {
-                confirmable: false,
-                ..admin_config.clone()
-            };
-            let seeder = Auth::new_with_mailer(
-                db.clone(),
-                admin_sessions.clone(),
-                seed_config,
-                mailer.clone(),
-            )
-            .map_err(|error| error.to_string())?;
-            seeder.with_clock(fixture_clock(Arc::downgrade(self)));
-            for user in &users {
-                seed_auth_user(&seeder, &db, user).await?;
-            }
-            let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
-                .map_err(|error| error.to_string())?;
-            admin.with_clock(fixture_clock(Arc::downgrade(self)));
-            admin
-        };
+        let admin =
+            build_auth_with_confirmed_seed(self, &db, &users, admin_sessions, admin_config, mailer)
+                .await?;
         let router = auth.router().merge(admin.router());
         *guard = Some((generation, router.clone()));
         Ok(router)
     }
+}
+
+/// Build an auth facade whose seeded accounts are always confirmed, then build
+/// the real facade with the configured confirmation mode on the same database.
+async fn build_auth_with_confirmed_seed(
+    fixture: &Arc<Fixture>,
+    db: &Database,
+    users: &[FixtureUserSeed],
+    sessions: Arc<SessionStore>,
+    config: AuthConfig,
+    mailer: Arc<dyn Mailer>,
+) -> Result<Auth, String> {
+    let seed_config = AuthConfig {
+        confirmable: false,
+        ..config.clone()
+    };
+    let seeder = Auth::new_with_mailer(db.clone(), sessions.clone(), seed_config, mailer.clone())
+        .map_err(|error| error.to_string())?;
+    seeder.with_clock(fixture_clock(Arc::downgrade(fixture)));
+    for user in users {
+        seed_auth_user(&seeder, db, user).await?;
+    }
+    let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer)
+        .map_err(|error| error.to_string())?;
+    auth.with_clock(fixture_clock(Arc::downgrade(fixture)));
+    Ok(auth)
 }
 
 struct FixtureUserSeed {
@@ -2160,9 +2163,7 @@ async fn conformance_auth_confirmable(State(state): State<Arc<AppState>>, body: 
     let Some(enabled) = object.get("confirmable").and_then(Value::as_bool) else {
         return json_error(StatusCode::BAD_REQUEST, "`confirmable` must be a boolean");
     };
-    let mut guard = lock_fixture(&state.fixture);
-    guard.auth_confirmable = enabled;
-    guard.users_generation += 1;
+    let enabled = state.fixture.set_auth_confirmable(enabled);
     json_response(
         StatusCode::OK,
         json!({ "ok": true, "confirmable": enabled }),

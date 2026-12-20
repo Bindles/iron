@@ -418,6 +418,49 @@ func TestAuthConfirmableToggleValidationAndReset(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("seeded login with confirmable on = %d %s", status, raw)
 	}
+
+	// The admin scope follows the same confirmation mode and keeps seeded
+	// accounts confirmed.
+	adminCSRF := loginPathCSRF(t, client, server, "/admin/auth/login")
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/admin/auth/login", map[string]any{
+		"email": "ada@example.com", "password": "correct horse battery staple",
+	}, map[string]string{"X-CSRF-Token": adminCSRF})
+	if status != 200 {
+		t.Fatalf("seeded admin login with confirmable on = %d %s", status, raw)
+	}
+	adminJar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminClient := &http.Client{Jar: adminJar}
+	adminCSRF = loginPathCSRF(t, adminClient, server, "/admin/auth/login")
+	status, raw, _ = sendRequest(t, adminClient, http.MethodPost, server.URL+"/admin/auth/register", map[string]any{
+		"email": "admin-confirm-me@example.com", "password": "correct horse battery staple", "password_confirmation": "correct horse battery staple",
+	}, map[string]string{"X-CSRF-Token": adminCSRF})
+	if status != 201 {
+		t.Fatalf("admin register with confirmable on = %d %s", status, raw)
+	}
+	adminRegistered := decodeObject(t, raw)
+	adminUser, _ := adminRegistered["user"].(map[string]any)
+	if adminUser["confirmed"] != false || adminRegistered["confirmation_required"] != true {
+		t.Fatalf("admin register with confirmable on body = %s", raw)
+	}
+	status, raw, _ = sendRequest(t, adminClient, http.MethodGet, server.URL+"/__conformance/mail", nil, nil)
+	if status != 200 {
+		t.Fatalf("mail after admin registration = %d %s", status, raw)
+	}
+	decoded, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode mail after admin registration: %v", err)
+	}
+	mails, ok := decoded.([]any)
+	if !ok || len(mails) != 1 {
+		t.Fatalf("mail after admin registration = %s, want one", raw)
+	}
+	adminMail, _ := mails[0].(map[string]any)
+	if adminMail["to_address"] != "admin-confirm-me@example.com" || adminMail["subject"] != "Confirm your email" {
+		t.Fatalf("admin confirmation mail = %v", adminMail)
+	}
 	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", nil, nil)
 	if status != 200 {
 		t.Fatalf("reset = %d %s", status, raw)
@@ -537,23 +580,28 @@ func assertJSONEqual(t *testing.T, got any, expectedJSON string) {
 
 func loginCSRF(t *testing.T, client *http.Client, server *httptest.Server) string {
 	t.Helper()
-	request, err := http.NewRequest(http.MethodGet, server.URL+"/auth/login", nil)
+	return loginPathCSRF(t, client, server, "/auth/login")
+}
+
+func loginPathCSRF(t *testing.T, client *http.Client, server *httptest.Server, path string) string {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Header.Set("Accept", "text/html")
 	response, err := client.Do(request)
 	if err != nil {
-		t.Fatalf("GET /auth/login: %v", err)
+		t.Fatalf("GET %s: %v", path, err)
 	}
 	page, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	if response.StatusCode != 200 {
-		t.Fatalf("GET /auth/login = %d %s", response.StatusCode, page)
+		t.Fatalf("GET %s = %d %s", path, response.StatusCode, page)
 	}
 	match := regexp.MustCompile(`name="authenticity_token" value="([^"]+)"`).FindSubmatch(page)
 	if len(match) != 2 {
-		t.Fatalf("login HTML has no authenticity_token: %s", page)
+		t.Fatalf("%s HTML has no authenticity_token: %s", path, page)
 	}
 	return string(match[1])
 }

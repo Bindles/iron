@@ -204,7 +204,7 @@ Verified on 2026-12-20 with Go 1.27.5 against fixture spec v11:
 | `--level all` (no filter) | 100 passed, 0 failed, 0 skipped; exit 0 |
 
 The shared `cases_hash` is
-`e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a`, equal to
+`6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
 covers all 100 shared cases, including 22 auth cases (the four ported vectors,
 the scoped auth case, the `devise_for :admins` admin-scope case, 16

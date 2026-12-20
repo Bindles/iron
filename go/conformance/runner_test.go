@@ -16,7 +16,7 @@ import (
 	"github.com/Bindles/iron/go/conformance/fixture"
 )
 
-const ironCasesHash = "e50c85b1d99b928fbd92ef16f3667b7a8fe865e6f2fc1c02df62e3cc75c1ce4a"
+const ironCasesHash = "6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb"
 
 func sharedCasesDir(t *testing.T) string {
 	t.Helper()

@@ -1075,6 +1075,72 @@ async fn auth_confirmable_toggle_validates_and_resets() {
         "seeded login body: {}",
         seeded_login.body_string()
     );
+
+    // The admin scope follows the same confirmation mode and keeps seeded
+    // accounts confirmed.
+    let admin_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    let admin_body = admin_page.body_string();
+    let admin_cookie = admin_page
+        .cookie("_iron_auth_admin_session")
+        .expect("admin anonymous session");
+    let admin_csrf = csrf_from_html(&admin_body);
+    let admin_login = app
+        .call(
+            Request::post("/admin/auth/login")
+                .header("cookie", format!("_iron_auth_admin_session={admin_cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        admin_login.status,
+        Status::OK,
+        "admin seeded login body: {}",
+        admin_login.body_string()
+    );
+    let admin_register_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    let admin_register_body = admin_register_page.body_string();
+    let admin_register_cookie = admin_register_page
+        .cookie("_iron_auth_admin_session")
+        .expect("admin anonymous session");
+    let admin_register_csrf = csrf_from_html(&admin_register_body);
+    let admin_register = app
+        .call(
+            Request::post("/admin/auth/register")
+                .header(
+                    "cookie",
+                    format!("_iron_auth_admin_session={admin_register_cookie}"),
+                )
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_register_csrf)
+                .body(
+                    r#"{"email":"admin-confirm-me@example.com","password":"correct horse battery staple","password_confirmation":"correct horse battery staple"}"#,
+                ),
+        )
+        .await;
+    assert_eq!(
+        admin_register.status,
+        Status::CREATED,
+        "admin register body: {}",
+        admin_register.body_string()
+    );
+    let admin_register_json: Value = serde_json::from_str(&admin_register.body_string()).unwrap();
+    assert_eq!(admin_register_json["user"]["confirmed"], false);
+    assert_eq!(admin_register_json["confirmation_required"], true);
+    let (mail_status, mails) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(mail_status, Status::OK);
+    let mails = mails.as_array().expect("mail array");
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0]["to_address"], "admin-confirm-me@example.com");
+    assert_eq!(mails[0]["subject"], "Confirm your email");
+
     let (status, _) = json_call(
         &app,
         json_request("POST", "/__conformance/reset", json!({})),

@@ -1025,6 +1025,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
     assert_eq!(auth.get("maximum_attempts"), Some(&json!(2)));
     assert_eq!(auth.get("throttle_attempts"), Some(&json!(2)));
     assert_eq!(auth.get("trust_proxy_headers"), Some(&json!(true)));
+    assert_eq!(auth.get("confirmable"), Some(&json!(false)));
 
     let tables = tables_by_name(&spec);
     let expected_tables: BTreeSet<String> = [
@@ -1421,6 +1422,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("GET", "/__conformance/ready"),
         ("POST", "/__conformance/reset"),
         ("POST", "/__conformance/clock"),
+        ("POST", "/__conformance/auth/confirmable"),
         ("POST", "/__conformance/given"),
         ("POST", "/__conformance/model"),
         ("GET", "/__conformance/route-check"),
