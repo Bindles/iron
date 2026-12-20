@@ -506,7 +506,7 @@ produce the same report shape.
   "schema": 1,
   "host": "iron",
   "host_version": "0.1.0",
-  "fixture_spec": 5,
+  "fixture_spec": 10,
   "runner": "iron-conformance 0.1.0",
   "started": "2026-12-14T10:00:00Z",
   "cases_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -644,10 +644,10 @@ Test-only routes, all under `__conformance`:
 `examples/conformance` returns:
 
 ```json
-{"fixture_spec":9,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit","flags","tenancy","webhooks","media","storage"],"seed":1}
+{"fixture_spec":10,"host":"iron","host_version":"0.1.0","protocol_version":1,"capabilities":["http","model","clock","mail","jobs","trace","audit","flags","tenancy","webhooks","media","storage"],"seed":1}
 ```
 
-The v9 capabilities are the full set from `conformance/fixture/spec.json`:
+The v10 capabilities are the full set from `conformance/fixture/spec.json`:
 `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy`, `webhooks`, `media` and `storage`. The runner reads
 `fixture_spec`, `host`, `host_version`,
 `protocol_version`, `capabilities` and `seed`; extra keys are allowed. The field

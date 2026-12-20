@@ -203,7 +203,7 @@ The shared `cases_hash` is
 `96147949b1264bd458520aaff5b0ad1eac5d10298e29027bffe0d30116285bd6`, equal to
 the iron runner's report for the same files. The unfiltered `--level all` run
 covers all 98 shared cases, including 20 auth cases (the four ported vectors,
-the scoped/auth case, the `devise_for :admins` admin-scope case, 14
+the scoped auth case, the `devise_for :admins` admin-scope case, 14
 Devise-sourced cases including positive unlock), six trace cases, 37 ORM cases (14 Rails-sourced or
 adapted, two A2-11 context/callback cases and the extended SQL case), two HTTP
 cases (`http.route_check` and `http.host_semantics` with exact `/posts/:id` `Allow` order; the storage blob case also pins `/storage/blobs/*` order and bare-wildcard 404), five audit, five flags,
