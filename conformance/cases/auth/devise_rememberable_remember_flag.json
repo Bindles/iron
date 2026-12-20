@@ -4,7 +4,7 @@
   "feature": "auth.rememberable",
   "level": "core",
   "source": "devise:test/integration/rememberable_test.rb#generate remember token after sign in",
-  "notes": "Ported from the Devise rememberable sign-in test. A sign-in with remember_me on sets the remember cookie, reports remember true and keeps the session readable; a request with only the remembered cookie resumes the account.",
+  "notes": "Ported from the Devise rememberable sign-in test. A sign-in with remember_me on sets the remember cookie, reports remember true and keeps the session readable; a request with only the remembered cookie resumes the account and rotates the remember cookie. The rotated cookie resumes the account and the old cookie cannot resume it.",
   "steps": [
     {
       "when": {
@@ -94,6 +94,62 @@
         "body": {
           "json": {
             "user": { "email": "ada@example.com" }
+          }
+        },
+        "cookies": {
+          "conformance_session": {
+            "value": "$not_null",
+            "http_only": true
+          },
+          "conformance_session_remember": {
+            "value": "$not_null",
+            "http_only": true
+          }
+        }
+      },
+      "capture": {
+        "rotated": {
+          "from": "cookies.conformance_session_remember.value",
+          "match": "(.+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "cookies": "rotated",
+        "headers": {
+          "Accept": "application/json",
+          "Cookie": "conformance_session_remember=${rotated}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "cookies": "old",
+        "headers": {
+          "Accept": "application/json",
+          "Cookie": "conformance_session_remember=${remember}"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": null
           }
         }
       }

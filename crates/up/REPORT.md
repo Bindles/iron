@@ -1,0 +1,316 @@
+# Iron Core v0 round-trip report
+
+Branch: `feat/iron-core-roundtrip` (new branch, not pushed).
+Crate: `crates/up` (`iron-up`). Workspace member added; no existing Iron behaviour was changed.
+
+## What is proven
+
+Iron core v0 is a small, declared part of the Iron shape. One in-memory tree
+(`src/ast.rs`) is the truth. UP, Ruby, Python and Rust are exact printings of
+that tree. A parser returns the exact tree or refuses the source. Every
+refusal, in every form and from tree validation, starts with the plain label
+`Rust-only`. No AI, no guessing step and no metaprogramming sit in the
+translation path.
+
+The core covers:
+
+- One model with an `id: integer` field and more fields of type `integer`,
+  `string` or `boolean`.
+- One validation rule: `presence` on one string field.
+- One REST resource route: a segment (for example `posts`) and its controller.
+- One controller with exactly five simple actions: `index`, `show`, `create`,
+  `update` and `destroy`.
+- One simple condition in `destroy`: if a field equals a literal, reject with an
+  HTTP status (400–599) and a message; otherwise delete.
+- Names and comments on the program, model, fields, resource, controller and
+  actions. Comments and names are stored in the tree.
+
+UP is the readable middle text form. The tree is the single source of truth for
+all four forms.
+
+## Evidence gate and support matrix
+
+Every direction below is tested with random programs and with the three sample
+programs. A cell is supported only because tests pass for it; grow a construct
+only by adding its printer, parser and tests in the same change.
+
+| From \ To | UP | Ruby | Python | Rust |
+|---|---|---|---|---|
+| **UP** | supported | supported | supported | supported |
+| **Ruby** | supported | supported | supported | supported |
+| **Python** | supported | supported | supported | supported |
+| **Rust** | supported | supported | supported | supported |
+
+Tests that hold this matrix:
+
+- `crates/up/tests/roundtrip.rs`
+  - `demo_and_samples_roundtrip_in_every_direction`: blog, order and booking
+    samples through all 16 ordered pairs, with canonical reprint checks.
+  - `random_programs_roundtrip_in_every_direction`: 100 deterministic random
+    programs (seeds 1–100) through all 16 ordered pairs. This is 1,600 directed
+    program/direction checks; each printed target is parsed and compared to the
+    original tree.
+  - `random_programs_survive_a_four_form_cycle`: 25 random programs through
+    UP → Ruby → Python → Rust → UP.
+  - Edit tests: the reject message, reject status, condition literal and a
+    field name can be edited by hand in every form and parse back to the
+    expected tree.
+  - `crlf_line_endings_normalize_to_the_same_tree`: all four parsers normalize
+    CRLF input.
+- `crates/up/tests/refusals.rs`: unsupported constructs in each form are
+  refused, and every refusal message starts with the plain label `Rust-only`.
+  Python non-canonical indentation (stripped, extra and mixed) is refused, and
+  tree validation errors carry the same label.
+- `crates/up/tests/behavior.rs`:
+  - `interpreter_runs_crud_validation_and_the_condition` checks CRUD, 404,
+    presence validation, the destroy condition and id assignment.
+  - `compiled_rust_matches_the_interpreter_for_sample_programs`: the blog,
+    order and booking samples are printed to Rust, compiled with `rustc`, run
+    on a deterministic request script, and compared line by line with the tree
+    interpreter.
+  - `compiled_rust_matches_the_interpreter_for_a_random_program`: the same
+    comparison for random seed 42.
+- `crates/up/tests/demo_files.rs`: the four files in `demo/` are exact canonical
+  printings of the demo tree and parse back to it; coverage is 32/32 app lines
+  and out-of-core source is refused by the coverage function.
+
+## Demo app and coverage
+
+The demo is a small blog app in `crates/up/demo/`:
+
+- `blog.up`
+- `blog.rb`
+- `blog.py`
+- `blog.rs`
+
+It declares a `Post` model (`id`, `title`, `published`), a presence rule on
+`title`, the `/posts` resource, a `PostsController` with `index`, `show`,
+`create`, `update` and `destroy`, and this condition: if `published` is `true`,
+reject deletion with `409` and `"Published posts cannot be deleted"`.
+
+**Coverage: 32 of 32 non-blank, non-comment UP app lines are inside the core
+(100.0%).** `coverage_of_up` in `src/demo.rs` parses the UP source into the core
+tree, prints the canonical core lines from that tree, and counts source app
+lines that match a core line. A source with an out-of-core line is refused, not
+scored as partial coverage. The canonical UP demo is 48 lines including
+comments and blank lines; the four printed files total 310 lines (UP 48, Ruby
+76, Python 68, Rust 118). Infrastructure such as the interpreter, parsers,
+printers and test harness is not counted as app code. This is coverage of the
+demo app, which was authored inside v0; it is not a coverage claim for the full
+`examples/blog` app, because v0 has no importer for that app and cannot express
+most of it.
+
+## Test results on this machine
+
+Run on 2026-12-20, Windows x86_64 GNU, rustc 1.100.1:
+
+- `cargo test -p iron-up`: 24 tests passed, 0 failed (3 unit, 4 behavior, 3
+  demo, 6 refusal, 8 round-trip).
+- `cargo clippy -p iron-up --all-targets -- -D warnings`: passed.
+- `cargo fmt -p iron-up -- --check`: passed.
+- `iron-up check` on each of the four demo files: all four printed `ok: model
+  Post, resource /posts, 5 actions; all four forms round-trip`.
+- `iron-up coverage`: `32/32 non-blank, non-comment UP lines inside core
+  (100.0%)`.
+- `ruby -c crates/up/demo/blog.rb`: `Syntax OK` (Ruby 4.0.6).
+- `rustc --edition=2021 --crate-type lib --emit=metadata ... demo/blog.rs`:
+  the standalone Rust printing compiles as a library.
+- Python is not installed on this machine. `demo/blog.py` was checked by its
+  parser/printer round trip and canonical indentation check, not by a Python
+  interpreter.
+- `cargo test --workspace --locked`: stopped before running tests with a
+  pre-existing compile error in an untouched crate:
+  `crates/iron-auth-api-fixture/tests/api.rs:16` has an `AuthConfig` initializer
+  that lacks `email_rules`, `modules` and `views_dir`. Those fields were added
+  at branch base `HEAD` (`701f08c`, from commit `852be1f`), and the fixture was
+  not updated there. This work changes only `Cargo.toml`, `Cargo.lock` and the
+  new `crates/up/` directory, so no existing Rust source or test was modified.
+- `cargo test --workspace --locked --exclude iron-auth-api-fixture
+  --no-fail-fast`: 4,662 passed, 1 failed, 58 ignored. The one failure is
+  pre-existing and unrelated: `iron-conformance --test shared` test
+  `fixture_spec_matches_contract_and_shared_cases` reports
+  `auth.scopes.sign_in_and_logout_isolation` step 4 `GET /admin/auth/login` is
+  not in the fixture routes (test and fixture are untouched by this work).
+  All other existing test targets and doctests passed.
+
+## How to run
+
+From the repository root (`work/iron-auth-mail`):
+
+```sh
+# All crate tests (includes the compiled-Rust comparisons; needs rustc)
+cargo test -p iron-up
+
+# Print the demo app in all four forms
+cargo run -p iron-up -- demo
+
+# Parse one form and verify all four round trips
+cargo run -p iron-up -- check up crates/up/demo/blog.up
+
+# Convert between forms
+cargo run -p iron-up -- convert up ruby crates/up/demo/blog.up
+cargo run -p iron-up -- convert ruby rust crates/up/demo/blog.rb
+
+# Show the coverage number
+cargo run -p iron-up -- coverage
+
+# Lint
+cargo clippy -p iron-up --all-targets -- -D warnings
+```
+
+The CLI language names are `up`, `ruby`, `python` and `rust` (aliases `rb`,
+`py`, `rs`). The interpreter and compile harness are library code in
+`src/interp.rs` and `src/compiled.rs`.
+
+## What is missing
+
+Core v0 is deliberately small. It does not include:
+
+- ERB/HTML templates, layouts, helpers or forms; migrations, schema or tables;
+  ORM queries, associations, adapters, transactions or callbacks.
+- More than one model, resource or controller; nested resources, namespaces,
+  scopes, member/collection routes, custom routes, `new`/`edit` actions or
+  custom action names.
+- Filters, strong parameters, flash, redirects, sessions, CSRF, auth,
+  pagination, uploads, mail, jobs, WebSockets, admin screens or streaming.
+- Validation rules other than presence; multiple rules; validation on non-string
+  fields; error message customization for validation or not-found responses.
+- Conditions other than one `field == literal` guard in `destroy`; compound
+  conditions; conditions in other actions; other control flow or expressions.
+- Python or Ruby as runtime engines. Both are views and edits only; runtime
+  truth is Rust and fast preview is the tree interpreter.
+- Arbitrary handwritten Rust, Ruby, Python or UP outside the declared canonical
+  subsets; lossless formatting of arbitrary source; multiple functions/classes
+  or multi-file app layout.
+- Direct extraction or execution of `examples/blog` as a v0 core program.
+
+## Refused constructs and why
+
+The rule is exact or refuse. A construct that the tree cannot hold, or that
+cannot be parsed back without guessing, is refused. It is never approximated.
+Every refusal starts with `Rust-only` (for example `Rust-only: Ruby outside Iron
+core v0: ...`), because these constructs stay Rust-only until a later core
+version gives them a tree shape, printer, parser and tests.
+
+Blank lines, CRLF line endings, trailing spaces on lines and comments, and
+canonical whitespace are normalized. UP and Ruby normalize leading indentation;
+Rust compares tokens after `syn` parses the file, so formatting whitespace is
+normalized there too. Python code indentation must match the canonical
+four-space block layout, because indentation is Python block structure; a
+stripped, over-indented or mixed-indent file is refused as malformed Python.
+UP, Ruby and Python use strict canonical line templates: a line is either an
+exact supported template or it is refused.
+
+### Core-level refusals (all four forms)
+
+- **More than one model, resource, controller or validation rule; missing
+  model/resource/controller/validation.** The tree holds exactly one of each.
+- **Missing `id: integer`; duplicate, unknown or reserved names; wrong name
+  case; model/controller/resource links that do not match; model name equal to
+  controller name.** These break the fixed convention or collide in at least
+  one target language.
+- **Any field type other than `integer`, `string` or `boolean`; presence
+  validation on a non-string field; condition value type different from the
+  field; condition on `id`; reject status outside 400–599; empty or control
+  reject message.** These are outside the declared core types and semantics.
+- **Any controller action outside `index`, `show`, `create`, `update`,
+  `destroy`; missing or duplicate actions.** The five simple CRUD actions are
+  the whole controller contract.
+- **Comments that span lines in the tree; comments inside fixed action bodies
+  or with no attached node; trailing comments on code lines in Rust, Ruby and
+  Python.** They cannot be preserved exactly in the tree.
+
+### Rust
+
+Every refusal from every form, including all lists below, starts with the plain
+words `Rust-only`. Rust-specific refusals are:
+
+- **Functions and methods:** `async`, `const`, `unsafe`, `extern`, generic,
+  variadic, trait methods or extra associated items; a controller method
+  outside the five actions; a missing `new` or a `new` that is not first.
+- **Items:** `use`, `mod`, `enum`, `union`, `trait`, trait alias, macro
+  invocation, type alias, `static`, `extern crate`, foreign modules, trait
+  implementations, extra `impl` blocks, extra structs, top-level functions or
+  constants. The core has one model struct, one validation function, two route
+  constants, one controller struct/impl and one fixed `RuntimeError` helper.
+- **Field types:** tuple/unit structs, generic or multi-segment field types, and
+  any type other than `i64`, `String` or `bool` (for example `Vec`, `HashMap`,
+  `Option`, `f32`, references or arrays). They cannot be stored in the core's
+  field type set.
+- **Comments:** doc comments (`///`, `//!`), block comments (`/* ... */`),
+  comments attached to code lines and comments not attached to a supported
+  node. They fall outside the canonical comment model.
+- **Literals and expressions:** float, character, byte, byte-string, raw or
+  suffixed literals, out-of-range integers, non-integer reject statuses,
+  non-string reject messages; `match`, loops, closures, macros or any extra
+  statement/expression; condition operators other than `==`; a second
+  condition; destructuring or rest fields in `RuntimeError`.
+- **Changed fixed shape:** any change to a signature, derive list, route
+  constant, helper body, fixed 404/422 status, validation message, not-found
+  message, statement order or type that the tree cannot represent. After
+  extraction, the parser compares canonical tokens; any remaining difference is
+  refused as `Rust-only`.
+- **Why:** these constructs cannot be printed in UP, Ruby and Python and parsed
+  back to the same tree. Rust remains the runtime truth for them; they stay
+  out of the core.
+
+### Ruby (canonical plain-class subset only)
+
+- **Any line outside the generated class/constant/method template:** `eval`,
+  `send`, `class_eval`, `module_eval`, `define_method`, `require` or gems,
+  metaprogramming, extra statements or methods, custom method signatures,
+  altered body lines, second/reopened classes or multiple models/resources.
+- **Different field tables or accessors:** non-symbol field types, fields that
+  do not match `FIELDS` and `attr_accessor`, or a validation message different
+  from the message derived from the field.
+- **Other syntax:** single-quoted or other string forms, `nil`/float/symbol or
+  other condition literals, comments in method bodies, trailing comments and
+  comments attached to no node.
+- **Why:** Ruby is a view/edit form, not a runtime engine. The subset uses plain
+  classes, constants and methods with no metaprogramming, no open classes and
+  no gems. Anything else cannot round-trip exactly.
+
+### Python (canonical plain-class subset only)
+
+- **Any line outside the generated class/constant/method template:** imports,
+  decorators (`@staticmethod`, `@classmethod`, etc.), `eval`, `exec`, `compile`,
+  metaclasses, `async`/`await`, lambdas or comprehensions outside the fixed
+  `next(...)` expressions, extra statements or methods, custom signatures,
+  altered bodies, code after the controller or a second class.
+- **Different field declarations:** annotations other than `int`, `str` or
+  `bool`; defaults other than `0`, `""` or `False`; a validation message
+  different from the derived message.
+- **Other syntax:** single-quoted, f-string or bytes literals, `None`/float or
+  other condition literals, comments in method bodies, trailing comments and
+  comments attached to no node.
+- **Indentation:** stripped, over-indented, mixed or otherwise non-canonical
+  code indentation. The parser checks each code line against the canonical
+  four-space block layout after parsing, so malformed Python indentation is
+  refused instead of being silently rewritten.
+- **Why:** Python is a view/edit form, not a runtime engine. The subset is plain
+  classes, annotations and methods with no metaprogramming and no imports.
+  Anything else cannot round-trip exactly.
+
+### UP
+
+- **Unknown field types, validation rules, actions or action body lines;
+  missing or extra lines; multiple validations; condition operators other than
+  `is`; unsupported literal forms; comments inside action bodies or at end of
+  file; any syntax outside the declared grammar.**
+- **Why:** UP is the declared text grammar for the core. A construct that has
+  no rule in that grammar is refused rather than guessed.
+
+## Limits of this evidence
+
+- Round-trip tests prove exact preservation of the tree for generated random
+  programs and the sample programs inside the declared domain. They do not
+  prove semantic equivalence for arbitrary programs.
+- The compiled-Rust comparison runs deterministic request scripts on three
+  sample programs and one random program. It is a behavior check for those
+  scripts, not a formal proof for all inputs.
+- Ruby and Python are not compiled or run by this crate. Ruby syntax was
+  checked for the demo file only. Python has no local runtime or interpreter
+  syntax check here; its round trip and indentation layout are checked by this
+  crate's parser only.
+- This crate is a standalone proof inside the Iron repository. It does not yet
+  wire the printed Rust into Iron's axum router, ORM, controllers or hot reload.

@@ -470,6 +470,76 @@ pub trait Model: Sized + Send + Sync + 'static + Serialize + DeserializeOwned {
         Ok(())
     }
 
+    /// Runs once the write's outermost transaction commits.
+    ///
+    /// A save or destroy outside [`Database::transaction`] commits immediately,
+    /// so this hook runs after the write and before `save`/`destroy` returns.
+    /// Inside a transaction the hook is queued and runs only after the
+    /// outermost `COMMIT` (or the memory snapshot transaction's success). A
+    /// nested savepoint that commits merges its hooks into the parent
+    /// transaction; they do not run at the savepoint. A rolled-back save runs
+    /// [`Model::after_rollback`] instead.
+    ///
+    /// The deferred hook runs on a record decoded from the committed row, not
+    /// on the caller's `&mut self` value: changes to that decoded copy are not
+    /// written back. Hooks are synchronous and receive no database handle.
+    /// An error from `after_commit` is returned after the commit has happened,
+    /// so the data stays committed.
+    ///
+    /// A derived model names an inherent method with
+    /// `#[model(after_commit = "method")]`; a hand-written model overrides
+    /// this method.
+    ///
+    /// ```
+    /// # use iron::orm::Model;
+    /// # use serde::{Deserialize, Serialize};
+    /// # use std::sync::atomic::{AtomicUsize, Ordering};
+    /// static COMMITS: AtomicUsize = AtomicUsize::new(0);
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Post { id: Option<i64>, title: String }
+    /// impl Model for Post {
+    /// #     const COLUMNS: &'static [&'static str] = &["id", "title"];
+    /// #     fn id(&self) -> Option<i64> { self.id }
+    /// #     fn set_id(&mut self, id: i64) { self.id = Some(id); }
+    /// #     fn from_row(row: serde_json::Value) -> iron::Result<Self> {
+    /// #         serde_json::from_value(row).map_err(|e| iron::Error::database(e.to_string()))
+    /// #     }
+    /// #     fn to_row(&self) -> iron::Result<serde_json::Value> {
+    /// #         serde_json::to_value(self).map_err(|e| iron::Error::database(e.to_string()))
+    /// #     }
+    ///     fn after_commit(&mut self) -> iron::Result<()> {
+    ///         COMMITS.fetch_add(1, Ordering::SeqCst);
+    ///         Ok(())
+    ///     }
+    /// }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron::Result<()> {
+    /// # let db = iron::orm::Database::memory();
+    /// let mut post = Post { id: None, title: "Hello".into() };
+    /// post.save(&db).await?;
+    /// assert_eq!(COMMITS.load(Ordering::SeqCst), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
+    fn after_commit(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after a transaction that wrote the record rolls back.
+    ///
+    /// It runs after the rollback has finished, for every record whose save
+    /// or destroy was queued in the rolled-back transaction or savepoint.
+    /// [`Model::after_commit`] does not run for those records. Like the
+    /// commit hook, it receives a record decoded from the row snapshot, not
+    /// the caller's `&mut self`.
+    ///
+    /// A derived model names an inherent method with
+    /// `#[model(after_rollback = "method")]`; a hand-written model overrides
+    /// this method.
+    fn after_rollback(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     /// Runs after a row is deserialized from storage, before
     /// [`Model::after_initialize`].
     ///

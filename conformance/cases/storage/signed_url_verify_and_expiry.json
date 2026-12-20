@@ -1,0 +1,423 @@
+{
+  "schema": 1,
+  "id": "storage.signed_url.verify_and_expiry",
+  "feature": "storage.signed_url",
+  "level": "core",
+  "notes": "Storage signed URLs use HMAC-SHA256 with the fixed conformance secret over key, decimal expiry and uppercase method separated by LF. Verification checks method first, then inclusive expiry at the test clock, then the signature; missing, malformed and expired tokens map to the typed iron_storage error texts.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "signed_url": {
+              "url": "/storage/blobs/reports/2026/hello.txt?expires=1767225660&signature=1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d",
+              "key": "reports/2026/hello.txt",
+              "method": "GET",
+              "expires_at": 1767225660,
+              "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "verified": true,
+            "key": "reports/2026/hello.txt",
+            "method": "GET",
+            "expires_at": 1767225660
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d",
+          "method": "get"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "verified": true,
+            "key": "reports/2026/hello.txt",
+            "method": "GET",
+            "expires_at": 1767225660
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": { "error": "the signed request's signature does not match" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/other.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": { "error": "the signed request's signature does not match" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225661,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": { "error": "the signed request's signature does not match" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d",
+          "method": "PUT"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": { "error": "the signed request is for GET, not PUT" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`signature` is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": ""
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "the signed request is missing `signature`" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "../escape",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "the signed request's `key` is malformed" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`key` is required" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": "1767225660",
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`expires_at` must be a non-negative integer"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d",
+          "method": ""
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "the signed request is missing `method`" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "../escape",
+          "expires_at": 1767225660
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "invalid ActiveStorage key `../escape`" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "method": "PUT"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "unknown field `method`" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls",
+        "headers": { "Content-Type": "application/json", "Accept": "application/json" },
+        "body": "{"
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "invalid JSON" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 60 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "now": "2026-01-01T00:01:00Z" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "verified": true,
+            "key": "reports/2026/hello.txt",
+            "method": "GET",
+            "expires_at": 1767225660
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "advance": 1 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "now": "2026-01-01T00:01:01Z" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 403,
+        "body": {
+          "json": {
+            "error": "the signed request expired at 1767225660 (now 1767225661)"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": { "Accept": "application/json" },
+        "json": { "at": "1969-12-31T23:59:59Z" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "now": "1969-12-31T23:59:59Z" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/signed-urls/verify",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "reports/2026/hello.txt",
+          "expires_at": 1767225660,
+          "signature": "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+        }
+      },
+      "then": {
+        "status": 500,
+        "body": {
+          "json": { "error": "test clock is out of storage time range" }
+        }
+      }
+    }
+  ]
+}

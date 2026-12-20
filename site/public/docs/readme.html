@@ -53,6 +53,30 @@
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
           </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -207,6 +231,7 @@
               <li><a href="#static-files-and-the-server">Static files and the server</a></li>
               <li><a href="#logging-and-configuration">Logging and configuration</a></li>
               <li><a href="#the-cli">The CLI</a></li>
+              <li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
               <li><a href="#the-demo-application">The demo application</a></li>
               <li><a href="#testing">Testing</a></li>
               <li><a href="#proving">Proving</a></li>
@@ -268,10 +293,8 @@ impl PostsController {
 &lt;% end %&gt;
 </code></pre>
 <ul>
-<li><strong>Status:</strong> 1.0.0, a working framework and a demo application, not a
-drop-in Rails replacement. The versioning rules are in
-<a href="/docs/versioning"><code>VERSIONING.md</code></a>.</li>
-<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests. The 1.0.0 freeze did not re-run the full workspace suite; the Go port, shared conformance (83/83 on iron and Go) and docs checks were run on 2026-12-18.</li>
+<li><strong>Status:</strong> 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, <code>iron certify --json</code>, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth). The versioning rules are in <a href="/docs/versioning"><code>VERSIONING.md</code></a>; release checks and closure evidence are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <a href="/docs/provenance"><code>release/README.md</code></a>.</li>
+<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, but a new full-workspace test count has not been recorded on this tree. The shared kit passes 97/97 on both hosts (96/96 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and its CI workflow has not run on GitHub yet. The reload gate passes locally (11 tests; 30.3 ms latest clean run); live CI, live S3, the external security review and the canonical Go repo cards stay open.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -302,6 +325,7 @@ drop-in Rails replacement. The versioning rules are in
 <li><a href="#static-files-and-the-server">Static files and the server</a></li>
 <li><a href="#logging-and-configuration">Logging and configuration</a></li>
 <li><a href="#the-cli">The CLI</a></li>
+<li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
 <li><a href="#the-demo-application">The demo application</a></li>
 <li><a href="#testing">Testing</a></li>
 <li><a href="#proving">Proving</a></li>
@@ -2259,8 +2283,13 @@ and can rotate with an explicit overlap. <code>iron-auth-passkey</code> adds Web
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default <code>passkey</code> feature and <code>AuthConfig::passkey</code>
 (account-known enrollment, sign-in and step-up; no built-in browser script and
-no username-less sign-in). The SQLx, SeaORM and Diesel stores are still open.
-Read
+no username-less sign-in). The reference app (<code>examples/reference</code>) enables
+passkeys on the <code>user</code> scope, and <code>scripts/passkey-ceremony.mjs</code> drives a
+Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
+and passkey sign-in. That ceremony passed locally on 2026-12-20; the new
+<code>.github/workflows/passkey-ceremony.yml</code> workflow has not run on GitHub yet.
+<a href="/docs/auth"><code>AUTH.md</code></a> documents the passkey routes and ceremony. The SQLx,
+SeaORM and Diesel stores are still open. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>
@@ -2490,7 +2519,17 @@ by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so i
 for the porting record and existing users. It has no TOTP, API tokens or
 account editing; those are in the canonical module above. It now carries its
 own benchmarks: a session check is 571–589 ns (438–461 ns under parallel load)
-on the same reference machine.</p>
+on the same reference machine. The in-repo copy also carries the Go
+conformance runner and fixture (shared kit: 97/97 on both hosts, 96/96 core,
+fixture spec v9), the reusable <code>go/host</code> HTTP and trace layer, <code>go/trace</code>, the
+shared storage adapter, in-repo scoped auth (<code>GO-AUTH-01</code>) and a measured A2-19
+reload spike comparing restart with readiness-gated handoff. GO-04, GO-05 and
+GO-06 (Go HTTP/trace host parity) shipped in-repo on 2026-12-20; GO-RELOAD-01
+stays open. The spike is evidence only and adds no hot-reload implementation; see
+<a href="/docs/go-reload-spike"><code>GO_RELOAD_SPIKE.md</code></a>. The canonical <code>Bindles/ironauth</code>
+module is still the parity target: GSC-00..GSC-30, a <code>go/v1.0.0</code> tag and Go
+passkey parity remain open (<code>GO-PARITY.md</code>); the browser passkey ceremony in
+this tree covers the Rust reference app only.</p>
 <p>The two versions share a behaviour contract, not a database or source code:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -2576,9 +2615,13 @@ and the action future is dropped; it is not a per-byte idle timer because
 hyper exposes no header-read knob through this router.</p>
 <p>Unknown paths get an HTML 404 page or a JSON error object, depending on the
 request. In development the page names the error; in production it does not.</p>
-<p><code>Application::run(address)</code> serves until Ctrl-C (<code>shutdown_signal</code> handles
-SIGINT/CTRL_C). <code>run_default()</code> reads <code>PORT</code> (default 3000) and <code>HOST</code>
-(default <code>127.0.0.1</code>).</p>
+<p><code>Application::run(address)</code> serves until SIGINT on every platform and SIGTERM
+on Unix (<code>shutdown_signal</code>). <code>run_default()</code> reads <code>PORT</code> (default 3000) and
+<code>HOST</code> (default <code>127.0.0.1</code>). Shutdown is bounded by <code>Config::drain_timeout</code>
+(30 seconds by default, <code>IRON_DRAIN_TIMEOUT_SECONDS</code>); while draining, <code>/ready</code>
+answers 503 and <code>/health</code> stays up until in-flight requests finish or the
+budget expires. Generated apps call <code>mount_health()</code>; see <a href="/docs/metrics"><code>METRICS.md</code></a>
+for the health/drain sequence and the dependency-free HTTP metrics seam.</p>
 <hr>
 <h2 id="logging-and-configuration">Logging and configuration</h2>
 <p>Development logs one block per request:</p>
@@ -2684,6 +2727,11 @@ environment); <code>Logger::info</code> prints a message when logging is on.</p>
 <td>30 s</td>
 <td><code>IRON_REQUEST_TIMEOUT_SECONDS</code>, <code>Config::with_request_timeout</code></td>
 </tr>
+<tr>
+<td><code>drain_timeout</code></td>
+<td>30 s</td>
+<td><code>IRON_DRAIN_TIMEOUT_SECONDS</code>, <code>Config::with_drain_timeout</code></td>
+</tr>
 </tbody></table></div>
 <p><code>Config::from_env(name)</code> reads the variables at startup;
 <code>Config::new(name)</code> is what tests and the CLI use.</p>
@@ -2713,13 +2761,21 @@ destroy migration NAME [field:type ...]
 --pretend                            print the paths; write and delete nothing
 
 routes                               print the routes declared in src/routes.rs
+describe [--json]                    version, routes, models, tables, auth scopes and files
 console                              open the app console (`cargo run -- console`)
 dev [--refresh]                      rebuild and restart on Rust, config or manifest changes;
-                                     --refresh adds browser reload
+                                     --refresh adds browser reload; starts the loopback MCP bridge
+deploy:init [--force]                write Dockerfile, .dockerignore and deploy.json
+smoke                                build and boot the app; check /, /health, /ready and one route
+agents sync                          refresh the managed AGENTS.md block
+certify [--host HOST] [--cases DIR] [--fixture URL|COMMAND] ...
+                                     run the shared conformance suite; --json prints the report
+trace [--json] [--request-id ID] [--url URL]
+                                     print the latest development request trace
+doctor                               report database, port, migration, reload and battery state
 assets:clobber                       remove the compiled public/assets directory
-db:migrate                           run `cargo run -- migrate` here
-db:rollback [N]                      undo the last N applied migrations (default 1)
-db:status                            show every migration as up or down
+db:migrate / db:rollback [N] / db:status / db:seed
+                                     database commands (`db:seed` loads src/db/seeds.rs)
 </code></pre>
 <p><code>iron destroy ...</code> removes a file only when its first line says the CLI
 generated it. It never edits <code>src/routes.rs</code>; it prints the route lines to
@@ -2739,7 +2795,8 @@ removes a column with a reversible restore. The table comes from the
 <code>_to_</code>/<code>_from_</code> name; a name with fields that does not match either shape is
 refused rather than guessed.</p>
 <p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>public/</code>, <code>config/</code>,
-<code>.env</code> and <code>Cargo.toml</code>. It loads <code>.env</code> into the child process (an
+<code>.env</code> and <code>Cargo.toml</code>. It also starts the loopback-only read-only MCP bridge
+described in <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>. It loads <code>.env</code> into the child process (an
 existing environment variable wins) so a changed <code>IRON_DATABASE</code> reaches
 <code>Config::from_env</code>. Rust, config, <code>.env</code> and manifest changes restart the child;
 view and compiled-asset changes are hot-reloaded and do not restart it. Add
@@ -2758,6 +2815,58 @@ console loads the <code>Application</code> and accepts <code>routes</code>, <cod
 session. Rails&#39; console evaluates arbitrary Ruby; Rust has no interpreter here,
 so this is a typed command language — a documented divergence, not an
 equivalent.</p>
+<hr>
+<h2 id="agent-and-production-lifecycle">Agent and production lifecycle</h2>
+<p>The Iron 2.0 slice gives generated apps and their agents one discoverable
+surface and a production shape by default. These pieces are in this working
+tree and covered by the checks in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>; items that need a
+live service or external review stay open there.</p>
+<ul>
+<li><strong>Agent pack.</strong> <code>iron new</code> writes a managed block in <code>AGENTS.md</code> with the
+commands, architecture and conformance rule; <code>iron agents sync</code> refreshes
+only that block, keeps edits outside the markers, is idempotent and refuses
+broken or duplicate markers. The site publishes <code>/llms.txt</code> from the same
+docs registry as its pages. <code>iron describe --json</code> returns the app&#39;s routes,
+models, tables, auth scopes and files as schema-1 JSON.</li>
+<li><strong>Read-only dev MCP bridge.</strong> <code>iron dev</code> starts a loopback-only MCP endpoint
+with <code>get_reload_status</code>, <code>get_errors</code>, <code>get_request_trace</code>, <code>list_routes</code>
+and <code>check_route</code>. It is read-only, never binds a public interface and has
+no shell tool. Tool shapes, port selection and the JSON-RPC transport are in
+<a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>.</li>
+<li><strong><code>iron certify --json</code>.</strong> Runs the shared conformance suite against the
+workspace fixture through the <code>iron</code> host adapter (default core level; <code>--host go</code>
+is not supported yet) and returns the schema-1 report with a one-line verdict
+and next actions. A plain generated app needs <code>--cases</code> / <code>--fixture</code> supplied
+for now. See <a href="/docs/conformance-kit"><code>conformance/README.md</code></a> for the shared
+kit and <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a> for the full contract.</li>
+<li><strong>Deploy and smoke.</strong> <code>iron deploy:init</code> writes <code>Dockerfile</code>,
+<code>.dockerignore</code> and <code>deploy.json</code> with a <code>/health</code> check; <code>iron smoke</code> boots
+the built app on a loopback port and checks <code>/</code>, <code>/health</code>, <code>/ready</code> and one
+application route, with no cloud credentials. Details are in
+<a href="/docs/deploy"><code>DEPLOY.md</code></a>.</li>
+<li><strong>Bounded shutdown and metrics.</strong> The server drains for a configurable
+budget (default 30 s, <code>IRON_DRAIN_TIMEOUT_SECONDS</code>), <code>/ready</code> answers 503
+while <code>/health</code> stays up, and the process exits when the budget expires. A
+dependency-free metrics seam records request method, route name, status and
+duration; the optional <code>metrics-otel</code> feature adds an OTel-shaped bridge
+without linking an OTel crate. See <a href="/docs/metrics"><code>METRICS.md</code></a>.</li>
+<li><strong>Go runtime evidence.</strong> Shared trace and storage cases run on both hosts,
+and the A2-19 spike measured restart versus readiness-gated handoff for Go
+(spike only; no hot-reload implementation claim). See
+<a href="/docs/go-reload-spike"><code>GO_RELOAD_SPIKE.md</code></a> and <a href="https://github.com/Bindles/iron/blob/main/GO-PARITY.md" target="_blank" rel="noreferrer"><code>GO-PARITY.md</code></a>.</li>
+<li><strong>Release provenance.</strong> <a href="/docs/provenance"><code>release/README.md</code></a> explains the
+unsigned in-repo records: <code>release/provenance.json</code> and
+<code>release/SHA256SUMS</code> cover the full source snapshot (excluding the generated
+release records), and <code>release/built-artifacts.json</code> with
+<code>release/BUILT_ARTIFACTS.sha256</code> records the sizes and SHA-256 checksums of
+the locally built <code>target/release/iron.exe</code> and its 473-component CycloneDX
+SBOM at <code>target/sbom.cdx.json</code>. Neither record is external attestation or a
+reproducible-build proof; crate tarballs are not covered. The recorded tree
+is dirty (uncommitted 2.0 work) and both records must be regenerated on the
+clean release commit. Verify them with
+<code>bun scripts/release-provenance.mjs --check</code> and
+<code>bun scripts/release-artifacts.mjs --check</code>.</li>
+</ul>
 <hr>
 <h2 id="the-demo-application">The demo application</h2>
 <p><code>examples/blog</code> is a complete application used as the framework&#39;s integration
@@ -2833,7 +2942,7 @@ cargo test -p iron-pagination
 cargo test -p iron-cache
 cargo test -p iron-policy
 </code></pre>
-<p>The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The tests include, among others:</p>
+<p>The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; the 2.0 slice adds tests that are listed with their commands in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and are not folded into these 1.0 counts yet. The tests include, among others:</p>
 <ul>
 <li><strong>667 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2881,6 +2990,8 @@ cargo bench -p iron-framework --bench load -- --accept iron --smoke --rate 200 -
 node scripts/bench-harness.mjs --allow-unavailable  # allocator and accept-loop A/B
 cargo deny check                          # when cargo-deny is installed
 node scripts/sbom.mjs target/sbom.cdx.json
+bun scripts/release-provenance.mjs --check   # unsigned source checksums and provenance (release/README.md)
+bun scripts/release-artifacts.mjs --check    # unsigned checksum of the built CLI when it exists
 </code></pre>
 <p><code>PERFORMANCE_BUDGET.md</code> records the ceilings and the override policy;
 <a href="https://github.com/Bindles/iron/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer"><code>benchmarks/README.md</code></a> records the baseline and the
@@ -3889,9 +4000,14 @@ shipped (95%), with H17 and D10 open as external horizon items. The 2.0 plan —
 one executable contract, two certified runtimes, agent-native by default — is
 <a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, with its 19-card board in
 <a href="/design/card-board/roadmap-2.0.json"><code>site/public/design/card-board/roadmap-2.0.json</code></a>
-and the rendered board at <code>/roadmap-2.0</code>. It is revised to three capped waves
-(Now 4, Next 5, Later 5 active cards), two blocked cards and three shipped
-cards; A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
+and the rendered board at <code>/roadmap-2.0</code>. The 19 cards are 14 shipped, 2 open in
+Now (A2-06 and A2-08 await live CI), 1 open in Later (A2-19 spike complete,
+GO-04..GO-06 shipped in-repo; canonical brief returned 404) and 2 blocked (A2-05/A2-20 need owner writes in
+the canonical <code>Bindles/ironauth</code> repo, whose ADR-001 keeps passkeys out of
+scope for 1.x); A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
+The 2.0 cards completed in this working tree, the checks behind them and the
+items still open (live CI, the external Go repo, live S3, external security
+review and Go passkeys) are recorded in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.
 The long-term port program for
 the batteries and host bridges is
 <a href="https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md" target="_blank" rel="noreferrer"><code>LONGTERM_GOALS.md</code></a>.</p>

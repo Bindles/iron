@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   docs,
+  llmsTxt,
   robots,
   rewriteLinks,
   siteUrl,
@@ -221,11 +222,12 @@ for (const page of docs) {
   }
 }
 
-// robots.txt and sitemap.xml come from the same registry, so a new page is
-// listed for search engines without a second edit.
+// robots.txt, sitemap.xml and llms.txt come from the same registry, so a new
+// page is listed for search engines and agents without a second edit.
 for (const [name, output] of [
   ["robots.txt", robots()],
   ["sitemap.xml", sitemap()],
+  ["llms.txt", llmsTxt()],
 ]) {
   const outputPath = join(siteDir, "public", name);
   if (check) {
@@ -245,5 +247,5 @@ if (check) {
     console.error(`\n${stale} generated file(s) are stale; run bun run docs.`);
     process.exit(1);
   }
-  console.log("documentation pages and sitemap are current");
+  console.log("documentation pages, sitemap and llms.txt are current");
 }

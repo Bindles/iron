@@ -405,8 +405,9 @@
           "id": "after_commit_rollback",
           "weight": 1.5,
           "rails": 1,
-          "iron": 0,
-          "why": "A synchronous hook has no transaction outcome to observe."
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/callbacks.rs",
+          "why": "Model hooks are queued per transaction/savepoint and run after the outermost commit or rollback; deferred hooks run on a decoded row copy."
         },
         {
           "id": "after_find_initialize",
@@ -488,15 +489,17 @@
           "id": "uniqueness",
           "weight": 1,
           "rails": 1,
-          "iron": 0,
-          "why": "Uniqueness is a database index here, not a validation."
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs",
+          "why": "Database::validate_uniqueness scopes by columns and excludes the current row; it returns a normal Validation merged with model rules."
         },
         {
           "id": "validation_contexts",
           "weight": 0.5,
           "rails": 1,
-          "iron": 0,
-          "why": "The model calls one validate method; contexts are not modelled."
+          "iron": 1,
+          "evidence": "crates/iron/src/orm/validation.rs",
+          "why": "Validate::validate_in accepts create, update and named contexts; the default delegates to validate()."
         }
       ]
     },

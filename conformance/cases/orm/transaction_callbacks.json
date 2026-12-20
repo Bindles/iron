@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "id": "orm.transaction_callbacks",
+  "feature": "orm.callbacks",
+  "level": "core",
+  "source": "crates/iron/tests/orm_constraints.rs#after_commit_is_deferred_until_the_transaction_commits,after_rollback_runs_instead_of_after_commit_when_a_transaction_rolls_back",
+  "notes": "Fixture spec v9 transaction op on both hosts. Callbacks are queued while the transaction is open, so callbacks_before_outcome is [] before COMMIT/ROLLBACK. Commit keeps the row and records after_commit; rollback removes the row and records only after_rollback. A validation failure runs no callbacks.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": { "kind": "model", "op": "count", "model": "Post" }
+      },
+      "then": { "status": 200, "body": { "json": { "count": 3 } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "model",
+          "op": "transaction",
+          "model": "Post",
+          "outcome": "commit",
+          "attributes": {
+            "user_id": 2,
+            "title": "Committed hook",
+            "body": "stored",
+            "published": true
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcome": "commit",
+            "committed": true,
+            "row": {
+              "id": 13,
+              "user_id": 2,
+              "title": "Committed hook",
+              "body": "stored",
+              "published": true,
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-01T00:00:00Z"
+            },
+            "errors": {},
+            "callbacks_before_outcome": [],
+            "callbacks": ["after_commit"]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": { "kind": "model", "op": "count", "model": "Post" }
+      },
+      "then": { "status": 200, "body": { "json": { "count": 4 } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "model",
+          "op": "transaction",
+          "model": "Post",
+          "outcome": "rollback",
+          "attributes": {
+            "user_id": 2,
+            "title": "Rolled back hook",
+            "body": "discarded",
+            "published": false
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcome": "rollback",
+            "committed": false,
+            "row": null,
+            "errors": {},
+            "callbacks_before_outcome": [],
+            "callbacks": ["after_rollback"]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": { "kind": "model", "op": "count", "model": "Post" }
+      },
+      "then": { "status": 200, "body": { "json": { "count": 4 } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "model",
+          "op": "all",
+          "model": "Post",
+          "where": { "title": "Rolled back hook" }
+        }
+      },
+      "then": { "status": 200, "body": { "json": { "rows": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/model",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "model",
+          "op": "transaction",
+          "model": "Post",
+          "outcome": "commit",
+          "attributes": {
+            "user_id": 2,
+            "title": "",
+            "body": "invalid"
+          }
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcome": "rollback",
+            "committed": false,
+            "row": null,
+            "errors": { "title": ["can't be blank"] },
+            "callbacks_before_outcome": [],
+            "callbacks": []
+          }
+        }
+      }
+    }
+  ]
+}

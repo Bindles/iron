@@ -2,8 +2,8 @@
 // the shared auth and ORM cases.
 //
 // The fixture follows CONFORMANCE.md section 6 and conformance/fixture/spec.json
-// fixture spec v7 for the http, model, clock, mail, trace, audit, flags, tenancy,
-// webhooks, media and jobs capabilities. The Go auth port
+// fixture spec v9 for the http, model, clock, mail, trace, audit, flags, tenancy,
+// webhooks, media, storage and jobs capabilities. The Go auth port
 // is mounted at /auth and the /posts pipeline uses the same model rules.
 package fixture
 
@@ -17,7 +17,7 @@ import (
 
 const (
 	// SpecVersion is the fixture spec version reported in the handshake.
-	SpecVersion = 7
+	SpecVersion = 9
 	// ProtocolVersion is the fixture protocol version.
 	ProtocolVersion = 1
 	// Seed is the fixed handshake seed.
@@ -101,6 +101,8 @@ type RuleDef struct {
 	Message string
 	Pattern string
 	Table   string
+	Scope   []string
+	On      []string
 }
 
 var tables = []TableDef{
@@ -247,6 +249,10 @@ var validations = map[string][]RuleDef{
 		{Field: "title", Rule: "required", Message: "can't be blank"},
 		{Field: "user_id", Rule: "required", Message: "can't be blank"},
 		{Field: "user_id", Rule: "exists", Table: "users", Message: "must exist"},
+		{Field: "body", Rule: "required", On: []string{"create"}, Message: "can't be blank"},
+		{Field: "body", Rule: "required", On: []string{"update"}, Message: "must not be blank on update"},
+		{Field: "body", Rule: "required", On: []string{"publish"}, Message: "must be present to publish"},
+		{Field: "title", Rule: "unique", Scope: []string{"user_id"}, On: []string{"scoped"}, Message: "has already been taken"},
 	},
 	"Comment": {
 		{Field: "body", Rule: "required", Message: "can't be blank"},
@@ -323,7 +329,7 @@ func tableForModel(model ModelDef) (*TableDef, error) {
 }
 
 func defaultCapabilities() []string {
-	return []string{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
+	return []string{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"}
 }
 
 var isoUTCRegexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)

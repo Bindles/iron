@@ -514,9 +514,9 @@ func mediaHmacHex(input string) string {
 }
 
 type mediaSignedPayload struct {
-	Key        string  `json:"key"`
-	ExpiresAt  uint64  `json:"expires_at"`
-	Variant    *string `json:"variant"`
+	Key       string  `json:"key"`
+	ExpiresAt uint64  `json:"expires_at"`
+	Variant   *string `json:"variant"`
 }
 
 func mediaEncodeSignedPayload(payload mediaSignedPayload) string {

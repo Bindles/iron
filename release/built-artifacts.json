@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "kind": "built-artifact-checksums",
+  "signed": false,
+  "signing_statement": "Unsigned in-repo checksums for locally built release artifacts. No Sigstore, GPG, key-based or external attestation is claimed.",
+  "subject": {
+    "name": "iron",
+    "binary": "iron",
+    "commit": "701f08c24f097872ace58053351ee7422f12b49a",
+    "branch": "feat/iron-core-roundtrip",
+    "dirty": true,
+    "dirty_file_count": 152
+  },
+  "generated_at_utc": "2026-12-20T07:17:38.114Z",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "host": "x86_64-pc-windows-gnu"
+  },
+  "build_command": "cargo build --release -p iron-cli --locked",
+  "artifact_set": "Locally built release artifacts under target/ (not committed): the iron CLI executable and its CycloneDX 1.5 SBOM (scripts/sbom.mjs). Their SHA-256 and size are recorded for the working tree named in subject; this is not a reproducible-build proof, makes no external attestation claim, and does not include crate tarballs. Clean-commit provenance and external signing stay open.",
+  "reproduce": [
+    "cargo build --release -p iron-cli --locked",
+    "bun scripts/release-artifacts.mjs",
+    "bun scripts/release-artifacts.mjs --check"
+  ],
+  "artifacts": [
+    {
+      "name": "iron",
+      "kind": "executable",
+      "path": "target/release/iron.exe",
+      "bytes": 8215040,
+      "sha256": "f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78"
+    },
+    {
+      "name": "iron-sbom",
+      "kind": "sbom",
+      "path": "target/sbom.cdx.json",
+      "bytes": 130111,
+      "sha256": "a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c"
+    }
+  ]
+}

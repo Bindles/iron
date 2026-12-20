@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deploy an Iron app — iron</title>
+  <meta name="description" content="iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json; iron smoke builds and boots the app on a loopback port and checks /, /health, /ready and one route with no cloud credentials.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/deploy">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Deploy an Iron app — iron">
+  <meta property="og:description" content="iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json; iron smoke builds and boots the app on a loopback port and checks /, /health, /ready and one route with no cloud credentials.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/deploy">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy" aria-current="page" class="is-active">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#generate-the-deploy-files">Generate the deploy files</a></li>
+              <li><a href="#health-endpoints">Health endpoints</a></li>
+              <li><a href="#smoke-test">Smoke test</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Production · Deploy</p>
+<h1 id="deploy-an-iron-app">Deploy an Iron app</h1>
+<p>These commands run inside an application generated by <code>iron new</code>.</p>
+<h2 id="generate-the-deploy-files">Generate the deploy files</h2>
+<p><code>iron deploy:init</code> writes three files in the application root:</p>
+<ul>
+<li><code>Dockerfile</code> — a multi-stage build on <code>rust:1.89-bookworm</code> and
+<code>debian:bookworm-slim</code>. The runtime image installs <code>curl</code>, listens on port
+<code>3000</code>, keeps the database directory on <code>/app/db</code>, and declares
+<code>HEALTHCHECK</code> against <code>GET /health</code>.</li>
+<li><code>.dockerignore</code> — keeps <code>target</code>, <code>.git</code> and local database files out of the
+build context.</li>
+<li><code>deploy.json</code> — a schema-1 manifest. It names the Dockerfile, port <code>3000</code>,
+health check <code>/health</code>, readiness path <code>/ready</code>, and the runtime environment
+<code>HOST=0.0.0.0</code>, <code>PORT=3000</code>, <code>IRON_ENV=production</code>.</li>
+</ul>
+<p>Existing files are kept unless you pass <code>--force</code>:</p>
+<pre><code class="language-sh">iron deploy:init
+iron deploy:init --force
+</code></pre>
+<p>The container build context is the application directory. Cargo dependencies
+must resolve inside that context. A generated app points at a local iron
+checkout by path, so vendor the framework (<code>cargo vendor</code>) or use a published
+<code>iron-framework</code> dependency before <code>docker build</code>; <code>iron smoke</code> works locally
+with the path dependency.</p>
+<h2 id="health-endpoints">Health endpoints</h2>
+<p>Generated apps call <code>app.mount_health()</code> in <code>src/main.rs</code>. It serves:</p>
+<ul>
+<li><code>GET /health</code> — liveness. It answers <code>200</code> while the process can serve and
+stays up during shutdown drain.</li>
+<li><code>GET /ready</code> — readiness. It answers <code>200</code> when ready and <code>503</code> while the
+server drains.</li>
+</ul>
+<p>If you remove <code>app.mount_health()</code>, add it back before deploying. <code>deploy:init</code>
+prints a note when it does not find the call.</p>
+<h2 id="smoke-test">Smoke test</h2>
+<p><code>iron smoke</code> runs in the application directory and needs no cloud credentials:</p>
+<ol>
+<li>Builds the application with <code>cargo build --message-format=json-render-diagnostics</code>.</li>
+<li>Starts the built binary on a free loopback port with <code>HOST=127.0.0.1</code>,
+<code>IRON_ENV=production</code>, and a temporary <code>IRON_DATABASE</code> file.</li>
+<li>Checks <code>GET /</code>, <code>GET /health</code>, <code>GET /ready</code> (both <code>200</code> and a healthy JSON
+status), and one concrete application route scanned from <code>src/routes.rs</code>.
+When the app has no other concrete GET route, the route check uses <code>/</code>.</li>
+<li>Stops the process and removes the temporary database.</li>
+</ol>
+<pre><code class="language-sh">iron smoke
+</code></pre>
+<p>The command exits <code>0</code> when every check passes. A failure names the path and
+status (for example <code>GET /ready returned 503 (expected 200)</code>) and exits <code>1</code>.
+With <code>--json</code>, failures use the stable schema-1 CLI error envelope.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/metrics"><span>Previous</span>Metrics and drain</a>
+<a class="doc-pager-next" href="/docs/dev-mcp"><span>Next</span>Dev MCP bridge →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

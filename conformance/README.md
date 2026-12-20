@@ -6,18 +6,26 @@ standalone Rust checkout runs. The Go drift test fails when the copies differ.
 
 ## Shared conformance kit
 
-The shared case files live in `conformance/cases/` and follow fixture spec v7 in
+The shared case files live in `conformance/cases/` and follow fixture spec v9 in
 `conformance/fixture/spec.json`. Read [`../CONFORMANCE.md`](../CONFORMANCE.md)
 for the case format, runner contract and Go gate.
 
 - Rust runner and fixture: `crates/iron-conformance` and `examples/conformance`
-  (iron host: 82/82 core, 83/83 with `--level all`).
+  (iron host: 96/96 core, 97/97 with `--level all`).
 - Go runner and fixture:
-  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 82/82
-  core, 83/83 with `--level all`; same `cases_hash`; includes the audit, flags,
-  tenancy, webhooks, media and jobs adapters plus the `mail` capability).
-- The shared kit covers 18 auth cases: the four core vector cases, the scoped
-  auth case (`auth.scopes`) and 13 Devise-sourced cases. The legacy `vectors.json`
+  [`../go/conformance/README.md`](../go/conformance/README.md) (Go host: 96/96
+  core, 97/97 with `--level all`; same `cases_hash`; includes the audit, flags,
+  tenancy, webhooks, media, storage, jobs and trace adapters plus the `mail`
+  capability and the reusable `go/host` HTTP and trace middleware).
+- The shared kit covers 19 auth cases: the four core vector cases, the scoped
+  auth case (`auth.scopes`), the `devise_for :admins` admin-scope case and 13
+  Devise-sourced cases, plus six shared trace cases, three shared storage
+  cases (blob put/get/delete, signed URL verify/expiry and local adapter reset),
+  the shared route-check and host HTTP semantics cases (`http.route_check` and
+  `http.host_semantics`) and two shared ORM depth cases
+  (`orm.validation_contexts_scoped_uniqueness` and
+  `orm.transaction_callbacks`) under fixture spec v9.
+  The legacy `vectors.json`
   has five cases, including `auth.scopes`: it passes in Rust and in the in-repo
   `go/` port; canonical `ironauth` lacks `auth.scopes` support until GSC-20.
   The legacy `vectors.json` and
@@ -37,23 +45,30 @@ for the case format, runner contract and Go gate.
 The 13 Devise-sourced cases under `conformance/cases/auth/` cover register
 validation and duplicate email, JSON signup, reset flow and invalid or unknown
 tokens, confirmation and unlock no-mail and invalid-token behavior, remember
-flag on and off, the remember cookie and resume with only that cookie, and
+flag on and off, the remember cookie, resume with only that cookie, rotated
+remember-cookie issue, rotated-token resume and old-token refusal, and
 trackable sign-in counters including a second sign-in and `last_sign_in_ip`.
 They come from the Devise integration tests for registerable, recoverable,
-confirmable, lockable, rememberable and trackable. AUTH-14 stays partial:
-`devise_for :admins` cases are not yet ported (Go scopes now exist in the
-in-repo `go/` port and the shared fixture mounts an `admin` scope at
-`/admin/auth`), timeoutable is not ported because the
-Rust auth core uses the system clock while the Go fixture auth uses the test
-clock, positive confirm/unlock token flows are not reachable in the shared
-fixture, and Go remember resume does not rotate the token like Rust.
+confirmable, lockable, rememberable and trackable. The `devise_for :admins`
+admin-scope case (`auth.devise.admin_scopes`) covers two Devise-style scopes on
+`/auth` and `/admin/auth` end to end: register both, sign in, isolated sign-out
+and cross-scope CSRF refusal. AUTH-14 stays partial: timeoutable is not ported
+because the Rust auth core uses the system clock while the Go fixture auth uses
+the test clock, positive confirm/unlock token flows are not reachable in the
+shared fixture, and the real Rails/Devise suite was not run in this workspace.
 
 The 14 Rails ORM-sourced cases under `conformance/cases/orm/rails_*.json` port
 or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,
 associations and validations to the shared kit (11 direct ports and 3 documented
 adaptations); the source list and gaps are in [`orm/README.md`](orm/README.md).
-The O-02 second wave adds 31 direct `iron::orm` Rails tests in
-`crates/iron/tests/rails_orm_port.rs` on memory and SQLite. O-02 stays partial.
+Fixture spec v9 adds the two A2-11 shared ORM cases
+`orm.validation_contexts_scoped_uniqueness` (create/update/custom contexts,
+scoped uniqueness, tenant isolation, self-exclusion and default-context skip)
+and `orm.transaction_callbacks` (deferred commit and rollback hooks with a
+validation-failure no-hook case). The O-02 second wave adds 31 direct
+`iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs` on memory and
+SQLite, and `crates/iron/tests/orm_constraints.rs` adds 10 direct A2-11 tests on
+both backends. O-02 stays partial for the wider Rails suite.
 
 Rust runs all five legacy cases; the in-repo Go port runs four (the token
 lifecycle case stays skipped because the in-repo copy predates API tokens) and

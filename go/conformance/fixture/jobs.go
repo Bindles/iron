@@ -1542,3 +1542,62 @@ func (f *Fixture) JobsHTTP(r *http.Request, body []byte) (int, any) {
 	}
 	return http.StatusNotFound, map[string]any{"error": "not found"}
 }
+
+// jobsTableRowsLocked returns the table jobs rows with status in id order.
+func (f *Fixture) jobsTableRowsLocked(status string) ([]map[string]any, *apiError) {
+	table, err := tableByName("jobs")
+	if err != nil {
+		return nil, internal(err.Error())
+	}
+	rows := make([]map[string]any, 0)
+	for _, row := range f.rowsLocked(table) {
+		if row["status"] == status {
+			rows = append(rows, cloneRow(row))
+		}
+	}
+	sort.Slice(rows, func(left, right int) bool {
+		leftID, _ := decodeNumber(rows[left]["id"])
+		rightID, _ := decodeNumber(rows[right]["id"])
+		return leftID < rightID
+	})
+	return rows, nil
+}
+
+// ConformanceJobs handles GET /__conformance/jobs for the table jobs routes.
+func (f *Fixture) ConformanceJobs() (int, any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	enqueued, apiErr := f.jobsTableRowsLocked("queued")
+	if apiErr != nil {
+		return apiErrorResponse(apiErr)
+	}
+	performed, apiErr := f.jobsTableRowsLocked("performed")
+	if apiErr != nil {
+		return apiErrorResponse(apiErr)
+	}
+	return http.StatusOK, map[string]any{"enqueued": enqueued, "performed": performed}
+}
+
+// JobsRun handles POST /jobs/run for the table jobs routes by marking every
+// queued row performed and incrementing its attempts count.
+func (f *Fixture) JobsRun() (int, any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	table, err := tableByName("jobs")
+	if err != nil {
+		return apiErrorResponse(internal(err.Error()))
+	}
+	now := FormatUTC(f.clock)
+	performed := 0
+	for _, row := range f.rowsLocked(table) {
+		if row["status"] != "queued" {
+			continue
+		}
+		attempts, _ := decodeNumber(row["attempts"])
+		row["status"] = "performed"
+		row["attempts"] = attempts + 1
+		row["updated_at"] = now
+		performed++
+	}
+	return http.StatusOK, map[string]any{"performed": performed}
+}

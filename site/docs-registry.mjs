@@ -34,6 +34,66 @@ const pages = [
       "The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.",
   },
   {
+    source: "METRICS.md",
+    url: "/docs/metrics",
+    label: "Metrics and drain",
+    small: "Production seams",
+    kicker: "Documentation · Production · Metrics and drain",
+    title: "HTTP metrics and bounded shutdown — iron",
+    description:
+      "The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.",
+  },
+  {
+    source: "DEPLOY.md",
+    url: "/docs/deploy",
+    label: "Deploy and smoke",
+    small: "Docker and checks",
+    kicker: "Documentation · Production · Deploy",
+    title: "Deploy an Iron app — iron",
+    description:
+      "iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json; iron smoke builds and boots the app on a loopback port and checks /, /health, /ready and one route with no cloud credentials.",
+  },
+  {
+    source: "DEV_MCP.md",
+    url: "/docs/dev-mcp",
+    label: "Dev MCP bridge",
+    small: "Read-only loopback",
+    kicker: "Documentation · Agent · Dev MCP",
+    title: "Read-only MCP bridge in iron dev — iron",
+    description:
+      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.",
+  },
+  {
+    source: "GO_RELOAD_SPIKE.md",
+    url: "/docs/go-reload-spike",
+    label: "Go reload spike",
+    small: "A2-19 evidence",
+    kicker: "Documentation · Go · Reload spike",
+    title: "Go request/trace parity cards and reload spike — iron",
+    description:
+      "The measured A2-19 spike comparing restart with readiness-gated handoff, the canonical gohotreload brief review, proposed Go HTTP/trace parity cards and the go/no-go. Spike only; no implementation claim.",
+  },
+  {
+    source: "conformance/README.md",
+    url: "/docs/conformance-kit",
+    label: "Conformance kit",
+    small: "Shared cases",
+    kicker: "Documentation · Contract · Conformance kit",
+    title: "The shared conformance kit — iron",
+    description:
+      "How the shared conformance kit works: case files, fixture spec, iron and Go runners, report schema and the rule that both hosts pass the same cases with one cases_hash.",
+  },
+  {
+    source: "release/README.md",
+    url: "/docs/provenance",
+    label: "Release provenance",
+    small: "Unsigned hashes",
+    kicker: "Documentation · Release · Provenance",
+    title: "Release provenance — iron",
+    description:
+      "Unsigned in-repo release provenance: SHA-256 checksums of source inputs, reproduce and check commands, and the boundary that no Sigstore, GPG or external attestation is claimed.",
+  },
+  {
     source: "AUTH.md",
     url: "/docs/auth",
     label: "Auth manual",
@@ -424,6 +484,33 @@ export const robots = () =>
     "",
   ].join("\n");
 
+// The compact documentation map for coding agents, published at /llms.txt.
+// It comes from the same registry as the pages, so a new page is listed here
+// without a second edit.
+export const llmsTxt = () =>
+  [
+    "# iron",
+    "",
+    "> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 work.",
+    "",
+    "A compact map of the published iron documentation for coding agents and other tools. Each link names one page and what it covers.",
+    "",
+    "## Docs",
+    "",
+    ...docs.map(
+      (doc) =>
+        `- [${doc.label} — ${doc.small}](${siteUrl}${doc.url}): ${doc.description
+          .replace(/\s+/g, " ")
+          .trim()}`,
+    ),
+    "",
+    "## Project",
+    "",
+    `- [Repository](${repoUrl})`,
+    `- [Sitemap](${siteUrl}/sitemap.xml)`,
+    "",
+  ].join("\n");
+
 const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 
 // Documents that stay in the repository. A link to one goes to GitHub,
@@ -435,13 +522,17 @@ const githubSources = new Set([
   "benchmarks/README.md",
   "benchmarks/reload/README.md",
   "I18N.md",
-  "conformance/README.md",
   "LIMITATIONS.md",
   "DOCTRINE_TASKS.md",
   "HOT_RELOAD_ADOPTION.md",
   "SUBDOCTRINE.md",
   "KANBAN.md",
   "CONFORMANCE.md",
+  "conformance/orm/README.md",
+  "go/conformance/README.md",
+  "go/spike/main.go",
+  "go/spike/spike_test.go",
+  "go/spike/results.json",
   "TRACE.md",
   "AUTH_SCOPES.md",
   "GO-PARITY.md",

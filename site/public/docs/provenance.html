@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release provenance — iron</title>
+  <meta name="description" content="Unsigned in-repo release provenance: SHA-256 checksums of source inputs, reproduce and check commands, and the boundary that no Sigstore, GPG or external attestation is claimed.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/provenance">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Release provenance — iron">
+  <meta property="og:description" content="Unsigned in-repo release provenance: SHA-256 checksums of source inputs, reproduce and check commands, and the boundary that no Sigstore, GPG or external attestation is claimed.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/provenance">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance" aria-current="page" class="is-active">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#files">Files</a></li>
+              <li><a href="#reproduce-and-verify">Reproduce and verify</a></li>
+              <li><a href="#what-the-records-do-and-do-not-claim">What the records do and do not claim</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Release · Provenance</p>
+<h1 id="release-provenance">Release provenance</h1>
+<p>Iron records <strong>unsigned, in-repo provenance</strong> for its release source inputs and
+checksums for locally built release artifacts: the CLI executable and its
+CycloneDX SBOM. It does not sign artifacts and makes no Sigstore, GPG,
+key-based or external attestation claim. Tags, crate publication and any
+external signing stay owner-only (see <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>).</p>
+<h2 id="files">Files</h2>
+<ul>
+<li><code>release/provenance.json</code> — schema-1 metadata: commit, branch, dirty state,
+timestamp, toolchain versions, source file sizes and SHA-256 checksums.</li>
+<li><code>release/SHA256SUMS</code> — the same source checksums in <code>sha256sum</code> format.</li>
+<li><code>scripts/release-provenance.mjs</code> — the dependency-free Bun/Node generator and
+<code>--check</code> verifier for the source snapshot.</li>
+<li><code>release/built-artifacts.json</code> — schema-1 record for the locally built <code>iron</code>
+release executable and its CycloneDX SBOM: paths, sizes, SHA-256, build
+command, target host, toolchain and working-tree state.</li>
+<li><code>release/BUILT_ARTIFACTS.sha256</code> — the executable and SBOM checksums in
+<code>sha256sum</code> format.</li>
+<li><code>scripts/release-artifacts.mjs</code> — generator and <code>--check</code> verifier for the
+built-artifact record. It regenerates the SBOM with <code>scripts/sbom.mjs</code> before
+writing; <code>--build</code> runs the release build first, and <code>--check</code> cannot be
+combined with <code>--build</code>.</li>
+</ul>
+<p>The source artifact set is the <strong>full source snapshot</strong>: every tracked and
+untracked non-ignored repository file (crate sources and tests, docs,
+manifests, lockfile, conformance contract and cases, Go sources, scripts,
+generated site docs and CI workflows), except the four generated release
+records themselves (<code>release/provenance.json</code>, <code>release/SHA256SUMS</code>,
+<code>release/built-artifacts.json</code> and <code>release/BUILT_ARTIFACTS.sha256</code>).
+Excluding generated records means the source and built-artifact records never
+invalidate each other, so they can be regenerated in either order.</p>
+<p>The built record covers <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code>
+on the host that ran the build; neither file is committed. <code>scripts/sbom.mjs</code>
+generates the CycloneDX 1.5 SBOM (473 components on the recorded tree). Crate
+tarballs and vendored dependencies are not included. The recorded tree is
+dirty because the 2.0 slice is uncommitted; regenerate both records on the
+clean release commit before tagging, and <code>--check</code> rejects a recorded commit
+that no longer matches <code>HEAD</code>.</p>
+<h2 id="reproduce-and-verify">Reproduce and verify</h2>
+<pre><code class="language-bash"># Build the release CLI (or use an existing target/release/iron.exe), then
+# regenerate the SBOM and write and verify the built-artifact checksum record
+cargo build --release -p iron-cli --locked
+bun scripts/release-artifacts.mjs
+bun scripts/release-artifacts.mjs --check
+
+# Or build and write the record in one step
+bun scripts/release-artifacts.mjs --build
+
+# Regenerate the source snapshot record (generated release records excluded)
+bun scripts/release-provenance.mjs
+
+# Verify every recorded source size and SHA-256 against the working tree
+bun scripts/release-provenance.mjs --check
+</code></pre>
+<p>Set <code>GO=/path/to/go</code> if the Go toolchain is not on <code>PATH</code> and you want its
+version recorded in the source provenance. <code>release-artifacts.mjs --check</code>
+requires the recorded commit to equal <code>HEAD</code> and the recorded rustc host to
+match this host. It reads both <code>target/release/iron.exe</code> and
+<code>target/sbom.cdx.json</code>; a missing artifact fails with the build command to
+run. Passing <code>--check</code> with <code>--build</code> is rejected so a check cannot silently
+skip or repeat the build.</p>
+<h2 id="what-the-records-do-and-do-not-claim">What the records do and do not claim</h2>
+<ul>
+<li>They record the working tree honestly. On this branch the 2.0 work is
+uncommitted, so the checked-in records say <code>dirty: true</code> and name base
+<code>701f08c</code>. Regenerate both on the clean release commit before tagging.</li>
+<li>On 2026-12-20 the built record covers two artifacts:
+<code>target/release/iron.exe</code>, 8,215,040 bytes, SHA-256
+<code>f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78</code>, built
+with <code>cargo build --release -p iron-cli --locked</code> on
+<code>x86_64-pc-windows-gnu</code> with rustc 1.100.1; and <code>target/sbom.cdx.json</code>,
+130,111 bytes, 473 components, SHA-256
+<code>a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c</code>,
+generated by <code>scripts/sbom.mjs</code>. <code>bun scripts/release-artifacts.mjs --check</code>
+passed on both artifacts. This is a checksum record of one local build, not a
+reproducible-build proof, and the SBOM does not cover crate tarballs.</li>
+<li>Source <code>--check</code> reads raw file bytes and fails on a changed size, a changed
+SHA-256, a missing artifact, an unrecorded release input, a malformed
+manifest or a <code>SHA256SUMS</code> mismatch. Built <code>--check</code> fails on a missing
+executable or SBOM, a size or SHA-256 mismatch, a changed <code>HEAD</code>, a different
+rustc host, missing or malformed required fields, an unexpected artifact
+name, kind or SBOM path, or a <code>BUILT_ARTIFACTS.sha256</code> mismatch.</li>
+<li>Neither record is a signature, transparency-log entry, reproducible-build
+proof or statement that the artifacts were published. No external keys exist
+in this workspace and none are claimed.</li>
+<li>Live CI, the canonical Go repository, live S3 and external security review
+remain open as listed in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/conformance-kit"><span>Previous</span>Conformance kit</a>
+<a class="doc-pager-next" href="/docs/auth"><span>Next</span>Auth manual →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

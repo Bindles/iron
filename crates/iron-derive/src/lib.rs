@@ -669,7 +669,7 @@ struct Hook {
 }
 
 /// Every callback the derive understands, named as `orm::Model` names them.
-const CALLBACKS: [&str; 10] = [
+const CALLBACKS: [&str; 12] = [
     "before_save",
     "before_create",
     "before_update",
@@ -680,6 +680,8 @@ const CALLBACKS: [&str; 10] = [
     "after_save",
     "after_find",
     "after_initialize",
+    "after_commit",
+    "after_rollback",
 ];
 
 /// Read `#[model(...)]`: the table override and the callbacks.
@@ -769,8 +771,8 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                 }
             } else {
                 Err(meta.error(
-                    "unsupported `#[model]` option; understood: `table = \"...\"`, the nine \
-                     callbacks, and `has_many`, `has_one`, `belongs_to` or \
+                    "unsupported `#[model]` option; understood: `table = \"...\"`, the \
+                     twelve callbacks, and `has_many`, `has_one`, `belongs_to` or \
                      `has_many_through` associations",
                 ))
             }

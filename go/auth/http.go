@@ -23,7 +23,7 @@ type incoming struct {
 	wantsJSON       bool
 	clientIP        string
 	rememberRaw     string
-	rememberInvalid bool
+	rememberRenewed string
 	forgetRemember  bool
 	serverErr       error
 }
@@ -107,6 +107,13 @@ func (a *Auth) handle(mutation bool, action func(*incoming) *reply) http.Handler
 			a.finish(w, in, a.errorReply(in, &Error{Status: 403, Message: "Can't verify CSRF token authenticity."}))
 			return
 		}
+		if in.user == nil && in.rememberRaw != "" {
+			a.resumeRemember(in)
+			if in.serverErr != nil {
+				a.finish(w, in, a.errorReply(in, &Error{Status: http.StatusServiceUnavailable, Message: "Authentication is temporarily unavailable."}))
+				return
+			}
+		}
 		a.finish(w, in, action(in))
 	}
 }
@@ -130,18 +137,26 @@ func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 	if u == nil && a.hasScopeEntry(in.sess) {
 		a.clearStaleScope(in.sess)
 	}
-	if u == nil && in.rememberRaw != "" {
-		resumed, rerr := a.Resume(r.Context(), in.rememberRaw, in.sess)
-		if rerr != nil {
-			in.rememberInvalid = true
-		} else if resumed == nil {
-			in.rememberInvalid = true
-		} else {
-			u = resumed
-		}
-	}
 	in.user = u
 	return in
+}
+
+// resumeRemember runs after CSRF validation, so a refused mutation never
+// consumes a remember token or rotates the cookie. A failed lookup leaves the
+// browser cookie untouched: another concurrent request may already have
+// rotated it, and clearing here could discard that winner's fresh cookie.
+func (a *Auth) resumeRemember(in *incoming) {
+	resumed, err := a.Resume(in.r.Context(), in.rememberRaw, in.sess)
+	if err != nil {
+		in.serverErr = err
+		return
+	}
+	if resumed == nil {
+		return
+	}
+	user := resumed.User
+	in.user = &user
+	in.rememberRenewed = resumed.RememberToken
 }
 
 func wantsJSON(r *http.Request) bool {
@@ -201,8 +216,10 @@ func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
 	if rep == nil {
 		rep = htmlReply(http.StatusInternalServerError, a.page("Something went wrong", "<p class=error>Something went wrong.</p>"))
 	}
-	if in.rememberInvalid || in.forgetRemember {
+	if in.forgetRemember {
 		rep.cookies = append(rep.cookies, a.rememberCookie("", -1))
+	} else if in.rememberRenewed != "" {
+		rep.cookies = append(rep.cookies, a.rememberCookie(in.rememberRenewed, int(a.cfg.RememberFor/time.Second)))
 	}
 	if err := a.sess.CommitContext(in.r.Context(), in.sess, w); err != nil {
 		rep = a.errorReply(in, &Error{Status: http.StatusServiceUnavailable, Message: "Authentication is temporarily unavailable."})
@@ -297,10 +314,14 @@ func (a *Auth) signedIn(in *incoming, user PublicUser, remember bool) *reply {
 	return redirectReply(http.StatusSeeOther, a.cfg.AfterSignInPath)
 }
 
-// settleRemember revokes the cookie the browser presented before replacing the
-// session, so it cannot later resume a different account. A non-remember
-// sign-in clears the obsolete cookie in finish.
+// settleRemember revokes the cookie the browser presented and any replacement
+// token rotated while resuming, so neither can later resume an account after
+// the session is replaced. A non-remember sign-in clears the cookie in finish.
 func (a *Auth) settleRemember(in *incoming, remember bool) {
+	if in.rememberRenewed != "" {
+		_ = a.RevokeRemember(in.r.Context(), in.rememberRenewed)
+		in.rememberRenewed = ""
+	}
 	if in.rememberRaw != "" {
 		_ = a.RevokeRemember(in.r.Context(), in.rememberRaw)
 	}
@@ -310,7 +331,11 @@ func (a *Auth) settleRemember(in *incoming, remember bool) {
 }
 
 func (a *Auth) withRemember(in *incoming, raw string, rep *reply) *reply {
-	in.rememberInvalid = false
+	if in.rememberRenewed != "" {
+		_ = a.RevokeRemember(in.r.Context(), in.rememberRenewed)
+	}
+	in.rememberRenewed = ""
+	in.forgetRemember = false
 	rep.cookies = append(rep.cookies, a.rememberCookie(raw, int(a.cfg.RememberFor/time.Second)))
 	return rep
 }
@@ -349,11 +374,12 @@ func (a *Auth) logout(in *incoming) *reply {
 	if err := a.SignOut(in.r.Context(), in.user, in.sess); err != nil {
 		return a.authError(in, err, "")
 	}
+	in.rememberRenewed = ""
+	in.forgetRemember = true
 	rep := redirectReply(http.StatusSeeOther, a.cfg.AfterSignOutPath)
 	if in.wantsJSON {
 		rep = jsonReply(http.StatusOK, map[string]bool{"signed_out": true})
 	}
-	rep.cookies = append(rep.cookies, a.rememberCookie("", -1))
 	return rep
 }
 

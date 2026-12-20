@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 7,
+  "fixture_spec": 9,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 7,
+    "fixture_spec": 9,
     "protocol_version": 1,
     "seed": 1,
-    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v7 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes."
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v9 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint and the model validation-context/transaction callback contract."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -144,6 +144,22 @@
     },
     "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; unknown fields return 400 unknown field `<name>`; wrong types and missing required fields return 400. Missing assets return 404 only after a valid key is parsed; invalid keys return 400. iron_media error Display texts are listed above.",
     "notes": "No image processing or network access is performed: routes expose iron_media metadata, key derivation, the memory media store, named variants and signed-URL payload/signature semantics. The existing /files routes remain unchanged."
+  },
+  "storage": {
+    "store": "The host-owned local disk adapter. The iron fixture uses iron_storage::DiskService rooted in a temporary directory; the Go fixture uses a matching local disk root. POST /__conformance/reset removes every stored blob and metadata entry and recreates the root. No network access is performed.",
+    "info": "GET /storage/info returns 200 {adapter: disk}.",
+    "blob": {
+      "key": "A key is one or more slash-separated non-empty segments. A segment may not be `.` or `..` and may not contain a backslash, colon or NUL. An invalid key returns 400 {error: invalid ActiveStorage key `<key>`}.",
+      "put": "PUT /storage/blobs/* accepts raw request body bytes and stores them under the path key. Content-Type is stored with the blob and defaults to application/octet-stream when missing or empty. filename is the last key segment; byte_size is the body length; checksum is the 16-character lowercase hex FNV-1a 64-bit digest of the bytes. PUT replaces an existing key. Returns 200 {blob: {key, filename, content_type, byte_size, checksum}, adapter: disk}.",
+      "get": "GET /storage/blobs/* returns 200 with the raw stored bytes and stored Content-Type, or 404 {error: ActiveStorage::FileNotFoundError: no blob is stored under `<key>`} when missing; an invalid key returns 400. GET is the direct adapter read; signed URLs are verified through POST /storage/signed-urls/verify.",
+      "delete": "DELETE /storage/blobs/* returns 200 {removed: true, key}; a missing key returns 404 with the same error text as GET; an invalid key returns 400."
+    },
+    "signed_url": {
+      "create": "POST /storage/signed-urls accepts exactly {key, expires_at}. key is a string and expires_at is a non-negative integer Unix second. The key is validated as a blob key. The signature is lowercase hex HMAC-SHA256 using the fixed UTF-8 secret `iron-storage-conformance-secret` over three LF-separated lines: key, decimal expires_at and GET. Returns 200 {signed_url: {url, key, method: GET, expires_at, signature}} where url is `/storage/blobs/<encoded key>?expires=<expires_at>&signature=<signature>`. Each key path segment keeps ASCII alphanumerics and - _ . ~ and percent-encodes every other byte as uppercase %XX. Creating a signed URL does not require the blob to exist.",
+      "verify": "POST /storage/signed-urls/verify accepts exactly {key, expires_at, signature, method?}. key and signature are strings, expires_at is a non-negative integer and method is an optional string defaulting to GET. It checks method first (case-insensitive, expected token method GET), then expiry (inclusive: now equal to expires_at passes; now greater fails), then the HMAC signature. Returns 200 {verified: true, key, method, expires_at} with method uppercased. Errors: missing or wrong-type fields 400; missing required part 400 `the signed request is missing `<part>``; malformed key 400 `the signed request's `key` is malformed`; wrong method 403 `the signed request is for GET, not <method>`; expired 403 `the signed request expired at <expires_at> (now <now>)`; bad signature 403 `the signed request's signature does not match`; a test clock before 1970 returns 500 `test clock is out of storage time range`."
+    },
+    "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; an unknown field returns 400 unknown field `<name>`; a missing field returns 400 `<name>` is required; a wrong type returns 400 `<name>` must be a string or `<name>` must be a non-negative integer. Tests and verification use the test clock in Unix seconds.",
+    "notes": "Signed URL semantics mirror iron_storage::{Blob, SignedUrl, Signer}: FNV-1a checksum for bytes and application-supplied HMAC signing, with only the test clock and fixed conformance secret here. The existing /files routes remain unchanged."
   },
   "jobs": {
     "store": "The host-owned job queue uses iron_jobs::FileAdapter in a temporary directory beside scheduler state and leader lease files; POST /__conformance/reset deletes queue.json, schedule.json, leader.json, all job definitions and all cursors. No real background worker, network call or clock read is used. The existing table jobs routes POST /jobs/run and GET /__conformance/jobs are unchanged.",
@@ -566,7 +582,11 @@
     "Post": [
       { "field": "title", "rule": "required", "message": "can't be blank" },
       { "field": "user_id", "rule": "required", "message": "can't be blank" },
-      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" }
+      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" },
+      { "field": "body", "rule": "required", "on": ["create"], "message": "can't be blank" },
+      { "field": "body", "rule": "required", "on": ["update"], "message": "must not be blank on update" },
+      { "field": "body", "rule": "required", "on": ["publish"], "message": "must be present to publish" },
+      { "field": "title", "rule": "unique", "scope": ["user_id"], "on": ["scoped"], "message": "has already been taken" }
     ],
     "Comment": [
       { "field": "body", "rule": "required", "message": "can't be blank" },
@@ -590,7 +610,7 @@
       { "field": "kind", "rule": "required", "message": "can't be blank" }
     ]
   },
-  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique compares other rows (on update, excludes the row being updated). Errors are returned as {field: [message, ...]} and the row is null when any error exists. Model save and update and HTTP POST/PATCH /posts use these rules and messages. A successful save or update returns errors {}; a failed model save/update or an HTTP validation failure returns errors {field: [message, ...]} and changes no rows. Mail has no validation beyond NOT NULL columns.",
+  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique skips null values, compares other rows (on update, excludes the row being updated) and, when scope is present, also requires every listed scope column to equal the candidate row's value for a conflict. A rule with on applies only when save/update carries a matching context string; a rule without on always applies. HTTP POST/PATCH /posts uses no context, so context-gated rules do not run there. Errors are returned as {field: [message, ...]} and the row is null when any error exists. A successful save or update returns errors {}; a failed model save/update or an HTTP validation failure returns errors {field: [message, ...]} and changes no rows. Mail has no validation beyond NOT NULL columns.",
   "model_endpoint": {
     "method": "POST",
     "path": "/__conformance/model",
@@ -602,8 +622,9 @@
       "all": "Requires model. Optional where, order, limit and offset. Returns {\"rows\": [row, ...]}.",
       "count": "Requires model. Optional where. Returns {\"count\": integer}.",
       "association": "Requires model, id and name. Optional where and order. The source row must exist or the endpoint returns {\"rows\": []}. Returns {\"rows\": [row, ...]}.",
-      "save": "Requires model and attributes. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged. On success errors is {}.",
-      "update": "Requires model, id and attributes. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged. On success errors is {}.",
+      "save": "Requires model and attributes. Optional context is a non-empty string; when present, rules whose on list contains that context run in addition to rules without on. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged. On success errors is {}.",
+      "update": "Requires model, id and attributes. Optional context is a non-empty string with the same rule selection as save. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged. On success errors is {}.",
+      "transaction": "Requires model, outcome (commit or rollback) and attributes. Validates and inserts a new row inside a real transaction (SQLite on iron, staged row set on Go). Callbacks are queued, not run, while the transaction is open: callbacks_before_outcome is captured before COMMIT/ROLLBACK and must be []. On commit the row is kept and after_commit runs after COMMIT; on rollback the row is removed and after_rollback runs after ROLLBACK. Returns {\"outcome\": \"commit\"|\"rollback\", \"committed\": bool, \"row\": row-or-null, \"errors\": {}, \"callbacks_before_outcome\": [], \"callbacks\": [\"after_commit\"] or [\"after_rollback\"]}. A validation failure returns outcome rollback, committed false, row null, the validation errors and callbacks [] without running hooks.",
       "destroy": "Requires model and id. Deletes the row and rows that reference it through on_delete cascade. Returns {\"count\": 1} when deleted, {\"count\": 0} when the row did not exist.",
       "sql": "Extended cases only. Fields statement and optional binds (array). Uses positional ? placeholders; the fixture translates them to the driver's placeholder style. Returns {\"rows\": [{...}, ...]} for a SELECT; write statements return {\"rows\": []}. Column names are the JSON keys of each row."
     },
@@ -614,12 +635,43 @@
     "limit_offset": "limit and offset are non-negative integers. offset defaults to 0. They apply after where and order for op=all.",
     "auto_ids": "After reset or given, the next automatic id for a table is the largest existing id + 1, or 1 when the table has no rows. Seed next ids are listed in default_seed.next_ids."
   },
+  "route_check": {
+    "method": "GET",
+    "path": "/__conformance/route-check",
+    "query": "method and path are required query parameters. method is trimmed and upper-cased and must contain only ASCII uppercase letters or hyphens after normalization. path must start with /. A query string or fragment inside path is ignored and trailing slashes are removed. Missing or invalid values return 400 {\"error\": \"message\"}.",
+    "matching": "Routes are checked in list order. A :name segment matches one non-empty path segment and captures it under name; a *name or * segment matches the remaining one or more non-empty segments under name (or wildcard for a bare *). A route method matches the request method case-insensitively, or * matches any method. The first method-and-path match wins. Params is an object of captured names to string values.",
+    "response": "200 application/json {matched, method, path, route, params, reason}. On a match: matched true, method and path are the normalized values, route is the matched pattern string, params holds the captures, and reason is null. On no match: matched false, method and normalized path are echoed, route null, params {}, and reason is \"no route matches <METHOD> <path>\".",
+    "routes": [
+      { "method": "GET", "path": "/posts" },
+      { "method": "POST", "path": "/posts" },
+      { "method": "GET", "path": "/posts/:id" },
+      { "method": "PATCH", "path": "/posts/:id" },
+      { "method": "DELETE", "path": "/posts/:id" },
+      { "method": "POST", "path": "/files" },
+      { "method": "GET", "path": "/files/:id" },
+      { "method": "GET", "path": "/storage/blobs/*" },
+      { "method": "PUT", "path": "/storage/blobs/*" },
+      { "method": "DELETE", "path": "/storage/blobs/*" },
+      { "method": "GET", "path": "/flags" },
+      { "method": "PUT", "path": "/flags/:name" },
+      { "method": "GET", "path": "/flags/:name/evaluate" },
+      { "method": "GET", "path": "/webhooks/endpoints" },
+      { "method": "*", "path": "/auth/*" },
+      { "method": "*", "path": "/admin/auth/*" }
+    ]
+  },
   "routes": [
     {
       "method": "GET",
       "path": "/posts",
       "purpose": "List every post.",
       "response": "200 application/json {\"posts\": [Post, ...]} ordered by id ascending; every Post is a full row in row_format."
+    },
+    {
+      "method": "HEAD",
+      "path": "/posts",
+      "purpose": "Read the GET /posts response headers without a body.",
+      "response": "200 with the same content-type, X-Request-Id and content-length headers as GET /posts and an empty body. HEAD is handled by the GET route on both hosts."
     },
     {
       "method": "POST",
@@ -652,6 +704,12 @@
       "path": "/auth/*",
       "purpose": "The full auth router mounted at /auth.",
       "response": "Implements the public auth routes and allowed statuses in conformance/routes.json and the HTTP flows in conformance/vectors.json for this host (login, register, logout, session, password reset, confirmation, unlock, magic link, API tokens and CSRF). Seed users sign in with the seed password from default_seed.password."
+    },
+    {
+      "method": "*",
+      "path": "/admin/auth/*",
+      "purpose": "The full admin-scope auth router mounted at /admin/auth (Devise-style devise_for :admins).",
+      "response": "Implements the same public auth routes and allowed statuses in conformance/routes.json and the HTTP flows in conformance/vectors.json as /auth/*, with the admin scope's own tables, cookie pair, CSRF token and sign-in state. Seed users sign in with the seed password from default_seed.password."
     },
     {
       "method": "POST",
@@ -845,6 +903,43 @@
       "path": "/media/signed-urls/verify",
       "purpose": "Verify a signed media URL payload at the test clock.",
       "response": "200 application/json {\"verified\": true, key, expires_at, variant} or 400; see media.signed_url."
+    },
+    {
+      "method": "GET",
+      "path": "/storage/info",
+      "purpose": "Report the local storage adapter.",
+      "response": "200 application/json {adapter: disk}; see storage."
+    },
+    {
+      "method": "PUT",
+      "path": "/storage/blobs/*",
+      "purpose": "Store or replace a blob on the local disk adapter.",
+      "request": "Raw request body bytes; Content-Type is stored with the blob (default application/octet-stream). :key is a slash-separated safe storage key.",
+      "response": "200 application/json {blob: {key, filename, content_type, byte_size, checksum}, adapter: disk} or 400; see storage.blob."
+    },
+    {
+      "method": "GET",
+      "path": "/storage/blobs/*",
+      "purpose": "Read a stored blob from the local disk adapter.",
+      "response": "200 raw bytes with the stored Content-Type, or 404/400 {error: message}; see storage.blob."
+    },
+    {
+      "method": "DELETE",
+      "path": "/storage/blobs/*",
+      "purpose": "Delete a stored blob.",
+      "response": "200 application/json {removed: true, key}, or 404/400 {error: message}; see storage.blob."
+    },
+    {
+      "method": "POST",
+      "path": "/storage/signed-urls",
+      "purpose": "Build and sign a storage GET URL.",
+      "response": "200 application/json {signed_url: {url, key, method, expires_at, signature}} or 400; see storage.signed_url."
+    },
+    {
+      "method": "POST",
+      "path": "/storage/signed-urls/verify",
+      "purpose": "Verify a signed storage GET URL at the test clock.",
+      "response": "200 application/json {verified: true, key, method, expires_at}, or 400/403/500 {error: message}; see storage.signed_url."
     },
     {
       "method": "POST",
@@ -1047,7 +1142,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, the job queue file, scheduler definitions and scheduler state and lease files, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, storage blobs and metadata, the job queue file, scheduler definitions and scheduler state and lease files, files and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -1068,6 +1163,12 @@
       "path": "/__conformance/model",
       "purpose": "Model operation endpoint for when.kind=model; see model_endpoint.",
       "response": "See model_endpoint.response."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/route-check",
+      "purpose": "Static route-table check used by the shared HTTP route-check case; see route_check.",
+      "response": "See route_check.response."
     },
     {
       "method": "GET",
@@ -1132,12 +1233,13 @@
     "Without order, all and association return rows by primary key ascending. With order, requested fields apply with primary key ascending as the final tie-breaker.",
     "where is equality only, with and/or/not; no SQL is accepted in shared core cases. sql steps are extended only and use ? positional binds.",
     "save sets created_at and updated_at from the test clock. update keeps created_at and sets updated_at from the test clock.",
-    "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Table jobs rows run only through POST /jobs/run; queue and scheduler work runs only through the /jobs/queue/* and /scheduler/* adapter routes.",
+    "Mail goes to the mails table in memory and never to SMTP. Storage blobs and metadata use a temporary directory deleted by reset; signed URLs use the fixed conformance HMAC secret and the test clock in seconds. Table jobs rows run only through POST /jobs/run; queue and scheduler work runs only through the /jobs/queue/* and /scheduler/* adapter routes.",
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
     "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
     "Tenants and tenant items live in the host-owned memory store, are cleared by reset, and are isolated per tenant id; the resolver uses base domain example.test and path prefix t with the host header winning.",
     "Webhook endpoints, events, the replay guard and delivery log live in the host-owned memory store, use the test clock in milliseconds, and are cleared by reset; no network delivery is made.",
     "Media assets, variant sets and the upload policy live in the host-owned memory store, use the test clock in seconds for signed-URL expiry, and are cleared by reset; signed URLs use the fixed conformance HMAC secret and no image processing or network access is performed.",
+    "Context-gated validation rules run only when save/update supplies the matching context; scoped uniqueness requires the unique field plus every scope column to match another row. Model transactions run callbacks only after the commit or rollback outcome; callbacks_before_outcome is [] while the transaction is open.",
     "Queue and scheduler job files live in a temporary directory deleted by reset; scheduler ticks use the explicit now argument, leader leases and lease acquires use the test clock in seconds, and scheduled runs enqueue durable scheduled records on the same FileAdapter queue.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
@@ -1145,6 +1247,6 @@
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=7."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=9."
   ]
 }

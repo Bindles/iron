@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "http.host_semantics",
+  "feature": "http.host",
+  "level": "core",
+  "notes": "Shared host HTTP semantics: JSON content type with charset, X-Request-Id accept and echo, GET /posts then HEAD /posts with empty body and the captured GET content-length, unsupported method 405 with Allow and JSON error, unmatched path 404 with JSON error, and a missing X-Request-Id that generates and echoes req-5 after four traced requests. It also pins exact Allow order for /posts/:id (GET,HEAD,PATCH,DELETE). This case also verifies that then.headers substitutes captured values.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "host-req-1"
+        }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "host-req-1"
+        },
+        "body": { "json": { "posts": "$any" } }
+      },
+      "capture": {
+        "post_length": { "from": "headers.content-length", "match": "([0-9]+)" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "HEAD",
+        "path": "/posts",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "host-req-2"
+        }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "host-req-2",
+          "content-length": "${post_length}"
+        },
+        "body": { "text": "" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/posts",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "host-req-3"
+        }
+      },
+      "then": {
+        "status": 405,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "host-req-3",
+          "allow": "GET,HEAD,POST"
+        },
+        "body": { "json": { "error": "method not allowed" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/missing",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "host-req-4"
+        }
+      },
+      "then": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "host-req-4"
+        },
+        "body": { "json": { "error": "not found" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "req-5"
+        },
+        "body": { "json": { "posts": "$any" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/posts/13",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "host-req-6"
+        }
+      },
+      "then": {
+        "status": 405,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "host-req-6",
+          "allow": "GET,HEAD,PATCH,DELETE"
+        },
+        "body": { "json": { "error": "method not allowed" } }
+      }
+    }
+  ]
+}

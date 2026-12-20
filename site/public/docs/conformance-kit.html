@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The shared conformance kit — iron</title>
+  <meta name="description" content="How the shared conformance kit works: case files, fixture spec, iron and Go runners, report schema and the rule that both hosts pass the same cases with one cases_hash.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/conformance-kit">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="The shared conformance kit — iron">
+  <meta property="og:description" content="How the shared conformance kit works: case files, fixture spec, iron and Go runners, report schema and the rule that both hosts pass the same cases with one cases_hash.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/conformance-kit">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit" aria-current="page" class="is-active">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#shared-conformance-kit">Shared conformance kit</a></li>
+              <li><a href="#cases">Cases</a></li>
+              <li><a href="#the-fixture-language">The fixture language</a></li>
+              <li><a href="#run-it">Run it</a></li>
+              <li><a href="#routes">Routes</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Contract · Conformance kit</p>
+<h1 id="auth-conformance-vectors">Auth conformance vectors</h1>
+<p><code>vectors.json</code> is the HTTP contract suite the auth ports run. The Go repository
+holds the canonical copy; this repository keeps an identical vendored copy so a
+standalone Rust checkout runs. The Go drift test fails when the copies differ.</p>
+<h2 id="shared-conformance-kit">Shared conformance kit</h2>
+<p>The shared case files live in <code>conformance/cases/</code> and follow fixture spec v9 in
+<code>conformance/fixture/spec.json</code>. Read <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>../CONFORMANCE.md</code></a>
+for the case format, runner contract and Go gate.</p>
+<ul>
+<li>Rust runner and fixture: <code>crates/iron-conformance</code> and <code>examples/conformance</code>
+(iron host: 96/96 core, 97/97 with <code>--level all</code>).</li>
+<li>Go runner and fixture:
+<a href="https://github.com/Bindles/iron/blob/main/go/conformance/README.md" target="_blank" rel="noreferrer"><code>../go/conformance/README.md</code></a> (Go host: 96/96
+core, 97/97 with <code>--level all</code>; same <code>cases_hash</code>; includes the audit, flags,
+tenancy, webhooks, media, storage, jobs and trace adapters plus the <code>mail</code>
+capability and the reusable <code>go/host</code> HTTP and trace middleware).</li>
+<li>The shared kit covers 19 auth cases: the four core vector cases, the scoped
+auth case (<code>auth.scopes</code>), the <code>devise_for :admins</code> admin-scope case and 13
+Devise-sourced cases, plus six shared trace cases, three shared storage
+cases (blob put/get/delete, signed URL verify/expiry and local adapter reset),
+the shared route-check and host HTTP semantics cases (<code>http.route_check</code> and
+<code>http.host_semantics</code>) and two shared ORM depth cases
+(<code>orm.validation_contexts_scoped_uniqueness</code> and
+<code>orm.transaction_callbacks</code>) under fixture spec v9.
+The legacy <code>vectors.json</code>
+has five cases, including <code>auth.scopes</code>: it passes in Rust and in the in-repo
+<code>go/</code> port; canonical <code>ironauth</code> lacks <code>auth.scopes</code> support until GSC-20.
+The legacy <code>vectors.json</code> and
+<code>routes.json</code> stay for the drift test and route table until a cleanup card
+removes them with the legacy runners; see the migration rule in
+<a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>../CONFORMANCE.md</code></a>.</li>
+</ul>
+<h2 id="cases">Cases</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What it proves</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>register-session-token-lifecycle</code></td>
+<td>Registration, the JSON session hand-off, the one-time API-token value, the owner&#39;s list, revoke and sign-out.</td>
+</tr>
+<tr>
+<td><code>login-csrf-and-bad-password</code></td>
+<td>The sign-in page, its cache and type headers, the one generic credential error, and the JSON error envelope.</td>
+</tr>
+<tr>
+<td><code>csrf-is-required-on-login</code></td>
+<td>A state-changing POST without a CSRF token is refused before the password is checked.</td>
+</tr>
+<tr>
+<td><code>ip-spray-is-throttled</code></td>
+<td>Eight failed sign-ins from one address pass, the ninth is refused.</td>
+</tr>
+</tbody></table></div>
+<p>The 13 Devise-sourced cases under <code>conformance/cases/auth/</code> cover register
+validation and duplicate email, JSON signup, reset flow and invalid or unknown
+tokens, confirmation and unlock no-mail and invalid-token behavior, remember
+flag on and off, the remember cookie, resume with only that cookie, rotated
+remember-cookie issue, rotated-token resume and old-token refusal, and
+trackable sign-in counters including a second sign-in and <code>last_sign_in_ip</code>.
+They come from the Devise integration tests for registerable, recoverable,
+confirmable, lockable, rememberable and trackable. The <code>devise_for :admins</code>
+admin-scope case (<code>auth.devise.admin_scopes</code>) covers two Devise-style scopes on
+<code>/auth</code> and <code>/admin/auth</code> end to end: register both, sign in, isolated sign-out
+and cross-scope CSRF refusal. AUTH-14 stays partial: timeoutable is not ported
+because the Rust auth core uses the system clock while the Go fixture auth uses
+the test clock, positive confirm/unlock token flows are not reachable in the
+shared fixture, and the real Rails/Devise suite was not run in this workspace.</p>
+<p>The 14 Rails ORM-sourced cases under <code>conformance/cases/orm/rails_*.json</code> port
+or adapt Rails ActiveRecord 8.1.4.1 tests for persistence, timestamps, queries,
+associations and validations to the shared kit (11 direct ports and 3 documented
+adaptations); the source list and gaps are in <a href="https://github.com/Bindles/iron/blob/main/conformance/orm/README.md" target="_blank" rel="noreferrer"><code>orm/README.md</code></a>.
+Fixture spec v9 adds the two A2-11 shared ORM cases
+<code>orm.validation_contexts_scoped_uniqueness</code> (create/update/custom contexts,
+scoped uniqueness, tenant isolation, self-exclusion and default-context skip)
+and <code>orm.transaction_callbacks</code> (deferred commit and rollback hooks with a
+validation-failure no-hook case). The O-02 second wave adds 31 direct
+<code>iron::orm</code> Rails tests in <code>crates/iron/tests/rails_orm_port.rs</code> on memory and
+SQLite, and <code>crates/iron/tests/orm_constraints.rs</code> adds 10 direct A2-11 tests on
+both backends. O-02 stays partial for the wider Rails suite.</p>
+<p>Rust runs all five legacy cases; the in-repo Go port runs four (the token
+lifecycle case stays skipped because the in-repo copy predates API tokens) and
+now passes <code>auth.scopes</code>; the canonical <code>ironauth</code> main branch runs the four
+core cases and lacks <code>auth.scopes</code> support until GSC-20. All four core cases,
+the scoped auth case and the 13
+Devise-sourced cases are also ported to the shared kit under
+<code>conformance/cases/auth</code>. Published <code>ironauth</code>
+v0.2.2 predates API tokens. The in-repo Go throttle
+keys by account and client IP; published <code>ironauth</code> v0.2.2 still keys by
+account only. That remains a release gap.</p>
+<h2 id="the-fixture-language">The fixture language</h2>
+<p>A case is a list of request steps with a small assertion language:</p>
+<ul>
+<li><code>method</code>, <code>path</code>, <code>accept</code> (<code>html</code> or <code>json</code>), optional <code>form</code> or <code>json</code>;</li>
+<li><code>csrf</code> and <code>client_ip</code>;</li>
+<li><code>expect.status</code>, <code>expect.html_contains</code>, <code>expect.body_not_contains</code>,
+<code>expect.headers</code>, <code>expect.json_subset</code>, <code>expect.json_prefix</code>,
+<code>expect.capture_csrf</code>;</li>
+<li><code>capture</code> maps a variable to a JSON pointer, for later <code>{{variable}}</code>
+substitution.</li>
+</ul>
+<p>It asserts the raw token prefix, not the secret value, and it does not assert
+timestamp formats or redirect locations. A runner mounts the service at the
+contract&#39;s root path (<code>/login</code>, not <code>/auth/login</code>); the Go runners rewrite the
+path to the handler&#39;s configured prefix.</p>
+<h2 id="run-it">Run it</h2>
+<p>Rust, from the repository root:</p>
+<pre><code class="language-sh">cargo test -p iron-auth-core --test conformance -v
+</code></pre>
+<p>Go, from the repository root:</p>
+<pre><code class="language-sh">cd go
+go test ./conformance -v
+</code></pre>
+<h2 id="routes">Routes</h2>
+<p><code>routes.json</code> is the second shared file. It lists only the public auth routes
+both ports mount: the method, the path below the mount prefix, and the statuses
+the route may answer. The Rust runner mounts the neutral core; the Go runner
+mounts <code>Auth.Handler</code>. Each sends one unauthenticated request and asserts that
+the answer is one of the declared statuses and never <code>404</code>.</p>
+<pre><code class="language-sh">cargo test -p iron-auth-core --test routes -v
+cd go &amp;&amp; go test ./auth -run TestAuthRoutes -v
+</code></pre>
+<p>Today: both ports check the same 17 shared routes. Routes outside the table,
+such as account, TOTP and API tokens, are covered by each port&#39;s own tests.</p>
+<p><strong>Known limit.</strong> This proves that a route exists and gives a defined answer. It
+does not prove that every field, header or error shape matches; that is what
+<code>vectors.json</code> is for. Google routes are not in this table because they mount
+only when Google is configured, so an always-mounted request would prove the
+configuration, not the route.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/go-reload-spike"><span>Previous</span>Go reload spike</a>
+<a class="doc-pager-next" href="/docs/provenance"><span>Next</span>Release provenance →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

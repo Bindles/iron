@@ -7,9 +7,11 @@ workspace and the Go module in `go/`.
 
 The 1.0.0 release is dated 2026-12-18. The Rust workspace version is `1.0.0`
 (`Cargo.toml` `[workspace.package]`), and every workspace crate inherits it or
-names it in its path dependency requirement. The Go module keeps its own tag
-sequence with the Go module prefix, `go/vX.Y.Z`; the in-repo `go/` copy stays
-at `go/v0.1.0` until a new Go tag is cut.
+names it in its path dependency requirement. The in-repo Iron 2.0 work is
+unreleased and additive in this working tree; it does not change the workspace
+version or cut a tag. The Go module keeps its own tag sequence with the Go
+module prefix, `go/vX.Y.Z`; the in-repo `go/` copy stays at `go/v0.1.0` until a
+new Go tag is cut.
 
 ## What the version covers
 
@@ -64,6 +66,22 @@ CI-verified by a dedicated MSRV job. A patch release never raises it.
 
 Documentation-only promises can be deprecated the same way: mark the section
 deprecated, name the replacement, and record the action in `UPGRADING.md`.
+
+## Release provenance
+
+[`release/provenance.json`](release/README.md) and `release/SHA256SUMS` record
+SHA-256 checksums of the release source inputs plus the commit, branch, dirty
+state, timestamp and toolchain versions that produced them. The record is
+unsigned in-repo provenance: it uses no Sigstore, GPG, key-based or external
+attestation, and makes no such claim. Reproduce or verify it with:
+
+```bash
+bun scripts/release-provenance.mjs
+bun scripts/release-provenance.mjs --check
+```
+
+Regenerate the provenance on the clean release commit before tagging. The
+checked-in snapshot may honestly say `dirty: true` while work is uncommitted.
 
 ## Tagging and publishing
 

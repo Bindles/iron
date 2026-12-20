@@ -1,0 +1,57 @@
+name: Passkey ceremony
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: passkey-ceremony-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  passkey-ceremony:
+    name: Passkey enroll and sign-in in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build the reference app with passkeys
+        run: cargo build --locked -p reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/passkey-tools"
+          cd "$RUNNER_TEMP/passkey-tools"
+          npm init -y
+          npm install "playwright@1.55.0"
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run the passkey browser ceremony
+        run: |
+          mkdir -p "$RUNNER_TEMP/passkey-artifacts"
+          node scripts/passkey-ceremony.mjs \
+            --reference "$GITHUB_WORKSPACE/target/debug/reference" \
+            --playwright-dir "$RUNNER_TEMP/passkey-tools" \
+            --artifacts-dir "$RUNNER_TEMP/passkey-artifacts" \
+            --server-log "$RUNNER_TEMP/passkey-artifacts/server.log" \
+            --port 3100
+      - name: Upload the failure screenshot and server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: passkey-ceremony-artifacts
+          path: ${{ runner.temp }}/passkey-artifacts
+          if-no-files-found: ignore

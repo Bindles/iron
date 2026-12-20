@@ -2,7 +2,7 @@
 //!
 //! The fixture compiles the spec into the binary and reads tables, seed rows,
 //! models, associations and validation rules from it. That keeps the host
-//! implementation tied to fixture spec v7 rather than a second hand-copied
+//! implementation tied to fixture spec v9 rather than a second hand-copied
 //! description.
 
 use std::collections::BTreeMap;
@@ -141,4 +141,8 @@ pub struct RuleSpec {
     pub pattern: Option<String>,
     #[serde(default)]
     pub table: Option<String>,
+    #[serde(default)]
+    pub scope: Vec<String>,
+    #[serde(default, rename = "on")]
+    pub on: Vec<String>,
 }

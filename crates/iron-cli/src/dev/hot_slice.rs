@@ -144,10 +144,7 @@ impl HotPlan {
     }
 
     /// Rewrite every generated controller from the baseline (revert path).
-    pub(super) fn restore_generated_controllers(
-        &self,
-        generated_dir: &Path,
-    ) -> Result<(), String> {
+    pub(super) fn restore_generated_controllers(&self, generated_dir: &Path) -> Result<(), String> {
         self.write_generated_controllers(generated_dir)
     }
 
@@ -174,7 +171,11 @@ impl HotPlan {
         if sigs != controller.signatures {
             return Err("controller action signatures changed".to_string());
         }
-        Ok(generate_expanded_controller(source, &parsed, controller.slot_base))
+        Ok(generate_expanded_controller(
+            source,
+            &parsed,
+            controller.slot_base,
+        ))
     }
 
     /// Check that only one controller or the route table changed. A controller
@@ -495,10 +496,8 @@ pub(super) fn literal_only_changes(old: &str, new: &str) -> Option<Vec<LiteralPa
                 if old_raw == new_raw {
                     continue;
                 }
-                let old_decoded =
-                    decode_plain_literal(old_inner, *old_escaped, *old_raw_string)?;
-                let new_decoded =
-                    decode_plain_literal(new_inner, *new_escaped, *new_raw_string)?;
+                let old_decoded = decode_plain_literal(old_inner, *old_escaped, *old_raw_string)?;
+                let new_decoded = decode_plain_literal(new_inner, *new_escaped, *new_raw_string)?;
                 if old_decoded.is_empty()
                     || old_decoded.len() != new_decoded.len()
                     || old_decoded == new_decoded
@@ -1744,8 +1743,7 @@ impl HomeController {
         assert!(stub.contains("let __action: __IronHotAction"));
         let shifted = generate_expanded_controller(CONTROLLER, &parsed, 7);
         assert!(shifted.contains("pub extern \"Rust\" fn __iron_hot_action_7"));
-        let shifted_stub =
-            generate_stub_controller("PostsController", &["index".to_string()], 7);
+        let shifted_stub = generate_stub_controller("PostsController", &["index".to_string()], 7);
         assert!(shifted_stub.contains("__iron_hot_slot(7)"));
     }
 
@@ -1830,11 +1828,9 @@ impl HomeController {
             "use iron::prelude::*;",
             "use iron::prelude::*;\nconst _RAW: &str = r\"abc\";",
         );
-        assert!(literal_only_changes(
-            &raw_edit,
-            &raw_edit.replace("r\"abc\"", "r\"abd\""),
-        )
-        .is_none());
+        assert!(
+            literal_only_changes(&raw_edit, &raw_edit.replace("r\"abc\"", "r\"abd\""),).is_none()
+        );
     }
 
     #[test]
@@ -1970,7 +1966,8 @@ impl HomeController {
         // (the failed-edit path) is unchanged, not a fallback.
         std::fs::write(&controller.abs, CONTROLLER).unwrap();
         assert!(matches!(
-            plan.guard_change(&root, &generated_dir).expect("revert guard"),
+            plan.guard_change(&root, &generated_dir)
+                .expect("revert guard"),
             HotChange::Unchanged
         ));
         std::fs::write(&controller.abs, &edited).unwrap();
@@ -1985,7 +1982,10 @@ impl HomeController {
         let routes_file = src.join("routes.rs");
         let routes_edit = "use crate::controllers::HomeController;\n// route edit\npub fn draw(_: &mut iron::Application) {}\n";
         std::fs::write(&routes_file, routes_edit).unwrap();
-        let routes_snapshot = match plan.guard_change(&root, &generated_dir).expect("routes guard") {
+        let routes_snapshot = match plan
+            .guard_change(&root, &generated_dir)
+            .expect("routes guard")
+        {
             HotChange::Routes(snapshot) => snapshot,
             HotChange::Controller { .. } => panic!("routes edit reported as controller"),
             HotChange::Unchanged => panic!("routes edit reported unchanged"),
@@ -2031,10 +2031,8 @@ impl PostsController {
     }
 }
 "#;
-        let root = std::env::temp_dir().join(format!(
-            "iron-hot-slice-multi-test-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("iron-hot-slice-multi-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let src = root.join("src");
         std::fs::create_dir_all(src.join("controllers")).unwrap();
@@ -2085,7 +2083,10 @@ impl PostsController {
         let home_source = std::fs::read_to_string(plan.controllers[0].abs.clone()).unwrap();
         let edited_home = home_source.replace("\"v1\"", "\"v2\"");
         std::fs::write(&plan.controllers[0].abs, &edited_home).unwrap();
-        let snapshot = match plan.guard_change(&root, &generated_dir).expect("home guard") {
+        let snapshot = match plan
+            .guard_change(&root, &generated_dir)
+            .expect("home guard")
+        {
             HotChange::Controller { rel, snapshot } => {
                 assert_eq!(rel, "controllers/home.rs");
                 snapshot
@@ -2104,9 +2105,13 @@ impl PostsController {
         let restored = std::fs::read_to_string(generated_dir.join("generated-home.rs")).unwrap();
         assert!(restored.contains("\"v2\""));
         assert!(!restored.contains("Broken"));
-        let edited_posts = POSTS.replace("self.ctx.render()", "let _ = 1;\n        self.ctx.render()");
+        let edited_posts =
+            POSTS.replace("self.ctx.render()", "let _ = 1;\n        self.ctx.render()");
         std::fs::write(&plan.controllers[1].abs, &edited_posts).unwrap();
-        match plan.guard_change(&root, &generated_dir).expect("posts guard") {
+        match plan
+            .guard_change(&root, &generated_dir)
+            .expect("posts guard")
+        {
             HotChange::Controller { rel, .. } => assert_eq!(rel, "controllers/posts.rs"),
             HotChange::Routes(_) => panic!("posts edit reported as routes"),
             HotChange::Unchanged => panic!("posts edit reported unchanged"),
@@ -2124,9 +2129,8 @@ impl PostsController {
             "pub struct ComplexController { extra: i32 }\n",
         )
         .unwrap();
-        let mod_source =
-            std::fs::read_to_string(src.join("controllers/mod.rs")).unwrap()
-                + "pub mod complex;\npub use complex::ComplexController;\n";
+        let mod_source = std::fs::read_to_string(src.join("controllers/mod.rs")).unwrap()
+            + "pub mod complex;\npub use complex::ComplexController;\n";
         std::fs::write(src.join("controllers/mod.rs"), mod_source).unwrap();
         let mut mixed = discover(&root).expect("discover with a passthrough controller");
         assert_eq!(mixed.controllers.len(), 2);

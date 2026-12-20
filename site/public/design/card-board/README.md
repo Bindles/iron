@@ -14,7 +14,7 @@ Live demo: [`index.html`](./index.html) · 2.0 board: [`/roadmap-2.0`](/roadmap-
 | Colors / tokens only | `tokens.css`, `tokens.json` | You only want the look, or you need to feed a design tool. |
 | Visual reference | `palette.html` | You need swatches, type specimens, spacing, card states, and filter states on one page. |
 | Data | `roadmap-1.0.json` | The 1.0 close board: 38 cards, three streams, four lanes. |
-| Data | `roadmap-2.0.json` | The revised 2.0 board: 19 cards over five streams in three capped waves (Now 4, Next 5, Later 5 active) plus a Blocked lane (2) and Shipped (3). |
+| Data | `roadmap-2.0.json` | The revised 2.0 board: 19 cards over five streams — 14 shipped, 2 in Now, 1 in Later and 2 blocked. |
 | Small schema example | `cards.json` | A four-card starter with every field and every state. |
 | TypeScript | `card-board.d.ts` | Your host app is TypeScript. |
 | Prompt / spec | `PROMPT.md` | You want an LLM to reproduce or adapt this extraction. |

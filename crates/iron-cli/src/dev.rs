@@ -42,6 +42,14 @@
 //! must stop the old child before the new one can bind the same port; the
 //! zero-gap old-generation promise belongs to the `--refresh` proxy path.
 //!
+//! ## Read-only MCP bridge
+//!
+//! Every `iron dev` run also starts a loopback-only MCP bridge on `127.0.0.1`
+//! (see [`mcp`] and `DEV_MCP.md`). It reads live reload status, build and
+//! runtime errors, the request trace ring, routes and route checks. It never
+//! uses the application's public bind address and has no write tools.
+//! `IRON_MCP_PORT` overrides its port; the default is the application port + 1.
+//!
 //! ## Process handling
 //!
 //! The application is built with `cargo build` and then run as the *direct*
@@ -66,6 +74,7 @@ mod hot_mapper;
 mod hot_object;
 mod hot_preflight;
 mod hot_slice;
+mod mcp;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod pe_loader;
@@ -84,6 +93,8 @@ mod watch;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How often the watched tree is re-read. The reload budget allows 40 ms to
@@ -129,10 +140,13 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     }
     let package = package_name(&manifest)
         .ok_or_else(|| "Cargo.toml has no [package] name; cannot find the binary".to_string())?;
+    let status = hotreload_axum::LiveReload::new();
+    let app_port = refresh::configured_port(root).unwrap_or(3000);
+    let trace_port = Arc::new(AtomicU16::new(0));
 
     let proxy = if refresh {
         let public = refresh::proxy_bind(root)?;
-        let proxy = refresh::start_proxy(&public)?;
+        let proxy = refresh::start_proxy_with_status(&public, status.clone())?;
         println!(
             "Browser auto-refresh: {} (templates reload; styles swap in place)",
             proxy.url()
@@ -144,18 +158,33 @@ pub fn run(refresh: bool) -> Result<u8, String> {
 
     println!("iron dev — watching src/, views/, public/, config/, .env and Cargo.toml");
     println!("templates reload without a restart; Rust, config, .env and Cargo.toml changes restart the app");
+    let _mcp = start_dev_mcp(
+        root,
+        status.clone(),
+        Arc::clone(&trace_port),
+        mcp::preferred_port(app_port),
+    )?;
 
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
-    build_and_start(root, &package, proxy.as_ref(), &mut child, false);
+    build_and_start(
+        root,
+        &package,
+        proxy.as_ref(),
+        &status,
+        &trace_port,
+        &mut child,
+        false,
+    );
     let mut watch = watch::WindowsWatch::new(root);
 
     loop {
         if let Some(running) = child.as_mut() {
             running.expire_idle_workers();
-            if let Some(status) = running.try_wait()? {
-                report_exit(status);
+            if let Some(exit) = running.try_wait()? {
+                report_exit(exit);
+                trace_port.store(0, Ordering::Release);
                 child = None;
             }
         }
@@ -176,19 +205,27 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             println!("Restarting: {reason}");
             let rust_only = stamp.rust_only_changed(&next);
             stamp = next;
-            build_and_start(root, &package, proxy.as_ref(), &mut child, rust_only);
+            build_and_start(
+                root,
+                &package,
+                proxy.as_ref(),
+                &status,
+                &trace_port,
+                &mut child,
+                rust_only,
+            );
             continue;
         }
         if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
-            if let Some(proxy) = &proxy {
-                proxy.status.bump();
+            status.bump();
+            if proxy.is_some() {
                 println!("Template or public asset changed; the page reloads.");
             } else {
                 println!("Template or public asset changed; reload the page to see it.");
             }
         } else if styles_changed(&stamp, &next) {
-            if let Some(proxy) = &proxy {
-                proxy.status.styles();
+            status.styles();
+            if proxy.is_some() {
                 println!("Stylesheet changed; the page updates its styles without a reload.");
             } else {
                 println!("Stylesheet changed; reload the page to see it.");
@@ -196,6 +233,23 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         }
         stamp = next;
     }
+}
+
+/// Start the read-only MCP bridge used by every `iron dev` session.
+///
+/// The bridge binds `127.0.0.1` only. It shares the reload status and the
+/// current loopback child port with the dev loop, and it stays alive until
+/// `iron dev` exits (dropping it stops the bridge thread).
+fn start_dev_mcp(
+    root: &Path,
+    status: hotreload_axum::LiveReload,
+    trace_port: Arc<AtomicU16>,
+    preferred_port: u16,
+) -> Result<mcp::McpServer, String> {
+    let server = mcp::McpServer::start(root.to_path_buf(), status, trace_port, preferred_port)
+        .map_err(|error| format!("could not start the read-only dev MCP bridge: {error}"))?;
+    println!("MCP (read-only): {}", server.url());
+    Ok(server)
 }
 
 /// Build the app and make the new child current.
@@ -212,17 +266,17 @@ fn build_and_start(
     root: &Path,
     package: &str,
     proxy: Option<&refresh::Proxy>,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
     child: &mut Option<Running>,
     rust_only: bool,
 ) {
-    if let Some(proxy) = proxy {
-        proxy.status.begin();
-    }
+    status.begin();
     let started = Instant::now();
     // A live thin host replaces its plugin in place for source-only edits.
     // The old host keeps serving during compile, link and activation.
     if rust_only {
-        if let (Some(proxy), Some(running)) = (proxy, child.as_mut()) {
+        if let (Some(_proxy), Some(running)) = (proxy, child.as_mut()) {
             if let Some(host) = running.thin.as_mut() {
                 match host.rebuild() {
                     thin::BuildOutcome::Built(dll) => {
@@ -250,33 +304,33 @@ fn build_and_start(
                                     activation = thin::activate(host, &full_dll);
                                 }
                                 thin::BuildOutcome::Failed(error) => {
-                                    proxy.status.failure(error.clone());
+                                    status.failure(error.clone());
                                     eprintln!("{error}");
                                     return;
                                 }
-                                thin::BuildOutcome::Unavailable
-                                | thin::BuildOutcome::Unchanged => {}
+                                thin::BuildOutcome::Unavailable | thin::BuildOutcome::Unchanged => {
+                                }
                             }
                         }
                         match activation {
                             Ok(()) => {
                                 println!("Ready in {:.1} ms", millis(ready_started.elapsed()));
-                                proxy.status.success(build_elapsed);
+                                status.success(build_elapsed);
                             }
                             Err(error) => {
-                                proxy.status.failure(error.clone());
+                                status.failure(error.clone());
                                 eprintln!("{error}");
                             }
                         }
                         return;
                     }
                     thin::BuildOutcome::Failed(error) => {
-                        proxy.status.failure(error.clone());
+                        status.failure(error.clone());
                         eprintln!("{error}");
                         return;
                     }
                     thin::BuildOutcome::Unchanged => {
-                        proxy.status.success(std::time::Duration::ZERO);
+                        status.success(std::time::Duration::ZERO);
                         return;
                     }
                     thin::BuildOutcome::Unavailable => {}
@@ -305,11 +359,11 @@ fn build_and_start(
                     && (rust_only || child.is_none());
                 if can_start_thin {
                     if let Some(host) = thin::setup(root, package).unwrap_or(None) {
-                        match activate_thin(root, package, proxy, host) {
+                        match activate_thin(root, package, proxy, host, status, trace_port) {
                             Ok((running, ready)) => {
                                 println!("Running {}", running.child.id());
                                 println!("Ready in {:.1} ms", millis(ready));
-                                proxy.status.success(build_elapsed);
+                                status.success(build_elapsed);
                                 let previous = child.take();
                                 *child = Some(running);
                                 if let Some(mut previous) = previous {
@@ -326,15 +380,13 @@ fn build_and_start(
                     }
                 }
             }
-            match activate(root, package, proxy, child) {
+            match activate(root, package, proxy, child, status, trace_port) {
                 Ok((running, ready, previous)) => {
                     println!("Running {}", running.child.id());
                     if let Some(ready) = ready {
                         println!("Ready in {:.1} ms", millis(ready));
                     }
-                    if let Some(proxy) = proxy {
-                        proxy.status.success(build_elapsed);
-                    }
+                    status.success(build_elapsed);
                     // The proxy already points at the new child, so the old
                     // child can stop after the new generation is published.
                     if let Some(mut previous) = previous {
@@ -350,17 +402,13 @@ fn build_and_start(
                     *child = Some(running);
                 }
                 Err(error) => {
-                    if let Some(proxy) = proxy {
-                        proxy.status.failure(error.clone());
-                    }
+                    status.failure(error.clone());
                     eprintln!("{error}");
                 }
             }
         }
         Err(error) => {
-            if let Some(proxy) = proxy {
-                proxy.status.failure(error.clone());
-            }
+            status.failure(error.clone());
             eprintln!("{error}");
         }
     }
@@ -378,12 +426,14 @@ fn activate(
     package: &str,
     proxy: Option<&refresh::Proxy>,
     old: &mut Option<Running>,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
 ) -> Result<(Running, Option<Duration>, Option<Running>), String> {
     if let Some(proxy) = proxy {
         let ready_started = Instant::now();
         let port = proxy.reserve_child_port()?;
         let reserved = ready_started.elapsed();
-        let mut new_child = spawn(root, package, Some(port), Some(proxy.status.clone()))?;
+        let mut new_child = spawn(root, package, Some(port), Some((*status).clone()))?;
         let spawned = ready_started.elapsed();
         let readiness =
             process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
@@ -406,6 +456,7 @@ fn activate(
         }
         let ready = ready_started.elapsed();
         proxy.set_child_port(port);
+        trace_port.store(port, Ordering::Release);
         let previous = old.take();
         if timing_enabled() {
             eprintln!(
@@ -421,7 +472,9 @@ fn activate(
         if let Some(mut running) = old.take() {
             running.stop();
         }
-        let child = spawn(root, package, None, None)?;
+        let child = spawn(root, package, None, Some((*status).clone()))?;
+        let port = refresh::configured_port(root).unwrap_or(3000);
+        trace_port.store(port, Ordering::Release);
         Ok((child, None, None))
     }
 }
@@ -434,11 +487,13 @@ fn activate_thin(
     package: &str,
     proxy: &refresh::Proxy,
     mut host: thin::Host,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
 ) -> Result<(Running, Duration), String> {
     let ready_started = Instant::now();
     let port = proxy.reserve_child_port()?;
     host.port = port;
-    let mut new_child = spawn_thin_host(root, package, host, port, Some(proxy.status.clone()))?;
+    let mut new_child = spawn_thin_host(root, package, host, port, Some((*status).clone()))?;
     let readiness =
         process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
     match readiness {
@@ -459,6 +514,7 @@ fn activate_thin(
     }
     let ready = ready_started.elapsed();
     proxy.set_child_port(port);
+    trace_port.store(port, Ordering::Release);
     Ok((new_child, ready))
 }
 

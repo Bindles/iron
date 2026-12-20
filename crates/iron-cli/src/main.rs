@@ -13,13 +13,18 @@
 //! iron console
 //! iron dev
 //! iron doctor
+//! iron deploy:init
+//! iron smoke
 //! iron trace
 //! ```
 
+mod agents;
 mod assets;
 mod auth_generator;
 mod auth_views;
+mod certify;
 mod cli;
+mod deploy;
 mod describe;
 mod destroy;
 mod dev;
@@ -28,6 +33,7 @@ mod envelope;
 mod generators;
 mod project;
 mod seed;
+mod smoke;
 mod templates;
 mod trace;
 
@@ -53,8 +59,9 @@ fn main() -> ExitCode {
 /// Split the global `--json` switch from the command arguments.
 ///
 /// `trace` keeps its own `--json` flag, which selects the JSON trace document.
-/// Every other command accepts `--json` as the switch for the error envelope on
-/// failure and ignores it on success.
+/// `certify` uses the global switch to print its schema-1 report JSON with the
+/// verdict and next actions. Every other command accepts `--json` as the
+/// switch for the error envelope on failure and ignores it on success.
 fn prepare_args(raw: &[String]) -> (Vec<String>, bool) {
     if !raw.iter().any(|arg| arg == "--json") {
         return (raw.to_vec(), false);
@@ -220,6 +227,11 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
         }
         cli::Command::Console => project::console(json),
         cli::Command::Doctor => doctor::run(json),
+        cli::Command::DeployInit { force } => {
+            deploy::init(Path::new("."), force)?;
+            Ok(0)
+        }
+        cli::Command::Smoke => smoke::run(Path::new(".")),
         cli::Command::Dev { refresh } => dev::run(refresh),
         cli::Command::Trace {
             json: trace_json,
@@ -232,6 +244,30 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             Ok(0)
         }
         cli::Command::Describe => describe::run(json),
+        cli::Command::AgentsSync => {
+            agents::sync(Path::new("."))?;
+            Ok(0)
+        }
+        cli::Command::Certify {
+            host,
+            cases,
+            fixture,
+            report,
+            level,
+            filter,
+            fail_on_skip,
+        } => Ok(certify::run(
+            certify::Options {
+                host,
+                cases,
+                fixture,
+                report,
+                level,
+                filter,
+                fail_on_skip,
+            },
+            json,
+        )),
         cli::Command::DbMigrate => project::db_migrate(json),
         cli::Command::DbRollback { steps } => project::db_rollback(steps, json),
         cli::Command::DbStatus => project::db_status(json),
@@ -260,6 +296,10 @@ mod tests {
 
         let (args, json) = prepare_args(&argv(&["--json", "trace"]));
         assert_eq!(args, argv(&["trace", "--json"]));
+        assert!(json);
+
+        let (args, json) = prepare_args(&argv(&["certify", "--json"]));
+        assert_eq!(args, argv(&["certify"]));
         assert!(json);
 
         let (args, json) = prepare_args(&argv(&["routes"]));
@@ -324,5 +364,7 @@ mod tests {
         assert!(is_delegated(&cli::Command::DbSeed));
         assert!(!is_delegated(&cli::Command::Routes));
         assert!(!is_delegated(&cli::Command::Doctor));
+        assert!(!is_delegated(&cli::Command::DeployInit { force: false }));
+        assert!(!is_delegated(&cli::Command::Smoke));
     }
 }

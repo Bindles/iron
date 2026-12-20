@@ -40,8 +40,6 @@ pub(super) struct Proxy {
     address: SocketAddr,
     /// The private port of the child that currently owns new requests.
     upstream: Arc<AtomicU16>,
-    /// Build state and the browser client shared with the proxy.
-    pub(super) status: LiveReload,
 }
 
 impl Proxy {
@@ -77,12 +75,18 @@ pub(super) fn proxy_bind(root: &Path) -> Result<String, String> {
     let host = configured_value(root, "HOST")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let port = configured_value(root, "PORT").unwrap_or_else(|| "3000".to_string());
-    let port: u16 = port
-        .trim()
-        .parse()
-        .map_err(|_| format!("PORT `{port}` is not a number; set a port such as 3000"))?;
+    let port = configured_port(root)?;
     Ok(join_host_port(host.trim(), port))
+}
+
+/// The application port from `PORT` (parent environment, then `.env`), or
+/// `3000` when unset. `iron dev` uses it for the MCP preferred port and the
+/// plain-mode request trace endpoint.
+pub(super) fn configured_port(root: &Path) -> Result<u16, String> {
+    let port = configured_value(root, "PORT").unwrap_or_else(|| "3000".to_string());
+    port.trim()
+        .parse()
+        .map_err(|_| format!("PORT `{port}` is not a number; set a port such as 3000"))
 }
 
 /// Read one value from the parent environment, then from `.env`.
@@ -125,7 +129,14 @@ fn display_url(address: SocketAddr) -> String {
 /// normal `iron dev` error instead of a background panic. The child port is
 /// chosen after the public listener is held, which keeps the two distinct even
 /// when `PORT=0`.
+#[cfg(test)]
 pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
+    start_proxy_with_status(public, LiveReload::new())
+}
+
+/// Start the optional browser-refresh proxy with the shared reload status
+/// handle that the dev MCP bridge also reads.
+pub(super) fn start_proxy_with_status(public: &str, status: LiveReload) -> Result<Proxy, String> {
     let listener = StdTcpListener::bind(public)
         .map_err(|error| format!("could not bind browser refresh at {public}: {error}"))?;
     let address = listener
@@ -137,8 +148,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
     let child_port = free_loopback_port()?;
     let upstream = Arc::new(AtomicU16::new(child_port));
     let server_upstream = Arc::clone(&upstream);
-    let status = LiveReload::new();
-    let server_status = status.clone();
+    let server_status = status;
 
     std::thread::Builder::new()
         .name("iron-dev-refresh".to_string())
@@ -176,11 +186,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
         })
         .map_err(|error| format!("could not start browser refresh thread: {error}"))?;
 
-    Ok(Proxy {
-        address,
-        upstream,
-        status,
-    })
+    Ok(Proxy { address, upstream })
 }
 
 /// An unused loopback port for the child. The public listener is already bound.

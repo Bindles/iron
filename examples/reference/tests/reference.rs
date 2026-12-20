@@ -76,3 +76,26 @@ async fn user_and_admin_scopes_have_separate_mounts_and_tables() {
     assert!(body.contains("Welcome back"), "{body}");
     assert!(body.contains("/admin/auth/login"), "{body}");
 }
+
+#[tokio::test]
+async fn user_scope_offers_the_passkey_ceremony_pages() {
+    let app = test_app();
+    reference::prepare(&app).await.expect("prepare");
+    let user = app.auth().expect("user auth");
+    assert!(user.config().passkeys_enabled());
+    assert!(user.config().passkey.is_some());
+
+    let login = app.call(Request::get("/auth/login")).await;
+    assert_eq!(login.status, Status::OK);
+    let body = login.body_string();
+    assert!(body.contains("/auth/passkeys/sign-in"), "{body}");
+    assert!(body.contains("Sign in with a passkey"), "{body}");
+
+    let admin_login = app.call(Request::get("/admin/auth/login")).await;
+    assert_eq!(admin_login.status, Status::OK);
+    let admin_body = admin_login.body_string();
+    assert!(
+        !admin_body.contains("/admin/auth/passkeys/sign-in"),
+        "{admin_body}"
+    );
+}

@@ -7,8 +7,11 @@ with the demo.
 
 The app is small but real: a SQLite database, one migration, an idempotent seed
 of 12 notes, an ORM list query and count, an ERB layout and view, and a CSS
-file. It uses iron's SQLite feature only (`default-features = false, features =
-["sqlite"]`), so a clean build does not compile auth, Postgres or MySQL.
+file. It uses iron's SQLite, auth and passkey features only
+(`default-features = false, features = ["sqlite", "auth", "passkey"]`), so a
+clean build does not compile Postgres or MySQL. The two auth scopes and the
+passkey ceremony were added after the published numbers at `45e01ba`; the
+home page workload is unchanged.
 
 ## Published numbers
 
@@ -163,7 +166,7 @@ This app remains the fixed workload.
 
 ```sh
 cargo run -p reference
-# open http://127.0.0.1:3000
+# open http://localhost:3000
 ```
 
 `PORT`, `HOST`, `IRON_ENV` and `IRON_DATABASE` (`sqlite:<path>`) work as in any
@@ -172,14 +175,53 @@ this directory. The app sets its views and public paths from its own root, so
 it works from any working directory. Access request logging is off: the
 workload measures the framework path, not stdout.
 
+Open `http://localhost:<port>` for passkey ceremonies: the relying party
+origin defaults to `http://localhost:<port>` with rp id `localhost`. Set
+`REFERENCE_ORIGIN` (for example `https://app.example.com`) and
+`REFERENCE_PASSKEY_RP_ID` to use another host.
+
+## Auth routes
+
+Two auth scopes are installed: the default `user` scope on `/auth` and an
+`admin` scope on `/admin/auth`, each with its own tables and cookies. The
+`user` scope enables passkeys (`passkey` feature); the built-in pages are
+self-contained and show the WebAuthn challenge JSON for the browser.
+
+| Method | Path (user scope) | Purpose |
+|---|---|---|
+| `GET` | `/auth/passkeys` | Passkey list and enrollment page (JSON with `Accept: application/json`) |
+| `POST` | `/auth/passkeys/register/start` | Begin enrollment for the signed-in account |
+| `POST` | `/auth/passkeys/register/finish` | Finish enrollment with the WebAuthn credential JSON |
+| `GET` | `/auth/passkeys/sign-in` | Passkey sign-in page |
+| `POST` | `/auth/passkeys/sign-in/start` | Begin account-known passkey sign-in by email |
+| `POST` | `/auth/passkeys/sign-in/finish` | Finish passkey sign-in with the credential JSON |
+| `POST` | `/auth/passkeys/step-up/start` | Begin a fresh passkey verification |
+| `POST` | `/auth/passkeys/step-up/finish` | Finish step-up verification |
+| `POST` | `/auth/passkeys/{id}/rename` | Rename a passkey after step-up |
+| `POST` | `/auth/passkeys/{id}/remove` | Remove a passkey after step-up |
+
 ## Test
 
 ```sh
 cargo test -p reference
 ```
 
-The smoke test applies migrations twice, seeds twice (12 new notes, then 0),
-checks the row count, renders `/`, and checks that an unknown route is 404.
+The tests apply migrations twice, seed twice (12 new notes, then 0), check the
+row count, render `/`, check that an unknown route is 404, and check that the
+`user` scope offers the passkey ceremony pages while the `admin` scope keeps its
+separate login.
+
+The real-browser ceremony test needs Playwright and Chromium:
+
+```sh
+cargo build -p reference
+node scripts/passkey-ceremony.mjs \
+  --reference target/debug/reference \
+  --playwright-dir /path/to/dir-with-node_modules
+```
+
+The script uses a Chromium CDP virtual authenticator to register an account,
+enroll a passkey, sign out, and sign in with the passkey.
 
 ## Layout
 
@@ -192,7 +234,8 @@ checks the row count, renders `/`, and checks that an unknown route is 404.
 | `src/routes.rs` | `GET /` |
 | `views/layouts/application.html.erb`, `views/home/index.html.erb` | ERB page |
 | `public/app.css` | Stylesheet |
-| `tests/reference.rs` | Smoke test |
+| `tests/reference.rs` | Smoke tests, including the auth scopes and passkey pages |
+| `scripts/passkey-ceremony.mjs` | Chromium CDP virtual-authenticator ceremony test (A2-06) |
 | `bench/measure.mjs` | The four-number benchmark script |
 | `bench/results/<commit>.json` | Raw published result for a commit |
 

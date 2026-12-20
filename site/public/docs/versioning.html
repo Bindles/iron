@@ -53,6 +53,30 @@
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
           </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -186,6 +210,7 @@
               <li><a href="#rules">Rules</a></li>
               <li><a href="#msrv">MSRV</a></li>
               <li><a href="#deprecation">Deprecation</a></li>
+              <li><a href="#release-provenance">Release provenance</a></li>
               <li><a href="#tagging-and-publishing">Tagging and publishing</a></li>
             </ol>
           </details>
@@ -199,9 +224,11 @@ workspace and the Go module in <code>go/</code>.</p>
 <h2 id="current-version">Current version</h2>
 <p>The 1.0.0 release is dated 2026-12-18. The Rust workspace version is <code>1.0.0</code>
 (<code>Cargo.toml</code> <code>[workspace.package]</code>), and every workspace crate inherits it or
-names it in its path dependency requirement. The Go module keeps its own tag
-sequence with the Go module prefix, <code>go/vX.Y.Z</code>; the in-repo <code>go/</code> copy stays
-at <code>go/v0.1.0</code> until a new Go tag is cut.</p>
+names it in its path dependency requirement. The in-repo Iron 2.0 work is
+unreleased and additive in this working tree; it does not change the workspace
+version or cut a tag. The Go module keeps its own tag sequence with the Go
+module prefix, <code>go/vX.Y.Z</code>; the in-repo <code>go/</code> copy stays at <code>go/v0.1.0</code> until a
+new Go tag is cut.</p>
 <h2 id="what-the-version-covers">What the version covers</h2>
 <ul>
 <li>The public API of every crate published from this workspace: <code>iron-framework</code>
@@ -252,6 +279,17 @@ advertised window has passed.</li>
 </ol>
 <p>Documentation-only promises can be deprecated the same way: mark the section
 deprecated, name the replacement, and record the action in <code>UPGRADING.md</code>.</p>
+<h2 id="release-provenance">Release provenance</h2>
+<p><a href="/docs/provenance"><code>release/provenance.json</code></a> and <code>release/SHA256SUMS</code> record
+SHA-256 checksums of the release source inputs plus the commit, branch, dirty
+state, timestamp and toolchain versions that produced them. The record is
+unsigned in-repo provenance: it uses no Sigstore, GPG, key-based or external
+attestation, and makes no such claim. Reproduce or verify it with:</p>
+<pre><code class="language-bash">bun scripts/release-provenance.mjs
+bun scripts/release-provenance.mjs --check
+</code></pre>
+<p>Regenerate the provenance on the clean release commit before tagging. The
+checked-in snapshot may honestly say <code>dirty: true</code> while work is uncommitted.</p>
 <h2 id="tagging-and-publishing">Tagging and publishing</h2>
 <p>Release tags are annotated <code>vX.Y.Z</code> (for example <code>v1.0.0</code>) and point at the
 release commit on <code>main</code>. Go module tags use <code>go/vX.Y.Z</code> and point at the

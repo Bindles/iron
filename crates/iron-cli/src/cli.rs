@@ -126,6 +126,13 @@ impl Field {
     }
 }
 
+/// Which case levels `iron certify` runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CertifyLevel {
+    Core,
+    All,
+}
+
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -201,8 +208,22 @@ pub enum Command {
     },
     Routes,
     Describe,
+    AgentsSync,
+    Certify {
+        host: String,
+        cases: Option<String>,
+        fixture: Option<String>,
+        report: Option<String>,
+        level: CertifyLevel,
+        filter: Option<String>,
+        fail_on_skip: bool,
+    },
     Console,
     Doctor,
+    DeployInit {
+        force: bool,
+    },
+    Smoke,
     Dev {
         refresh: bool,
     },
@@ -264,11 +285,27 @@ COMMANDS:
                                          browser reload through a loopback proxy
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
+    deploy:init [--force]                Write Dockerfile, .dockerignore and
+                                         deploy.json with a /health check;
+                                         --force overwrites existing files
+    smoke                                Build and boot the app on a loopback
+                                         port; check /, /health, /ready and
+                                         one application route
+    agents sync                          Refresh the iron-managed AGENTS.md block;
+                                         keep every line outside its markers
     routes                               Print the routes declared in src/routes.rs
     describe [--json]                    Describe the app as static data: version,
                                          routes with methods, models, tables, auth
                                          scopes, capabilities and source files;
                                          --json prints the schema-1 JSON document
+    certify [--host iron] [--cases DIR] [--fixture URL|COMMAND]
+            [--report PATH] [--level core|all] [--filter PREFIX]
+            [--fail-on-skip]             Run the shared conformance suite against
+                                         the iron fixture and print the schema-1
+                                         report, a one-line verdict and next actions;
+                                         --json prints the report JSON with verdict
+                                         and next_actions. Defaults: conformance/cases
+                                         found upward and the workspace fixture
     trace [--json] [--request-id ID] [--url URL]
                                          Print the latest development request trace
                                          as text; --json prints the JSON document;
@@ -313,6 +350,8 @@ EXAMPLES:
     iron db:seed
     iron console
     iron trace
+    iron deploy:init
+    iron smoke
 ";
 
 /// Parse the arguments after the program name.
@@ -335,9 +374,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "console" => Err("`console` takes no arguments".to_string()),
         "doctor" if args.len() == 1 => Ok(Command::Doctor),
         "doctor" => Err("`doctor` takes no arguments".to_string()),
+        "deploy:init" => parse_deploy_init(&args[1..]),
+        "smoke" if args.len() == 1 => Ok(Command::Smoke),
+        "smoke" => Err("`smoke` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
         "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
+        "agents" => parse_agents(&args[1..]),
+        "certify" => parse_certify(&args[1..]),
         "describe" if args.len() == 1 => Ok(Command::Describe),
         "describe" => {
             Err("`describe` takes no arguments; use `iron describe --json` for JSON".to_string())
@@ -356,6 +400,129 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "unknown command `{other}`\n\nRun `iron --help` for usage."
         )),
     }
+}
+
+/// `certify` accepts the shared conformance runner options. The global `--json`
+/// switch is removed by `prepare_args` and passed to the command separately.
+fn parse_certify(args: &[String]) -> Result<Command, String> {
+    let mut host = "iron".to_string();
+    let mut cases: Option<String> = None;
+    let mut fixture: Option<String> = None;
+    let mut report: Option<String> = None;
+    let mut level = CertifyLevel::Core;
+    let mut filter: Option<String> = None;
+    let mut fail_on_skip = false;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--fail-on-skip" {
+            fail_on_skip = true;
+            index += 1;
+            continue;
+        }
+        let (flag, value) = if let Some((flag, value)) = arg.split_once('=') {
+            (flag, Some(value.to_string()))
+        } else if matches!(
+            arg.as_str(),
+            "--host" | "--cases" | "--fixture" | "--report" | "--level" | "--filter"
+        ) {
+            index += 1;
+            let value = args
+                .get(index)
+                .ok_or_else(|| format!("{arg} needs a value"))?;
+            (arg.as_str(), Some(value.clone()))
+        } else {
+            (arg.as_str(), None)
+        };
+        match flag {
+            "--host" => host = non_empty_certify_value("--host", &value.unwrap_or_default())?,
+            "--cases" => {
+                cases = Some(non_empty_certify_value("--cases", &value.unwrap_or_default())?)
+            }
+            "--fixture" => {
+                fixture = Some(non_empty_certify_value(
+                    "--fixture",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            "--report" => {
+                report = Some(non_empty_certify_value(
+                    "--report",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            "--level" => {
+                level = match value.unwrap_or_default().as_str() {
+                    "core" => CertifyLevel::Core,
+                    "all" => CertifyLevel::All,
+                    other => {
+                        return Err(format!(
+                            "unknown certify level `{other}`; expected core or all"
+                        ))
+                    }
+                };
+            }
+            "--filter" => {
+                filter = Some(non_empty_certify_value(
+                    "--filter",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            other if other.starts_with('-') => {
+                return Err(format!(
+                    "unknown certify flag `{other}`; expected --host, --cases, --fixture, --report, --level, --filter or --fail-on-skip"
+                ))
+            }
+            other => {
+                return Err(format!(
+                    "unexpected argument `{other}`; `iron certify` takes no positional arguments"
+                ))
+            }
+        }
+        index += 1;
+    }
+    Ok(Command::Certify {
+        host,
+        cases,
+        fixture,
+        report,
+        level,
+        filter,
+        fail_on_skip,
+    })
+}
+
+fn non_empty_certify_value(flag: &str, value: &str) -> Result<String, String> {
+    if value.is_empty() {
+        return Err(format!("{flag} needs a non-empty value"));
+    }
+    Ok(value.to_string())
+}
+
+/// `agents sync` takes no arguments and refreshes only the managed block.
+fn parse_agents(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        Some("sync") if args.len() == 1 => Ok(Command::AgentsSync),
+        Some("sync") => Err("`agents sync` takes no arguments".to_string()),
+        Some(other) => Err(format!("unknown agents command `{other}`; expected sync")),
+        None => Err("`agents` needs a command: sync".to_string()),
+    }
+}
+
+/// `deploy:init` accepts only `--force` to overwrite existing deploy files.
+fn parse_deploy_init(args: &[String]) -> Result<Command, String> {
+    let mut force = false;
+    for arg in args {
+        match arg.as_str() {
+            "--force" => force = true,
+            other => {
+                return Err(format!(
+                    "unknown deploy:init argument `{other}`; expected --force"
+                ))
+            }
+        }
+    }
+    Ok(Command::DeployInit { force })
 }
 
 /// `dev` accepts one optional browser-refresh switch.
@@ -1405,6 +1572,108 @@ mod tests {
         assert_eq!(parse(&args(&["describe"])).unwrap(), Command::Describe);
         assert!(parse(&args(&["describe", "extra"])).is_err());
         assert!(HELP.contains("describe [--json]"));
+    }
+
+    #[test]
+    fn parses_deploy_init_and_smoke_and_rejects_bad_arguments() {
+        assert_eq!(
+            parse(&args(&["deploy:init"])).unwrap(),
+            Command::DeployInit { force: false }
+        );
+        assert_eq!(
+            parse(&args(&["deploy:init", "--force"])).unwrap(),
+            Command::DeployInit { force: true }
+        );
+        assert!(parse(&args(&["deploy:init", "extra"]))
+            .unwrap_err()
+            .contains("deploy:init"));
+        assert_eq!(parse(&args(&["smoke"])).unwrap(), Command::Smoke);
+        assert!(parse(&args(&["smoke", "extra"]))
+            .unwrap_err()
+            .contains("smoke"));
+        assert!(HELP.contains("deploy:init [--force]"));
+        assert!(HELP.contains("smoke"));
+    }
+
+    #[test]
+    fn parses_certify_defaults_and_flags() {
+        assert_eq!(
+            parse(&args(&["certify"])).unwrap(),
+            Command::Certify {
+                host: "iron".to_string(),
+                cases: None,
+                fixture: None,
+                report: None,
+                level: CertifyLevel::Core,
+                filter: None,
+                fail_on_skip: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "certify",
+                "--host",
+                "iron",
+                "--cases",
+                "conformance/cases",
+                "--fixture=http://127.0.0.1:4100",
+                "--report",
+                "out/report.json",
+                "--level",
+                "all",
+                "--filter",
+                "orm.",
+                "--fail-on-skip",
+            ]))
+            .unwrap(),
+            Command::Certify {
+                host: "iron".to_string(),
+                cases: Some("conformance/cases".to_string()),
+                fixture: Some("http://127.0.0.1:4100".to_string()),
+                report: Some("out/report.json".to_string()),
+                level: CertifyLevel::All,
+                filter: Some("orm.".to_string()),
+                fail_on_skip: true,
+            }
+        );
+        assert!(HELP.contains("certify [--host iron]"));
+        assert!(HELP.contains("next_actions"));
+    }
+
+    #[test]
+    fn rejects_bad_certify_arguments() {
+        assert!(parse(&args(&["certify", "extra"]))
+            .unwrap_err()
+            .contains("no positional arguments"));
+        assert!(parse(&args(&["certify", "--nope"]))
+            .unwrap_err()
+            .contains("unknown certify flag"));
+        assert!(parse(&args(&["certify", "--cases"]))
+            .unwrap_err()
+            .contains("needs a value"));
+        assert!(parse(&args(&["certify", "--cases", ""]))
+            .unwrap_err()
+            .contains("non-empty"));
+        assert!(parse(&args(&["certify", "--level", "fast"]))
+            .unwrap_err()
+            .contains("expected core or all"));
+    }
+
+    #[test]
+    fn parses_agents_sync_and_rejects_bad_forms() {
+        assert_eq!(
+            parse(&args(&["agents", "sync"])).unwrap(),
+            Command::AgentsSync
+        );
+        assert!(HELP.contains("agents sync"));
+        assert!(HELP.contains("AGENTS.md"));
+        assert!(parse(&args(&["agents"])).unwrap_err().contains("sync"));
+        assert!(parse(&args(&["agents", "update"]))
+            .unwrap_err()
+            .contains("expected sync"));
+        assert!(parse(&args(&["agents", "sync", "extra"]))
+            .unwrap_err()
+            .contains("takes no arguments"));
     }
 
     #[test]

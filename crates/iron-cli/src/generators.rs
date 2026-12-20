@@ -212,6 +212,7 @@ pub fn new_project(
     )?;
     generator.write("public/app.css", &templates::app_css())?;
     generator.write("README.md", &templates::readme(name))?;
+    generator.write("AGENTS.md", &format!("{}\n", templates::agents_md(name)))?;
     generator.write(".gitignore", &templates::gitignore())?;
     generator.write("db/.gitkeep", "")?;
 
@@ -1119,6 +1120,7 @@ mod tests {
             "views/home/index.html.erb",
             "public/app.css",
             "README.md",
+            "AGENTS.md",
             ".gitignore",
         ] {
             assert!(
@@ -1150,6 +1152,89 @@ mod tests {
         let registry = std::fs::read_to_string(directory.join("src/migrations/mod.rs")).unwrap();
         assert!(registry.contains("m20260101000000_create_reminders"));
         assert!(registry.contains("create_reminders"));
+
+        let agents = std::fs::read_to_string(directory.join("AGENTS.md")).unwrap();
+        let snapshot = r#"<!-- iron:managed:start -->
+# AGENTS.md — blog
+
+This block is managed by `iron agents sync`. Sync refreshes it from the iron
+CLI. Edit text outside the start and end markers freely; edits inside the
+markers are replaced on the next sync.
+
+## Commands
+
+```sh
+cargo run                                  # start the app at http://127.0.0.1:3000
+cargo run -- migrate                       # apply pending migrations
+cargo run -- rollback [N]                  # undo the last N migrations
+cargo run -- status                        # list every migration as up or down
+cargo run -- seed                          # apply migrations and load idempotent seeds
+cargo run -- console                       # routes, database and migrations
+iron dev [--refresh]                       # build, run and reload; --refresh reloads the browser
+iron routes                                # static route report from src/routes.rs
+iron describe --json                       # app version, routes, models, tables and capabilities
+iron doctor                                # project, port, database, reload and battery checks
+iron trace [--json]                        # latest development request trace
+iron deploy:init                           # write Dockerfile, .dockerignore and deploy.json
+iron smoke                                 # build, boot and check /, /health, /ready and a route
+iron generate scaffold NAME field:type ... # model, controller, views and migration
+iron generate model|controller|admin|auth|migration ...
+iron destroy model|controller|scaffold|admin|migration ...
+iron db:migrate | iron db:rollback [N] | iron db:status | iron db:seed
+iron agents sync                           # refresh only this managed block
+cargo test                                 # run the application tests
+```
+
+Migrations run on boot. `src/db/seeds.rs` is idempotent: look up a stable
+key before insert so a second run adds no rows.
+
+## Architecture
+
+- `src/main.rs` — entry point; handles the database commands, boots the app
+  and starts the server.
+- `src/routes.rs` — route table (`app.root`, `app.resources`, ...). Add
+  generated routes here.
+- `src/controllers/` — controller structs with `#[iron::controller]`; actions
+  return `Result<Response>`.
+- `src/models/` — `#[derive(iron::Model)]` structs and their validations;
+  `id`, `created_at` and `updated_at` are maintained by the ORM.
+- `src/migrations/` — timestamped schema changes registered in
+  `src/migrations/mod.rs`.
+- `src/db/seeds.rs` — idempotent starter data used by `iron db:seed`.
+- `src/console.rs` — the application side of `iron console`; it takes
+  explicit commands, not arbitrary expressions.
+- `views/` — ERB templates; `views/layouts/application.html.erb` is the layout.
+- `public/` — static files served directly; `public/app.css` is the starter
+  stylesheet.
+- `db/` — the local database directory.
+- `Cargo.toml` — application manifest; generated features add dependencies
+  only when needed.
+
+Rails conventions shape the code: plural tables, singular models, plural
+controllers, resource routes and explicit validations. Strong parameters are
+explicit in generated `from_params` and `apply_params` code. Validations run
+in controllers because Rust has no open classes.
+
+## Conformance rule
+
+The shared conformance kit is the product contract. A feature table entry may
+say `pass` only when both the Rust host and the Go host pass the same shared
+case files with the same `cases_hash`. A pass on one runtime is not a pass.
+Before you claim a feature is supported, run the shared cases on both hosts
+and record the command and result. New shared behavior starts as a case file
+before either host adapter changes. Do not use prose, screenshots or a
+single-host test as conformance evidence.
+<!-- iron:managed:end -->
+"#;
+        assert_eq!(
+            agents.replace("\r\n", "\n"),
+            snapshot.replace("\r\n", "\n"),
+            "generated AGENTS.md must keep the managed block snapshot"
+        );
+        assert!(agents.contains("iron agents sync"));
+        assert!(agents.contains("## Architecture"));
+        assert!(agents.contains("## Conformance rule"));
+        assert!(agents.contains("same `cases_hash`"));
 
         let _ = std::fs::remove_dir_all(root);
     }

@@ -710,9 +710,11 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
+ "iron-conformance",
  "iron-framework",
  "iron-jobs",
  "iron-schedule",
+ "iron-storage",
  "iron-trace",
  "rusqlite",
  "serde",
@@ -2014,6 +2016,7 @@ dependencies = [
  "axum",
  "hotreload-axum",
  "hyper-util",
+ "iron-conformance",
  "iron-framework",
  "iron-trace",
  "serde_json",
@@ -2304,6 +2307,14 @@ version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "iron-up"
+version = "1.0.0"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
 ]
 
 [[package]]

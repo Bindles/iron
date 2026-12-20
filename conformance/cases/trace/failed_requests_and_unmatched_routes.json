@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "trace.failed_requests_and_unmatched_routes",
+  "feature": "trace.failure",
+  "level": "core",
+  "notes": "A failed routed request (GET /posts/999999) records a schema-1 trace with status 404 and a root controller error event before the response event. After a conformance reset clears the ring, an unmatched path (GET /missing) records a trace with route null and a root controller error event. Response bytes and total_ms vary by host JSON encoding and run, so those values use $any; every other field is exact.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/posts/999999",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "trace-fail-1"
+        }
+      },
+      "then": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "trace-fail-1"
+        },
+        "body": { "json": { "error": "not found" } },
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "trace-fail-1",
+            "method": "GET",
+            "path": "/posts/999999",
+            "route": "/posts/:id",
+            "status": 404,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/posts/:id" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "PostsController#show",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select posts",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "controller",
+                "name": "error",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 6,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$any" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset"
+      },
+      "then": {
+        "status": 200,
+        "trace": []
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/missing",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "trace-missing-1"
+        }
+      },
+      "then": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "trace-missing-1"
+        },
+        "body": { "json": { "error": "not found" } },
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "trace-missing-1",
+            "method": "GET",
+            "path": "/missing",
+            "route": null,
+            "status": 404,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/missing" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "Router#dispatch",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "controller",
+                "name": "error",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 6,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$any" }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

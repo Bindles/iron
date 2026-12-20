@@ -225,6 +225,21 @@ pub mod inflect;
 /// let _ = logger;
 /// ```
 pub mod logging;
+/// Dependency-free HTTP metrics seam: request count, duration, status and route.
+///
+/// ```
+/// # use iron::metrics::{HttpMetrics, RequestMetric};
+/// # use iron::http::Method;
+/// # use std::time::Duration;
+/// let metrics = HttpMetrics::disabled();
+/// metrics.record(RequestMetric {
+///     method: Method::Get,
+///     route: "/posts".to_string(),
+///     status: 200,
+///     duration: Duration::from_millis(1),
+/// });
+/// ```
+pub mod metrics;
 /// Request tracing, the trace ring buffer and shared request middleware.
 ///
 /// ```

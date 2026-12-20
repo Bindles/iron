@@ -523,6 +523,18 @@ fn shared_cases_match_the_case_schema_and_load() {
         );
     }
     for id in [
+        "storage.blob.put_get_delete_and_round_trip",
+        "storage.signed_url.verify_and_expiry",
+        "storage.local_adapter.round_trip_and_reset",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|case| case.id == id && case.level.as_str() == "core"),
+            "expected storage case `{id}` at core level"
+        );
+    }
+    for id in [
         "jobs.queue.enqueue_run_and_reopen",
         "jobs.retry.attempts_discard_and_unknown",
         "jobs.scheduler.next_occurrences_and_zones",
@@ -994,7 +1006,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         .collect();
     let expected_capabilities: BTreeSet<&str> = [
         "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks",
-        "media",
+        "media", "storage",
     ]
     .into_iter()
     .collect();
@@ -1003,6 +1015,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
     assert!(spec["flags"]["evaluation"].is_object());
     assert!(spec["webhooks"].is_object());
     assert!(spec["media"].is_object());
+    assert!(spec["storage"].is_object());
     assert!(spec["jobs"].is_object());
     assert_eq!(spec["clock"]["starts_at"], json!(DEFAULT_CLOCK));
 
@@ -1273,6 +1286,24 @@ fn fixture_spec_matches_contract_and_shared_cases() {
             assert!(rule["message"]
                 .as_str()
                 .is_some_and(|message| !message.is_empty()));
+            if let Some(scope) = rule.get("scope") {
+                let scope = scope.as_array().expect("validation scope array");
+                assert!(!scope.is_empty(), "validation scope must not be empty");
+                for column in scope {
+                    let column = column.as_str().expect("validation scope column");
+                    assert!(
+                        columns.contains(column),
+                        "validation scope on `{model_name}` references unknown column `{column}`"
+                    );
+                }
+            }
+            if let Some(on) = rule.get("on") {
+                let on = on.as_array().expect("validation on array");
+                assert!(!on.is_empty(), "validation on must not be empty");
+                for context in on {
+                    assert!(context.as_str().is_some_and(|name| !name.trim().is_empty()));
+                }
+            }
             match rule["rule"].as_str().expect("validation rule") {
                 "required" | "unique" => {}
                 "format" => {
@@ -1335,6 +1366,7 @@ fn fixture_spec_matches_contract_and_shared_cases() {
         ("PATCH", "/posts/:id"),
         ("DELETE", "/posts/:id"),
         ("*", "/auth/*"),
+        ("*", "/admin/auth/*"),
         ("POST", "/files"),
         ("GET", "/files/:id"),
         ("POST", "/webhooks/test"),
@@ -1352,17 +1384,39 @@ fn fixture_spec_matches_contract_and_shared_cases() {
             "missing route {method} {path}"
         );
     }
+    let route_check = spec["route_check"].as_object().expect("route_check object");
+    assert_eq!(route_check["method"], json!("GET"));
+    assert_eq!(route_check["path"], json!("/__conformance/route-check"));
+    let route_check_routes = route_check["routes"]
+        .as_array()
+        .expect("route_check.routes array");
+    assert!(route_check_routes
+        .iter()
+        .any(|route| { route["method"] == "GET" && route["path"] == "/posts/:id" }));
+    assert!(route_check_routes
+        .iter()
+        .any(|route| { route["method"] == "GET" && route["path"] == "/storage/blobs/*" }));
+    for route in route_check_routes {
+        assert!(route["method"]
+            .as_str()
+            .is_some_and(|method| !method.is_empty()));
+        assert!(route["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with('/')));
+    }
     assert_eq!(spec["model_endpoint"]["method"], json!("POST"));
     assert_eq!(
         spec["model_endpoint"]["path"],
         json!("/__conformance/model")
     );
+    assert!(spec["model_endpoint"]["ops"]["transaction"].is_string());
     for (method, path) in [
         ("GET", "/__conformance/ready"),
         ("POST", "/__conformance/reset"),
         ("POST", "/__conformance/clock"),
         ("POST", "/__conformance/given"),
         ("POST", "/__conformance/model"),
+        ("GET", "/__conformance/route-check"),
         ("GET", "/__conformance/mail"),
         ("POST", "/__conformance/mail/clear"),
         ("GET", "/__conformance/jobs"),
@@ -1453,9 +1507,10 @@ fn fixture_spec_matches_contract_and_shared_cases() {
                             && route_pattern(route["path"].as_str().unwrap_or(""))
                                 .is_match(path_only)
                     });
+                    let expects_failure = matches!(step.then.status, Some(404 | 405));
                     assert!(
-                        matched,
-                        "case `{}` step {step_number}: {} {} is not in the fixture routes",
+                        matched || expects_failure,
+                        "case `{}` step {step_number}: {} {} is not in the fixture routes and does not expect 404 or 405",
                         case.id, http.method, http.path
                     );
                 }

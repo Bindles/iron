@@ -53,6 +53,30 @@
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
           </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth" aria-current="page" class="is-active">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -907,6 +931,18 @@ passkeys after deleting the account row; a cleanup failure is audited as
 <code>auth.passkey_cleanup</code> and can leave orphaned credentials. The built-in ceremony
 store is in memory; a durable store is the host&#39;s job. Username-less
 discoverable sign-in is not part of this flow.</p>
+<p><strong>Browser ceremony test (A2-06, 2026-12-20).</strong> The reference app
+(<code>examples/reference</code>) enables the <code>passkey</code> feature and <code>PasskeySettings</code> for
+the <code>user</code> scope. Its relying-party origin defaults to <code>http://localhost:&lt;port&gt;</code>
+with rp id <code>localhost</code>; <code>REFERENCE_ORIGIN</code> and <code>REFERENCE_PASSKEY_RP_ID</code>
+override them for another host. The <code>admin</code> scope stays password-only.
+<code>scripts/passkey-ceremony.mjs</code> starts the reference app and drives headless
+Chromium (Playwright 1.55.0) through a CDP virtual authenticator: it enrolls a
+passkey, signs out and signs in with the passkey. The local run on 2026-12-20
+passed on Chromium 1187; <code>.github/workflows/passkey-ceremony.yml</code> adds the
+same check to CI, but that workflow has not run on GitHub yet. The script takes
+<code>--reference</code>, <code>--playwright-dir</code>, <code>--port</code> and optional artifact paths; see
+<code>examples/reference/README.md</code> for the command and prerequisites.</p>
 <h3 id="account-deletion">Account deletion</h3>
 <p><code>POST /auth/account/delete</code> (also <code>DELETE /auth/account</code>) needs the current
 password in <code>current_password</code> (or <code>password</code>) and the CSRF token. A missing or
@@ -1587,7 +1623,8 @@ docs</a>.</p>
 <p>Passkeys are available behind the non-default <code>passkey</code> feature with the
 account-known WebAuthn flow; username-less discoverable sign-in is not included,
 and the Go port has no passkeys. The built-in pages contain no WebAuthn client
-script, and a successful browser ceremony has not been tested in this workspace.
+script. The reference app&#39;s browser ceremony test passes locally in Chromium
+(<code>scripts/passkey-ceremony.mjs</code>); its CI workflow has not run on GitHub yet.
 No passkey table is added to the core schema by default: the in-memory store is
 for tests and single-process hosts, while a deployment supplies a shared
 <code>PasskeyStore</code> and sticky sessions or an external challenge store. The
@@ -1642,10 +1679,11 @@ sign-in with TOTP continuation, step-up freshness, last-factor refusal and
 account-deletion cleanup; <code>iron-auth-passkey</code> covers scope isolation in a shared
 store for two scopes with the same numeric user id; <code>iron-auth-core</code>&#39;s
 <code>passkey_routes</code> tests cover the full route flow with a scripted backend and
-the HTML challenge form. A real browser WebAuthn ceremony is not verified.</p>
+the HTML challenge form. A real browser WebAuthn ceremony passed locally in
+Chromium via <code>scripts/passkey-ceremony.mjs</code>; the live CI workflow is pending.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/roadmap-2"><span>Previous</span>Roadmap 2.0</a>
+<a class="doc-pager-previous" href="/docs/provenance"><span>Previous</span>Release provenance</a>
 <a class="doc-pager-next" href="/docs/auth-crates"><span>Next</span>Auth crates →</a>
         </nav>
       </article>

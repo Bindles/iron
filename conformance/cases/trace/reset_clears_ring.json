@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "trace.reset.clears_ring",
+  "feature": "trace.reset",
+  "level": "core",
+  "notes": "A traced GET /flags request puts one schema-1 document in the ring. POST /__conformance/reset then clears the ring: the reset call is a conformance path and is not traced itself, so the next trace state is the empty array.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "trace-reset-before"
+        }
+      },
+      "then": {
+        "status": 200,
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "trace-reset-before",
+            "method": "GET",
+            "path": "/flags",
+            "route": "/flags",
+            "status": 200,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/flags" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "FlagsController#index",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select flags",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$any" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset"
+      },
+      "then": {
+        "status": 200,
+        "trace": []
+      }
+    }
+  ]
+}

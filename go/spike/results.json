@@ -1,0 +1,925 @@
+{
+  "schema": 1,
+  "card": "A2-19",
+  "title": "Go request/trace core parity cards and reload spike",
+  "environment": {
+    "captured_at": "2026-12-20T04:23:39Z",
+    "os": "windows",
+    "arch": "amd64",
+    "cpus": 12,
+    "hostname": "LegionPC",
+    "go_version": "go1.27.5",
+    "commit": "701f08c24f097872ace58053351ee7422f12b49a",
+    "fixture_bin": "C:\\Users\\B1NDL\\AppData\\Local\\Temp\\iron-go-fixture-spike.exe",
+    "fixture_sha256": "40eb4e3c8ae4290e8226fc36a9f68c76e72f63c568d4f562be12c120608f8324",
+    "fixture_size_bytes": 12466176,
+    "fixture_source": "go/cmd/conformance-fixture (built from the worktree; source tree may change after build, identity is the SHA-256 above)",
+    "working_tree_note": "A sibling roadmap task may edit fixture sources after this binary was built; the measured artifact is the exact binary SHA-256 recorded here."
+  },
+  "method": {
+    "application_probe": "GET /flags with Accept: application/json returns 200 JSON containing flags",
+    "drain_after_switch_ms": "handoff only: proxy switch to the old process stopped after its active requests reached zero (or grace force)",
+    "failed_window_ms": "restart only: first failed dedicated probe start to the first new-generation 200 end",
+    "first_request_ms": "t0 to the end of the first dedicated probe response with status 200 and X-Spike-Generation: 2",
+    "fixture": "built go/cmd/conformance-fixture binary started with CONFORMANCE=1 --port \u003cn\u003e; identity by SHA-256",
+    "inflight": "handoff only: one POST /files request holds its body open on generation 1 across the switch, then finishes and must return 201 from generation 1",
+    "load": "continuous GET /flags through the proxy by concurrent workers; bad means error, non-200 or wrong body",
+    "readiness_ms": "t0 to the first 200 from the new process /__conformance/ready (poll every 500µs)",
+    "readiness_probe": "GET /__conformance/ready returns 200",
+    "start_ms": "t0 to the new process printing its startup line",
+    "switch_ms": "t0 to the atomic proxy target/header switch",
+    "trigger": "restart: t0 is just before stopping the old process; handoff: t0 is just before spawning the new process"
+  },
+  "config": {
+    "concurrency": 8,
+    "grace_ms": 250,
+    "load_sleep_ms": 1,
+    "poll_interval": "500µs",
+    "request_timeout_ms": 500,
+    "trials": 7,
+    "warmup_ms": 30
+  },
+  "modes": {
+    "handoff": {
+      "trials": [
+        {
+          "trial": 1,
+          "mode": "handoff",
+          "initial_ready_ms": 5.926,
+          "start_ms": 61.862,
+          "spawn_to_listen_ms": 61.862,
+          "readiness_ms": 63.042,
+          "switch_ms": 63.042,
+          "first_request_ms": 64.154,
+          "probe_failures": 0,
+          "old_gen_probes": 46,
+          "load_requests": 732,
+          "load_ok": 732,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 372,
+          "load_new_ok": 360,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.596,
+          "old_active_at_switch": 1,
+          "drain_after_switch_ms": 24.822,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 21.224
+        },
+        {
+          "trial": 2,
+          "mode": "handoff",
+          "initial_ready_ms": 4.206,
+          "start_ms": 64.052,
+          "spawn_to_listen_ms": 63.539,
+          "readiness_ms": 65.095,
+          "switch_ms": 65.095,
+          "first_request_ms": 66.137,
+          "probe_failures": 0,
+          "old_gen_probes": 49,
+          "load_requests": 778,
+          "load_ok": 778,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 416,
+          "load_new_ok": 362,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.561,
+          "old_active_at_switch": 1,
+          "drain_after_switch_ms": 25.602,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 21.375
+        },
+        {
+          "trial": 3,
+          "mode": "handoff",
+          "initial_ready_ms": 6.223,
+          "start_ms": 63.588,
+          "spawn_to_listen_ms": 63.588,
+          "readiness_ms": 64.109,
+          "switch_ms": 64.109,
+          "first_request_ms": 66.226,
+          "probe_failures": 0,
+          "old_gen_probes": 48,
+          "load_requests": 735,
+          "load_ok": 735,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 394,
+          "load_new_ok": 341,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.577,
+          "old_active_at_switch": 1,
+          "drain_after_switch_ms": 26.333,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 22.233
+        },
+        {
+          "trial": 4,
+          "mode": "handoff",
+          "initial_ready_ms": 4.971,
+          "start_ms": 61.95,
+          "spawn_to_listen_ms": 61.95,
+          "readiness_ms": 63.018,
+          "switch_ms": 63.018,
+          "first_request_ms": 64.046,
+          "probe_failures": 0,
+          "old_gen_probes": 48,
+          "load_requests": 719,
+          "load_ok": 719,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 392,
+          "load_new_ok": 327,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.57,
+          "old_active_at_switch": 2,
+          "drain_after_switch_ms": 24.525,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 21.385
+        },
+        {
+          "trial": 5,
+          "mode": "handoff",
+          "initial_ready_ms": 2.781,
+          "start_ms": 64.432,
+          "spawn_to_listen_ms": 64.432,
+          "readiness_ms": 64.946,
+          "switch_ms": 64.946,
+          "first_request_ms": 66.484,
+          "probe_failures": 0,
+          "old_gen_probes": 48,
+          "load_requests": 777,
+          "load_ok": 777,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 398,
+          "load_new_ok": 379,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.591,
+          "old_active_at_switch": 1,
+          "drain_after_switch_ms": 25.401,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 21.776
+        },
+        {
+          "trial": 6,
+          "mode": "handoff",
+          "initial_ready_ms": 1.028,
+          "start_ms": 63.347,
+          "spawn_to_listen_ms": 63.347,
+          "readiness_ms": 63.967,
+          "switch_ms": 63.967,
+          "first_request_ms": 65.508,
+          "probe_failures": 0,
+          "old_gen_probes": 51,
+          "load_requests": 733,
+          "load_ok": 733,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 389,
+          "load_new_ok": 344,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.568,
+          "old_active_at_switch": 5,
+          "drain_after_switch_ms": 24.761,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 22.107
+        },
+        {
+          "trial": 7,
+          "mode": "handoff",
+          "initial_ready_ms": 1.998,
+          "start_ms": 58.617,
+          "spawn_to_listen_ms": 58.617,
+          "readiness_ms": 59.676,
+          "switch_ms": 59.676,
+          "first_request_ms": 60.204,
+          "probe_failures": 0,
+          "old_gen_probes": 43,
+          "load_requests": 669,
+          "load_ok": 669,
+          "load_failed": 0,
+          "load_bad": 0,
+          "load_old_ok": 350,
+          "load_new_ok": 319,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.599,
+          "old_active_at_switch": 2,
+          "drain_after_switch_ms": 24.321,
+          "drain_completed": true,
+          "forced_drain": false,
+          "inflight_ok": true,
+          "inflight_status": 201,
+          "inflight_gen": "1",
+          "inflight_after_switch_ms": 20.672
+        }
+      ],
+      "summary": {
+        "drain_after_switch_ms": {
+          "median": 24.822,
+          "min": 24.321,
+          "max": 26.333,
+          "raw": [
+            24.822,
+            25.602,
+            26.333,
+            24.525,
+            25.401,
+            24.761,
+            24.321
+          ]
+        },
+        "first_request_ms": {
+          "median": 65.508,
+          "min": 60.204,
+          "max": 66.484,
+          "raw": [
+            64.154,
+            66.137,
+            66.226,
+            64.046,
+            66.484,
+            65.508,
+            60.204
+          ]
+        },
+        "inflight_after_switch_ms": {
+          "median": 21.385,
+          "min": 20.672,
+          "max": 22.233,
+          "raw": [
+            21.224,
+            21.375,
+            22.233,
+            21.385,
+            21.776,
+            22.107,
+            20.672
+          ]
+        },
+        "initial_ready_ms": {
+          "median": 4.206,
+          "min": 1.028,
+          "max": 6.223,
+          "raw": [
+            5.926,
+            4.206,
+            6.223,
+            4.971,
+            2.781,
+            1.028,
+            1.998
+          ]
+        },
+        "load_bad": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "load_failed": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "load_new_ok": {
+          "median": 344,
+          "min": 319,
+          "max": 379,
+          "raw": [
+            360,
+            362,
+            341,
+            327,
+            379,
+            344,
+            319
+          ]
+        },
+        "load_ok": {
+          "median": 733,
+          "min": 669,
+          "max": 778,
+          "raw": [
+            732,
+            778,
+            735,
+            719,
+            777,
+            733,
+            669
+          ]
+        },
+        "load_old_ok": {
+          "median": 392,
+          "min": 350,
+          "max": 416,
+          "raw": [
+            372,
+            416,
+            394,
+            392,
+            398,
+            389,
+            350
+          ]
+        },
+        "load_p50_ms": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "load_p95_ms": {
+          "median": 0.577,
+          "min": 0.561,
+          "max": 0.599,
+          "raw": [
+            0.596,
+            0.561,
+            0.577,
+            0.57,
+            0.591,
+            0.568,
+            0.599
+          ]
+        },
+        "load_requests": {
+          "median": 733,
+          "min": 669,
+          "max": 778,
+          "raw": [
+            732,
+            778,
+            735,
+            719,
+            777,
+            733,
+            669
+          ]
+        },
+        "old_active_at_switch": {
+          "median": 1,
+          "min": 1,
+          "max": 5,
+          "raw": [
+            1,
+            1,
+            1,
+            2,
+            1,
+            5,
+            2
+          ]
+        },
+        "old_gen_probes": {
+          "median": 48,
+          "min": 43,
+          "max": 51,
+          "raw": [
+            46,
+            49,
+            48,
+            48,
+            48,
+            51,
+            43
+          ]
+        },
+        "probe_failures": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "readiness_ms": {
+          "median": 63.967,
+          "min": 59.676,
+          "max": 65.095,
+          "raw": [
+            63.042,
+            65.095,
+            64.109,
+            63.018,
+            64.946,
+            63.967,
+            59.676
+          ]
+        },
+        "spawn_to_listen_ms": {
+          "median": 63.347,
+          "min": 58.617,
+          "max": 64.432,
+          "raw": [
+            61.862,
+            63.539,
+            63.588,
+            61.95,
+            64.432,
+            63.347,
+            58.617
+          ]
+        },
+        "start_ms": {
+          "median": 63.347,
+          "min": 58.617,
+          "max": 64.432,
+          "raw": [
+            61.862,
+            64.052,
+            63.588,
+            61.95,
+            64.432,
+            63.347,
+            58.617
+          ]
+        },
+        "switch_ms": {
+          "median": 63.967,
+          "min": 59.676,
+          "max": 65.095,
+          "raw": [
+            63.042,
+            65.095,
+            64.109,
+            63.018,
+            64.946,
+            63.967,
+            59.676
+          ]
+        }
+      },
+      "totals": {
+        "drain_completed": 7,
+        "inflight_ok": 7,
+        "inflight_total": 7,
+        "load_bad": 0,
+        "load_failed": 0,
+        "load_new_ok": 2432,
+        "load_ok": 5143,
+        "load_old_ok": 2711,
+        "load_requests": 5143,
+        "probe_failures": 0
+      }
+    },
+    "restart": {
+      "trials": [
+        {
+          "trial": 1,
+          "mode": "restart",
+          "initial_ready_ms": 2.312,
+          "stop_ms": 4.155,
+          "start_ms": 73.068,
+          "spawn_to_listen_ms": 68.913,
+          "readiness_ms": 74.095,
+          "switch_ms": 74.095,
+          "first_request_ms": 75.145,
+          "failed_window_ms": 75.145,
+          "probe_failures": 58,
+          "load_requests": 704,
+          "load_ok": 240,
+          "load_failed": 464,
+          "load_bad": 0,
+          "load_old_ok": 8,
+          "load_new_ok": 232,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.637
+        },
+        {
+          "trial": 2,
+          "mode": "restart",
+          "initial_ready_ms": 0.505,
+          "stop_ms": 4.146,
+          "start_ms": 67.815,
+          "spawn_to_listen_ms": 63.157,
+          "readiness_ms": 68.464,
+          "switch_ms": 68.464,
+          "first_request_ms": 69.562,
+          "failed_window_ms": 69.562,
+          "probe_failures": 52,
+          "load_requests": 669,
+          "load_ok": 258,
+          "load_failed": 411,
+          "load_bad": 0,
+          "load_old_ok": 14,
+          "load_new_ok": 244,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.664
+        },
+        {
+          "trial": 3,
+          "mode": "restart",
+          "initial_ready_ms": 2.186,
+          "stop_ms": 3.761,
+          "start_ms": 67.642,
+          "spawn_to_listen_ms": 63.882,
+          "readiness_ms": 68.73,
+          "switch_ms": 68.73,
+          "first_request_ms": 71.487,
+          "failed_window_ms": 71.487,
+          "probe_failures": 50,
+          "load_requests": 642,
+          "load_ok": 243,
+          "load_failed": 399,
+          "load_bad": 0,
+          "load_old_ok": 8,
+          "load_new_ok": 235,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.685
+        },
+        {
+          "trial": 4,
+          "mode": "restart",
+          "initial_ready_ms": 1.154,
+          "stop_ms": 3.221,
+          "start_ms": 67.7,
+          "spawn_to_listen_ms": 64.48,
+          "readiness_ms": 68.725,
+          "switch_ms": 68.725,
+          "first_request_ms": 70.309,
+          "failed_window_ms": 70.309,
+          "probe_failures": 40,
+          "load_requests": 579,
+          "load_ok": 269,
+          "load_failed": 310,
+          "load_bad": 0,
+          "load_old_ok": 9,
+          "load_new_ok": 260,
+          "load_p50_ms": 0,
+          "load_p95_ms": 1.023
+        },
+        {
+          "trial": 5,
+          "mode": "restart",
+          "initial_ready_ms": 1.059,
+          "stop_ms": 3.666,
+          "start_ms": 68.73,
+          "spawn_to_listen_ms": 64.554,
+          "readiness_ms": 69.764,
+          "switch_ms": 69.764,
+          "first_request_ms": 71.797,
+          "failed_window_ms": 71.797,
+          "probe_failures": 51,
+          "load_requests": 630,
+          "load_ok": 233,
+          "load_failed": 397,
+          "load_bad": 0,
+          "load_old_ok": 10,
+          "load_new_ok": 223,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.666
+        },
+        {
+          "trial": 6,
+          "mode": "restart",
+          "initial_ready_ms": 1.148,
+          "stop_ms": 4.325,
+          "start_ms": 68.355,
+          "spawn_to_listen_ms": 64.03,
+          "readiness_ms": 69.399,
+          "switch_ms": 69.399,
+          "first_request_ms": 70.43,
+          "failed_window_ms": 70.43,
+          "probe_failures": 49,
+          "load_requests": 654,
+          "load_ok": 267,
+          "load_failed": 387,
+          "load_bad": 0,
+          "load_old_ok": 8,
+          "load_new_ok": 259,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.55
+        },
+        {
+          "trial": 7,
+          "mode": "restart",
+          "initial_ready_ms": 0.606,
+          "stop_ms": 3.631,
+          "start_ms": 66.882,
+          "spawn_to_listen_ms": 63.251,
+          "readiness_ms": 68.418,
+          "switch_ms": 68.418,
+          "first_request_ms": 70.008,
+          "failed_window_ms": 70.008,
+          "probe_failures": 49,
+          "load_requests": 653,
+          "load_ok": 261,
+          "load_failed": 392,
+          "load_bad": 0,
+          "load_old_ok": 8,
+          "load_new_ok": 253,
+          "load_p50_ms": 0,
+          "load_p95_ms": 0.592
+        }
+      ],
+      "summary": {
+        "failed_window_ms": {
+          "median": 70.43,
+          "min": 69.562,
+          "max": 75.145,
+          "raw": [
+            75.145,
+            69.562,
+            71.487,
+            70.309,
+            71.797,
+            70.43,
+            70.008
+          ]
+        },
+        "first_request_ms": {
+          "median": 70.43,
+          "min": 69.562,
+          "max": 75.145,
+          "raw": [
+            75.145,
+            69.562,
+            71.487,
+            70.309,
+            71.797,
+            70.43,
+            70.008
+          ]
+        },
+        "initial_ready_ms": {
+          "median": 1.148,
+          "min": 0.505,
+          "max": 2.312,
+          "raw": [
+            2.312,
+            0.505,
+            2.186,
+            1.154,
+            1.059,
+            1.148,
+            0.606
+          ]
+        },
+        "load_bad": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "load_failed": {
+          "median": 397,
+          "min": 310,
+          "max": 464,
+          "raw": [
+            464,
+            411,
+            399,
+            310,
+            397,
+            387,
+            392
+          ]
+        },
+        "load_new_ok": {
+          "median": 244,
+          "min": 223,
+          "max": 260,
+          "raw": [
+            232,
+            244,
+            235,
+            260,
+            223,
+            259,
+            253
+          ]
+        },
+        "load_ok": {
+          "median": 258,
+          "min": 233,
+          "max": 269,
+          "raw": [
+            240,
+            258,
+            243,
+            269,
+            233,
+            267,
+            261
+          ]
+        },
+        "load_old_ok": {
+          "median": 8,
+          "min": 8,
+          "max": 14,
+          "raw": [
+            8,
+            14,
+            8,
+            9,
+            10,
+            8,
+            8
+          ]
+        },
+        "load_p50_ms": {
+          "raw": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "load_p95_ms": {
+          "median": 0.664,
+          "min": 0.55,
+          "max": 1.023,
+          "raw": [
+            0.637,
+            0.664,
+            0.685,
+            1.023,
+            0.666,
+            0.55,
+            0.592
+          ]
+        },
+        "load_requests": {
+          "median": 653,
+          "min": 579,
+          "max": 704,
+          "raw": [
+            704,
+            669,
+            642,
+            579,
+            630,
+            654,
+            653
+          ]
+        },
+        "probe_failures": {
+          "median": 50,
+          "min": 40,
+          "max": 58,
+          "raw": [
+            58,
+            52,
+            50,
+            40,
+            51,
+            49,
+            49
+          ]
+        },
+        "readiness_ms": {
+          "median": 68.73,
+          "min": 68.418,
+          "max": 74.095,
+          "raw": [
+            74.095,
+            68.464,
+            68.73,
+            68.725,
+            69.764,
+            69.399,
+            68.418
+          ]
+        },
+        "spawn_to_listen_ms": {
+          "median": 64.03,
+          "min": 63.157,
+          "max": 68.913,
+          "raw": [
+            68.913,
+            63.157,
+            63.882,
+            64.48,
+            64.554,
+            64.03,
+            63.251
+          ]
+        },
+        "start_ms": {
+          "median": 67.815,
+          "min": 66.882,
+          "max": 73.068,
+          "raw": [
+            73.068,
+            67.815,
+            67.642,
+            67.7,
+            68.73,
+            68.355,
+            66.882
+          ]
+        },
+        "stop_ms": {
+          "median": 3.761,
+          "min": 3.221,
+          "max": 4.325,
+          "raw": [
+            4.155,
+            4.146,
+            3.761,
+            3.221,
+            3.666,
+            4.325,
+            3.631
+          ]
+        },
+        "switch_ms": {
+          "median": 68.73,
+          "min": 68.418,
+          "max": 74.095,
+          "raw": [
+            74.095,
+            68.464,
+            68.73,
+            68.725,
+            69.764,
+            69.399,
+            68.418
+          ]
+        }
+      },
+      "totals": {
+        "load_bad": 0,
+        "load_failed": 2760,
+        "load_new_ok": 1706,
+        "load_ok": 1771,
+        "load_old_ok": 65,
+        "load_requests": 4531,
+        "probe_failures": 349
+      }
+    }
+  },
+  "verdict": {
+    "process_readiness_handoff": "go",
+    "in_process_shared_library": "no-go for 2.0 default",
+    "restart_default": "no-go for the default path",
+    "canonical_gohotreload_imported": false,
+    "reasons": [
+      "Readiness-gated handoff: median first request 65.508 ms, 0 failed requests across 7 trials.",
+      "Kill-and-restart on the same port: median failed-request window 70.430 ms, 3109 failed requests across 7 trials.",
+      "Go plugin/shared-library loading is not portable to Windows and cannot unload safely; the canonical Bindles/gohotreload repository returned HTTP 404 on 2026-12-20, so this spike measured the mechanism directly, not that library.",
+      "The build/compile stage is excluded from these prebuilt-binary numbers; the 270 ms total bar is not claimed until build plus handoff is measured."
+    ]
+  },
+  "limitations": [
+    "Mechanism spike only: no hot-reload implementation was added, and no Bindles/gohotreload code was imported or executed.",
+    "The canonical Bindles/gohotreload brief was reviewed from in-repo SUBDOCTRINE.md, GO-PARITY.md and KANBAN.md; github.com/Bindles/gohotreload returned HTTP 404 on 2026-12-20.",
+    "Prebuilt binary only; compile/build time, watcher detection and browser paint are outside these numbers.",
+    "The fixture has no /health or /ready application routes; readiness uses its handshake route GET /__conformance/ready and the application probe uses GET /flags.",
+    "Readiness polling is 500 microseconds; timer granularity on Windows can add roughly 1 ms per poll."
+  ]
+}

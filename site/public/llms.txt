@@ -1,0 +1,52 @@
+# iron
+
+> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 work.
+
+A compact map of the published iron documentation for coding agents and other tools. Each link names one page and what it covers.
+
+## Docs
+
+- [README — The manual](https://iron.freebuff.site/docs/readme): The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.
+- [Roadmap 2.0 — The next horizon](https://iron.freebuff.site/docs/roadmap-2): The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.
+- [Metrics and drain — Production seams](https://iron.freebuff.site/docs/metrics): The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.
+- [Deploy and smoke — Docker and checks](https://iron.freebuff.site/docs/deploy): iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json; iron smoke builds and boots the app on a loopback port and checks /, /health, /ready and one route with no cloud credentials.
+- [Dev MCP bridge — Read-only loopback](https://iron.freebuff.site/docs/dev-mcp): The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.
+- [Go reload spike — A2-19 evidence](https://iron.freebuff.site/docs/go-reload-spike): The measured A2-19 spike comparing restart with readiness-gated handoff, the canonical gohotreload brief review, proposed Go HTTP/trace parity cards and the go/no-go. Spike only; no implementation claim.
+- [Conformance kit — Shared cases](https://iron.freebuff.site/docs/conformance-kit): How the shared conformance kit works: case files, fixture spec, iron and Go runners, report schema and the rule that both hosts pass the same cases with one cases_hash.
+- [Release provenance — Unsigned hashes](https://iron.freebuff.site/docs/provenance): Unsigned in-repo release provenance: SHA-256 checksums of source inputs, reproduce and check commands, and the boundary that no Sigstore, GPG or external attestation is claimed.
+- [Auth manual — The complete layer](https://iron.freebuff.site/docs/auth): The complete iron auth surface: install it, the route table, configuration defaults, service API, TOTP and recovery codes, Google one-click, the security model and the Devise mapping.
+- [Auth crates — The design](https://iron.freebuff.site/docs/auth-crates): The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.
+- [Axum adapter — Phase 1 preview](https://iron.freebuff.site/docs/auth-axum): Run the first neutral auth host: the Axum router, tower-sessions bridge, current-user helper, memory stores, CSRF, remember-me and a five-minute demo, with the preview limits named.
+- [Multi-framework — The map](https://iron.freebuff.site/docs/auth-multi-framework): The multi-framework auth product: Axum, Actix-web, Poem, Rocket and iron adapters, SQLx, SeaORM and Diesel stores, docs, demos, blogs and the 26-week build map.
+- [Kickoff blog — The story](https://iron.freebuff.site/docs/auth-multi-framework-blog): Why iron auth is moving to one framework-neutral core, what stays the same, how the five hosts differ, and what the 4-6 month build will and will not claim.
+- [Build log — Daily record](https://iron.freebuff.site/docs/auth-build-log): The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.
+- [Release blog — 1.0 measured](https://iron.freebuff.site/docs/release-blog): The 1.0 close board at 36 of 38, pass 15 hot-reload measurements on the Windows reference host, the two external cards left open and the smaller, capped 2.0 wave plan.
+- [Try auth — Five-minute demo](https://iron.freebuff.site/docs/auth-demo): Run a real iron auth application: register, open the account page, enroll TOTP, sign in through the challenge, spend a recovery code and call the JSON session endpoint.
+- [Rust vs Go — Two ports](https://iron.freebuff.site/docs/auth-ports): A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.
+- [Auth blog — The story](https://iron.freebuff.site/docs/auth-blog): Why iron auth exists in both Rust and Go, what the port kept, the recovery-code race that made the stores diverge, and why two local libraries beat a shared network core.
+- [Hot reload — The extraction](https://iron.freebuff.site/docs/hot-reload): The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.
+- [Routes spike — A2-16 evidence](https://iron.freebuff.site/docs/reload-routes): The measured route-table hot slice: routes.rs edits reload in 148.0 ms against 531.8 ms full-plugin fallback at 0511ae3, with the method, checks and limits.
+- [Doctrine — The argument](https://iron.freebuff.site/docs/doctrine): The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.
+- [Batteries — The map](https://iron.freebuff.site/docs/batteries): What a battery is, the eight rules, the current map of batteries and the done test: one crate, one path, one generator, one doc page and shared conformance cases.
+- [Porting — The backlog](https://iron.freebuff.site/docs/porting): The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.
+- [Caching — Post-1.0 battery](https://iron.freebuff.site/docs/cache): The framework-neutral iron cache: memory and file stores, TTL, async fetch, JSON and counters, with the invalidation and cross-host limits named.
+- [Host adapters — Twelve surfaces](https://iron.freebuff.site/docs/hosts): The twelve Iron host surfaces: health, audit, flags, tenancy, webhooks, media, search, slug, money, state, soft delete and guard, with their stores, tests and limits.
+- [Hosts blog — The story](https://iron.freebuff.site/docs/hosts-blog): Why the twelve Iron host surfaces share the request-path stores, how audit and health stay separate, the three bugs the end-to-end tests found, and the limits that stay in ListX.
+- [Falsifiers — The tests](https://iron.freebuff.site/docs/falsifiers): One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.
+- [Audit — The review](https://iron.freebuff.site/docs/audit): The external review rounds, their findings and the answers in the tree, including the gaps the review did not close.
+- [Upgrading — API breaks](https://iron.freebuff.site/docs/upgrading): Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.
+- [Versioning — SemVer and MSRV](https://iron.freebuff.site/docs/versioning): The iron versioning contract: SemVer 2.0 for the public surface, the declared MSRV, additive changes, deprecation windows and what counts as a breaking change.
+- [Changelog — Release notes](https://iron.freebuff.site/docs/changelog): Every notable iron change, including the 1.0.0 freeze, auth mail, conformance waves and hot-reload passes, with the open items named.
+- [Demo — The blog](https://iron.freebuff.site/docs/blog): The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.
+- [Go port — The port](https://iron.freebuff.site/docs/go): The legacy go/ copy of the Devise-shaped Go auth port. The current package lives at github.com/Bindles/ironauth.
+- [Go tutorial — First 15 minutes](https://iron.freebuff.site/docs/go-tutorial): A hands-on tutorial: create a Go module, mount the iron auth handler, protect a page, reset a password and call the JSON API.
+- [Go guides — Production](https://iron.freebuff.site/docs/go-guides): Production guides for the Go port: a PostgreSQL user store, transaction-safe token consumption, shared sessions, mail delivery, proxies, JSON clients, testing and the Devise mapping.
+- [Go sessions — PostgreSQL](https://iron.freebuff.site/docs/go-postgres): A pluggable Go session backend over database/sql: the auth_sessions schema, transactional rotation, cleanup, fail-closed errors and the opt-in two-handle integration test.
+- [Go creation — How it was made](https://iron.freebuff.site/docs/go-porting): The creation record for the Go auth port: the Rust modules it came from, the mapping, the invariants kept, the deliberate differences and the test strategy.
+- [Go blog — The story](https://iron.freebuff.site/docs/go-blog): Why the Devise-shaped auth surface was ported to Go, the decisions worth keeping, and what the port refuses to do.
+- [License — MIT](https://iron.freebuff.site/docs/license): The MIT license that covers iron and its documentation.
+
+## Project
+
+- [Repository](https://github.com/Bindles/iron)
+- [Sitemap](https://iron.freebuff.site/sitemap.xml)

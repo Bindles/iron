@@ -46,6 +46,7 @@ members = [
     "crates/iron-webhooks",
     "crates/iron-storage",
     "crates/rust-anything",
+    "crates/up",
     "examples/blog",
     "examples/saas",
     "examples/api",

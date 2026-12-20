@@ -9,6 +9,151 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Iron 2.0 shared conformance cases: six trace cases, the host HTTP semantics
+  case under `conformance/cases/http/`, the `devise_for :admins` admin-scope
+  case under `conformance/cases/auth/devise_for_admins_scopes.json`, three
+  storage cases under `conformance/cases/storage/`, the shared route-check
+  case and the ORM depth shared case all pass on iron and in-repo Go at fixture
+  spec v9 with `cases_hash`
+  `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda` (97/97,
+  96 core, 0 failed, 0 skipped). The fixture spec route table now names the
+  already-mounted `/admin/auth/*` router; both fixtures add a local disk
+  storage adapter and the contract additions. AUTH-14 stays partial for timeoutable,
+  positive confirm/unlock and the real Rails/Devise suite. Shared ORM cases `orm.validation_contexts_scoped_uniqueness` and
+  `orm.transaction_callbacks` pass on iron and in-repo Go; the shared
+  route-check case `http.route_check` passes on both hosts.
+- Agent pack (A2-03): `iron new` writes a managed `AGENTS.md` block with the
+  commands, architecture and conformance rule; `iron agents sync` refreshes
+  only that block, is idempotent, preserves manual edits outside the markers
+  and refuses broken or duplicate markers. The site publishes `/llms.txt` from
+  the docs registry. `cargo test -p iron-cli --bin iron agents` passes 6 tests;
+  the generated-project snapshot and site docs check pass.
+- Passkey browser ceremony (A2-06): the reference app enables the `passkey`
+  feature on the `user` scope with loopback defaults (`http://localhost:<port>`,
+  rp id `localhost`) and `REFERENCE_ORIGIN` / `REFERENCE_PASSKEY_RP_ID`
+  overrides; `admin` stays password-only. `scripts/passkey-ceremony.mjs` drives
+  Playwright 1.55.0 Chromium through a CDP virtual authenticator to enroll,
+  sign out and sign in; it passed locally on 2026-12-20. The new
+  `.github/workflows/passkey-ceremony.yml` workflow has not run on GitHub yet.
+- Bounded shutdown and HTTP metrics seam (A2-07, A2-09):
+  `Config::drain_timeout` defaults to 30 s (`IRON_DRAIN_TIMEOUT_SECONDS`); on
+  shutdown `/ready` answers 503 while `/health` stays up, in-flight requests
+  finish and the server exits at the budget. The dependency-free metrics seam
+  records method, route name, status and duration, with an optional
+  `metrics-otel` feature and no OTel dependency by default. Tests cover the
+  real drain socket, router metrics and config; `METRICS.md` documents the
+  stable/beta OTel signal boundary.
+- Reload budget CI gate (A2-08): local checks pass (`gate.test.mjs` 11 tests;
+  latest clean run 30.3 ms total against the 270 ms budget); the first green
+  live GitHub Actions `reload` run is still pending.
+- ORM constraints and callbacks (A2-11, merges A2-14): validation contexts
+  (`create`, `update`, named contexts), scoped uniqueness validation and
+  `after_commit` / `after_rollback` hooks deferred to the outermost
+  transaction outcome, including savepoints and decoded row snapshots. Direct
+  tests pass on memory and SQLite (`crates/iron/tests/orm_constraints.rs`, 10
+  tests), `iron-derive` supports the two callback attributes, and
+  `conformance/orm`, `ORM_NEXT.md` and `ORM_SCORECARD.md` update O-02.
+- Read-only dev MCP bridge (A2-12): `iron dev` starts a loopback-only MCP
+  server with `get_reload_status`, `get_errors`, `get_request_trace`,
+  `list_routes` and `check_route`; it has no write or shell tool and guards
+  Host headers. `DEV_MCP.md` documents port selection, transport and JSON
+  shapes. `crates/iron-conformance/src/route_check.rs` is the shared Rust route
+  table and matcher for the Rust fixture and the bridge, checked against fixture
+  spec v9 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
+  contract tests, and a real `iron dev` process integration test pass
+  (`crates/iron-cli/tests/dev_mcp_process.rs`, 1 pass in 1.08 s); the probe app
+  serves a schema-1 trace on loopback `/_iron/trace`, so the test exercises the
+  success path of `get_request_trace` through the real dev process.
+- `iron certify --json` (A2-13): runs the workspace shared suite through the
+  iron host adapter (default core level; limits in README), returns the
+  schema-1 report with a one-line verdict and next actions, exits 0 on a
+  passing fixture and 1 on a seeded failure, and validates the report against
+  the report schema in tests.
+- `iron deploy:init` and `iron smoke` (A2-17): `deploy:init` writes
+  `Dockerfile`, `.dockerignore` and health-checked `deploy.json`; `smoke`
+  builds and boots the app on a loopback port and checks `/`, `/health`,
+  `/ready` and one route with no cloud credentials. Generated apps mount
+  health routes and honor `IRON_DATABASE`. The generated-app smoke test passed
+  locally (74.65 s, including a scaffolded distinct `GET /posts` route);
+  Docker is not installed on this host, so the image build is not claimed.
+- Go host HTTP/trace parity (GO-04, GO-05, GO-06; in-repo, A2-19 cards):
+  `go/host` adds a reusable router (`:param`, `*` wildcard for one or more
+  non-empty segments, `AnyMethod`, HEAD through GET with body suppressed and
+  Content-Length preserved, JSON 404/405 with `Allow` in route registration
+  order and HEAD after GET), JSON `application/json; charset=utf-8` responses,
+  request context (`RequestID`, `Route`, `Params`), `X-Request-Id` accept/echo
+  and a trace middleware with generated `req-N` fallback, failed-request root
+  controller `error` event, status `0` before a handler writes, skipped
+  conformance paths, HEAD trace bytes measured from the GET body, a usable
+  zero-value recorder and a bounded default-50 concurrent ring with reset. The
+  Go fixture also serves the table jobs routes `POST /jobs/run` and
+  `GET /__conformance/jobs`. The
+  Go fixture uses `go/host`; the Rust fixture adds JSON fallback and
+  method-not-allowed handlers, X-Request-Id echo, failed-request `error` events,
+  HEAD GET-normalized controller/query, and `Application::mount_with_fallback`
+  so the mounted router owns unmatched-route responses. Four shared cases
+  (`http.host_semantics`, `trace.failed_requests_and_unmatched_routes`,
+  `trace.request_id.generated`, `trace.conformance_paths_not_traced`) pass on
+  iron and Go; `http.host_semantics` also pins exact `Allow` order for
+  `/posts/:id`, and the storage blob shared case pins `/storage/blobs/*` order
+  plus bare-wildcard 404: `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance`,
+  `cargo test -p conformance-fixture` and the new `iron-framework` fallback test
+  pass. Direct Go and Rust fixture tests cover negative routes, exact `Allow`
+  ordering, wildcard zero-segment 404, HEAD trace bytes, table jobs routes,
+  trace failure, skip, status `0`, explicit auth roots, `Recorder.AddBytes`,
+  zero-value ring bound and concurrent ring bound/reset. The Go fixture uses
+  one `featureRouteSpecs()` registry in `routes.go` owning handlers and trace
+  metadata, checked two-way against every route in `conformance/fixture/spec.json`
+  (only `/auth` and `/admin/auth` are approved root aliases); `trace.go` derives
+  labels from it (405 traces keep the route label when the table sets one, with
+  router fallback controller/query), direct Go and Rust fixture tests pin
+  `/auth` and `/admin/auth` root redirects and the JSON 404 response on
+  trailing-slash paths, and dead method checks and the `/files/:id` shape guard
+  are removed. Fixture spec stays v9 with `HEAD /posts`
+  added to its route table. A2-19 stays open for the canonical
+  `Bindles/gohotreload` review; GO-RELOAD-01 stays open, GO-RELOAD-02 parked.
+- Go remember-token rotation (GO-07): `go/auth.Resume` now consumes the
+  presented remember token, rotates it to one replacement token and returns
+  `*Resumed` with the user and new raw cookie value. Missing, expired and
+  blocked accounts get no replacement; a failed session start deletes the
+  replacement. The HTTP handler validates CSRF before resuming, sends the
+  rotated remember cookie on the resuming response and suppresses stale
+  duplicate cookies; sign-in, register, reset, magic and Google actions revoke
+  the rotated replacement before replacing or clearing the cookie, and a failed
+  resume leaves the presented cookie untouched so it cannot clear a concurrent
+  winner's fresh cookie. The shared
+  `auth.rememberable.remember_flag` case now checks the remember cookie on
+  resume, captures the rotated token, proves the rotated token resumes in a
+  fresh jar and proves the old token returns no user. Both real conformance
+  CLIs pass 97/97 (96/96 core, 0 failed, 0 skipped) with `cases_hash`
+  `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `go test ./...`,
+  `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass.
+- Go request/trace reload spike (A2-19): the spike measured restart versus
+  readiness-gated handoff for a prebuilt Go fixture (7 trials: restart median
+  failed window 70.430 ms and 3,109 failed requests; handoff first
+  new-generation request 65.508 ms and 0 failed requests across 5,143 load
+  requests, with 7/7 held in-flight requests completing). Verdict: go for
+  process handoff, no-go for shared-library/in-process Go hot slicing for 2.0.
+  Spike only for hot reload; no implementation claim. `GO_RELOAD_SPIKE.md`
+  records the limits, including that the canonical `gohotreload` repo was
+  unavailable (HTTP 404).
+- Release provenance and 2.0 docs (A2-21): docs truth-up, site pages and
+  `/llms.txt` link the new docs. `scripts/release-provenance.mjs` writes
+  `release/provenance.json` and `release/SHA256SUMS` with SHA-256 checksums of
+  the full tracked+untracked non-ignored source snapshot plus commit, dirty
+  state, timestamp and toolchain versions; `--check` verifies hashes and HEAD.
+  `scripts/release-artifacts.mjs` builds or checks the release CLI, regenerates
+  the CycloneDX SBOM with `scripts/sbom.mjs`, and records the sizes and SHA-256
+  checksums of `target/release/iron.exe` and `target/sbom.cdx.json` (473
+  components) in `release/built-artifacts.json` and
+  `release/BUILT_ARTIFACTS.sha256`. `--check` validates required fields,
+  artifact names/kinds, HEAD, rustc host and checksums, and rejects
+  `--check --build`. Generated release records are excluded from the source
+  snapshot, so the two records do not invalidate each other. Both records are
+  unsigned in-repo evidence with no Sigstore/GPG/external signing claim; both
+  record `dirty: true` on the uncommitted tree, crate tarballs are not covered,
+  and clean-commit regeneration, a reproducible-build proof and external
+  signing stay open.
 - Hot-reload pass 16 (`8b7d1d1`, code `1f57efe`..`8b7d1d1`): `WorkerSession`
   now owns worker start, warm compile, compile, failure fallback, prestarted
   replacement, disablement and idle expiry; PE export parsing moved to
@@ -419,7 +564,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`;
   `go test ./...` and `go vet ./...` pass. Open: the canonical
   `Bindles/ironauth` repo was not edited or tagged in this pass, so its GSC
-  cards and `devise_for :admins` in the shared fixture remain open.
+  cards remained open; `devise_for :admins` in the shared fixture landed later
+  (see A2-15 above).
 - O-02 Rails ORM test port first wave (partial): 14 shared ORM cases under
   `conformance/cases/orm/rails_*.json` port or adapt Rails ActiveRecord 8.1.4.1
   tests for persistence create/update/destroy, timestamp update, query

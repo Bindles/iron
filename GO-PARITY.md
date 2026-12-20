@@ -3,8 +3,20 @@
 **Status:** recovered from the 2026-12-15 Freebuff chats and merged into
 `Bindles/iron` on 2026-12-15. Checked on 2026-12-15 against canonical
 `Bindles/ironauth` main `00e0ee1` (v0.2.2 plus unreleased API-token/throttle/
-conformance work) and `Bindles/iron` main `579de68`. The chat plan used card IDs
-**GSC-00..GSC-30**. The canonical public port contract is
+conformance work) and `Bindles/iron` main `579de68`. **Rechecked 2026-12-20:**
+the canonical repository is now public at
+`https://github.com/Bindles/ironauth`, main
+`d58f4f59d4cd017f397223e688f5fa2212706e4f` (last push 2026-12-16; the `v0.2.2`
+tag points at `e828523f931d05958c2449b2550e65b207a63ae3`). On that commit
+`go test ./...` and `go vet ./...` pass (63 tests pass, 0 fail, 1 skip; Go
+1.27.5 windows/amd64). The skip is `TestFixtureMatchesRustCheckout`; with
+`AUTH_RUST_CONFORMANCE_VECTORS` pointed at this workspace's
+`conformance/vectors.json`, that drift test fails because the canonical copy
+has the four legacy cases and this copy adds `scopes-sign-in-and-logout-isolation`.
+The canonical repo has no scopes/passkey code, and `DECISIONS.md` ADR-001 keeps
+passkeys/WebAuthn out of scope for 1.x. Writes, the port and tag `go/v1.0.0`
+remain owner-only in that repository, so A2-05 and A2-20 stay blocked here.
+The chat plan used card IDs **GSC-00..GSC-30**. The canonical public port contract is
 [Bindles/ironauth/PARITY.md](https://github.com/Bindles/ironauth/blob/main/PARITY.md);
 the longer public scope design is
 [Bindles/iron/AUTH_SCOPES.md](https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md);
@@ -31,10 +43,59 @@ and Rust (shared kit 83/83, hash
 `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`); `go test
 ./...` and `go vet ./...` pass. Canonical `Bindles/ironauth` was not edited or
 tagged in this pass, so GSC-00..GSC-30 below remain open against it; the
-scope-wipe fix lives in the in-repo copy only. `New` and `NewRegistry` share
-one scope-field resolver that matches Rust `resolve_scope_fields`: setting
-`Scope` on `DefaultConfig()` derives `/<scope>/auth` for a named scope and
-keeps an explicit non-default prefix
+scope-wipe fix lives in the in-repo copy only. **Update 2026-12-20 (2.0 pass:
+A2-04, A2-10, A2-11, A2-12, A2-15, A2-19, GO-04..GO-06).** The shared kit adds
+six trace cases, the `devise_for :admins` admin-scope case, three storage cases,
+the shared route-check and host HTTP semantics cases and the ORM depth shared
+case. Iron and in-repo Go pass at fixture spec 9: 97 cases, 0 failed, 0 skipped
+(96 core), with the same `cases_hash`
+`735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`. The
+in-repo Go fixture includes the local disk storage adapter
+(`go/conformance/fixture/storage.go`), the static route-check adapter
+(`go/conformance/fixture/routecheck.go`) and the reusable `go/host` HTTP router,
+request context, JSON error shape and trace middleware (`go/host/*.go`); the
+Rust fixture has matching storage, route-check, JSON content type, fallback,
+method-not-allowed, request-id echo and trace failure semantics. Shared ORM
+cases `orm.validation_contexts_scoped_uniqueness` and
+`orm.transaction_callbacks` pass on both hosts; the shared route-check case
+`http.route_check` and host semantics case `http.host_semantics` pass on both
+hosts; `http.host_semantics` pins exact `Allow` order for `/posts/:id`, and
+shared `storage.blob.put_get_delete_and_round_trip` pins `PUT,GET,HEAD,DELETE`
+for `/storage/blobs/*` plus bare-wildcard 404. GO-04 (Go HTTP request core parity), GO-05 (Go trace middleware parity)
+and GO-06 (shared HTTP/trace negative cases) shipped in-repo on 2026-12-20.
+Direct Go and Rust fixture tests also pin `Allow` ordering (`GET,HEAD,PATCH,DELETE`
+for `/posts/:id`, `PUT,GET,HEAD,DELETE` for `/storage/blobs/*`), bare wildcard
+paths to 404, HEAD trace response bytes to the GET body length, and the table
+jobs routes `POST /jobs/run` and `GET /__conformance/jobs`. GO-07 adds Go
+remember-token rotation: `Resume` returns `*Resumed` with a replacement token,
+the HTTP handler renews the cookie on resume, and the shared rememberable case
+checks rotated-token resume and old-token refusal. The Go fixture's
+single `featureRouteSpecs()` registry in `routes.go` owns registration,
+handlers and trace metadata and is checked two-way against every route in
+`conformance/fixture/spec.json` (only `/auth` and `/admin/auth` are approved
+root aliases); `trace.go` derives controller, query and route labels from that
+registry, and 405 traces keep the route label when the table sets one, with
+router fallback labels. Direct Go and Rust fixture tests pin `/auth` and
+`/admin/auth` root redirects and the JSON 404 response on trailing-slash
+paths; a Go fixture test pins each entry's handler and trace metadata.
+
+**A2-19 Go reload spike (spike only).** A stdlib harness measured restart on
+the same port against readiness-gated handoff on a prebuilt Go conformance
+fixture (7 trials, Windows amd64, Go 1.27.5): restart had a 70.430 ms median
+failed window and 3,109 failed requests; handoff had a 65.508 ms median first
+new-generation request and 0 failed requests across 5,143 load requests, with
+7/7 held in-flight `POST /files` requests completing with 201 from the old
+generation. Verdict: go for process readiness-gated handoff, no-go for
+shared-library/in-process Go hot slicing for 2.0. The canonical
+`Bindles/gohotreload` repository returned HTTP 404 on 2026-12-20, so no
+external library was imported or benchmarked and only the in-repo brief was
+reviewed. Cards GO-04, GO-05 and GO-06 are shipped in-repo; GO-RELOAD-01 stays
+open pending the canonical repo and GO-RELOAD-02 is parked no-go. No Go
+hot-reload implementation is claimed. See [`GO_RELOAD_SPIKE.md`](GO_RELOAD_SPIKE.md)
+and `go/spike/results.json`.
+`New` and `NewRegistry` share one scope-field resolver that matches Rust
+`resolve_scope_fields`: setting `Scope` on `DefaultConfig()` derives
+`/<scope>/auth` for a named scope and keeps an explicit non-default prefix
 (`TestDefaultConfigWithNamedScopeDerivesPrefixAndCookie`).
 
 **Provenance of the cards:** the session summary preserved the GSC-00..GSC-30
@@ -72,7 +133,9 @@ pass the same case files.
 
 ## Recovered facts and current gaps
 
-Checked against canonical `Bindles/ironauth` main `00e0ee1` unless noted.
+Checked against canonical `Bindles/ironauth` main `00e0ee1` unless noted; the
+2026-12-20 recheck on public main `d58f4f5` is recorded in the header, and the
+canonical repo still lacks scopes code.
 
 | Item | Rust reference | Go checked on `00e0ee1` | Action |
 |---|---|---|---|
@@ -198,18 +261,31 @@ battery in Go) landed on 2026-12-17 and GO-03 (trace events and the fixture
 added 13 Devise-sourced auth cases with Go `mail` capability support on
 2026-12-18. The O-02 first Rails ORM wave added 14 Rails ActiveRecord
 8.1.4.1-sourced or adapted ORM cases on 2026-12-18, and the in-repo Go scoped
-auth work landed on 2026-12-18. The shared fixture now covers 83 cases
-(auth, ORM, audit, flags, tenancy, webhooks, media and jobs) and all 83 pass on
-Go and iron. AUTH-14 stays partial because `devise_for :admins` cases are not
-yet ported, and Go remember resume does not rotate the token like Rust; O-02
-stays partial because only the first 14 shared Rails ORM cases are ported or adapted
-and the second wave (31 direct `iron::orm` Rails tests in
-`crates/iron/tests/rails_orm_port.rs`) is Rust-only; the wider Rails suite and
-direct-runner gaps remain open. The in-repo Go copy passes both `auth.scopes`
-vectors under `GO-AUTH-01`; the canonical `Bindles/ironauth` GSC-00..GSC-30
-cards remain open; see [`go/conformance/README.md`](go/conformance/README.md).
-GSC-00..GSC-30 cover auth parity only. GSC-29 covers cross-repo cleanup of the
-older `Bindles/iron/go/auth` v0.1 copy.
+auth work landed on 2026-12-18. The shared fixture now covers 97 cases (auth,
+ORM, audit, flags, tenancy, webhooks, media, storage, jobs, six trace cases,
+HTTP route check and host semantics, and the ORM depth cases) and all 97 pass
+on Go and iron at fixture spec 9 (96 core, 97 with `--level all`, same
+`cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`). GO-07
+lands Go remember-token rotation parity: `Resume` consumes the presented
+token, issues one replacement token and returns `*Resumed`; the HTTP handler
+sends the rotated cookie once; the shared rememberable case proves rotated
+resume and old-token refusal on both hosts. AUTH-14 stays partial because
+timeoutable, positive confirm/unlock flows and the real Rails/Devise suite
+remain open; the shared `devise_for :admins` admin-scope case passes on both
+hosts. O-02 stays partial because only the
+first 14 shared Rails ORM cases are ported or adapted, the second wave (31
+direct `iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs`) is
+Rust-only and the wider Rails suite and direct-runner gaps remain open; the
+A2-11 slice adds direct memory/SQLite tests and a shared ORM case. The in-repo
+Go copy passes both `auth.scopes` vectors under `GO-AUTH-01`; the canonical
+`Bindles/ironauth` GSC-00..GSC-30 cards remain open; see
+[`go/conformance/README.md`](go/conformance/README.md). GSC-00..GSC-30 cover
+auth parity only. GSC-29 covers cross-repo cleanup of the older
+`Bindles/iron/go/auth` v0.1 copy. The A2-19 spike defines Go host HTTP/trace
+parity cards GO-04..GO-06 (shipped in-repo on 2026-12-20) and the
+process-handoff cards GO-RELOAD-01/02 (GO-RELOAD-01 open pending the canonical
+repo, GO-RELOAD-02 parked), and no Go passkey claim is made (A2-20 is blocked
+on A2-05).
 
 ## What was not preserved
 

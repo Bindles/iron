@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+iron-conformance = { version = "1.0.0", path = "../iron-conformance" }
 iron-trace = { version = "1.0.0", path = "../iron-trace" }
 serde_json.workspace = true
 axum = { version = "0.8", features = ["http1", "tokio"] }

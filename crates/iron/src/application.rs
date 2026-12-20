@@ -57,10 +57,17 @@ pub struct Application {
     /// This is the seam batteries such as auth use: the router keeps axum's
     /// matching and middleware while iron continues to own its own routes.
     mounted: Vec<axum::Router>,
+    /// Optional axum router called for requests that match no iron route or
+    /// mounted route. Set by [`Application::mount_with_fallback`].
+    fallback_router: Option<axum::Router>,
     /// The opt-in cross-origin policy, applied at the router edge.
     cors: Option<Cors>,
     /// Liveness and readiness checks exposed by [`Application::mount_health`].
     health: iron_health::Health,
+    /// Shared with the server so `/ready` reports 503 during drain.
+    drain: server::DrainState,
+    /// HTTP metrics seam; disabled until the host installs a recorder.
+    metrics: crate::metrics::HttpMetrics,
     /// Audit events recorded by requests and read by the host.
     audit: iron_audit::MemoryAuditStore,
     /// Host-adapter stores shared by every generation.
@@ -155,8 +162,11 @@ impl Application {
             migrations,
             host_migrations,
             mounted: Vec::new(),
+            fallback_router: None,
             cors: None,
             health: iron_health::Health::new(),
+            drain: server::DrainState::new(),
+            metrics: crate::metrics::HttpMetrics::disabled(),
             audit: services.audit,
             host: services.host,
             #[cfg(feature = "auth")]
@@ -234,6 +244,28 @@ impl Application {
         self
     }
 
+    /// Mount an axum router and also use it as the application fallback.
+    ///
+    /// The router's routes are merged like [`Application::mount`]. When no
+    /// iron route or mounted route matches, the router handles the request on
+    /// its own, so its fallback, method-not-allowed fallback and middleware
+    /// replace iron's static-file/404 fallback. This is the seam for hosts
+    /// that own their unmatched-route response and request tracing.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// let router = axum::Router::new()
+    ///     .fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "missing") });
+    /// app.mount_with_fallback(router);
+    /// ```
+    pub fn mount_with_fallback(&mut self, router: axum::Router) -> &mut Self {
+        self.invalidate_call_router();
+        self.mounted.push(router.clone());
+        self.fallback_router = Some(router);
+        self
+    }
+
     /// The liveness and readiness registry that [`Application::mount_health`]
     /// serves.
     ///
@@ -253,12 +285,55 @@ impl Application {
         &self.health
     }
 
+    /// The drain flag shared with the server.
+    ///
+    /// [`Application::run`] passes this state to the server. A custom host
+    /// that calls [`server::serve_with_shutdown_and_drain`] with
+    /// [`Application::build_router`] passes this clone too so `GET /ready`
+    /// answers 503 while in-flight requests finish.
+    pub fn drain_state(&self) -> server::DrainState {
+        self.drain.clone()
+    }
+
+    /// The HTTP metrics handle installed on this application.
+    ///
+    /// The default handle is disabled. Use [`Application::set_metrics_recorder`]
+    /// to install a recorder.
+    pub fn metrics(&self) -> &crate::metrics::HttpMetrics {
+        &self.metrics
+    }
+
+    /// Install one HTTP metrics recorder for controller routes and fallback
+    /// responses. The next built router uses it; the in-process test router is
+    /// invalidated. See [`crate::metrics`] and `METRICS.md`.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use iron::Application;
+    /// # use iron::metrics::MemoryRecorder;
+    /// let recorder = Arc::new(MemoryRecorder::new());
+    /// let mut app = Application::new("blog");
+    /// app.set_metrics_recorder(recorder.clone());
+    /// assert!(app.metrics().enabled());
+    /// ```
+    pub fn set_metrics_recorder(
+        &mut self,
+        recorder: Arc<dyn crate::metrics::MetricsRecorder>,
+    ) -> &mut Self {
+        self.metrics = crate::metrics::HttpMetrics::new(recorder);
+        self.invalidate_call_router();
+        self
+    }
+
     /// Mount `GET /health` for liveness and `GET /ready` for readiness.
     ///
     /// The responses are JSON and use `200` when every check is healthy and
     /// `503` otherwise. This mounts an axum router through
     /// [`Application::mount`], so the endpoints work through the in-process
     /// client and the real server. Call it once.
+    ///
+    /// While the server is draining, `/ready` adds a `draining` degraded check
+    /// and answers 503; `/health` (liveness) keeps answering 200.
     ///
     /// The checks run on the request task and this adapter adds no timeout: a
     /// slow check blocks `/health` or `/ready`. Keep checks fast; give a slow
@@ -272,6 +347,7 @@ impl Application {
     pub fn mount_health(&mut self) -> &mut Self {
         let liveness = self.health.clone();
         let readiness = self.health.clone();
+        let draining = self.drain.clone();
         let router = axum::Router::new()
             .route(
                 "/health",
@@ -283,7 +359,13 @@ impl Application {
             .route(
                 "/ready",
                 axum::routing::get(move || {
-                    let report = readiness.readiness();
+                    let mut report = readiness.readiness();
+                    if draining.is_draining() {
+                        report = report.with_check(
+                            "draining",
+                            iron_health::CheckResult::degraded("server is draining"),
+                        );
+                    }
                     async move { health_response(report) }
                 }),
             );
@@ -1065,6 +1147,7 @@ impl Application {
         });
 
         let trace_buffer = self.trace.clone();
+        let metrics = self.metrics.clone();
         let layers: Arc<Vec<&'static str>> = Arc::new(if self.cors.is_some() {
             vec!["cors"]
         } else {
@@ -1140,21 +1223,40 @@ impl Application {
         let fallback_state = state.clone();
         let fallback_buffer = trace_buffer.clone();
         let fallback_layers = layers.clone();
+        let custom_fallback = self.fallback_router.clone();
         let router = router.fallback(move |request: axum::extract::Request| {
             let state = fallback_state.clone();
             let buffer = fallback_buffer.clone();
             let layers = fallback_layers.clone();
-            async move { handle_fallback(state, request, buffer, layers).await }
+            let custom_fallback = custom_fallback.clone();
+            async move {
+                if let Some(custom_fallback) = custom_fallback {
+                    match custom_fallback.oneshot(request).await {
+                        Ok(response) => return response,
+                        Err(never) => match never {},
+                    }
+                }
+                handle_fallback(state, request, buffer, layers).await
+            }
         });
 
-        if let Some(cors) = &self.cors {
+        let router = if let Some(cors) = &self.cors {
             router.layer(axum::middleware::from_fn_with_state(
                 cors.clone(),
                 crate::cors::middleware,
             ))
         } else {
             router
-        }
+        };
+
+        // One outer layer measures every completed response exactly once:
+        // controller routes, mounted routers, method mismatches and the
+        // fallback. MatchedPath is absent for the fallback, which is recorded
+        // as `unmatched`. See `metrics.rs` and `METRICS.md`.
+        router.layer(axum::middleware::from_fn_with_state(
+            metrics,
+            observe_http_metrics,
+        ))
     }
 
     /// The router shared by in-process test calls.
@@ -1297,7 +1399,14 @@ impl Application {
         println!("  listening http://{local}");
         println!("  time      {}", time::now().to_iso8601());
 
-        server::serve(router, listener, &self.config).await
+        server::serve_with_shutdown_and_drain(
+            router,
+            listener,
+            &self.config,
+            server::shutdown_signal(),
+            self.drain.clone(),
+        )
+        .await
     }
 
     /// Serve on the configured host and port.
@@ -1442,6 +1551,65 @@ async fn dispatch_fallback(
             ))
         }
     }
+}
+
+/// Measure one completed response at the router edge.
+///
+/// The layer wraps the whole built router, so every response is counted once:
+/// controller routes, mounted routers, method mismatches and the public/404
+/// fallback. Axum's `MatchedPath` supplies the low-cardinality pattern; it is
+/// converted from axum's `{id}` syntax back to iron's `:id` syntax. A request
+/// that reached the fallback has no matched path and is recorded as
+/// [`crate::metrics::UNMATCHED_ROUTE`].
+async fn observe_http_metrics(
+    axum::extract::State(metrics): axum::extract::State<crate::metrics::HttpMetrics>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !metrics.enabled() {
+        return next.run(request).await;
+    }
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| iron_route_label(matched.as_str()))
+        .unwrap_or_else(|| crate::metrics::UNMATCHED_ROUTE.to_string());
+    let started = Instant::now();
+    let response = next.run(request).await;
+    metrics.record(crate::metrics::RequestMetric {
+        method,
+        route,
+        status: response.status().as_u16(),
+        duration: started.elapsed(),
+    });
+    response
+}
+
+/// Convert an axum matched pattern (`/posts/{id}`, `/files/{*path}`) to the
+/// iron spelling (`/posts/:id`, `/files/*path`) used in request metrics.
+fn iron_route_label(matched: &str) -> String {
+    let mut label = String::with_capacity(matched.len());
+    for (index, segment) in matched.split('/').enumerate() {
+        if index > 0 {
+            label.push('/');
+        }
+        match segment
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+        {
+            Some(wildcard) if wildcard.starts_with('*') => {
+                label.push('*');
+                label.push_str(&wildcard[1..]);
+            }
+            Some(name) => {
+                label.push(':');
+                label.push_str(name);
+            }
+            None => label.push_str(segment),
+        }
+    }
+    label
 }
 
 async fn handle_request(
@@ -3401,5 +3569,50 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn mount_with_fallback_router_handles_unmatched_and_405_requests() {
+        let mut app = Application::new("test");
+        let router = axum::Router::new()
+            .route("/mounted", axum::routing::get(|| async { "mounted ok" }))
+            .fallback(|| async {
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    "{\"error\":\"not found\"}",
+                )
+            })
+            .method_not_allowed_fallback(|| async {
+                (
+                    axum::http::StatusCode::METHOD_NOT_ALLOWED,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    "{\"error\":\"method not allowed\"}",
+                )
+            });
+        app.mount_with_fallback(router);
+
+        let mounted = app.call(Request::get("/mounted")).await;
+        assert_eq!(mounted.status, Status::OK);
+        assert_eq!(mounted.body_string(), "mounted ok");
+
+        let missing = app.call(Request::get("/missing")).await;
+        assert_eq!(missing.status, Status::NOT_FOUND);
+        assert_eq!(
+            missing.headers.get("content-type"),
+            Some("application/json")
+        );
+        assert_eq!(missing.body_string(), "{\"error\":\"not found\"}");
+
+        let wrong_method = app.call(Request::put("/mounted")).await;
+        assert_eq!(wrong_method.status, Status::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            wrong_method.headers.get("content-type"),
+            Some("application/json")
+        );
+        assert_eq!(
+            wrong_method.body_string(),
+            "{\"error\":\"method not allowed\"}"
+        );
     }
 }

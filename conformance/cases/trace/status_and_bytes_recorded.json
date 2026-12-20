@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "trace.response.status_and_bytes_recorded",
+  "feature": "trace.response",
+  "level": "core",
+  "notes": "Two fixture requests fill the trace ring: a file upload (201, JSON response) and a raw file download (200, 11 bytes). The download is a raw text/plain response, so its trace must record status 200 and response bytes 11 exactly on every host. The upload's response bytes depend on host JSON encoding and use $any. Both documents carry the explicit X-Request-Id values.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/files",
+        "headers": {
+          "Content-Type": "text/plain",
+          "Accept": "application/json",
+          "X-Request-Id": "trace-bytes-upload"
+        },
+        "body": "trace-bytes"
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "file": {
+              "id": "59d1a0f8d53be5be0b126dc7cafa67425574c364d7595478d28e981c478c5d15",
+              "size": 11,
+              "content_type": "text/plain"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/files/59d1a0f8d53be5be0b126dc7cafa67425574c364d7595478d28e981c478c5d15",
+        "headers": {
+          "Accept": "application/json",
+          "X-Request-Id": "trace-bytes-download"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": { "text": "trace-bytes" },
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "trace-bytes-upload",
+            "method": "POST",
+            "path": "/files",
+            "route": "/files",
+            "status": 201,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/files" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "FilesController#create",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "insert files",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$any" }
+              }
+            ]
+          },
+          {
+            "schema": 1,
+            "request_id": "trace-bytes-download",
+            "method": "GET",
+            "path": "/files/59d1a0f8d53be5be0b126dc7cafa67425574c364d7595478d28e981c478c5d15",
+            "route": "/files/:id",
+            "status": 200,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/files/:id" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "FilesController#show",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select files",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": 11 }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

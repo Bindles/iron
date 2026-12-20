@@ -1071,3 +1071,259 @@ async fn auth_routes_match_the_shared_route_table() {
     }
     assert_eq!(checked, 17);
 }
+
+#[tokio::test]
+async fn auth_roots_redirect_and_bare_trailing_slash_returns_404() {
+    use tower::ServiceExt;
+
+    let app = build_app(true).unwrap();
+    let router = app.build_router();
+    for (path, location) in [
+        ("/auth", "/auth/login"),
+        ("/admin/auth", "/admin/auth/login"),
+    ] {
+        let request = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SEE_OTHER,
+            "{path}"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok()),
+            Some(location),
+            "{path}"
+        );
+    }
+    for path in ["/auth/", "/admin/auth/"] {
+        let request = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::NOT_FOUND,
+            "{path}"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json; charset=utf-8"),
+            "{path}"
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), br#"{"error":"not found"}"#, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn host_http_semantics_and_trace_failures_are_recorded() {
+    let app = build_app(true).unwrap();
+    let reset = app
+        .call(json_request("POST", "/__conformance/reset", json!({})))
+        .await;
+    assert_eq!(reset.status, Status::OK);
+
+    let get = app
+        .call(
+            Request::get("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-1"),
+        )
+        .await;
+    assert_eq!(get.status, Status::OK);
+    assert_eq!(
+        get.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(get.headers.get("x-request-id"), Some("host-test-1"));
+    let get_length = get.body_string().len() as u64;
+    let get_json: Value = serde_json::from_str(&get.body_string()).unwrap();
+    assert_eq!(get_json["posts"].as_array().unwrap().len(), 3);
+
+    let head = app
+        .call(
+            Request::head("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-2"),
+        )
+        .await;
+    assert_eq!(head.status, Status::OK);
+    assert_eq!(head.headers.get("x-request-id"), Some("host-test-2"));
+    assert_eq!(
+        head.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+
+    let put = app
+        .call(
+            Request::put("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-3"),
+        )
+        .await;
+    assert_eq!(put.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(put.headers.get("allow"), Some("GET,HEAD,POST"));
+    assert_eq!(put.headers.get("x-request-id"), Some("host-test-3"));
+    assert_eq!(
+        put.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&put.body_string()).unwrap(),
+        json!({ "error": "method not allowed" })
+    );
+
+    let missing_post = app
+        .call(
+            Request::get("/posts/999999")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-4"),
+        )
+        .await;
+    assert_eq!(missing_post.status, Status::NOT_FOUND);
+    assert_eq!(
+        serde_json::from_str::<Value>(&missing_post.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
+
+    let missing = app
+        .call(
+            Request::get("/missing")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-5"),
+        )
+        .await;
+    assert_eq!(missing.status, Status::NOT_FOUND);
+    assert_eq!(missing.headers.get("x-request-id"), Some("host-test-5"));
+    assert_eq!(
+        missing.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&missing.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
+
+    let generated = app
+        .call(Request::get("/posts").header("accept", "application/json"))
+        .await;
+    assert_eq!(generated.status, Status::OK);
+    assert_eq!(generated.headers.get("x-request-id"), Some("req-6"));
+
+    let trace_response = app
+        .call(Request::get("/__conformance/trace").header("x-request-id", "conformance-ignored"))
+        .await;
+    assert_eq!(trace_response.status, Status::OK);
+    assert!(
+        trace_response.headers.get("x-request-id").is_none(),
+        "conformance paths skip the trace middleware"
+    );
+    let trace_json: Value = serde_json::from_str(&trace_response.body_string()).unwrap();
+    let traces = trace_json.as_array().expect("trace array");
+    assert_eq!(traces.len(), 6, "six feature requests, one trace each");
+    let mut saw_put = false;
+    let mut saw_missing_post = false;
+    let mut saw_missing = false;
+    let mut saw_head = false;
+    for value in traces {
+        let trace = Trace::from_json(&value.to_string()).expect("schema 1 trace");
+        trace.validate().expect("valid trace");
+        let has_error = trace
+            .events
+            .iter()
+            .any(|event| event.phase.as_str() == "controller" && event.name == "error");
+        match (trace.request_id.as_str(), trace.path.as_str()) {
+            ("host-test-2", "/posts") => {
+                saw_head = true;
+                assert_eq!(trace.method, "HEAD");
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(trace.events.iter().any(|event| {
+                    event.phase.as_str() == "controller" && event.name == "PostsController#index"
+                }));
+                let response = trace
+                    .events
+                    .iter()
+                    .find(|event| event.phase.as_str() == "response")
+                    .expect("response event");
+                assert_eq!(response.data["bytes"].as_u64(), Some(get_length));
+                assert!(!has_error);
+            }
+            ("host-test-3", "/posts") => {
+                saw_put = true;
+                assert_eq!(trace.status, 405);
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(has_error);
+            }
+            ("host-test-4", "/posts/999999") => {
+                saw_missing_post = true;
+                assert_eq!(trace.status, 404);
+                assert_eq!(trace.route.as_deref(), Some("/posts/:id"));
+                assert!(has_error);
+            }
+            ("host-test-5", "/missing") => {
+                saw_missing = true;
+                assert_eq!(trace.status, 404);
+                assert_eq!(trace.route, None);
+                assert!(has_error);
+            }
+            ("req-6", "/posts") => {
+                assert_eq!(trace.status, 200);
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(!has_error);
+            }
+            ("host-test-1", "/posts") => {
+                assert_eq!(trace.status, 200);
+                assert!(!has_error);
+            }
+            other => panic!("unexpected trace {other:?}: {trace:?}"),
+        }
+    }
+    assert!(saw_head && saw_put && saw_missing_post && saw_missing);
+
+    let reset = app
+        .call(json_request("POST", "/__conformance/reset", json!({})))
+        .await;
+    assert_eq!(reset.status, Status::OK);
+    let after_reset = app.call(Request::get("/flags")).await;
+    assert_eq!(after_reset.headers.get("x-request-id"), Some("req-1"));
+    let trace_response = app.call(Request::get("/__conformance/trace")).await;
+    let trace_json: Value = serde_json::from_str(&trace_response.body_string()).unwrap();
+    let traces = trace_json.as_array().expect("trace array");
+    assert_eq!(traces.len(), 1);
+    assert_eq!(traces[0]["request_id"], "req-1");
+}
+
+#[tokio::test]
+async fn allow_order_and_wildcard_segments_follow_the_shared_route_contract() {
+    let app = build_app(true).unwrap();
+    let put = app.call(Request::put("/posts/13")).await;
+    assert_eq!(put.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(put.headers.get("allow"), Some("GET,HEAD,PATCH,DELETE"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&put.body_string()).unwrap(),
+        json!({ "error": "method not allowed" })
+    );
+
+    let patch = app.call(Request::patch("/storage/blobs/k")).await;
+    assert_eq!(patch.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(patch.headers.get("allow"), Some("PUT,GET,HEAD,DELETE"));
+
+    let bare = app.call(Request::post("/storage/blobs")).await;
+    assert_eq!(bare.status, Status::NOT_FOUND);
+    assert_eq!(
+        serde_json::from_str::<Value>(&bare.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
+}

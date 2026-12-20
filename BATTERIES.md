@@ -6,6 +6,22 @@ Status: v1.0, 2026-12-14. Grounded in `origin/main` `08eaa9e`. The test counts
 are the last full workspace gate: 3,971 passing, 0 failures in 145 suites,
 2026-12-14.
 
+**2026-12-20 Iron 2.0 pass:** the shared kit passes 97/97 cases on iron and
+in-repo Go under fixture spec v9 (96/96 core, same `cases_hash`
+`735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`);
+storage, six trace cases, host HTTP semantics, route-check, ORM depth and
+admin-scope cases are covered. GO-04, GO-05 and GO-06 shipped in-repo in
+`go/host`, and GO-07 shipped Go remember-token rotation and shared rememberable
+rotation checks. The
+passkey ceremony and reload gate pass locally (live CI pending), deploy/smoke
+passes locally (Docker build unverified), the Go reload spike is complete but
+the canonical brief returned 404 (`GO_RELOAD_SPIKE.md`), and provenance is an
+unsigned full-source snapshot plus built CLI checksums on a dirty tree
+(`release/README.md`). A2-12 and A2-21 are shipped; A2-06/A2-08 wait on live CI,
+A2-19 on the canonical brief, and A2-05/A2-20 on writes to the now-public
+`Bindles/ironauth` repo (baseline tests pass; no scopes code; ADR-001 keeps
+passkeys out of scope for 1.x).
+
 This file is the source of truth for what ships, what is missing, and what
 "done" means. It is the batteries half of the doctrine. The product half is
 [`SUBDOCTRINE.md`](SUBDOCTRINE.md); the work order is
@@ -132,7 +148,7 @@ scope.
 | `iron::notifications` | `crates/iron-notifications` | Noticed | in-app, mail, realtime notifications | ● |
 | `iron::cable` | `crates/iron-cable` | Action Cable | websockets, channels, broadcast | ● |
 | `iron::webhooks` | `crates/iron-webhooks` | — | outbound delivery, signatures, retries | ● |
-| `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, S3 (SigV4), signed URLs, attachments | ◐ S3 live bucket unverified (I-25) |
+| `iron::storage` | `crates/iron-storage` | Active Storage | disk, memory, S3 (SigV4), signed URLs, attachments | ◐ shared storage cases pass on both fixtures; live S3 bucket unverified (I-25) |
 | `iron::media` | `crates/iron-media` | variants | image variants, metadata | ● |
 | `iron::admin` | `crates/iron-admin` | ActiveAdmin | CRUD dashboard | ● |
 | `iron::health` | `crates/iron-health` | `/up` | liveness, readiness | ● |
@@ -176,14 +192,14 @@ retry of failed occurrences and timezone-rule fingerprints.
 | Tool | State | Notes |
 |---|---|---|
 | `iron dev` | ● | Build and run, watch, template reload |
-| Hot reload | ● | Generation swap; clean reference-host controller run at `109abf9` measured detect 4.0, rebuild 2.1 (literal-patch median; trial 1 worker rebuild 180.3 ms; trials 2-7 1.7-2.6 ms), swap/warm 1.6, paint 10.0 (two-frame diagnostic 25.0; detect outliers 53 and 67 ms), total 30.3 ms; all five gate rows and both safety checks pass. Route hot slice at `0511ae3` (code `109abf9`): 148.0 ms total vs 531.8 ms full-plugin fallback. Soak at `1a95111` (code `109abf9`) passed nine phases: 3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48 MiB private. Local Windows runs, not CI; A2-08 waits for the first green live CI run |
+| Hot reload | ● | Generation swap; clean reference-host controller run at `109abf9` measured detect 4.0, rebuild 2.1 (literal-patch median; trial 1 worker rebuild 180.3 ms; trials 2-7 1.7-2.6 ms), swap/warm 1.6, paint 10.0 (two-frame diagnostic 25.0; detect outliers 53 and 67 ms), total 30.3 ms; all five gate rows and both safety checks pass. Route hot slice at `0511ae3` (code `109abf9`): 148.0 ms total vs 531.8 ms full-plugin fallback. Soak at `1a95111` (code `109abf9`) passed nine phases: 3,635 concurrent requests, 0 bad responses, +1.38 MiB working / +1.48 MiB private. Local Windows runs, not CI; 2026-12-20 local gate tests 11 pass and latest gate passes at 30.3 ms vs 270 ms; A2-08 waits for the first green live CI run |
 | Trace and viewer | ● | V-01 to V-05 and V-04T: `iron-trace`, dev endpoint, viewer and `iron trace` |
 | Error overlay | ◐ | Build errors shown; runtime error file/line is H-03 |
 | Generators | ● | G1/G2 gaps; see the board |
 | Console | ● | Typed command set, not a Rust REPL |
 | Doctor and check | ○ | H-04 |
-| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, P-06 jobs host adapter/fixture spec v7, GO-00 Go runner, GO-01 Go fixture, GO-02 one battery in Go, GO-03 Go trace events, the partial AUTH-14 Devise test wave and the partial O-02 Rails ORM test waves landed (14 shared Rails cases plus 31 direct iron::orm Rails tests on memory and SQLite); the iron host passes 83/83 with `--level all` (82/82 core; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, the scoped auth case, 13 Devise-sourced auth cases for registerable, recoverable, confirmable, lockable, rememberable and trackable, 14 Rails ActiveRecord 8.1.4.1-sourced or adapted ORM cases (11 direct ports, 3 documented adaptations) for persistence, timestamps, queries, associations and validations, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks, media and jobs); the Go runner loads the same files (same `cases_hash` `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`) and its fixture passes all 83 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks, media and jobs adapters, the `mail` capability and mailbox routes, the `trace` capability, the `/admin/auth` admin scope and auth users synced with the `users` table; shared storage/trace cases, canonical `Bindles/ironauth` GSC-00..GSC-30 (the in-repo `go/` port passes both scopes vectors under GO-AUTH-01, including the legacy auth.scopes vector), the open AUTH-14 parts (`devise_for :admins` port, timeoutable, positive confirm/unlock flows), the wider O-02 Rails ORM suite and direct-iron gaps remain open |
-| Deploy | ○ | Out of 1.0 |
+| Conformance kit | ◐ | Auth vectors exist; runner core (I-12), shared schemas/spec/cases (I-02), fixture shell (I-13), iron host adapter (I-21), full fixture (I-22), P-01 audit host adapter/fixture spec v2, P-02 flags host adapter/fixture spec v3, P-03 tenancy host adapter/fixture spec v4, P-04 webhooks host adapter/fixture spec v5, P-05 media host adapter/fixture spec v6, P-06 jobs host adapter/fixture spec v7, GO-00 Go runner, GO-01 Go fixture, GO-02 one battery in Go, GO-03 Go trace events, GO-04 Go HTTP host core, GO-05 Go trace middleware, GO-06 shared HTTP/trace negative cases, GO-07 Go remember-token rotation, the partial AUTH-14 Devise test wave and the partial O-02 Rails ORM test waves landed (14 shared Rails cases plus 31 direct iron::orm Rails tests on memory and SQLite); the iron host passes 97/97 with `--level all` (96/96 core under fixture spec v9; including the four `vectors.json` auth cases ported to `conformance/cases/auth`, the scoped auth case, the `devise_for :admins` admin-scope case, 13 Devise-sourced auth cases for registerable, recoverable, confirmable, lockable, rememberable and trackable, six trace cases, three storage cases, the shared route-check and host HTTP semantics cases, two ORM depth cases (scoped uniqueness/contexts and transaction callbacks), 14 Rails ActiveRecord 8.1.4.1-sourced or adapted ORM cases (11 direct ports, 3 documented adaptations) for persistence, timestamps, queries, associations and validations, and five shared cases each for audit with `then.audit`, flags with `then.flags`, tenancy, webhooks, media and jobs); the Go runner loads the same files (same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`) and its fixture passes all 97 shared cases (0 failed, 0 skipped), including the audit, flags, tenancy, webhooks, media and jobs adapters, the `mail` capability and mailbox routes, the `trace` capability and host middleware, the `/admin/auth` admin scope, the storage, route-check and host HTTP semantics adapters and auth users synced with the `users` table; canonical `Bindles/ironauth` GSC-00..GSC-30 (the in-repo `go/` port passes both scopes vectors under GO-AUTH-01, including the legacy auth.scopes vector), the open AUTH-14 parts (timeoutable, positive confirm/unlock flows), the wider O-02 Rails ORM suite and direct-iron gaps remain open |
+| Deploy | ● | `iron deploy:init` and `iron smoke` landed 2026-12-20 (A2-17); generated-app smoke passes locally; Docker image build unverified |
 
 ### 3.6 Proof apps
 
@@ -264,9 +280,13 @@ The AUTH-14 Devise test port landed a first wave of 13 shared cases on
 2026-12-18 for registerable, recoverable, confirmable, lockable, rememberable
 and trackable; the rememberable case checks the remember cookie and resume with
 only that cookie, and the trackable case checks a second sign-in and
-`last_sign_in_ip`. The port stays partial until the `devise_for :admins` cases
-land with Go scopes (see 4.2). What remains in the auth track is Go
-`auth.scopes` parity, the open AUTH-14 parts and discoverable passkey sign-in.
+`last_sign_in_ip`. On 2026-12-20 the `devise_for :admins` admin-scope case
+landed under `/auth` and `/admin/auth` (register, sign in, isolated sign-out,
+cross-scope CSRF refusal), alongside three shared trace cases. The port stays
+partial for timeoutable, positive confirm/unlock flows, the real Rails/Devise
+suite (see 4.2). What remains in the auth track
+is canonical `Bindles/ironauth` Go parity, the open AUTH-14 parts and
+discoverable passkey sign-in.
 
 ### 4.2 Where it is not 1:1
 
@@ -276,25 +296,23 @@ format rules (AUTH-15), account deletion with password check and credential
 revocation (AUTH-18), generated view overrides and `auth:views` (AUTH-10),
 provider-neutral Google/GitHub/Microsoft OAuth (AUTH-12), queued auth mail with
 inline fallback (AUTH-17) and passkey routes/pages (AUTH-13). The 2026-12-18
-AUTH-14 wave added 13 Devise-sourced shared auth cases.
+AUTH-14 wave added 13 Devise-sourced shared auth cases. The 2026-12-20
+A2-15 wave ported the `devise_for :admins` admin-scope case.
 
 Remaining gaps:
 
 - **Devise test port is partial.** Thirteen shared cases cover registerable,
-  recoverable, confirmable, lockable, rememberable and trackable. The
-  `devise_for :admins` cases are not yet ported (Go scopes now exist in the in-repo port), timeoutable is
-  not ported because the Rust auth core uses the system clock while the Go
-  fixture auth uses the test clock, and positive confirm/unlock token flows are
-  not reachable in the shared fixture because confirmable is off and throttle 2
-  blocks reaching lockout 5. The real Rails/Devise suite was not run in this
-  workspace. (AUTH-14)
+  recoverable, confirmable, lockable, rememberable and trackable, and the
+  `devise_for :admins` case covers two scopes on `/auth` and `/admin/auth` end
+  to end. Timeoutable is not ported because the Rust auth core uses the system
+  clock while the Go fixture auth uses the test clock, positive confirm/unlock
+  token flows are not reachable in the shared fixture because confirmable is
+  off and throttle 2 blocks reaching lockout 5, and the real Rails/Devise
+  suite was not run in this workspace. (AUTH-14)
 - **Passkeys use an in-memory ceremony store by default and have no discoverable
-  sign-in.** A multi-process host supplies a shared store; a real browser
-  WebAuthn ceremony is not tested in this workspace.
-- **Remember-cookie rotation differs.** Rust consumes and rotates a remember
-  token on resume; the in-repo Go auth copy accepts the same token again, so
-  the shared rememberable case checks cookie issue and resume but not replay
-  refusal. (GO-AUTH-01)
+  sign-in.** A multi-process host supplies a shared store. The real browser
+  WebAuthn ceremony passes locally in Chromium via
+  `scripts/passkey-ceremony.mjs`; the new CI workflow has not run on GitHub yet.
 - **Generic OIDC and Go scoped-auth parity** remain outside the built-in seam
   (`GO-AUTH-01`).
 
@@ -326,7 +344,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.
 | AUTH-02 | Per-model module selection, built on AUTH-01 — landed 2026-12-17. |
 | AUTH-18 | Account deletion with password check and full credential revocation — landed 2026-12-17. |
 | AUTH-15 | Configurable email format and presence rules — landed 2026-12-17. |
-| AUTH-14 | Port the Devise test files as the proof, after the rest — partial 2026-12-18: 13 shared cases for six modules pass; `devise_for :admins` is not yet ported, timeoutable is excluded, positive confirm/unlock flows are not reachable in the shared fixture. |
+| AUTH-14 | Port the Devise test files as the proof, after the rest — partial 2026-12-20: 13 shared cases for six modules and the `devise_for :admins` two-scope case pass on iron and Go (97/97 shared cases, 96/96 core); timeoutable is excluded, positive confirm/unlock flows are not reachable in the shared fixture, the real Rails/Devise suite was not run here. The shared rememberable case checks rotated cookie issue, rotated-token resume and old-token refusal on iron and Go. |
 
 `iron::i18n` landed first (B-01, the first battery card), and AUTH-11 followed
 on 2026-12-17 with built-in English and Polish auth mail catalogs and an
@@ -486,14 +504,15 @@ That is O-02. First wave (2026-12-18): 14 shared ORM cases port or adapt the
 first Rails ActiveRecord 8.1.4.1 tests for model persistence, timestamps,
 queries, associations and validations (11 direct ports and 3 documented
 adaptations; `conformance/cases/orm/rails_*.json`; source list in
-`conformance/orm/README.md`). They pass on iron and Go (83/83 shared cases).
+`conformance/orm/README.md`). They pass on iron and Go; the shared kit is now
+97/97 cases under fixture spec v9 (96/96 core).
 Second wave (2026-12-18): 31 direct `iron::orm` Rails tests in
 `crates/iron/tests/rails_orm_port.rs` cover persistence (4), timestamps (2),
 relations (5), associations (4), validations (2), callbacks (8), dirty
 tracking (4), nested attributes (1) and optimistic locking (1) on both memory
 and SQLite; `cargo test -p iron-framework --test rails_orm_port` passes 31/31.
 O-02 stays partial: the wider model, association, query and persistence suite,
-validation contexts, uniqueness validation, callback variants, association
+callback variants (conditional/around), association
 scopes/proxies and locking on destroy are not ported yet, and the shared
 fixture model endpoint is a SQLite shim separate from `iron::orm`. "1:1 Rails
 ORM" is still a direction, not a claim.
@@ -578,7 +597,7 @@ enrollment.
 | `abi-fingerprint` | compiler and feature fingerprint |
 | `rust-anything` | the prover |
 | `iron-conformance` | runner core (I-12), shared schemas/cases (I-02), iron host adapter (I-21), audit adapter cases and `then.audit` assertion (P-01), flags adapter cases and `then.flags` assertion (P-02), tenancy adapter cases (P-03), webhooks adapter cases (P-04), media adapter cases (P-05), jobs adapter cases (P-06) |
-| `go/conformance` | Go conformance runner and fixture over the shared cases (GO-00, GO-01, GO-02); fixture spec v7 with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy`, `webhooks` and `media`, auth users synced with the `users` table, all 83 shared cases including the scoped auth case and 14 Rails-sourced or adapted ORM cases |
+| `go/conformance` | Go conformance runner and fixture over the shared cases (GO-00, GO-01, GO-02, GO-04, GO-05, GO-06, GO-07); fixture spec v9 with `http`, `model`, `clock`, `mail`, `jobs`, `trace`, `audit`, `flags`, `tenancy`, `webhooks`, `media` and `storage`, auth users synced with the `users` table, disk storage, route-check, table jobs routes (`POST /jobs/run`, `GET /__conformance/jobs`) and `go/host` HTTP/trace layers, all 97 shared cases including the two scoped auth cases, six trace cases, three storage cases, the route-check and host HTTP semantics cases, two ORM depth cases and 14 Rails-sourced or adapted ORM cases |
 | `iron-guard` | token bucket and idempotency; a neutral core |
 | `iron-i18n` | shared i18n engine (B-01) |
 | `iron-trace` | trace format, viewer and `iron trace` CLI |
@@ -640,7 +659,12 @@ cargo run -p rust-anything -- prove .
 | 2026-12-18 | O-02 first Rails ORM test wave landed: 14 shared ORM cases port or adapt Rails ActiveRecord 8.1.4.1 tests (11 direct ports and 3 documented adaptations: default association order, through association order and belongs_to lookup after a foreign-key change) covering persistence create/update/destroy, timestamp update, query order/limit/offset, descending order and hash where, has_many default order and hash where, has_many_through descending order, belongs_to after a foreign-key change, and presence, uniqueness and belongs_to validations; sources and adaptations in `conformance/orm/README.md`; iron and Go pass 82/82 `--level all` (81/81 core) with matching `cases_hash` `9197b90aa7e481f71169396c85a6880d7606a1522698ce38d4a3db8ed463f454` | O-02 stays partial: the wider Rails ActiveRecord model, association, query and persistence suite, callbacks and validation contexts are not ported, and the fixture model endpoint is a SQLite shim separate from `iron_orm` |
 | 2026-12-18 | O-02 second Rails ORM wave adds a direct `iron::orm` runner in `crates/iron/tests/rails_orm_port.rs`: 31 Rails ActiveRecord 8.1.4.1 tests for persistence (4), timestamps (2), relations (5), associations (4), validations (2), callbacks (8), dirty tracking (4), nested attributes (1) and optimistic locking (1), each run on memory and SQLite; each test names its Rails source and records adaptations | `cargo test -p iron-framework --test rails_orm_port` passes 31/31; O-02 stays partial: the wider Rails suite, validation contexts, uniqueness validation, callback variants, association scopes/proxies and locking on destroy remain open, and the shared fixture is still a SQLite shim |
 | 2026-12-18 | GO-AUTH-01 in-repo Go scoped auth landed: `go/auth` adds `Scope`, `DefaultConfigForScope`, `Registry`/`NewRegistry` with duplicate scope/prefix/cookie checks, the `auth.v2` envelope (fail-closed parse, legacy `user` migration, 16 KiB limit, per-scope CSRF), per-scope cookies (`_iron_session`, `_iron_auth_<scope>_session`) and sign-in/rotation/sign-out that touch only the acting scope; new `go/auth/scopes_test.go` covers the envelope contract, registry collisions and two-scope isolation; the Go fixture mounts an `admin` scope at `/admin/auth`; `conformance/cases/auth/scopes_sign_in_and_logout_isolation.json` is ported from the legacy vector | `go test ./...` and `go vet ./...` pass in `go/`; iron and Go pass 83/83 `--level all` (82/82 core) with matching `cases_hash` `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`; the legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` passes in Go; canonical `Bindles/ironauth` GSC-00..GSC-30 were not edited or tagged in this pass |
+| 2026-12-20 | A2-04 adds three shared trace cases (`conformance/cases/trace/*.json`): an incoming `X-Request-Id` is echoed as `request_id`; a raw file download trace records status 200 and response bytes 11; `POST /__conformance/reset` leaves an empty trace ring. A2-15 adds the `devise_for :admins` admin-scope case (`conformance/cases/auth/devise_for_admins_scopes.json`) covering two Devise-style scopes on `/auth` and `/admin/auth`: register both, isolated sign-out, cross-scope CSRF refusal and explicit admin sign-in. The fixture spec stays v7 and its route table now names the already-mounted `/admin/auth/*` router, fixing the shared route check | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared), `cargo test -p conformance-fixture` (all targets), `go test ./...` and `go vet ./...` pass; iron and Go both pass 87 shared cases (86 core, 87 with `--level all`, 0 failed, 0 skipped) with matching `cases_hash` `9ca20ec9e3d460776d63ad1f6358142aebce526cbf95df5a4f0cdf3c8f40970a`; AUTH-14 stays partial only for timeoutable, positive confirm/unlock, the real Rails/Devise suite and Go remember-token rotation |
+| 2026-12-20 | Iron 2.0 roadmap pass: 14 of 19 cards shipped; two open (A2-06/A2-08 wait on live CI), A2-19 spike complete but open pending canonical brief (404), and A2-05/A2-20 blocked on canonical `Bindles/ironauth`. A2-12 closed with one shared route-check contract in `iron-conformance/src/route_check.rs`, 2 contract tests, 11 MCP tests and a real `iron dev` process test (1 pass, 1.08 s; the probe app serves a trace so `get_request_trace` success is covered). A2-21 closed with docs, full-source provenance (generated release records excluded) and built-artifact checksums for the CLI executable plus its 473-component CycloneDX SBOM (`scripts/release-artifacts.mjs`, `release/built-artifacts.json`, `release/BUILT_ARTIFACTS.sha256`). Canonical `Bindles/ironauth` rechecked public at main `d58f4f5`: `go test ./...` and `go vet ./...` pass (63 pass, 0 fail, 1 skip), but no scopes code, sync test fails against workspace vectors, ADR-001 keeps passkeys out of scope for 1.x. | Both real conformance CLIs pass 93/93 `--level all` (92/92 core) with the same `cases_hash` `92e9cbac0199de7736ad85e82895f94c2970ea6b7383bb3b5873dc1887741c5f`; `cargo test -p iron-conformance route_check`, `cargo test -p iron-cli --bin iron mcp`, `cargo test -p iron-cli --test dev_mcp_process`, `cargo fmt --check`, docs check, provenance check and built-artifact check pass; Docker build, live CI, live S3, external review and canonical Go port/tag stay open |
+| 2026-12-20 | GO-04, GO-05 and GO-06 ship in-repo: `go/host` adds a reusable router (params, wildcard, method routing, HEAD via GET with Content-Length, JSON 404/405 with Allow), JSON error/content type, request context and trace middleware (generated `req-N` fallback, failed-request `error` event, conformance-path skip, bounded concurrent ring with reset); the Rust fixture adds JSON fallback/method-not-allowed responses, X-Request-Id echo, failed-request `error` events and `Application::mount_with_fallback`; four shared cases (`http.host_semantics`, `trace.failed_requests_and_unmatched_routes`, `trace.request_id.generated`, `trace.conformance_paths_not_traced`) land; `http.host_semantics` extends with exact `Allow` order for `/posts/:id`, the storage blob shared case pins `/storage/blobs/*` `Allow` order and bare-wildcard 404, Go fixture `featureRouteSpecs()` is checked against every route in `spec.json`, dead method checks are removed from `/webhooks/test` and `/files`, and the single `featureRouteSpecs()` registry in `routes.go` now owns handlers and trace metadata checked two-way by fixture tests with only `/auth` and `/admin/auth` as approved root aliases (405 traces keep the route label when the table sets one, with router fallback labels; dead `/files/:id` guard removed; Go and Rust fixture tests pin `/auth` roots and the JSON 404 response on trailing-slash paths; the Go fixture registry is built once with a pattern index and tests pin duplicate-free registrations and unknown-pattern fallback) | iron and Go pass 97 shared cases (96 core, 97 with `--level all`), 0 failed, 0 skipped, same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance`, `cargo test -p conformance-fixture` and `cargo test -p iron-framework mount_with_fallback_router` pass; direct Go and Rust fixture tests also cover `Allow` order, bare-wildcard 404, HEAD trace bytes, table jobs routes and Go route-table coverage of `spec.json`, and `go/host` tests cover explicit auth roots, `Recorder.AddBytes` and the zero-value 50-entry ring bound; A2-19 stays open on the canonical `Bindles/gohotreload` brief (404), GO-RELOAD-01 open, GO-RELOAD-02 parked |
 | 2026-12-18 | Reload pass 16: ten-phase soak at `8b7d1d1` passed (15 unloaded controller reloads median 157 ms, rebuild 152.0 ms; 15 literal patches median 6 ms; failed controller edit 884 ms with no full-plugin retry and 241 ms recovery on the prestarted worker; route add/remove 161/147 ms; 3,095 concurrent requests with 0 bad responses; host+worker memory +3.62 / +2.49 MiB; idle workers stopped after 10 s with the page still 200 and restarted on the next edit in 225 ms); clean route run at `8b7d1d1` measured 147.5 ms vs 545.9 ms fallback; hot slices cover every simple controller listed in `src/controllers/mod.rs`, decoded escaped/raw same-length literals patch, and worker policy/PE parsing are split into `WorkerSession` and `rustc_worker_pe.rs` | Local Windows reference-host runs pass (`benchmarks/reload/results/soak-8b7d1d1.json`, `soak-normal-8b7d1d1.json`, `routes-8b7d1d1.json`); live CI reload job landed, first green run pending |
 | 2026-12-18 | Reload pass 15 and roadmap closure: controller gate at `109abf9` measured 4.0 / 2.1 / 1.6 / 10.0 ms (total 30.3 ms), route run at `0511ae3` (code `109abf9`) measured 148.0 ms vs 531.8 ms fallback, and nine-phase soak at `1a95111` (code `109abf9`) passed with 3,635 concurrent requests and 0 bad responses; host activation uses binary-search PE export lookup and route payloads omit unchanged action objects once slots are confirmed; compile-flag probes rejected; 1.0 board is 36 of 38 shipped with H17 and D10 open; 2.0 board revised to 19 cards in three capped waves | Local Windows reference-host runs pass; live CI reload job landed, first green run pending |
 
-**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes `auth.scopes` and the canonical `Bindles/ironauth` GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM test port and direct-runner gaps, Go parity and shared storage/trace cases.
+| 2026-12-20 | GO-07 lands Go remember-token rotation parity: `Resume` consumes the presented remember token atomically, issues one replacement token and returns `*Resumed` (user plus new raw token); expired, missing and blocked accounts get no replacement, and a session-start failure deletes the replacement. The Go HTTP handler validates CSRF before resuming, sends the rotated remember cookie on the resuming response and suppresses duplicate cookies; a sign-in, register, reset, magic or Google action revokes the rotated replacement before it replaces or clears the cookie, and a failed resume leaves the presented cookie untouched so it cannot clear a concurrent winner's fresh cookie. The shared `auth.rememberable.remember_flag` case now asserts the remember cookie on resume, captures the rotated token, proves the rotated token resumes in a fresh jar and proves the old token returns no user | `go test ./...` and `go vet ./...` pass; iron and Go pass 97/97 `--level all` (96/96 core, 0 failed, 0 skipped) with the same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `cargo test -p iron-conformance -p conformance-fixture` passes; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |
+
+**Next action:** B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes `auth.scopes` and the canonical `Bindles/ironauth` GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM suite and direct-runner gaps, canonical Go parity (A2-05/A2-20), live CI for A2-06/A2-08, A2-19's canonical brief review and GO-RELOAD-01, and the release-time clean-commit provenance regeneration (an open release-checklist step, not a 2.0 card).

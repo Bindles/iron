@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use super::callbacks::CallbackQueue;
 #[cfg(feature = "mysql")]
 use super::mysql;
 #[cfg(feature = "postgres")]
@@ -35,6 +36,9 @@ pub struct Database {
     /// Serialises writers: one transaction or one write at a time, so a
     /// rollback cannot erase a write that was committed while it ran.
     transactions: Arc<tokio::sync::Mutex<()>>,
+    /// Pending `after_commit` / `after_rollback` callbacks for open
+    /// transactions. Shared by every clone and nested handle.
+    callbacks: Arc<CallbackQueue>,
     /// How many transactions this handle is inside.
     ///
     /// A handle at depth 0 takes the write lock for each write. A handle
@@ -57,6 +61,7 @@ impl Database {
         Database {
             adapter,
             transactions: Arc::new(tokio::sync::Mutex::new(())),
+            callbacks: Arc::new(CallbackQueue::new()),
             depth: 0,
             #[cfg(feature = "sqlite")]
             sqlite: None,
@@ -93,6 +98,7 @@ impl Database {
                 prefix,
             )),
             transactions: self.transactions.clone(),
+            callbacks: self.callbacks.clone(),
             depth: self.depth,
             #[cfg(feature = "sqlite")]
             sqlite: None,
@@ -107,6 +113,7 @@ impl Database {
         Database {
             adapter: self.adapter.clone(),
             transactions: self.transactions.clone(),
+            callbacks: self.callbacks.clone(),
             depth: self.depth + 1,
             #[cfg(feature = "sqlite")]
             sqlite: self.sqlite.clone(),
@@ -119,6 +126,12 @@ impl Database {
     /// by the outer transaction and must not be taken again.
     pub(super) fn is_nested(&self) -> bool {
         self.depth > 0
+    }
+
+    /// The queue that defers `after_commit` and `after_rollback` until the
+    /// enclosing transaction has an outcome.
+    pub(super) fn callbacks(&self) -> &CallbackQueue {
+        &self.callbacks
     }
 
     /// Hold the write lock, unless this handle is already inside a

@@ -7,9 +7,9 @@ license.workspace = true
 description = "The reference application for iron's four published speed numbers."
 
 [dependencies]
-# The reference app uses only the SQLite driver. It does not need auth,
-# Postgres or MySQL, so a clean build does not compile them.
-iron = { package = "iron-framework", path = "../../crates/iron", default-features = false, features = ["sqlite", "auth"] }
+# The reference app uses the SQLite driver and the auth/passkey features.
+# It does not need Postgres or MySQL, so a clean build does not compile them.
+iron = { package = "iron-framework", path = "../../crates/iron", default-features = false, features = ["sqlite", "auth", "passkey"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

@@ -2,12 +2,68 @@
 
 A second person can run these steps on a clean machine. Each item names the
 command and the expected result. Items marked `[x]` were run on the branch
-during this pass; the result next to them is what was seen. Unchecked items
-still need a run on the final tree.
+during the pass named next to them; an unchecked item still needs a run on the
+final tree.
 
-Do not tag or publish from this checklist alone: both need the owner's
-sign-off. The workspace version is 1.0.0; a local annotated tag `v1.0.0` is
-created on the release commit, and push and publish stay owner-only.
+The workspace version is 1.0.0. The Iron 2.0 work in this working tree is
+unreleased and uncommitted, so the checked-in source provenance and built-artifact
+checksum record (executable and SBOM) base commit `701f08c` with `dirty: true`. Do not tag
+or publish from this checklist alone: both need the owner's sign-off, and the
+1.0.0 local annotated tag is not pushed.
+
+## 2.0 closure evidence (2026-12-20 working tree)
+
+This section records what the Iron 2.0 cards in this tree proved locally and
+what stays open. A card is not marked fully closed when its own criterion needs
+a live CI run, an external repository, a cloud service or external review.
+Commands run from the repository root unless noted.
+
+| Card | Result | Command or report |
+|---|---|---|
+| A2-03 Agent pack | Pass locally | `cargo test -p iron-cli --bin iron agents` (6 pass), generated-project snapshot test, real `iron new` / `iron agents sync` smoke, and `cd site && bun run docs && bun run check:docs` (pass). `AGENTS.md` has one managed block; `site/public/llms.txt` lists the docs map. |
+| A2-04 Shared trace cases | Pass | Three shared cases under `conformance/cases/trace/` (six trace cases today after GO-05/GO-06); both real conformance CLIs pass `97/97` (96/96 core, 0 failed, 0 skipped) at fixture spec `9` with the same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`. See [`CONFORMANCE.md`](CONFORMANCE.md). |
+| A2-06 Passkey browser ceremony | Implemented and local pass; CI open | `node scripts/passkey-ceremony.mjs` passed locally on 2026-12-20 with Playwright 1.55.0 and Chromium 1187 (enroll, sign-out, passkey sign-in); `cargo test -p reference` (3 pass), `cargo test -p iron-auth-core --test passkey_routes` (8 pass), `cargo test -p iron-auth-passkey` (9 pass). `.github/workflows/passkey-ceremony.yml` has not run on GitHub yet, so the card stays open until that first green CI run. See [`AUTH.md`](AUTH.md#passkeys). |
+| A2-07 Bounded shutdown and drain | Pass locally | `cargo test -p iron-framework --test drain` (2 pass: real socket proves `/ready` 503, `/health` 200, in-flight completion and forced exit at a 150 ms budget); config test passes; [`METRICS.md`](METRICS.md) documents `drain_timeout` (30 s default, `IRON_DRAIN_TIMEOUT_SECONDS`). |
+| A2-08 Reload budget CI gate | Local gate pass; live CI open | `bun test benchmarks/reload/gate.test.mjs` (11 pass) and `bun benchmarks/reload/gate.mjs --latest` (pass: 30.3 ms total against the 270 ms budget). The `reload` job in `.github/workflows/ci.yml` has not run on GitHub yet; the card closes on its first green live run. |
+| A2-09 HTTP metrics seam | Pass locally | `cargo test -p iron-framework --test metrics` (1 pass through a real router: controller route, `/health`, 404 and 405 record method, route, status and duration); `cargo test -p iron-framework --lib metrics::` (2 pass; 3 with `--features metrics-otel`); `cargo check -p iron-framework` and `--features metrics-otel` pass. Default build links no OTel crate; [`METRICS.md`](METRICS.md) marks OTel metrics/logs stable and traces beta. |
+| A2-10 Shared storage cases | Pass | Three shared cases under `conformance/cases/storage/` (put/get/delete and round trip, signed URL verify/expiry, local adapter reset) with a local disk storage adapter on both fixtures; both real CLIs pass `97/97` (96/96 core, 0 failed, 0 skipped) at fixture spec `9` with hash `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`. Live S3 (I-25) stays open. |
+| A2-11 ORM constraints and callbacks | Direct tests pass; shared case final | `cargo test -p iron-framework --test orm_constraints` (10 pass, memory and SQLite: validation contexts, scoped uniqueness, savepoints and commit/rollback hooks), `rails_orm_port` (31 pass), `cargo test -p iron-framework --lib orm::` (242 pass), `cargo test -p iron-derive` (6 pass), `bun scripts/orm-score.mjs --check` (pass: capability 86.8, total 170.3). Shared ORM cases `orm.validation_contexts_scoped_uniqueness` and `orm.transaction_callbacks` pass on iron and in-repo Go at fixture spec 9. See `conformance/orm/README.md`. |
+| A2-12 Dev MCP bridge | Pass locally; shipped | Shared route contract in `crates/iron-conformance/src/route_check.rs` (route table checked against fixture spec v9; shared matcher used by the Rust fixture and the bridge, verified against all seven 200 steps in `conformance/cases/http/route_check.json`). `cargo test -p iron-conformance route_check` (2 pass), `cargo test -p iron-cli --bin iron mcp` (11 pass) and `cargo test -p iron-cli --test dev_mcp_process` (1 pass, 1.08 s: starts a real `iron dev` process in a probe app whose loopback `/_iron/trace` endpoint serves a schema-1 trace, calls `initialize`, `tools/list`, `get_reload_status`, `get_errors`, `list_routes`, `check_route` and the success path of `get_request_trace`, and stops the process tree and recorded child PID). Tool shapes and loopback Host guard are in [`DEV_MCP.md`](DEV_MCP.md). |
+| A2-13 `iron certify --json` | Pass; current limit named | `cargo test -p iron-cli --bin iron certify` (6 pass): fixture pass returns exit 0 and a schema-1 report with verdict/next actions; a seeded failure exits 1; the report passes the schema assertions against `conformance/schema/report.schema.json`. Real runs on 2026-12-20: default core run passed 96/96 under spec 9; filtered fixture run exited 0. Limit: it certifies the workspace fixture through the iron adapter; a plain generated app needs `--cases`/`--fixture`, and `--host go` is rejected. |
+| A2-15 `devise_for :admins` shared case | Pass | `conformance/cases/auth/devise_for_admins_scopes.json` passes on iron and the in-repo Go host with the same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; two scopes on `/auth` and `/admin/auth` cover register, sign in, isolated sign-out and cross-scope CSRF refusal. AUTH-14 still has open items listed in [`CONFORMANCE.md`](CONFORMANCE.md). |
+| A2-17 `iron deploy:init` and `iron smoke` | Pass locally; Docker build not run | `cargo test -p iron-cli --test deploy_smoke` (2 pass, 74.65 s): the real generated-app run generates a scaffold and smoke checks `/`, `/health`, `/ready` and the distinct `GET /posts` route; `deploy::` (3 pass), `smoke::` (2 pass), CLI tests pass. `Docker` is not installed on this host, so the generated `Dockerfile` was not built; [`DEPLOY.md`](DEPLOY.md) states the path-dependency vendoring requirement. No cloud credentials are needed. |
+| A2-19 Go request/trace core and reload spike | GO-04..GO-06 shipped in-repo; spike complete; canonical review open | [`GO_RELOAD_SPIKE.md`](GO_RELOAD_SPIKE.md) and `go/spike/results.json` (7 trials): restart on the same port had a 70.430 ms median failed window and 3,109 failed requests; readiness-gated handoff had a 65.508 ms median first new-generation request, 0 failed requests across 5,143 load requests, and 7/7 held in-flight `POST /files` requests completed with 201. `go test ./spike` and `go vet ./spike` pass. GO-04 (Go HTTP request core), GO-05 (Go trace middleware) and GO-06 (shared HTTP/trace negative cases) shipped in `go/host` plus four shared cases (`http.host_semantics` pins exact `Allow` order for `/posts/:id`, the storage blob shared case pins `/storage/blobs/*` order plus bare-wildcard 404; the Go fixture's single route registry owns handlers and trace metadata and is checked against every route in `spec.json` (`trace.go` derives labels from it; 405 traces keep the route label when the table sets one, with router fallback labels; direct Go and Rust fixture tests pin `/auth` roots and the JSON 404 response on trailing-slash paths), and `go/host` tests cover explicit auth roots, `Recorder.AddBytes` and the zero-value 50-entry ring bound): both real conformance CLIs pass `97/97` (96/96 core, same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`); `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance`, `cargo test -p conformance-fixture` and `cargo test -p iron-framework mount_with_fallback_router` pass. `Bindles/gohotreload` was unavailable (HTTP 404 on 2026-12-20); only the in-repo brief was reviewed. Go for process handoff, no-go for shared-library/in-process Go hot slicing for 2.0; GO-RELOAD-01 stays open, GO-RELOAD-02 is parked. |
+| A2-21 Release provenance and 2.0 docs | Pass locally; shipped; unsigned and dirty | `cd site && bun run docs && bun run check:docs` passes with `39` pages plus `robots.txt`, `sitemap.xml` and `llms.txt`. `bun scripts/release-provenance.mjs --check` verifies the full tracked+untracked non-ignored source snapshot in `release/provenance.json` and `release/SHA256SUMS` (1,281 artifacts; generated release records excluded) and checks the recorded commit against `HEAD`. `cargo build --release -p iron-cli --locked` built `target/release/iron.exe` (8,215,040 bytes); `bun scripts/release-artifacts.mjs --check` passes for both recorded artifacts: the executable with SHA-256 `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78` and its 473-component CycloneDX SBOM at `target/sbom.cdx.json` (130,111 bytes, SHA-256 `a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c`), recorded in `release/built-artifacts.json` and `release/BUILT_ARTIFACTS.sha256` against `HEAD` and the rustc host. Both records are unsigned (`signed: false`, no Sigstore/GPG/key-based/external claim) and `dirty: true` on base `701f08c`. Open: crate tarballs are not covered, and clean-commit regeneration, reproducible-build proof and external signing stay open, as marked in `release/README.md`. |
+
+### Open items after the 2.0 pass
+
+- **A2-05 and A2-20 (canonical Go scopes and Go passkey parity):** blocked on
+  owner writes to the separate `Bindles/ironauth` repository. Rechecked
+  2026-12-20: public main `d58f4f5` passes `go test ./...` and `go vet ./...`
+  (63 pass, 0 fail, 1 skip) in a temp clone, but has no scopes code; the sync
+  test fails against this workspace's `vectors.json`. Its `DECISIONS.md`
+  ADR-001 keeps passkeys/WebAuthn out of scope for 1.x. In-repo Go scoped auth
+  passes the shared cases; canonical GSC-00..GSC-30, `go/v1.0.0` and Go passkey
+  parity remain open.
+- **A2-08 live CI:** the local gate passes; the first clean GitHub Actions run
+  of the `reload` job is still needed.
+- **A2-06 CI:** the browser ceremony passed locally; `.github/workflows/passkey-ceremony.yml`
+  has not run on GitHub yet.
+- **A2-19 follow-ups:** GO-04, GO-05 and GO-06 shipped in-repo; the canonical
+  `Bindles/gohotreload` brief returned 404, so actual library benchmarking,
+  compile-inclusive timings, Linux/macOS trials and GO-RELOAD-01 implementation
+  remain open. No 270 ms Go reload claim is made.
+- **A2-21 records:** the checked-in source snapshot (1,281 artifacts; generated
+  release records excluded) and built-artifact record (executable plus
+  473-component SBOM) are unsigned and record `dirty: true` on base `701f08c`;
+  crate tarballs are not covered, and clean-commit regeneration, a
+  reproducible-build proof and external signing are not claimed.
+- **Existing external or environment items:** live S3 (I-25), external security
+  review (D10), external adopters (H17), Docker image build on a host with
+  Docker, and the full `cargo test --workspace` plus strict clippy pass on this
+  tree. They are not claimed as passed here.
+- **Signing:** no signing keys exist in this workspace; provenance is an
+  unsigned in-repo record only.
 
 ## 1. Clean checkout
 
@@ -26,43 +82,73 @@ created on the release commit, and push and publish stay owner-only.
 ## 3. Format and lints
 
 - [x] `cargo fmt --all -- --check` prints nothing and exits 0. **Ran on the
-      1.0.0 tree: exit 0 (after formatting `rails_orm_port.rs`).**
+      2.0 working tree on 2026-12-20: exit 0 (after formatting
+      `crates/iron-health/src/lib.rs`).**
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` exits 0. This
       takes several minutes; run it on the final tree, not while another
       change is in flight.
 
 ## 4. Tests
 
-- [x] `cargo test -p iron-auth-core --features testing` exits 0. **Ran: 56 lib
-      tests and every integration target passed.**
-- [x] `cargo test -p iron --lib auth` exits 0. **Ran: 32 passed.**
-- [x] `cargo test -p iron --test auth_migrations` exits 0. **Ran: 2 passed.**
-- [x] `cargo test -p iron --test auth_iron_store` exits 0. **Ran: 7 passed.**
-- [x] `cargo test -p iron-cli auth_generator` exits 0. **Ran: 2 passed.**
-- [x] `cargo test -p iron-auth-api-fixture` exits 0. **Ran: 1 passed.**
+- [x] `cargo test -p iron-auth-core --features testing` exits 0. **Ran on the
+      1.0.0 tree: 56 lib tests and every integration target passed.**
+- [ ] `cargo test -p iron --lib auth` exits 0. **1.0.0 record: 32 passed; not
+      rerun on the 2.0 tree.**
+- [ ] `cargo test -p iron --test auth_migrations` exits 0. **1.0.0 record: 2
+      passed; not rerun on the 2.0 tree.**
+- [ ] `cargo test -p iron --test auth_iron_store` exits 0. **1.0.0 record: 7
+      passed; not rerun on the 2.0 tree.**
+- [ ] `cargo test -p iron-cli auth_generator` exits 0. **1.0.0 record: 2
+      passed; not rerun on the 2.0 tree.**
+- [x] `cargo test -p iron-auth-api-fixture` exits 0. **Ran on 2026-12-20:
+      1 passed after adding the missing `AuthConfig` fields (`views_dir`,
+      `modules`, `email_rules`) to the stale test initializer.**
+- [x] `cargo check --workspace --all-targets --locked` exits 0. **Ran on
+      2026-12-20: exit 0 with warnings only after fixing the stale
+      `AuthConfig` initializer in `iron-auth-api-fixture/tests/api.rs`.**
 - [ ] `cargo test --workspace` exits 0. The full suite includes the prover and
       takes about 13 minutes on a slower machine; run it once on the final
-      tree. **Not re-run on the 1.0.0 tree; the Go port, shared conformance and
-      docs checks were run on 2026-12-18 (see the next item).**
-- [x] Go port and shared conformance exit 0. **Ran on 2026-12-18: `go test
-      ./...` and `go vet ./...` pass in `go/`; iron and Go pass the shared suite
-      83/83 with `--level all` (82/82 core) and the same `cases_hash`
-      `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`; the
-      legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` passes in
-      Go.**
+      tree. **Not rerun for the 2.0 working tree; see the closure evidence
+      above for the focused suites that did pass.**
+- [x] Go port and shared conformance exit 0. **Ran on 2026-12-20 for the 2.0
+      tree: `go test ./...` and `go vet ./...` pass in `go/`; iron and Go pass
+      97/97 with `--level all` (96/96 core) at fixture spec 9 and the same
+      `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; the legacy
+      `TestSharedVectors/scopes-sign-in-and-logout-isolation` passes in Go.**
 
 ## 5. Docs and site
 
-- [x] `cd site && bun run docs` regenerates the pages. **Ran on 2026-12-18:
-      wrote 28 documentation pages plus `robots.txt` and `sitemap.xml`;
-      `bun run check:docs` then reported the pages and sitemap are current.**
-- [x] `cd site && bun run check` exits 0. **Ran: `check:docs` passed after
-      regeneration. The source anchor is fixed (`#demo`); `check:links` still
-      reads the **deployed** site, so it passes only after a redeploy. One
-      GitHub link also answered `429` during the last run; retry it.**
-- [ ] Every new doc is linked from the index the site builds. `AUTH_THREAT_MODEL.md`
-      and `AUTH_LAYERS.md` are repo files; link them from the site index when
-      the next docs pass lands.
+- [x] `cd site && bun run docs` regenerates the pages. **Ran on 2026-12-20:
+      wrote 39 documentation pages plus `robots.txt`, `sitemap.xml`
+      and `llms.txt`; `bun run check:docs` then reported the pages, sitemap and
+      llms.txt are current.**
+- [x] `cd site && bun run check:docs` exits 0. **Ran: current on 2026-12-20.
+      `check:links` still crawls the deployed site and passes only after a
+      redeploy; it was not used as a pass for this working tree.**
+- [x] The new 2.0 docs are linked from the site registry and `/llms.txt`:
+      `METRICS.md`, `DEPLOY.md`, `DEV_MCP.md`, `GO_RELOAD_SPIKE.md`,
+      `conformance/README.md` and `release/README.md`. **Ran in the 2026-12-20
+      docs check.** `AUTH_THREAT_MODEL.md` and `AUTH_LAYERS.md` remain
+      repository-only files.
+- [x] `bun scripts/release-provenance.mjs --check` exits 0 and confirms the
+      unsigned provenance files match the recorded artifacts. **Ran on
+      2026-12-20: the full source snapshot matches (1,281 artifacts; generated
+      release records excluded), the recorded commit equals `HEAD`, `signed` is
+      `false`, `dirty` is `true` and no external attestation is claimed;
+      regenerate on the clean release commit.**
+- [x] `bun scripts/release-artifacts.mjs --check` exits 0 and confirms the
+      built-artifact checksum record. **Ran on 2026-12-20 after `cargo build
+      --release -p iron-cli --locked`: the record covers `target/release/iron.exe`
+      (8,215,040 bytes, SHA-256
+      `f48b189401bbdf58b80a33d72a11e68bc8ff86dc177ebc20d453408db8a62b78`) and
+      `target/sbom.cdx.json` (130,111 bytes, 473 components, SHA-256
+      `a0fed9a4d50667084ae09087dd24331b03808b57368e5e5c165cee50fd51de3c`),
+      recorded in `release/built-artifacts.json` and
+      `release/BUILT_ARTIFACTS.sha256` with `signed: false`, `dirty: true`,
+      commit `701f08c` and host `x86_64-pc-windows-gnu`; the check passed,
+      required fields and names/kinds are validated, and `--check --build` is
+      rejected. The artifacts are local and not committed; rebuild and
+      regenerate on the clean release commit.**
 
 ## 6. Demo smoke test
 
@@ -93,11 +179,12 @@ section is the manual check for a real upgrade.
 ## 8. Changelog and version
 
 - [x] `CHANGELOG.md` has one entry per user-visible change since the last tag,
-      under `## 1.0.0 — 2026-12-18`, with an empty `## Unreleased` section above
-      it. **Ran: 2026-12-18.**
+      under `## Unreleased` for the 2.0 slice, with the 1.0.0 section dated
+      2026-12-18 below it. **Updated 2026-12-20 for the 2.0 work.**
 - [x] The version in `Cargo.toml` is the intended release version. It is
       `1.0.0`; workspace crates, path dependency requirements and `Cargo.lock`
-      resolve at `1.0.0`. **Ran: 2026-12-18.**
+      resolve at `1.0.0`. The 2.0 slice is additive and unreleased; no 2.0
+      version, tag or publish is claimed.
 
 ## 9. Tag and publish (owner only)
 
@@ -110,4 +197,10 @@ section is the manual check for a real upgrade.
 - [ ] Publish the crates in dependency order and confirm the docs site serves
       the new pages.
 
-No item in this section is run by an agent.
+No item in this section is run by an agent. Rebuild the release CLI, then
+regenerate `release/built-artifacts.json`, `release/BUILT_ARTIFACTS.sha256`
+(the script also regenerates the SBOM), `release/provenance.json` and
+`release/SHA256SUMS` on the clean release commit before tagging, and run both
+checks: `bun scripts/release-artifacts.mjs --check` and
+`bun scripts/release-provenance.mjs --check`. Generated release records are
+excluded from the source snapshot, so the two records are independent.

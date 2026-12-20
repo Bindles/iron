@@ -452,6 +452,19 @@ passkeys after deleting the account row; a cleanup failure is audited as
 store is in memory; a durable store is the host's job. Username-less
 discoverable sign-in is not part of this flow.
 
+**Browser ceremony test (A2-06, 2026-12-20).** The reference app
+(`examples/reference`) enables the `passkey` feature and `PasskeySettings` for
+the `user` scope. Its relying-party origin defaults to `http://localhost:<port>`
+with rp id `localhost`; `REFERENCE_ORIGIN` and `REFERENCE_PASSKEY_RP_ID`
+override them for another host. The `admin` scope stays password-only.
+`scripts/passkey-ceremony.mjs` starts the reference app and drives headless
+Chromium (Playwright 1.55.0) through a CDP virtual authenticator: it enrolls a
+passkey, signs out and signs in with the passkey. The local run on 2026-12-20
+passed on Chromium 1187; `.github/workflows/passkey-ceremony.yml` adds the
+same check to CI, but that workflow has not run on GitHub yet. The script takes
+`--reference`, `--playwright-dir`, `--port` and optional artifact paths; see
+`examples/reference/README.md` for the command and prerequisites.
+
 ### Account deletion
 
 `POST /auth/account/delete` (also `DELETE /auth/account`) needs the current
@@ -979,7 +992,8 @@ docs](https://laravel.com/rust/docs/authentication).
 Passkeys are available behind the non-default `passkey` feature with the
 account-known WebAuthn flow; username-less discoverable sign-in is not included,
 and the Go port has no passkeys. The built-in pages contain no WebAuthn client
-script, and a successful browser ceremony has not been tested in this workspace.
+script. The reference app's browser ceremony test passes locally in Chromium
+(`scripts/passkey-ceremony.mjs`); its CI workflow has not run on GitHub yet.
 No passkey table is added to the core schema by default: the in-memory store is
 for tests and single-process hosts, while a deployment supplies a shared
 `PasskeyStore` and sticky sessions or an external challenge store. The
@@ -1044,4 +1058,5 @@ sign-in with TOTP continuation, step-up freshness, last-factor refusal and
 account-deletion cleanup; `iron-auth-passkey` covers scope isolation in a shared
 store for two scopes with the same numeric user id; `iron-auth-core`'s
 `passkey_routes` tests cover the full route flow with a scripted backend and
-the HTML challenge form. A real browser WebAuthn ceremony is not verified.
+the HTML challenge form. A real browser WebAuthn ceremony passed locally in
+Chromium via `scripts/passkey-ceremony.mjs`; the live CI workflow is pending.

@@ -1,16 +1,17 @@
 //! The hand-written conformance fixture for iron.
 //!
 //! This is the deterministic fixture from `CONFORMANCE.md` section 6 and
-//! `conformance/fixture/spec.json` (fixture spec v7). It binds loopback only,
+//! `conformance/fixture/spec.json` (fixture spec v9). It binds loopback only,
 //! refuses to run unless `CONFORMANCE=1`, and implements the eight spec tables,
-//! the default seed, model and HTTP routes, storage, media, webhooks, jobs, mail,
-//! trace, the audit, flags, tenancy and webhooks adapters and the full auth router.
+//! the default seed, model and HTTP routes, files storage, the local disk
+//! storage adapter, media, webhooks, jobs, mail, trace, the audit, flags and
+//! tenancy adapters and the full auth router.
 //!
 //! `cargo run -p conformance-fixture -- --port 0` (with `CONFORMANCE=1`)
 //! prints one startup line:
 //!
 //! ```text
-//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=7
+//! conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=9
 //! ```
 
 mod audit;
@@ -19,6 +20,7 @@ mod flags;
 mod jobs;
 mod media;
 mod spec;
+mod storage;
 mod tenancy;
 mod time;
 mod webhooks;
@@ -32,7 +34,7 @@ use serde::Serialize;
 use crate::fixture::{build_router, validate_spec, AppState, Fixture};
 
 /// Version of the fixture contract this app implements (`conformance/fixture/spec.json`).
-pub const SPEC_VERSION: u32 = 7;
+pub const SPEC_VERSION: u32 = 9;
 /// Name this host reports in the handshake and in reports.
 pub const HOST_NAME: &str = "iron";
 /// Host crate version reported in the handshake.
@@ -41,10 +43,10 @@ pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Fixed random seed reported in the handshake. No case may depend on real randomness.
 pub const SEED: u64 = 1;
-/// Fixture capabilities implemented for fixture spec v7.
+/// Fixture capabilities implemented for fixture spec v9.
 pub const CAPABILITIES: &[&str] = &[
     "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks",
-    "media",
+    "media", "storage",
 ];
 
 /// The handshake returned by `GET /__conformance/ready`.
@@ -118,7 +120,7 @@ pub fn build_app_with_base_url(enabled: bool, base_url: &str) -> iron::Result<Ap
     let flags = app.flags().clone();
     let fixture = Arc::new(Fixture::new(base_url, audit, flags).map_err(iron::Error::internal)?);
     let state = Arc::new(AppState { enabled, fixture });
-    app.mount(build_router(state));
+    app.mount_with_fallback(build_router(state));
     Ok(app)
 }
 
@@ -203,7 +205,7 @@ mod tests {
     #[test]
     fn handshake_reports_spec_host_version_protocol_capabilities_and_seed() {
         let value = serde_json::to_value(Handshake::new()).unwrap();
-        assert_eq!(value["fixture_spec"], 7);
+        assert_eq!(value["fixture_spec"], 9);
         assert_eq!(value["host"], "iron");
         assert_eq!(value["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(value["protocol_version"], 1);
@@ -211,7 +213,7 @@ mod tests {
             value["capabilities"],
             serde_json::json!([
                 "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
-                "webhooks", "media"
+                "webhooks", "media", "storage"
             ])
         );
         assert_eq!(value["seed"], 1);
@@ -228,7 +230,7 @@ mod tests {
             .is_some_and(|value| value.starts_with("application/json")));
         let body: serde_json::Value =
             serde_json::from_str(&response.body_string()).expect("ready body must be JSON");
-        assert_eq!(body["fixture_spec"], 7);
+        assert_eq!(body["fixture_spec"], 9);
         assert_eq!(body["host"], "iron");
         assert_eq!(body["host_version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["protocol_version"], 1);
@@ -237,7 +239,7 @@ mod tests {
             body["capabilities"],
             serde_json::json!([
                 "http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy",
-                "webhooks", "media"
+                "webhooks", "media", "storage"
             ])
         );
     }
@@ -309,7 +311,7 @@ mod tests {
         let line = startup_line("http://127.0.0.1:43210");
         let tokens: Vec<&str> = line.split_whitespace().collect();
         assert!(tokens.contains(&"http://127.0.0.1:43210"));
-        assert!(tokens.contains(&"fixture_spec=7"));
+        assert!(tokens.contains(&"fixture_spec=9"));
     }
 
     #[test]

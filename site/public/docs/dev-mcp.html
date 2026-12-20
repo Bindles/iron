@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Read-only MCP bridge in iron dev — iron</title>
+  <meta name="description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/dev-mcp">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Read-only MCP bridge in iron dev — iron">
+  <meta property="og:description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/dev-mcp">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp" aria-current="page" class="is-active">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#startup-port-and-discovery">Startup, port and discovery</a></li>
+              <li><a href="#http-transport">HTTP transport</a></li>
+              <li><a href="#tools">Tools</a></li>
+              <li><a href="#client-example">Client example</a></li>
+              <li><a href="#conformance-coverage">Conformance coverage</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Agent · Dev MCP</p>
+<h1 id="read-only-mcp-bridge-in-iron-dev">Read-only MCP bridge in <code>iron dev</code></h1>
+<p>Every <code>iron dev</code> run starts a small Model Context Protocol (MCP) server on a
+second <strong>loopback-only</strong> listener (<code>127.0.0.1</code>). It gives a coding agent
+read-only access to the live development state: reload status, build and
+runtime errors, the latest request trace, the static route table and a static
+route check. It has no write tool and no shell tool.</p>
+<p>The bridge is independent of the application&#39;s <code>HOST</code> setting. If the app is
+bound to <code>0.0.0.0</code>, the MCP bridge still listens on <code>127.0.0.1</code> only.</p>
+<h2 id="startup-port-and-discovery">Startup, port and discovery</h2>
+<p><code>iron dev</code> starts the bridge beside the watcher and prints one line when it is
+ready:</p>
+<pre><code class="language-text">MCP (read-only): http://127.0.0.1:3001/mcp
+</code></pre>
+<p>Port selection:</p>
+<ul>
+<li><code>IRON_MCP_PORT</code> (in the shell environment, not <code>.env</code>) is used when it is a
+valid port number.</li>
+<li>Otherwise the preferred port is the application&#39;s configured <code>PORT</code>
+(environment or <code>.env</code>, default <code>3000</code>) plus one, for example <code>3001</code> beside
+<code>3000</code>. Port <code>0</code> or overflow uses an ephemeral loopback port.</li>
+<li>If the preferred port is busy, the bridge falls back to an unused loopback
+port and updates its startup line. The app&#39;s port and <code>HOST</code> are unchanged.</li>
+</ul>
+<p>The bridge stops when <code>iron dev</code> exits.</p>
+<h2 id="http-transport">HTTP transport</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>POST /mcp</code></td>
+<td>JSON-RPC 2.0 endpoint.</td>
+</tr>
+<tr>
+<td><code>POST /_iron/mcp</code></td>
+<td>Alias for the same endpoint.</td>
+</tr>
+<tr>
+<td><code>GET /health</code></td>
+<td><code>{ok, service, readOnly, tools, protocolVersions, endpoint}</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code> or <code>DELETE /mcp</code></td>
+<td><code>405</code> with <code>Allow: POST</code>; there is no SSE stream.</td>
+</tr>
+</tbody></table></div>
+<p>The transport is stateless JSON-RPC 2.0 over HTTP <code>POST</code> with
+<code>Content-Type: application/json</code> and JSON responses only. Requests accept a
+JSON-RPC batch. Notifications such as <code>notifications/initialized</code> get
+<code>202 Accepted</code> with an empty body. Request bodies are limited to 256 KiB
+(<code>413 request_too_large</code>).</p>
+<p>Host headers are guarded against DNS rebinding: the <code>Host</code> header must be
+present exactly once and name <code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code> (an optional
+port is allowed). A missing, duplicate or non-loopback <code>Host</code> gets <code>403 forbidden_host</code> on <code>/mcp</code>, <code>/_iron/mcp</code> and <code>/health</code>.</p>
+<p>Supported JSON-RPC methods:</p>
+<ul>
+<li><code>initialize</code>: returns <code>protocolVersion</code>, <code>capabilities.tools.listChanged = false</code>, <code>serverInfo {name: &quot;iron-dev-mcp&quot;, version}</code> and <code>instructions</code>.
+Supported protocol revisions are <code>2025-06-18</code>, <code>2025-03-26</code> and <code>2024-11-05</code>;
+an unknown requested revision falls back to <code>2025-06-18</code>.</li>
+<li><code>ping</code>: returns <code>{}</code>.</li>
+<li><code>tools/list</code>: returns <code>{ &quot;tools&quot;: [Tool, ...] }</code>.</li>
+<li><code>tools/call</code>: takes <code>{ &quot;name&quot;: &quot;...&quot;, &quot;arguments&quot;: { ... } }</code> and returns
+<code>{ &quot;content&quot;: [{&quot;type&quot;:&quot;text&quot;,&quot;text&quot;:&quot;&lt;JSON&gt;&quot;}], &quot;structuredContent&quot;: &lt;JSON&gt;, &quot;isError&quot;: bool }</code>.</li>
+</ul>
+<p>Every tool definition carries <code>annotations</code> with <code>readOnlyHint: true</code>,
+<code>destructiveHint: false</code>, <code>idempotentHint: true</code> and <code>openWorldHint: false</code>.
+Missing, unknown or wrongly typed arguments and unknown tools return JSON-RPC
+error <code>-32602</code>; malformed JSON returns <code>-32700</code>; an unknown method returns
+<code>-32601</code>. Domain failures return a normal tool result with <code>isError: true</code> and
+<code>structuredContent</code> <code>{ &quot;error&quot;: &quot;&lt;code&gt;&quot;, &quot;message&quot;: &quot;&lt;text&gt;&quot; }</code>.</p>
+<h2 id="tools">Tools</h2>
+<h3 id="get_reload_status"><code>get_reload_status</code></h3>
+<p>Arguments: none (<code>{}</code>).</p>
+<p>Returns the same object as <code>GET /__hotreload/status</code>:</p>
+<pre><code class="language-json">{
+  &quot;generation&quot;: 3,
+  &quot;building&quot;: false,
+  &quot;error&quot;: null,
+  &quot;runtime_error&quot;: null,
+  &quot;last_build_ms&quot;: 182,
+  &quot;mode&quot;: &quot;reload&quot;
+}
+</code></pre>
+<p><code>mode</code> is <code>&quot;reload&quot;</code> or <code>&quot;styles&quot;</code>. A status handle is tracked even when
+<code>iron dev</code> runs without <code>--refresh</code>; build starts, successes, failures,
+template/style refreshes and runtime panics update it in both modes. With
+<code>--refresh</code>, the browser refresh proxy and the bridge share the same handle.</p>
+<h3 id="get_errors"><code>get_errors</code></h3>
+<p>Arguments: none (<code>{}</code>).</p>
+<pre><code class="language-json">{
+  &quot;generation&quot;: 3,
+  &quot;building&quot;: false,
+  &quot;errors&quot;: [
+    { &quot;kind&quot;: &quot;build&quot;, &quot;message&quot;: &quot;error[E0425]: ...&quot; },
+    { &quot;kind&quot;: &quot;runtime&quot;, &quot;message&quot;: &quot;Panic in thread &#39;main&#39; at ...&quot; }
+  ]
+}
+</code></pre>
+<p><code>errors</code> is <code>[]</code> when the serving generation is healthy. <code>kind: &quot;build&quot;</code> is
+the current build error, when present. <code>kind: &quot;runtime&quot;</code> is a panic read from
+the child&#39;s stderr or an upstream 5xx reported by the <code>--refresh</code> proxy; both
+can be present at once. A successful build clears both.</p>
+<h3 id="get_request_trace"><code>get_request_trace</code></h3>
+<p>Arguments: optional <code>{ &quot;request_id&quot;: &quot;&lt;id&gt;&quot; }</code>. Without it, the latest trace is
+returned.</p>
+<p>The bridge makes a loopback request to the current child&#39;s
+<code>GET /_iron/trace</code> (or <code>GET /_iron/trace?request_id=&lt;id&gt;</code>), validates the
+response with the schema-1 trace decoder, and returns the trace document from
+<code>TRACE.md</code>:</p>
+<pre><code class="language-json">{
+  &quot;schema&quot;: 1,
+  &quot;request_id&quot;: &quot;01J8Z3K4Q7&quot;,
+  &quot;method&quot;: &quot;GET&quot;,
+  &quot;path&quot;: &quot;/posts/10&quot;,
+  &quot;route&quot;: &quot;/posts/:id&quot;,
+  &quot;started_at&quot;: &quot;2026-12-14T10:00:00.000Z&quot;,
+  &quot;status&quot;: 200,
+  &quot;total_ms&quot;: 12.4,
+  &quot;events&quot;: [
+    { &quot;id&quot;: 1, &quot;parent&quot;: null, &quot;phase&quot;: &quot;route&quot;, &quot;name&quot;: &quot;match&quot;, &quot;start_ms&quot;: 0.0, &quot;duration_ms&quot;: 0.3, &quot;data&quot;: {} }
+  ]
+}
+</code></pre>
+<p>The child port is the private loopback port when <code>--refresh</code> is active (or
+the thin host is serving), and the configured application port in plain <code>iron dev</code>. Before the first child is ready, and after the child exits, no port is
+known and the tool returns <code>trace_unavailable</code>.</p>
+<p>Tool error codes: <code>trace_not_found</code> (the app is up but no trace matches),
+<code>trace_unavailable</code> (no known child port, connection failure, or non-200/404
+response), <code>trace_malformed</code> (invalid JSON or schema-1 trace). A <code>404</code> from the
+trace endpoint becomes <code>trace_not_found</code>.</p>
+<h3 id="list_routes"><code>list_routes</code></h3>
+<p>Arguments: none (<code>{}</code>).</p>
+<p>Scans <code>src/routes.rs</code> with the same static route reader as <code>iron routes</code> and
+<code>iron describe</code>:</p>
+<pre><code class="language-json">{
+  &quot;source&quot;: &quot;src/routes.rs&quot;,
+  &quot;scan&quot;: &quot;static&quot;,
+  &quot;count&quot;: 1,
+  &quot;routes&quot;: [
+    { &quot;controller&quot;: &quot;PostsController&quot;, &quot;helper&quot;: &quot;posts&quot;, &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/posts&quot; }
+  ]
+}
+</code></pre>
+<p>Route calls must use the static typed form with a controller generic (for
+example <code>app.resources::&lt;PostsController&gt;(&quot;posts&quot;)</code> or
+<code>app.get_named::&lt;PostsController&gt;(&quot;/health&quot;, &quot;health&quot;, &quot;health&quot;)</code>), matching
+<code>iron routes</code> and <code>iron describe</code>. Dynamically built routes and route calls
+without a controller generic are not visible to this scan.</p>
+<p>Tool error: <code>routes_unavailable</code> when the app root cannot be described.</p>
+<h3 id="check_route"><code>check_route</code></h3>
+<p>Arguments: <code>{ &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/posts/42&quot; }</code> (both required).</p>
+<p>Checks the method and path against the static route table. <code>method</code> is
+trimmed and upper-cased. <code>path</code> must start with <code>/</code>; a query string or fragment
+is ignored and trailing slashes are removed. <code>:param</code> matches one non-empty
+path segment; <code>*</code> or <code>*name</code> matches the remaining non-empty segments. The
+first matching route in source order wins:</p>
+<pre><code class="language-json">{
+  &quot;matched&quot;: true,
+  &quot;method&quot;: &quot;GET&quot;,
+  &quot;path&quot;: &quot;/posts/42&quot;,
+  &quot;route&quot;: {
+    &quot;controller&quot;: &quot;PostsController&quot;,
+    &quot;helper&quot;: &quot;post&quot;,
+    &quot;method&quot;: &quot;GET&quot;,
+    &quot;path&quot;: &quot;/posts/:id&quot;
+  },
+  &quot;params&quot;: { &quot;id&quot;: &quot;42&quot; },
+  &quot;reason&quot;: null
+}
+</code></pre>
+<p>With no match, <code>matched</code> is <code>false</code>, <code>route</code> is <code>null</code>, <code>params</code> is <code>{}</code> and
+<code>reason</code> is <code>&quot;no route matches &lt;METHOD&gt; &lt;path&gt; in src/routes.rs&quot;</code>. This is a
+static source scan, not a compiled-router probe; a real request to the app is
+still the proof that the route serves. Tool error: <code>routes_unavailable</code>.</p>
+<h2 id="client-example">Client example</h2>
+<pre><code class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;name&quot;:&quot;check_route&quot;,&quot;arguments&quot;:{&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/posts/42&quot;}}}
+</code></pre>
+<p>Send it to <code>POST http://127.0.0.1:3001/mcp</code> with
+<code>Content-Type: application/json</code>. The result is in
+<code>result.structuredContent</code> and as JSON text in <code>result.content[0].text</code>.</p>
+<h2 id="conformance-coverage">Conformance coverage</h2>
+<p>The shared HTTP case <code>conformance/cases/http/route_check.json</code> is the single
+route-check contract. It calls
+<code>GET /__conformance/route-check?method=&lt;METHOD&gt;&amp;path=&lt;PATH&gt;</code> on iron and Go and
+asserts <code>matched</code>, normalized <code>method</code> and <code>path</code>, matched pattern <code>route</code>,
+<code>params</code> and <code>reason</code> for: a <code>:id</code> parameter match, query/fragment stripping
+with trailing-slash and method-case normalization, wildcard capture,
+method-wildcard <code>*</code> routes, a missing route, a wrong method, an empty wildcard
+and the missing-query 400 error. The fixture endpoint returns a pattern string
+in <code>route</code>; the dev tool returns its route object, and both use the same
+first-match, <code>:param</code>, wildcard and normalization rules.</p>
+<p>The Rust implementation is one source:
+<code>crates/iron-conformance/src/route_check.rs</code> owns the route table (checked
+against <code>route_check.routes</code> in fixture spec v9) and the normalization and
+matching functions. The Rust conformance fixture and the dev MCP bridge both
+call it, and the bridge test
+<code>check_routes_matches_the_shared_route_check_contract_case</code> runs the same case
+file&#39;s seven successful expectations against <code>check_routes</code>. The Go fixture
+keeps a Go matcher and passes the same HTTP case. The conformance fixture does
+not expose the dev MCP bridge itself.</p>
+<p>Two test layers cover the bridge:</p>
+<ul>
+<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 11 tests: tool discovery, all
+five tools, loopback binding, the Host guard, the route contract and the dev
+lifecycle helper.</li>
+<li><code>cargo test -p iron-cli --test dev_mcp_process</code> runs 1 test (1.08 s) that
+starts a real <code>iron dev</code> process in a temporary std-only probe app and reads
+the printed loopback MCP URL. The probe app serves a schema-1 trace on its
+loopback <code>/_iron/trace</code> endpoint, so the test calls <code>initialize</code>, <code>tools/list</code>,
+<code>get_reload_status</code>, <code>get_errors</code>, <code>list_routes</code>, <code>check_route</code> and the
+success path of <code>get_request_trace</code> over the real process, then stops the
+process tree and the recorded child PID. Both hosts pass the shared suite at 97/97
+(96 core) with the same <code>cases_hash</code>
+<code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/deploy"><span>Previous</span>Deploy and smoke</a>
+<a class="doc-pager-next" href="/docs/go-reload-spike"><span>Next</span>Go reload spike →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

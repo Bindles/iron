@@ -262,11 +262,9 @@ mod imp {
         };
         if let Some(value) = priority {
             match worker_priority_class(&value) {
-                Some(class) => {
-                    unsafe {
-                        SetPriorityClass(GetCurrentProcess(), class);
-                    }
-                }
+                Some(class) => unsafe {
+                    SetPriorityClass(GetCurrentProcess(), class);
+                },
                 None => eprintln!("iron dev rustc worker: unknown priority {value}"),
             }
         }
@@ -630,15 +628,11 @@ mod imp {
             }
         }
 
-        pub(in crate::dev) fn compile(
-            &mut self,
-        ) -> std::io::Result<replay::InvocationResult> {
+        pub(in crate::dev) fn compile(&mut self) -> std::io::Result<replay::InvocationResult> {
             if self.worker.is_none() && !self.unavailable {
                 if let Err(reason) = self.start_worker() {
                     if crate::dev::timing_enabled() {
-                        eprintln!(
-                            "[iron dev timing] hot slice rustc worker unavailable: {reason}"
-                        );
+                        eprintln!("[iron dev timing] hot slice rustc worker unavailable: {reason}");
                     }
                 }
             }
@@ -650,9 +644,7 @@ mod imp {
                     }
                     Err(reason) => {
                         if crate::dev::timing_enabled() {
-                            eprintln!(
-                                "[iron dev timing] hot slice rustc worker stopped: {reason}"
-                            );
+                            eprintln!("[iron dev timing] hot slice rustc worker stopped: {reason}");
                         }
                         self.worker = None;
                         // Start a replacement now so its DLL page-in overlaps
@@ -660,15 +652,10 @@ mod imp {
                         // failed to build; then the next edit can use the warm
                         // worker again. Route failures retire the hot plan, so
                         // they skip this spawn.
-                        let replacement = if self.unavailable
-                            || !self.keep_replacement_on_failure
-                        {
+                        let replacement = if self.unavailable || !self.keep_replacement_on_failure {
                             None
                         } else {
-                            match Worker::start(
-                                &self.invocation,
-                                self.executable.as_deref(),
-                            ) {
+                            match Worker::start(&self.invocation, self.executable.as_deref()) {
                                 Ok(started) => Some(started),
                                 Err(reason) => {
                                     if crate::dev::timing_enabled() {
@@ -776,17 +763,18 @@ mod imp {
         }
 
         fn write_probe(path: &Path, message: &str) {
-            std::fs::write(
-                path,
-                format!("fn main() {{ println!(\"{message}\"); }}\n"),
-            )
-            .expect("write probe source");
+            std::fs::write(path, format!("fn main() {{ println!(\"{message}\"); }}\n"))
+                .expect("write probe source");
         }
 
         fn run_probe(out_dir: &Path) -> String {
             let exe = out_dir.join(format!("worker_probe{}", std::env::consts::EXE_SUFFIX));
             let output = Command::new(&exe).output().expect("run compiled probe");
-            assert!(output.status.success(), "probe exited with {}", output.status);
+            assert!(
+                output.status.success(),
+                "probe exited with {}",
+                output.status
+            );
             String::from_utf8_lossy(&output.stdout).trim().to_string()
         }
 
@@ -794,10 +782,8 @@ mod imp {
         fn worker_session_lifecycle_uses_real_compiles_and_missing_dll_fallback() {
             let iron = test_iron_exe();
             let rustc = rustc_from_sysroot();
-            let root = std::env::temp_dir().join(format!(
-                "iron-worker-session-test-{}",
-                std::process::id()
-            ));
+            let root = std::env::temp_dir()
+                .join(format!("iron-worker-session-test-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let out_dir = root.join("out");
             let missing_dir = root.join("missing");
@@ -889,11 +875,7 @@ mod imp {
                 }
             }
             assert_eq!(
-                session
-                    .worker
-                    .as_ref()
-                    .expect("recovered worker")
-                    .pid(),
+                session.worker.as_ref().expect("recovered worker").pid(),
                 replacement_pid,
                 "recovery must use the prestarted replacement worker"
             );
@@ -1021,9 +1003,7 @@ impl WorkerSession {
         Err("persistent rustc worker needs Windows x86_64".to_string())
     }
 
-    pub(in crate::dev) fn compile(
-        &mut self,
-    ) -> std::io::Result<replay::InvocationResult> {
+    pub(in crate::dev) fn compile(&mut self) -> std::io::Result<replay::InvocationResult> {
         replay::run_invocation(&self.invocation)
     }
 

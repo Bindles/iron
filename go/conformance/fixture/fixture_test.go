@@ -5,15 +5,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Bindles/iron/go/host"
 	"github.com/Bindles/iron/go/trace"
 )
 
@@ -95,7 +102,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("ready status = %d: %s", status, raw)
 	}
 	ready := decodeObject(t, raw)
-	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 7 {
+	if number, _ := ready["fixture_spec"].(json.Number).Int64(); number != 9 {
 		t.Fatalf("fixture_spec = %v", ready["fixture_spec"])
 	}
 	if ready["host"] != "go" || ready["host_version"] != "0.1.0" {
@@ -108,7 +115,7 @@ func TestHandshakeDefaultSeedAndDisabledRoutes(t *testing.T) {
 		t.Fatalf("seed = %v", ready["seed"])
 	}
 	capabilities, _ := ready["capabilities"].([]any)
-	wantCapabilities := []any{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media"}
+	wantCapabilities := []any{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"}
 	if !reflect.DeepEqual(capabilities, wantCapabilities) {
 		t.Fatalf("capabilities = %v, want %v", capabilities, wantCapabilities)
 	}
@@ -1314,8 +1321,15 @@ func checkTraceEventOrder(t *testing.T, document trace.Trace, method, path, rout
 	if document.TotalMS <= 0 {
 		t.Fatalf("total_ms = %v, want positive", document.TotalMS)
 	}
-	wantPhases := []trace.Phase{trace.PhaseRoute, trace.PhaseController, trace.PhaseQuery, trace.PhaseRender, trace.PhaseResponse}
-	wantNames := []string{"match", controller, query, "json", "send"}
+	wantPhases := []trace.Phase{trace.PhaseRoute, trace.PhaseController, trace.PhaseQuery, trace.PhaseRender}
+	wantNames := []string{"match", controller, query, "json"}
+	if status >= 400 {
+		wantPhases = append(wantPhases, trace.PhaseController)
+		wantNames = append(wantNames, "error")
+	}
+	wantPhases = append(wantPhases, trace.PhaseResponse)
+	wantNames = append(wantNames, "send")
+	responseIndex := len(wantPhases) - 1
 	if len(document.Events) != len(wantPhases) {
 		t.Fatalf("events = %+v, want %d", document.Events, len(wantPhases))
 	}
@@ -1326,12 +1340,13 @@ func checkTraceEventOrder(t *testing.T, document trace.Trace, method, path, rout
 		if event.StartMS != 0 || event.DurationMS != 0 {
 			t.Fatalf("event %d timing = %v/%v", index, event.StartMS, event.DurationMS)
 		}
-	}
-	if document.Events[0].Parent != nil || document.Events[1].Parent != nil || document.Events[4].Parent != nil {
-		t.Fatalf("root parents = %+v", document.Events)
-	}
-	if document.Events[2].Parent == nil || *document.Events[2].Parent != 2 || document.Events[3].Parent == nil || *document.Events[3].Parent != 2 {
-		t.Fatalf("child parents = %+v", document.Events)
+		if index == 2 || index == 3 {
+			if event.Parent == nil || *event.Parent != 2 {
+				t.Fatalf("child %d parent = %v, want 2", index, event.Parent)
+			}
+		} else if event.Parent != nil {
+			t.Fatalf("root %d parent = %v, want nil", index, event.Parent)
+		}
 	}
 	if document.Events[0].Data["route"] != route {
 		t.Fatalf("route data = %v", document.Events[0].Data)
@@ -1339,9 +1354,9 @@ func checkTraceEventOrder(t *testing.T, document trace.Trace, method, path, rout
 	if document.Events[3].Data["format"] != "json" {
 		t.Fatalf("render data = %v", document.Events[3].Data)
 	}
-	bytes, ok := document.Events[4].Data["bytes"].(float64)
+	bytes, ok := document.Events[responseIndex].Data["bytes"].(float64)
 	if !ok || bytes <= 0 {
-		t.Fatalf("response bytes = %v", document.Events[4].Data)
+		t.Fatalf("response bytes = %v", document.Events[responseIndex].Data)
 	}
 }
 
@@ -1433,5 +1448,540 @@ func TestTraceAdapter(t *testing.T) {
 	ring := decodeTraces(t, raw)
 	if len(ring) != 50 || ring[0].RequestID != "req-2" || ring[49].RequestID != "req-51" {
 		t.Fatalf("trace ring = %d first=%q last=%q", len(ring), ring[0].RequestID, ring[len(ring)-1].RequestID)
+	}
+}
+
+func TestHostHTTPNegativeSemantics(t *testing.T) {
+	_, server, client := newTestServer(t)
+	status, raw, headers := sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, map[string]string{"X-Request-Id": "host-req-1"})
+	if status != 200 || headers.Get("Content-Type") != "application/json; charset=utf-8" || headers.Get("X-Request-Id") != "host-req-1" {
+		t.Fatalf("GET /posts = %d type=%q id=%q body=%s", status, headers.Get("Content-Type"), headers.Get("X-Request-Id"), raw)
+	}
+	getLength := len(raw)
+	if decodeObject(t, raw)["posts"] == nil {
+		t.Fatalf("GET /posts body = %s", raw)
+	}
+
+	request, err := http.NewRequest(http.MethodHead, server.URL+"/posts", nil)
+	if err != nil {
+		t.Fatalf("new HEAD request: %v", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("X-Request-Id", "host-req-2")
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("HEAD /posts: %v", err)
+	}
+	headRaw, readErr := io.ReadAll(response.Body)
+	response.Body.Close()
+	if readErr != nil {
+		t.Fatalf("read HEAD response: %v", readErr)
+	}
+	if response.StatusCode != 200 || len(headRaw) != 0 || response.ContentLength != int64(getLength) {
+		t.Fatalf("HEAD /posts = %d body=%d length=%d, want 200 empty %d", response.StatusCode, len(headRaw), response.ContentLength, getLength)
+	}
+	if response.Header.Get("Content-Type") != "application/json; charset=utf-8" || response.Header.Get("X-Request-Id") != "host-req-2" {
+		t.Fatalf("HEAD /posts headers = %v", response.Header)
+	}
+
+	status, raw, headers = sendRequest(t, client, http.MethodPut, server.URL+"/posts", nil, map[string]string{"X-Request-Id": "host-req-3"})
+	if status != 405 || headers.Get("Allow") != "GET,HEAD,POST" || headers.Get("Content-Type") != "application/json; charset=utf-8" || headers.Get("X-Request-Id") != "host-req-3" {
+		t.Fatalf("PUT /posts = %d allow=%q type=%q id=%q body=%s", status, headers.Get("Allow"), headers.Get("Content-Type"), headers.Get("X-Request-Id"), raw)
+	}
+	if decodeObject(t, raw)["error"] != "method not allowed" {
+		t.Fatalf("PUT /posts body = %s", raw)
+	}
+
+	status, raw, headers = sendRequest(t, client, http.MethodGet, server.URL+"/missing", nil, map[string]string{"X-Request-Id": "host-req-4"})
+	if status != 404 || headers.Get("Content-Type") != "application/json; charset=utf-8" || headers.Get("X-Request-Id") != "host-req-4" {
+		t.Fatalf("GET /missing = %d type=%q id=%q body=%s", status, headers.Get("Content-Type"), headers.Get("X-Request-Id"), raw)
+	}
+	if decodeObject(t, raw)["error"] != "not found" {
+		t.Fatalf("GET /missing body = %s", raw)
+	}
+
+	status, _, headers = sendRequest(t, client, http.MethodGet, server.URL+"/posts", nil, nil)
+	if status != 200 || headers.Get("X-Request-Id") != "req-5" {
+		t.Fatalf("generated request id = %d %q, want req-5", status, headers.Get("X-Request-Id"))
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/trace", nil, nil)
+	if status != 200 {
+		t.Fatalf("trace list = %d %s", status, raw)
+	}
+	sawHead := false
+	for _, document := range decodeTraces(t, raw) {
+		if document.RequestID != "host-req-2" {
+			continue
+		}
+		sawHead = true
+		response := document.Events[len(document.Events)-1]
+		if response.Phase != trace.PhaseResponse || response.Data["bytes"] != float64(getLength) {
+			t.Fatalf("HEAD trace response bytes = %v, want %d", response.Data["bytes"], getLength)
+		}
+	}
+	if !sawHead {
+		t.Fatalf("HEAD trace host-req-2 is missing")
+	}
+}
+
+func TestFixtureRouteSpecsCoverEverySpecRoute(t *testing.T) {
+	_, sourceFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate fixture test source")
+	}
+	specPath := filepath.Join(filepath.Dir(sourceFile), "..", "..", "..", "conformance", "fixture", "spec.json")
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("read fixture spec: %v", err)
+	}
+	var spec struct {
+		Routes []struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("parse fixture spec: %v", err)
+	}
+	if len(spec.Routes) == 0 {
+		t.Fatal("fixture spec has no top-level routes")
+	}
+	registered := map[string]bool{}
+	for _, route := range featureRouteSpecs() {
+		method := route.method
+		if method == host.AnyMethod {
+			method = "*"
+		}
+		registered[method+" "+route.pattern] = true
+	}
+	specKeys := map[string]bool{}
+	missing := make([]string, 0)
+	for _, route := range spec.Routes {
+		method := strings.ToUpper(strings.TrimSpace(route.Method))
+		key := method + " " + route.Path
+		specKeys[key] = true
+		if registered[key] {
+			continue
+		}
+		if method == http.MethodHead && registered[http.MethodGet+" "+route.Path] {
+			continue
+		}
+		missing = append(missing, key)
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		t.Fatalf("fixture spec routes missing from featureRouteSpecs: %s", strings.Join(missing, ", "))
+	}
+	allowedAliases := map[string]bool{"* /auth": true, "* /admin/auth": true}
+	extra := make([]string, 0)
+	for key := range registered {
+		if specKeys[key] || allowedAliases[key] {
+			continue
+		}
+		extra = append(extra, key)
+	}
+	if len(extra) > 0 {
+		sort.Strings(extra)
+		t.Fatalf("featureRouteSpecs routes not in spec or alias allowlist: %s", strings.Join(extra, ", "))
+	}
+}
+
+func TestFeatureRouteSpecsOwnHandlersAndTraceMetadata(t *testing.T) {
+	specs := featureRouteSpecs()
+	if len(specs) == 0 {
+		t.Fatal("featureRouteSpecs is empty")
+	}
+	seen := map[string]bool{}
+	patternRoutes := map[string]string{}
+	for _, spec := range specs {
+		if spec.serve == nil || spec.controller == "" || spec.query == "" {
+			t.Fatalf("route %s %s has incomplete metadata: %+v", spec.method, spec.pattern, spec)
+		}
+		key := spec.method + " " + spec.pattern
+		if seen[key] {
+			t.Fatalf("duplicate route registration: %s", key)
+		}
+		seen[key] = true
+		if previous, ok := patternRoutes[spec.pattern]; ok && previous != spec.traceRoute {
+			t.Fatalf("route %s has mixed trace routes %q and %q", spec.pattern, previous, spec.traceRoute)
+		}
+		patternRoutes[spec.pattern] = spec.traceRoute
+		method := spec.method
+		if method == host.AnyMethod {
+			method = http.MethodPost
+		}
+		description := traceDescription(method, host.RequestMeta{Route: spec.pattern})
+		if description.Controller != spec.controller || description.Query != spec.query {
+			t.Fatalf("trace metadata for %s %s = %q/%q, want %q/%q", spec.method, spec.pattern, description.Controller, description.Query, spec.controller, spec.query)
+		}
+		if spec.traceRoute == "" {
+			if description.Route != nil {
+				t.Fatalf("trace route for %s %s = %q, want nil", spec.method, spec.pattern, *description.Route)
+			}
+		} else if description.Route == nil || *description.Route != spec.traceRoute {
+			t.Fatalf("trace route for %s %s = %v, want %q", spec.method, spec.pattern, description.Route, spec.traceRoute)
+		}
+	}
+
+	notAllowed := traceDescription(http.MethodPut, host.RequestMeta{Route: "/posts"})
+	if notAllowed.Route == nil || *notAllowed.Route != "/posts" || notAllowed.Controller != "Router#dispatch" || notAllowed.Query != "select" {
+		t.Fatalf("405 trace description = %+v", notAllowed)
+	}
+	expectedCounts := map[string]int{}
+	for _, spec := range specs {
+		expectedCounts[spec.pattern]++
+	}
+	if len(fixtureRoutes.byPattern) != len(expectedCounts) {
+		t.Fatalf("byPattern has %d keys, want %d", len(fixtureRoutes.byPattern), len(expectedCounts))
+	}
+	for pattern, count := range expectedCounts {
+		indices, ok := fixtureRoutes.byPattern[pattern]
+		if !ok || len(indices) != count {
+			t.Fatalf("byPattern[%q] = %v, want %d indices", pattern, indices, count)
+		}
+		for _, index := range indices {
+			if index < 0 || index >= len(fixtureRoutes.specs) || fixtureRoutes.specs[index].pattern != pattern {
+				t.Fatalf("byPattern[%q] has invalid index %d", pattern, index)
+			}
+		}
+	}
+	anyMethod := traceDescription(http.MethodDelete, host.RequestMeta{Route: "/auth"})
+	if anyMethod.Route == nil || *anyMethod.Route != "/auth/*" || anyMethod.Controller != "AuthController#dispatch" {
+		t.Fatalf("AnyMethod trace description = %+v", anyMethod)
+	}
+	notAllowedWithoutTraceRoute := traceDescription(http.MethodPatch, host.RequestMeta{Route: "/webhooks/events"})
+	if notAllowedWithoutTraceRoute.Route != nil || notAllowedWithoutTraceRoute.Controller != "Router#dispatch" || notAllowedWithoutTraceRoute.Query != "select" {
+		t.Fatalf("405 trace description without trace route = %+v", notAllowedWithoutTraceRoute)
+	}
+	unknownPattern := traceDescription(http.MethodGet, host.RequestMeta{Route: "/unknown/:id"})
+	if unknownPattern.Route == nil || *unknownPattern.Route != "/unknown/:id" || unknownPattern.Controller != "Router#dispatch" || unknownPattern.Query != "select" {
+		t.Fatalf("unknown pattern trace description = %+v", unknownPattern)
+	}
+	unmatched := traceDescription(http.MethodGet, host.RequestMeta{})
+	if unmatched.Route != nil || unmatched.Controller != "Router#dispatch" || unmatched.Query != "select" {
+		t.Fatalf("unmatched trace description = %+v", unmatched)
+	}
+}
+
+func TestFixtureRouteParityAndTableJobs(t *testing.T) {
+	_, server, client := newTestServer(t)
+
+	status, raw, headers := sendRequest(t, client, http.MethodPut, server.URL+"/posts/13", nil, nil)
+	if status != 405 || headers.Get("Allow") != "GET,HEAD,PATCH,DELETE" || decodeObject(t, raw)["error"] != "method not allowed" {
+		t.Fatalf("PUT /posts/13 = %d allow=%q body=%s", status, headers.Get("Allow"), raw)
+	}
+	status, raw, headers = sendRequest(t, client, http.MethodPatch, server.URL+"/storage/blobs/k", nil, nil)
+	if status != 405 || headers.Get("Allow") != "PUT,GET,HEAD,DELETE" || decodeObject(t, raw)["error"] != "method not allowed" {
+		t.Fatalf("PATCH /storage/blobs/k = %d allow=%q body=%s", status, headers.Get("Allow"), raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/blobs", nil, nil)
+	if status != 404 || decodeObject(t, raw)["error"] != "not found" {
+		t.Fatalf("POST /storage/blobs = %d body=%s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	if status != 200 {
+		t.Fatalf("initial jobs = %d %s", status, raw)
+	}
+	empty := decodeObject(t, raw)
+	if enqueued, ok := empty["enqueued"].([]any); !ok || len(enqueued) != 0 {
+		t.Fatalf("initial enqueued = %v", empty["enqueued"])
+	}
+	if performed, ok := empty["performed"].([]any); !ok || len(performed) != 0 {
+		t.Fatalf("initial performed = %v", empty["performed"])
+	}
+
+	given := map[string]any{"records": map[string]any{"jobs": []any{map[string]any{"id": 1, "kind": "ResetCache"}}}}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/given", given, nil)
+	if status != 200 || decodeObject(t, raw)["inserted"].(json.Number).String() != "1" {
+		t.Fatalf("given job = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	jobs := decodeObject(t, raw)
+	enqueued, _ := jobs["enqueued"].([]any)
+	if status != 200 || len(enqueued) != 1 {
+		t.Fatalf("enqueued jobs = %d %s", status, raw)
+	}
+	first, _ := enqueued[0].(map[string]any)
+	if first["queue"] != "default" || first["payload"] != "{}" || first["status"] != "queued" || first["kind"] != "ResetCache" {
+		t.Fatalf("enqueued job = %v", first)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/run", nil, nil)
+	if status != 200 || decodeObject(t, raw)["performed"].(json.Number).String() != "1" {
+		t.Fatalf("POST /jobs/run = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/jobs", nil, nil)
+	jobs = decodeObject(t, raw)
+	enqueued, _ = jobs["enqueued"].([]any)
+	performed, _ := jobs["performed"].([]any)
+	if status != 200 || len(enqueued) != 0 || len(performed) != 1 {
+		t.Fatalf("jobs after run = %d %s", status, raw)
+	}
+	done, _ := performed[0].(map[string]any)
+	if done["status"] != "performed" || done["attempts"].(json.Number).String() != "1" || done["updated_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("performed job = %v", done)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/jobs/run", nil, nil)
+	if status != 200 || decodeObject(t, raw)["performed"].(json.Number).String() != "0" {
+		t.Fatalf("second POST /jobs/run = %d %s", status, raw)
+	}
+
+	for _, test := range []struct {
+		path     string
+		location string
+	}{
+		{"/auth", "/auth/login"},
+		{"/admin/auth", "/admin/auth/login"},
+	} {
+		status, raw, headers = sendRequest(t, client, http.MethodGet, server.URL+test.path, nil, nil)
+		if status != 303 || headers.Get("Location") != test.location {
+			t.Fatalf("GET %s = %d location=%q body=%s, want 303 %q", test.path, status, headers.Get("Location"), raw, test.location)
+		}
+	}
+	for _, path := range []string{"/auth/", "/admin/auth/"} {
+		status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+path, nil, nil)
+		if status != 404 || decodeObject(t, raw)["error"] != "not found" {
+			t.Fatalf("GET %s = %d body=%s, want 404 not found", path, status, raw)
+		}
+	}
+}
+
+func TestHostTraceFailuresSkipAndConcurrentRing(t *testing.T) {
+	instance, server, client := newTestServer(t)
+	status, _, headers := sendRequest(t, client, http.MethodGet, server.URL+"/__conformance/ready", nil, map[string]string{"X-Request-Id": "conformance-ignored"})
+	if status != 200 || headers.Get("X-Request-Id") != "" {
+		t.Fatalf("ready = %d id=%q", status, headers.Get("X-Request-Id"))
+	}
+	if len(instance.tracesList()) != 0 {
+		t.Fatalf("conformance path was traced: %d", len(instance.tracesList()))
+	}
+
+	status, _, headers = sendRequest(t, client, http.MethodGet, server.URL+"/flags", nil, nil)
+	if status != 200 || headers.Get("X-Request-Id") != "req-1" {
+		t.Fatalf("first feature request id = %q, want req-1", headers.Get("X-Request-Id"))
+	}
+	status, raw, headers := sendRequest(t, client, http.MethodGet, server.URL+"/posts/999999", nil, map[string]string{"X-Request-Id": "fail-2"})
+	if status != 404 || headers.Get("X-Request-Id") != "fail-2" || decodeObject(t, raw)["error"] != "not found" {
+		t.Fatalf("missing post = %d id=%q body=%s", status, headers.Get("X-Request-Id"), raw)
+	}
+	status, raw, headers = sendRequest(t, client, http.MethodGet, server.URL+"/missing", nil, map[string]string{"X-Request-Id": "miss-3"})
+	if status != 404 || headers.Get("X-Request-Id") != "miss-3" || decodeObject(t, raw)["error"] != "not found" {
+		t.Fatalf("missing route = %d id=%q body=%s", status, headers.Get("X-Request-Id"), raw)
+	}
+
+	traces := instance.tracesList()
+	if len(traces) != 3 {
+		t.Fatalf("trace count = %d, want 3", len(traces))
+	}
+	for _, document := range traces {
+		if err := document.Validate(); err != nil {
+			t.Fatalf("invalid trace %+v: %v", document, err)
+		}
+	}
+	if traces[0].RequestID != "req-1" || traces[1].RequestID != "fail-2" || traces[2].RequestID != "miss-3" {
+		t.Fatalf("trace ids = %q, %q, %q", traces[0].RequestID, traces[1].RequestID, traces[2].RequestID)
+	}
+	if traces[1].Status != 404 || traces[1].Route == nil || *traces[1].Route != "/posts/:id" {
+		t.Fatalf("failed routed trace = %+v", traces[1])
+	}
+	if len(traces[1].Events) != 6 || traces[1].Events[4].Phase != trace.PhaseController || traces[1].Events[4].Name != "error" {
+		t.Fatalf("failed routed events = %+v", traces[1].Events)
+	}
+	if traces[2].Status != 404 || traces[2].Route != nil {
+		t.Fatalf("unmatched trace = %+v", traces[2])
+	}
+	if len(traces[2].Events) != 6 || traces[2].Events[4].Phase != trace.PhaseController || traces[2].Events[4].Name != "error" {
+		t.Fatalf("unmatched events = %+v", traces[2].Events)
+	}
+
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d", status)
+	}
+	var wait sync.WaitGroup
+	errors := make(chan error, 60)
+	for index := 0; index < 60; index++ {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			request, err := http.NewRequest(http.MethodGet, server.URL+"/flags", nil)
+			if err != nil {
+				errors <- err
+				return
+			}
+			request.Header.Set("Accept", "application/json")
+			request.Header.Set("X-Request-Id", fmt.Sprintf("concurrent-%d", index))
+			response, err := client.Do(request)
+			if err != nil {
+				errors <- err
+				return
+			}
+			_, _ = io.Copy(io.Discard, response.Body)
+			response.Body.Close()
+			if response.StatusCode != 200 {
+				errors <- fmt.Errorf("concurrent GET /flags returned %d", response.StatusCode)
+			}
+		}(index)
+	}
+	wait.Wait()
+	close(errors)
+	for err := range errors {
+		t.Fatal(err)
+	}
+	ring := instance.tracesList()
+	if len(ring) != 50 {
+		t.Fatalf("concurrent ring length = %d, want 50", len(ring))
+	}
+	for _, document := range ring {
+		if err := document.Validate(); err != nil {
+			t.Fatalf("concurrent ring trace invalid: %v", err)
+		}
+	}
+
+	status, _, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 || len(instance.tracesList()) != 0 {
+		t.Fatalf("reset did not clear concurrent ring: %d traces", len(instance.tracesList()))
+	}
+	status, _, headers = sendRequest(t, client, http.MethodGet, server.URL+"/flags", nil, nil)
+	if status != 200 || headers.Get("X-Request-Id") != "req-1" {
+		t.Fatalf("post-reset request id = %q, want req-1", headers.Get("X-Request-Id"))
+	}
+	if len(instance.tracesList()) != 1 || instance.tracesList()[0].RequestID != "req-1" {
+		t.Fatalf("post-reset trace ring = %+v", instance.tracesList())
+	}
+}
+
+func TestStorageAdapter(t *testing.T) {
+	instance, server, client := newTestServer(t)
+	rawRequest := func(method, path, contentType, body string) (int, []byte, http.Header) {
+		t.Helper()
+		request, err := http.NewRequest(method, server.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		if contentType != "" {
+			request.Header.Set("Content-Type", contentType)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer response.Body.Close()
+		raw, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatalf("read response: %v", err)
+		}
+		return response.StatusCode, raw, response.Header
+	}
+
+	status, raw, _ := sendRequest(t, client, http.MethodGet, server.URL+"/storage/info", nil, nil)
+	if status != 200 || decodeObject(t, raw)["adapter"] != "disk" {
+		t.Fatalf("storage info = %d %s", status, raw)
+	}
+	status, raw, headers := rawRequest(http.MethodPut, "/storage/blobs/reports/2026/hello.txt", "text/plain", "hello storage")
+	if status != 200 {
+		t.Fatalf("storage put = %d %s", status, raw)
+	}
+	putBody := decodeObject(t, raw)
+	blob := putBody["blob"].(map[string]any)
+	if putBody["adapter"] != "disk" {
+		t.Fatalf("storage adapter = %v", putBody["adapter"])
+	}
+	if blob["key"] != "reports/2026/hello.txt" || blob["filename"] != "hello.txt" ||
+		blob["content_type"] != "text/plain" || blob["byte_size"].(json.Number).String() != "13" ||
+		blob["checksum"] != "2af83e1b2bc5ec9a" {
+		t.Fatalf("storage blob = %v", blob)
+	}
+	storedPath := filepath.Join(instance.storage.root, "reports", "2026", "hello.txt")
+	if data, err := os.ReadFile(storedPath); err != nil || string(data) != "hello storage" {
+		t.Fatalf("local disk blob = %q, %v", data, err)
+	}
+	status, raw, headers = rawRequest(http.MethodGet, "/storage/blobs/reports/2026/hello.txt", "", "")
+	if status != 200 || string(raw) != "hello storage" || headers.Get("Content-Type") != "text/plain" {
+		t.Fatalf("storage get = %d %q %q", status, raw, headers.Get("Content-Type"))
+	}
+
+	signature := "1bb164b03786cacb86b49efbacf20ecdf56a5cf648de58001ba384db54c1d11d"
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls", map[string]any{
+		"key": "reports/2026/hello.txt", "expires_at": 1767225660,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("signed url create = %d %s", status, raw)
+	}
+	signed := decodeObject(t, raw)["signed_url"].(map[string]any)
+	if signed["signature"] != signature || signed["method"] != "GET" ||
+		signed["url"] != "/storage/blobs/reports/2026/hello.txt?expires=1767225660&signature="+signature {
+		t.Fatalf("signed url = %v", signed)
+	}
+	verify := map[string]any{"key": "reports/2026/hello.txt", "expires_at": 1767225660, "signature": signature}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls/verify", verify, nil)
+	if status != 200 || decodeObject(t, raw)["verified"] != true {
+		t.Fatalf("signed url verify = %d %s", status, raw)
+	}
+	wrongMethod := map[string]any{"key": "reports/2026/hello.txt", "expires_at": 1767225660, "signature": signature, "method": "PUT"}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls/verify", wrongMethod, nil)
+	if status != 403 || !strings.Contains(string(raw), "the signed request is for GET, not PUT") {
+		t.Fatalf("wrong method = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls", map[string]any{
+		"key": "../escape", "expires_at": 1767225660,
+	}, nil)
+	if status != 400 || !strings.Contains(string(raw), "invalid ActiveStorage key `../escape`") {
+		t.Fatalf("invalid key = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"advance": 60}, nil)
+	if status != 200 {
+		t.Fatalf("advance = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls/verify", verify, nil)
+	if status != 200 || decodeObject(t, raw)["verified"] != true {
+		t.Fatalf("inclusive expiry = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"advance": 1}, nil)
+	if status != 200 {
+		t.Fatalf("advance = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls/verify", verify, nil)
+	if status != 403 || !strings.Contains(string(raw), "the signed request expired at 1767225660 (now 1767225661)") {
+		t.Fatalf("expired = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/clock", map[string]any{"at": "1969-12-31T23:59:59Z"}, nil)
+	if status != 200 {
+		t.Fatalf("back clock = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/storage/signed-urls/verify", verify, nil)
+	if status != 500 || !strings.Contains(string(raw), "test clock is out of storage time range") {
+		t.Fatalf("pre-epoch verify = %d %s", status, raw)
+	}
+
+	status, raw, _ = sendRequest(t, client, http.MethodPost, server.URL+"/__conformance/reset", map[string]any{}, nil)
+	if status != 200 {
+		t.Fatalf("reset = %d %s", status, raw)
+	}
+	if _, err := os.Stat(storedPath); !os.IsNotExist(err) {
+		t.Fatalf("stored blob survived reset: %v", err)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/storage/blobs/reports/2026/hello.txt", nil, nil)
+	if status != 404 || !strings.Contains(string(raw), "ActiveStorage::FileNotFoundError: no blob is stored under `reports/2026/hello.txt`") {
+		t.Fatalf("missing after reset = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodGet, server.URL+"/storage/info", nil, nil)
+	if status != 200 || decodeObject(t, raw)["adapter"] != "disk" {
+		t.Fatalf("info after reset = %d %s", status, raw)
+	}
+	status, raw, _ = rawRequest(http.MethodPut, "/storage/blobs/uploads/raw.bin", "", "raw default")
+	if status != 200 || decodeObject(t, raw)["blob"].(map[string]any)["content_type"] != "application/octet-stream" {
+		t.Fatalf("default content type put = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/storage/blobs/uploads/raw.bin", nil, nil)
+	if status != 200 || decodeObject(t, raw)["removed"] != true {
+		t.Fatalf("delete = %d %s", status, raw)
+	}
+	status, raw, _ = sendRequest(t, client, http.MethodDelete, server.URL+"/storage/blobs/uploads/raw.bin", nil, nil)
+	if status != 404 {
+		t.Fatalf("second delete = %d %s", status, raw)
 	}
 }

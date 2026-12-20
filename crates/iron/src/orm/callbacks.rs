@@ -10,6 +10,15 @@
 //! | `save` (insert) | `before_save`, `before_create`, write, `after_create`, `after_save` |
 //! | `save` (update) | `before_save`, `before_update`, write, `after_update`, `after_save` |
 //! | `destroy` | `before_destroy`, delete, `after_destroy` |
+//! | commit | queued `after_commit` hooks, once the outermost transaction commits |
+//! | rollback | queued `after_rollback` hooks, after the rollback finishes |
+//!
+//! `after_commit` and `after_rollback` are transaction hooks: a write outside
+//! a transaction commits immediately and runs `after_commit` before `save`
+//! or `destroy` returns; a write inside a transaction is queued until the
+//! outermost transaction has an outcome. A nested savepoint that commits
+//! merges its queue into its parent; a savepoint that rolls back runs
+//! `after_rollback` for its own records and leaves the parent's queue alone.
 //!
 //! A `before_*` error stops the save or the destroy before it happens; an
 //! `after_*` error returns the error with the write already done, and only
@@ -35,12 +44,135 @@
 //! version another write already moved is a `stale object` error.
 //! `update_columns` and `touch` do not check it, as in Rails.
 
+use std::sync::Mutex;
+
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::adapter::{Query, Where, WhereOp};
 use super::Database;
 use super::Model;
 use crate::error::{Error, Result};
+
+/// The outcome a deferred transaction hook observes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallbackOutcome {
+    Commit,
+    Rollback,
+}
+
+pub(super) type TransactionCallback = Box<dyn FnOnce(CallbackOutcome) -> Result<()> + Send>;
+
+/// Pending transaction hooks, one frame per open transaction or savepoint.
+///
+/// The database's write lock serialises transactions, so the stack belongs to
+/// the one active transaction; every clone and nested handle shares it.
+pub(super) struct CallbackQueue {
+    frames: Mutex<Vec<Vec<TransactionCallback>>>,
+}
+
+impl CallbackQueue {
+    pub(super) fn new() -> CallbackQueue {
+        CallbackQueue {
+            frames: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Vec<TransactionCallback>>> {
+        self.frames
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn begin_frame(&self) {
+        self.lock().push(Vec::new());
+    }
+
+    pub(super) fn finish_frame(&self) -> Vec<TransactionCallback> {
+        self.lock().pop().unwrap_or_default()
+    }
+
+    /// Queue a hook in the current transaction frame.
+    pub(super) fn queue(&self, callback: TransactionCallback) {
+        let mut frames = self.lock();
+        if let Some(frame) = frames.last_mut() {
+            frame.push(callback);
+            return;
+        }
+        drop(frames);
+        // A handle at depth 0 never queues; this fallback only protects
+        // against a lost frame and runs the hook as a committed write.
+        let _ = callback(CallbackOutcome::Commit);
+    }
+
+    /// Move a committed savepoint's hooks into its parent transaction.
+    pub(super) fn merge_frame(&self, frame: Vec<TransactionCallback>) {
+        let mut frames = self.lock();
+        if let Some(parent) = frames.last_mut() {
+            parent.extend(frame);
+            return;
+        }
+        drop(frames);
+        let _ = run_callbacks(frame, CallbackOutcome::Commit);
+    }
+}
+
+/// Run every hook in order. Each hook runs even if an earlier one fails; the
+/// first error is returned after all hooks have had their chance.
+pub(super) fn run_callbacks(
+    frame: Vec<TransactionCallback>,
+    outcome: CallbackOutcome,
+) -> Result<()> {
+    let mut first_error = None;
+    for callback in frame {
+        if let Err(error) = callback(outcome) {
+            if first_error.is_none() {
+                first_error = Some(error);
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// One transaction's frame. If the transaction future is dropped before an
+/// outcome, the guard pops the frame and runs its rollback hooks.
+pub(super) struct CallbackFrame<'a> {
+    queue: &'a CallbackQueue,
+    armed: bool,
+}
+
+impl<'a> CallbackFrame<'a> {
+    pub(super) fn new(queue: &'a CallbackQueue) -> CallbackFrame<'a> {
+        queue.begin_frame();
+        CallbackFrame { queue, armed: true }
+    }
+
+    pub(super) fn take(&mut self) -> Vec<TransactionCallback> {
+        self.armed = false;
+        self.queue.finish_frame()
+    }
+}
+
+impl Drop for CallbackFrame<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let frame = self.queue.finish_frame();
+            let _ = run_callbacks(frame, CallbackOutcome::Rollback);
+        }
+    }
+}
+
+/// Queue the model's `after_commit` / `after_rollback` hooks using a decoded
+/// copy of its current row. The hooks run on that copy after the transaction
+/// outcome, not on the caller's value.
+fn enqueue_model_callbacks<M: Model>(db: &Database, row: Json) {
+    db.callbacks().queue(Box::new(move |outcome| {
+        let mut model = M::from_row(row)?;
+        match outcome {
+            CallbackOutcome::Commit => model.after_commit(),
+            CallbackOutcome::Rollback => model.after_rollback(),
+        }
+    }));
+}
 
 /// Save with the callbacks: `before_save`, then `before_create` or
 /// `before_update`, the write, then `after_create` or `after_update`, then
@@ -176,6 +308,12 @@ async fn save_inner<M: Model>(
     };
 
     model.after_save()?;
+    if db.is_nested() {
+        let row = model.to_row()?;
+        enqueue_model_callbacks::<M>(db, row);
+    } else {
+        model.after_commit()?;
+    }
     Ok(stored)
 }
 
@@ -188,11 +326,19 @@ pub(super) async fn destroy<M: Model>(model: &mut M, db: &Database) -> Result<bo
     let _writing = db.writing().await;
 
     model.before_destroy()?;
+    let row = model.to_row()?;
     let destroyed = match model.id() {
         Some(id) => db.adapter().delete(&M::table_name(), id).await?,
         None => false,
     };
     model.after_destroy()?;
+    if destroyed {
+        if db.is_nested() {
+            enqueue_model_callbacks::<M>(db, row);
+        } else {
+            model.after_commit()?;
+        }
+    }
     Ok(destroyed)
 }
 

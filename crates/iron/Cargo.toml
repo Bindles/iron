@@ -34,6 +34,9 @@ oauth = ["auth", "dep:reqwest", "dep:base64"]
 # Optional WebAuthn passkey routes. Off by default because it adds the
 # webauthn-rs dependency; enable it with PasskeySettings in AuthConfig.
 passkey = ["auth", "dep:iron-auth-passkey"]
+# Dependency-free OpenTelemetry-shaped bridge for the metrics seam. The host
+# supplies the exporter; no OTel crate is linked by default or by this feature.
+metrics-otel = []
 # Benchmark-only allocator choices. They are never enabled in a normal build.
 # The two choices are mutually exclusive; `benches/load.rs` rejects both.
 bench-jemalloc = ["dep:tikv-jemallocator"]

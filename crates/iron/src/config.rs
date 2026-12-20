@@ -192,6 +192,13 @@ pub struct Config {
     /// random jitter so clients do not reconnect in one synchronized wave.
     /// Five minutes by default; zero disables the age limit.
     pub max_connection_age: Duration,
+    /// How long the server waits for in-flight requests after a shutdown
+    /// signal before it aborts the remaining connections. Thirty seconds by
+    /// default, the same wait Kubernetes gives a pod before SIGKILL. Zero
+    /// aborts in-flight connections immediately. [`Config::from_env`] reads a
+    /// positive `IRON_DRAIN_TIMEOUT_SECONDS` value into this field; while the
+    /// server drains, `GET /ready` answers 503 and `GET /health` stays up.
+    pub drain_timeout: Duration,
 }
 
 impl Config {
@@ -243,6 +250,7 @@ impl Config {
             max_header_bytes: 32 * 1024,
             max_connections: 1024,
             max_connection_age: Duration::from_secs(5 * 60),
+            drain_timeout: Duration::from_secs(30),
         };
         config
     }
@@ -379,6 +387,25 @@ impl Config {
     /// ```
     pub fn with_max_connection_age(mut self, age: Duration) -> Config {
         self.max_connection_age = age;
+        self
+    }
+
+    /// Set how long the server waits for in-flight requests during shutdown.
+    ///
+    /// The default is thirty seconds. When the budget expires the server aborts
+    /// the remaining connections; zero aborts them as soon as shutdown starts.
+    /// While draining, `GET /ready` answers 503 and `GET /health` stays up.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::config::Config;
+    /// # use std::time::Duration;
+    /// let config = Config::new("blog").with_drain_timeout(Duration::from_secs(10));
+    /// assert_eq!(config.drain_timeout, Duration::from_secs(10));
+    /// ```
+    pub fn with_drain_timeout(mut self, timeout: Duration) -> Config {
+        self.drain_timeout = timeout;
         self
     }
 
@@ -547,6 +574,12 @@ impl Config {
 
     /// Read configuration from the environment, with `Config::new` defaults.
     ///
+    /// Recognised variables include `PORT`, `HOST`, `IRON_DATABASE`,
+    /// `IRON_VIEWS`, `IRON_MAX_BODY_BYTES`, `IRON_REQUEST_TIMEOUT_SECONDS` and
+    /// `IRON_DRAIN_TIMEOUT_SECONDS`. A drain timeout is a positive number of
+    /// seconds; invalid values (including zero) are ignored and keep the
+    /// 30-second default.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -585,6 +618,12 @@ impl Config {
             .and_then(|value| parse_timeout_seconds(&value))
         {
             config.request_timeout = seconds;
+        }
+        if let Some(seconds) = std::env::var("IRON_DRAIN_TIMEOUT_SECONDS")
+            .ok()
+            .and_then(|value| parse_timeout_seconds(&value))
+        {
+            config.drain_timeout = seconds;
         }
         config
     }
@@ -863,15 +902,20 @@ mod tests {
         let config = Config::new("blog");
         assert_eq!(config.max_body_bytes, MAX_BODY_BYTES);
         assert_eq!(config.request_timeout, Duration::from_secs(30));
+        assert_eq!(config.drain_timeout, Duration::from_secs(30));
 
         let config = config
             .with_max_body_bytes(1024)
-            .with_request_timeout(Duration::from_millis(250));
+            .with_request_timeout(Duration::from_millis(250))
+            .with_drain_timeout(Duration::from_millis(400));
         assert_eq!(config.max_body_bytes, 1024);
         assert_eq!(config.request_timeout, Duration::from_millis(250));
+        assert_eq!(config.drain_timeout, Duration::from_millis(400));
 
         let config = config.with_request_timeout(Duration::ZERO);
         assert!(config.request_timeout.is_zero());
+        let config = config.with_drain_timeout(Duration::ZERO);
+        assert!(config.drain_timeout.is_zero());
     }
 
     #[test]

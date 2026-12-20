@@ -56,6 +56,14 @@ type SignIn struct {
 	RememberToken string     `json:"remember_token,omitempty"`
 }
 
+// Resumed is the result of a successful remember-token resume. The presented
+// token is consumed before this is returned, and RememberToken is the only
+// replacement raw token; only its digest is stored.
+type Resumed struct {
+	User          PublicUser `json:"user"`
+	RememberToken string     `json:"remember_token,omitempty"`
+}
+
 // New validates cfg, supplies the safe defaults and returns a service.
 func New(cfg Config) (*Auth, error) {
 	def := DefaultConfig()
@@ -225,11 +233,13 @@ func (a *Auth) consumeUser(ctx context.Context, raw, purpose string) (*User, err
 	return user, nil
 }
 
-func (a *Auth) rememberUser(ctx context.Context, raw string) (*User, error) {
+// consumeRememberUser atomically consumes a remember token and returns its
+// user. Expired tokens are consumed and ignored; unknown tokens return nil.
+func (a *Auth) consumeRememberUser(ctx context.Context, raw string) (*User, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	token, err := a.store.Token(ctx, digestToken(raw), PurposeRemember)
+	token, err := a.store.ConsumeToken(ctx, digestToken(raw), PurposeRemember)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -237,7 +247,6 @@ func (a *Auth) rememberUser(ctx context.Context, raw string) (*User, error) {
 		return nil, internalError(err)
 	}
 	if !token.ExpiresAt.After(a.now()) {
-		_ = a.store.DeleteToken(ctx, token.Digest)
 		return nil, nil
 	}
 	user, err := a.store.UserByID(ctx, token.UserID)
@@ -463,6 +472,9 @@ func (a *Auth) ensureCurrentCredentials(ctx context.Context, u *User) error {
 // the session rotates, only the acting scope's entry is replaced, and every
 // other scope keeps its entry and CSRF token.
 func (a *Auth) startSession(u *User, sess *Session) error {
+	if sess == nil {
+		return errors.New("auth: nil session")
+	}
 	snapshot := readScopeEnvelope(sess)
 	sess.Regenerate()
 	version := u.SessionVersion
@@ -528,20 +540,28 @@ func ClearStale(sess *Session) {
 	sess.Regenerate()
 }
 
-// Resume starts a normal session from a remember token.
-func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*PublicUser, error) {
-	u, err := a.rememberUser(ctx, raw)
+// Resume consumes a remember token, rotates it to a single replacement token,
+// and starts a normal session. The presented token can no longer resume. A
+// missing, expired, unknown or blocked account returns nil, nil.
+func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*Resumed, error) {
+	u, err := a.consumeRememberUser(ctx, raw)
 	if err != nil || u == nil {
 		return nil, err
 	}
 	if a.blocked(u) {
 		return nil, nil
 	}
-	if err := a.startSession(u, sess); err != nil {
+	// Issue the replacement before mutating the session, as sign-in does, so a
+	// token-store failure never leaves an authenticated session behind.
+	renewed, err := a.issueToken(ctx, u.ID, PurposeRemember, a.cfg.RememberFor)
+	if err != nil {
 		return nil, err
 	}
-	p := u.public()
-	return &p, nil
+	if err := a.startSession(u, sess); err != nil {
+		_ = a.store.DeleteToken(ctx, digestToken(renewed))
+		return nil, err
+	}
+	return &Resumed{User: u.public(), RememberToken: renewed}, nil
 }
 
 // RevokeRemember deletes a remember token supplied by the browser. It is

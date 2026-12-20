@@ -1,0 +1,48 @@
+# Iron core v0 demo: a small blog.
+# One model, one resource, one controller; every form prints this tree.
+
+# A blog post.
+model Post
+  # Identity assigned on insert.
+  field id: integer
+  # Required title.
+  field title: string
+  # Published posts cannot be deleted.
+  field published: boolean
+  validate title present
+end
+
+# One REST resource: /posts.
+resource posts -> PostsController
+
+# CRUD controller for Post.
+controller PostsController for Post
+  # GET /posts
+  action index
+    list
+  end
+  # GET /posts/:id
+  action show
+    find
+  end
+  # POST /posts
+  action create
+    validate
+    insert
+  end
+  # PATCH /posts/:id
+  action update
+    find
+    validate
+    update
+  end
+  # DELETE /posts/:id
+  action destroy
+    find
+    if published is true
+      reject 409 "Published posts cannot be deleted"
+    else
+      delete
+    end
+  end
+end

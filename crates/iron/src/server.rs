@@ -10,6 +10,7 @@ use std::future::Future;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1406,7 +1407,7 @@ pub fn fallback_with_details(
 /// an accept error is logged by the server and does not stop the listener.
 ///
 /// The future completes after the shutdown signal and the connection drain.
-/// A connection that is still open after thirty seconds is aborted.
+/// A connection that is still open after [`Config::drain_timeout`] is aborted.
 ///
 /// # Errors
 ///
@@ -1419,9 +1420,8 @@ pub async fn serve(router: axum::Router, listener: TcpListener, config: &Config)
 /// [`serve`] with a caller-supplied shutdown future.
 ///
 /// This is the form a test or an embedded host uses. The future is awaited on
-/// a helper task; when it completes, the listener stops accepting, in-flight
-/// connections drain, and a connection older than the drain deadline is
-/// aborted.
+/// a helper task; when it completes, the server starts draining for at most
+/// [`Config::drain_timeout`].
 pub async fn serve_with_shutdown<F>(
     router: axum::Router,
     listener: TcpListener,
@@ -1431,23 +1431,85 @@ pub async fn serve_with_shutdown<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
+    serve_with_shutdown_and_drain(router, listener, config, shutdown, DrainState::new()).await
+}
+
+/// A cloneable flag that is true while the server is draining.
+///
+/// [`Application::mount_health`](crate::Application::mount_health) uses it to
+/// answer `GET /ready` with 503 while in-flight requests finish. The flag turns
+/// true when the shutdown signal arrives and stays true until the process
+/// exits.
+///
+/// # Examples
+///
+/// ```
+/// use iron::server::DrainState;
+/// let drain = DrainState::new();
+/// assert!(!drain.is_draining());
+/// drain.begin();
+/// assert!(drain.is_draining());
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct DrainState {
+    draining: Arc<AtomicBool>,
+}
+
+impl DrainState {
+    /// A new state that is not draining.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Mark the server as draining.
+    pub fn begin(&self) {
+        self.draining.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the drain has started.
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::SeqCst)
+    }
+}
+
+/// [`serve_with_shutdown`] with the shared [`DrainState`] exposed to the
+/// router.
+///
+/// This is the form [`Application::run`](crate::Application::run) uses. On
+/// shutdown the server marks `drain`, stops keep-alive on existing connections
+/// while they finish their in-flight request, and keeps accepting short-lived
+/// connections so `GET /ready` (503) and `GET /health` (200) can answer while
+/// draining. New connections accepted during drain serve one request and
+/// close. When no connection remains, or when [`Config::drain_timeout`]
+/// expires, the server aborts what is left and returns.
+pub async fn serve_with_shutdown_and_drain<F>(
+    router: axum::Router,
+    listener: TcpListener,
+    config: &Config,
+    shutdown: F,
+    drain: DrainState,
+) -> Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     let permits =
         (config.max_connections > 0).then(|| Arc::new(Semaphore::new(config.max_connections)));
-    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (drain_tx, mut drain_rx) = watch::channel(false);
     tokio::spawn(async move {
         shutdown.await;
-        let _ = shutdown_tx.send(true);
+        let _ = drain_tx.send(true);
     });
 
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            changed = shutdown_rx.changed() => {
+            changed = drain_rx.changed() => {
                 // A closed watch means the shutdown task went away; either
-                // way the listener must stop accepting.
-                if changed.is_err() {
-                    break;
-                }
+                // way the server must start draining.
+                let _ = changed;
+                drain.begin();
+                let _ = shutdown_tx.send(true);
                 break;
             }
             accepted = listener.accept() => {
@@ -1463,18 +1525,11 @@ where
                         continue;
                     }
                 };
-                let permit = match &permits {
-                    Some(permits) => match Arc::clone(permits).try_acquire_owned() {
-                        Ok(permit) => Some(permit),
-                        Err(_) => {
-                            // The cap is the point: drop this connection
-                            // without touching the listener or the clients
-                            // already being served.
-                            drop(stream);
-                            continue;
-                        }
-                    },
-                    None => None,
+                let Some(permit) = connection_permit(&permits) else {
+                    // The cap is the point: drop this connection without
+                    // touching the listener or the clients already served.
+                    drop(stream);
+                    continue;
                 };
                 let router = router.clone();
                 let config = config.clone();
@@ -1490,7 +1545,8 @@ where
                         peer,
                         router,
                         &config,
-                        connection_shutdown,
+                        Some(connection_shutdown),
+                        true,
                     )
                     .await;
                 });
@@ -1498,15 +1554,39 @@ where
         }
     }
 
-    // Drain with a bound. A keep-alive connection may stay open indefinitely,
-    // so waiting forever would turn a normal deploy into a hung process.
-    let deadline = tokio::time::sleep(Duration::from_secs(30));
+    // Drain with a bound. Existing connections were told to finish their
+    // in-flight request and close; health probes can still arrive on
+    // short-lived connections so a load balancer sees `/ready` flip to 503.
+    let deadline = tokio::time::sleep(config.drain_timeout);
     tokio::pin!(deadline);
     while !connections.is_empty() {
         tokio::select! {
             _ = &mut deadline => {
                 connections.abort_all();
                 break;
+            }
+            accepted = listener.accept() => {
+                let (stream, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(error) => {
+                        eprintln!("iron: accept failed while draining: {error}");
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        continue;
+                    }
+                };
+                let Some(permit) = connection_permit(&permits) else {
+                    drop(stream);
+                    continue;
+                };
+                let router = router.clone();
+                let config = config.clone();
+                connections.spawn(async move {
+                    let _permit = permit;
+                    // One request per connection while draining: a probe
+                    // cannot hold the drain open with keep-alive.
+                    let _ =
+                        serve_connection(stream, peer, router, &config, None, false).await;
+                });
             }
             _ = connections.join_next() => {}
         }
@@ -1515,12 +1595,22 @@ where
     Ok(())
 }
 
+fn connection_permit(
+    permits: &Option<Arc<Semaphore>>,
+) -> Option<Option<tokio::sync::OwnedSemaphorePermit>> {
+    match permits {
+        Some(permits) => Arc::clone(permits).try_acquire_owned().ok().map(Some),
+        None => Some(None),
+    }
+}
+
 async fn serve_connection(
     stream: TcpStream,
     peer: SocketAddr,
     router: axum::Router,
     config: &Config,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: Option<watch::Receiver<bool>>,
+    keep_alive: bool,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     stream.set_nodelay(true)?;
     let io = TokioIo::new(stream);
@@ -1543,7 +1633,7 @@ async fn serve_connection(
         http1
             .timer(TokioTimer::new())
             .max_buf_size(config.max_header_bytes.max(8 * 1024))
-            .keep_alive(true);
+            .keep_alive(keep_alive);
         if !config.header_read_timeout.is_zero() {
             http1.header_read_timeout(config.header_read_timeout);
         }
@@ -1551,6 +1641,13 @@ async fn serve_connection(
 
     let connection = builder.serve_connection_with_upgrades(io, service);
     tokio::pin!(connection);
+
+    // A connection accepted during drain serves one request and closes; it is
+    // the path that lets /ready and /health answer while old requests finish.
+    let Some(mut shutdown) = shutdown else {
+        connection.await?;
+        return Ok(());
+    };
 
     // A receiver cloned after the signal would otherwise miss it: a fresh
     // watch receiver starts at the current value. Check the value once, then

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "trace.request_id.generated",
+  "feature": "trace.request_id",
+  "level": "core",
+  "notes": "TRACE.md section 1.1 requires a non-empty string request_id. A request without X-Request-Id receives the generated id req-1 after reset; the response echoes X-Request-Id req-1 and the schema-1 trace records request_id req-1. Response bytes and total_ms use $any.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/flags",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": "req-1"
+        },
+        "trace": [
+          {
+            "schema": 1,
+            "request_id": "req-1",
+            "method": "GET",
+            "path": "/flags",
+            "route": "/flags",
+            "status": 200,
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "total_ms": "$any",
+            "events": [
+              {
+                "id": 1,
+                "parent": null,
+                "phase": "route",
+                "name": "match",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "route": "/flags" }
+              },
+              {
+                "id": 2,
+                "parent": null,
+                "phase": "controller",
+                "name": "FlagsController#index",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 3,
+                "parent": 2,
+                "phase": "query",
+                "name": "select flags",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": {}
+              },
+              {
+                "id": 4,
+                "parent": 2,
+                "phase": "render",
+                "name": "json",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "format": "json" }
+              },
+              {
+                "id": 5,
+                "parent": null,
+                "phase": "response",
+                "name": "send",
+                "start_ms": 0,
+                "duration_ms": 0,
+                "data": { "bytes": "$any" }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
