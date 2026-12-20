@@ -163,13 +163,21 @@ function optionalVersion(command, args) {
 function gitState() {
   const commit = commandOutput("git", ["rev-parse", "HEAD"]);
   const branch = commandOutput("git", ["branch", "--show-current"]) || null;
-  const status = commandOutput("git", ["status", "--porcelain=v1", "--untracked-files=normal"]);
-  const dirtyFiles = status
-    ? status
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .filter((line) => !provenanceOutputs.has(line.slice(3).replaceAll("\\", "/")))
-    : [];
+  let statusLines = [];
+  try {
+    statusLines = execFileSync("git", ["status", "--porcelain=v1", "--untracked-files=normal"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+      .split(/\r?\n/)
+      .filter(Boolean);
+  } catch {
+    statusLines = [];
+  }
+  const dirtyFiles = statusLines
+    .map((line) => line.slice(3).replaceAll("\\", "/"))
+    .filter((path) => !provenanceOutputs.has(path));
   return {
     commit,
     branch,
