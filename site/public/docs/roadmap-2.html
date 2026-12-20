@@ -234,9 +234,10 @@ after-commit callbacks now have one ORM owner and one integration pass.</li>
 <li><strong>A2-18 (disk-spooled uploads) is deferred out of 2.0.</strong> Buffered routes keep
 the 8 MiB cap and streaming bodies already exist. It is production hardening
 after 2.0, not a 2.0 gate.</li>
-<li><strong>Three waves replace four weeks:</strong> Now (4 cards), Next (5 cards), Later
-(5 active cards) plus Blocked (2) and Shipped (3). Blocked cards do not
-consume a wave slot.</li>
+<li><strong>Three waves replace four weeks:</strong> at that revision, Now (4 cards), Next
+(5 cards), Later (5 active cards) plus Blocked (2) and Shipped (3). Blocked
+cards do not consume a wave slot; current lane counts are in the 2026-12-20
+status below.</li>
 <li><strong>Dependencies are corrected.</strong> A2-01 and A2-02 no longer depend on later
 cards; A2-10 follows A2-04; A2-21 follows A2-13; shipped prerequisites are
 marked <code>(shipped)</code>.</li>
@@ -246,25 +247,35 @@ ten-phase soak) and <code>1a95111</code> (prior nine-phase soak). The live reloa
 job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>156226328109</code>), and again at commit <code>ef7e5fc</code> (CI run <code>50632354673</code>, job <code>156233818414</code>; 11 gate tests, total 25.4 ms vs 270 ms, both safety checks).</li>
 </ul>
 <p><strong>Status on 2026-12-20 (updated):</strong> 16 of 19 cards are shipped on the integrated
-  tree. A2-06 and A2-08 closed on 2026-12-20 after green live GitHub Actions
-  runs at commit <code>f4d513c</code>: Passkey ceremony run <code>50629977190</code> (job
-  <code>156226327986</code>, <code>ubuntu-24.04</code>: register, enroll, sign-out and passkey
-  sign-in passed) and CI run <code>50629977150</code> (Reload gate job <code>156226328109</code>,
-  <code>windows-latest</code>: 11 gate tests, live medians detect 1.0 / rebuild 1.3 /
-  swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs 270 ms, both safety checks,
-  <code>reload-live</code> artifact uploaded). Both also passed at commit <code>ef7e5fc</code>:
-  Passkey ceremony run <code>50632354672</code> (job <code>156233818302</code>) and CI run
-  <code>50632354673</code> (Reload gate job <code>156233818414</code>: 11 gate tests, total 25.4 ms
-  vs 270 ms, both safety checks, <code>reload-live</code> artifact uploaded). All seven
-  pull-request workflows passed at commit <code>ef7e5fc</code>. A2-19 is spike complete and its
-  in-repo follow-up cards GO-04, GO-05 and GO-06 shipped on 2026-12-20; the card
-  stays open because the canonical <code>Bindles/gohotreload</code> brief was not available
-  (HTTP 404, rechecked 2026-12-20). Two cards stay blocked on the separate
-  canonical <code>Bindles/ironauth</code> repository: A2-05 and A2-20. That repo is now
-  public (main <code>d58f4f5</code>, tests pass there), but it has no scopes code and the
-  port, vectors sync and <code>go/v1.0.0</code> tag need writes there; its <code>DECISIONS.md</code>
-  ADR-001 keeps passkeys out of scope for 1.x, so A2-20 also needs an owner
-  decision. The shared kit passes <strong>97/97</strong> cases (<strong>96/96 core</strong>) on iron and
+  tree; A2-05 is in review and A2-20 stays blocked. A2-06 and A2-08 closed on
+  2026-12-20 after green live GitHub Actions runs at commit <code>f4d513c</code>: Passkey
+  ceremony run <code>50629977190</code> (job <code>156226327986</code>, <code>ubuntu-24.04</code>: register,
+  enroll, sign-out and passkey sign-in passed) and CI run <code>50629977150</code> (Reload
+  gate job <code>156226328109</code>, <code>windows-latest</code>: 11 gate tests, live medians detect
+  1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs 270 ms,
+  both safety checks, <code>reload-live</code> artifact uploaded). Both also passed at
+  commit <code>ef7e5fc</code>: Passkey ceremony run <code>50632354672</code> (job <code>156233818302</code>) and
+  CI run <code>50632354673</code> (Reload gate job <code>156233818414</code>: 11 gate tests, total
+  25.4 ms vs 270 ms, both safety checks, <code>reload-live</code> artifact uploaded). All
+  seven pull-request workflows passed at commit <code>ef7e5fc</code>. A2-19 is spike
+  complete and its in-repo follow-up cards GO-04, GO-05 and GO-06 shipped on
+  2026-12-20; the card stays open because the canonical <code>Bindles/gohotreload</code>
+  brief was not available (HTTP 404, rechecked 2026-12-20). <strong>A2-05 is in review
+  on canonical <code>Bindles/ironauth</code> PR #1</strong> (<a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">pull
+  1</a>, branch <code>feat/scopes</code>, head
+  <code>04e59f5</code> on top of shared-vector commit <code>3fed8a0</code>, base <code>main</code> <code>d58f4f5</code>):
+  the branch adds scoped auth, <code>auth.scopes</code> vectors and drift sync, default
+  <code>MinPasswordLength</code> 15 and one-use TOTP replay, and updates docs/site. Locally
+  on Go 1.27.5 Windows amd64, <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race   ./...</code>, the drift test against this workspace&#39;s vectors and
+  <code>go test ./conformance</code> pass; PR check <code>test</code> is green at <code>04e59f5</code>. The PR
+  is open and mergeable, <strong>not merged</strong>, and <code>go/v1.0.0</code> is <strong>not tagged</strong>, so
+  the card is not shipped. Remaining GSC items: GSC-25 shared session backend is
+  an explicit non-goal (in-memory session store only), GSC-27 scoped performance
+  benchmark not run, GSC-28 SQL upgrade/rollback tests not added, GSC-29 legacy
+  in-repo Go copy decision not made and GSC-30 merge/tag/board closeout
+  pending. <strong>A2-20</strong> stays blocked on the A2-05 merge/tag and on an owner
+  decision to change <code>DECISIONS.md</code> ADR-001, which keeps passkeys out of scope
+  for 1.x. The shared kit passes <strong>97/97</strong> cases (<strong>96/96 core</strong>) on iron and
   in-repo Go under fixture spec <strong>v9</strong>, with the same <code>cases_hash</code>
   <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>.
   Evidence per card is below and in <code>site/public/design/card-board/roadmap-2.0.json</code>;
@@ -392,7 +403,7 @@ no database-level constraint engine is smuggled into the ORM cards.</li>
 for a green CI run.</li>
 </ol>
 <h2 id="waves">Waves</h2>
-<h3 id="now--close-the-10-seams-4-shipped">Now — close the 1.0 seams (4 shipped)</h3>
+<h3 id="now--close-the-10-seams-and-go-scopes-in-review-4-shipped-1-in-review">Now — close the 1.0 seams and Go scopes in review (4 shipped, 1 in review)</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -430,6 +441,13 @@ for a green CI run.</li>
 <td align="right">S</td>
 <td>Live CI job in <code>.github/workflows/ci.yml</code> runs <code>gate.test.mjs</code>, checks the latest recorded clean run and runs <code>gate.mjs --run</code> on <code>windows-latest</code>.</td>
 <td>Local 2026-12-20: 11 gate tests pass and <code>gate.mjs --latest</code> passes at 30.3 ms vs 270 ms; prior pass 15/16 local runs pass. Live CI: CI run <code>50629977150</code> (Reload gate job <code>156226328109</code>) passed on <code>windows-latest</code> at commit <code>f4d513c</code> on 2026-12-20 with 11 gate tests, <code>gate.mjs --latest</code> at 30.3 ms, live 7-trial medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms, both safety checks (24 old-generation 200 responses during build with 0 failures; failed build kept generation 2), and the <code>reload-live</code> artifact uploaded.</td>
+</tr>
+<tr>
+<td>A2-05 Go scopes in canonical <code>ironauth</code></td>
+<td><strong>In review: PR #1 open; not merged or tagged</strong></td>
+<td align="right">L</td>
+<td>Port the in-repo Go scoped auth to <code>Bindles/ironauth</code> (GSC-00..GSC-30), sync <code>auth.scopes</code> vectors, run its suite and tag <code>go/v1.0.0</code> when parity holds. PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch <code>feat/scopes</code> (head <code>04e59f5</code>, on top of shared-vector commit <code>3fed8a0</code>, base <code>d58f4f5</code>) adds the scoped <code>auth.v2</code> envelope, registry/collision checks, per-scope CSRF/cookies/sign-out/links/OAuth/TOTP challenge keys, legacy migration, <code>MinPasswordLength</code> 15 and one-use TOTP replay (<code>Store.ConsumeTOTPStep</code>, <code>User.TOTPLastUsedStep</code>, atomic memory compare-and-set). Default cookies stay <code>_iron_session</code>/<code>_iron_session_remember</code> (named scope <code>_iron_auth_&lt;scope&gt;_session</code>), documented against Rust in canonical <code>PARITY.md</code>.</td>
+<td>Canonical Go 1.27.5 local checks pass: <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, <code>go test ./conformance</code> (includes <code>scopes-sign-in-and-logout-isolation</code>) and <code>TestFixtureMatchesRustCheckout</code> against this workspace&#39;s vectors; canonical docs/site checks pass; PR check <code>test</code> is green at <code>04e59f5</code> (PR open, mergeable clean). Still open: PR not merged, <code>go/v1.0.0</code> not tagged; GSC-25 explicit non-goal (in-memory sessions only), GSC-27 scoped performance benchmark, GSC-28 SQL upgrade/rollback tests, GSC-29 legacy in-repo Go copy decision and GSC-30 closeout.</td>
 </tr>
 </tbody></table></div>
 <h3 id="next--lifecycle-dev-loop-and-auth-depth-5-shipped">Next — lifecycle, dev loop and auth depth (5 shipped)</h3>
@@ -514,7 +532,7 @@ for a green CI run.</li>
 <td>Docs truth-up and new docs pages/<code>/llms.txt</code> are done; <code>bun run check:docs</code> passes (39 pages). Source provenance: <code>scripts/release-provenance.mjs</code> hashes the full tracked+untracked non-ignored source snapshot with commit/dirty/toolchain metadata and verifies hashes plus HEAD. Built artifacts: <code>scripts/release-artifacts.mjs</code> regenerates the CycloneDX SBOM with <code>scripts/sbom.mjs</code> and records checksums for <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code> (473 components) in <code>release/built-artifacts.json</code> and <code>release/BUILT_ARTIFACTS.sha256</code>; <code>--check</code> verifies required fields, artifact names/kinds, size, SHA-256, HEAD and rustc host, and rejects <code>--check --build</code>. Generated release records are excluded from the source snapshot, so the records are independent. Both records are unsigned (<code>signed: false</code>) with no Sigstore/GPG/external claim; the source record is refreshed at base <code>f4d513c</code> (<code>dirty: true</code>, 1,281 artifacts) and the built-artifact record is on base <code>701f08c</code> (<code>dirty: true</code>). Crate tarballs are not covered, and clean-commit regeneration, reproducible-build proof and external signing stay open and are marked so in <code>release/README.md</code> and <code>RELEASE.md</code>.</td>
 </tr>
 </tbody></table></div>
-<h3 id="blocked--waiting-outside-this-workspace-2-cards">Blocked — waiting outside this workspace (2 cards)</h3>
+<h3 id="blocked--waiting-outside-this-workspace-1-card">Blocked — waiting outside this workspace (1 card)</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -525,16 +543,10 @@ for a green CI run.</li>
 </tr>
 </thead>
 <tbody><tr>
-<td>A2-05 Go scopes in canonical <code>ironauth</code></td>
-<td align="right">L</td>
-<td>Port the landed in-repo Go scoped auth to <code>Bindles/ironauth</code> (GSC-00..GSC-30), run its suite and tag <code>go/v1.0.0</code> when parity holds. <strong>Blocked on writes to the separate repo.</strong></td>
-<td>Canonical repo tests pass the same legacy vector and a drift test shows both <code>vectors.json</code> copies identical; tag only after that. Rechecked 2026-12-20: public main <code>d58f4f5</code> passes <code>go test ./...</code> and <code>go vet ./...</code> (63 pass, 0 fail, 1 skip), but has no scopes code, and the sync test fails against this workspace&#39;s vectors.json (canonical has 4 legacy cases; this copy adds <code>auth.scopes</code>). The port, vector sync and tag were not done.</td>
-</tr>
-<tr>
 <td>A2-20 Go passkeys parity — depends on A2-05, A2-06</td>
 <td align="right">L</td>
-<td>Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust. <strong>Blocked on A2-05 and an owner decision.</strong></td>
-<td>Shared passkey cases pass on both hosts; no partial claim. Canonical <code>DECISIONS.md</code> ADR-001 keeps WebAuthn/passkeys out of scope for 1.x, so this card needs that decision changed first.</td>
+<td>Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust. <strong>Blocked on A2-05 merge/tag and an owner decision.</strong></td>
+<td>Shared passkey cases pass on both hosts; no partial claim. Canonical <code>DECISIONS.md</code> ADR-001 keeps WebAuthn/passkeys out of scope for 1.x, so this card needs that decision changed first; A2-05 is open PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a>, not merged or tagged.</td>
 </tr>
 </tbody></table></div>
 <h3 id="shipped-16-cards">Shipped (16 cards)</h3>
@@ -636,10 +648,16 @@ and the 8 MiB buffered cap already ship; disk spooling stays post-2.0.</li>
 </ul>
 <h2 id="known-blockers-do-not-fake-these">Known blockers (do not fake these)</h2>
 <ul>
-<li><strong>Canonical <code>Bindles/ironauth</code> (A2-05, A2-20):</strong> public at main <code>d58f4f5</code>
-(rechecked 2026-12-20); its baseline tests pass, but the scoped-auth port,
-shared vectors sync and <code>go/v1.0.0</code> tag need owner writes in that repository,
-and ADR-001 keeps passkeys/WebAuthn out of scope for 1.x.</li>
+<li><strong>Canonical <code>Bindles/ironauth</code> (A2-05 in review, A2-20 blocked):</strong> public main
+is <code>d58f4f5</code>; PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch
+<code>feat/scopes</code> (head <code>04e59f5</code> on top of <code>3fed8a0</code>) carries the scoped-auth
+port, <code>auth.scopes</code> vector and drift sync, default <code>MinPasswordLength</code> 15 and
+one-use TOTP replay. Local Go checks and PR check <code>test</code> pass, but the PR is
+<strong>not merged</strong> and <code>go/v1.0.0</code> is <strong>not tagged</strong>; GSC-25 is an explicit
+non-goal (in-memory sessions only), and GSC-27 (scoped performance), GSC-28
+(SQL upgrade/rollback tests), GSC-29 (legacy in-repo Go copy) and GSC-30
+(merge/tag/closeout) stay open. A2-20 also needs ADR-001 changed, because it
+keeps passkeys/WebAuthn out of scope for 1.x.</li>
 <li><strong>External adopters (H17):</strong> needs two real external repos; none exists
 here. The adoption pack is ready.</li>
 <li><strong>Live S3 (I-25):</strong> needs bucket credentials; offline SigV4 tests pass.</li>

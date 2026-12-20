@@ -4,7 +4,7 @@
     "titleEm": "to 2.0",
     "kicker": "Next horizon",
     "date": "20 December 2026",
-    "lede": "One executable contract, two certified runtimes, agent-native by default. 19 cards in five board lanes: Shipped 16, Now 0 (A2-06 and A2-08 closed 2026-12-20 on green live CI runs at commit f4d513c), Later 1 (A2-19 spike complete with GO-04..GO-06 shipped in-repo in go/host; canonical review open), Blocked 2 (A2-05 and A2-20 need owner writes in the now-public Bindles/ironauth repo; its ADR-001 keeps passkeys out of scope for 1.x). A2-14 merged into A2-11 and A2-18 is deferred out of 2.0. Blocked cards do not consume a wave slot."
+    "lede": "One executable contract, two certified runtimes, agent-native by default. 19 cards in five board lanes: Shipped 16 (A2-06 and A2-08 closed 2026-12-20 on green live CI runs at commit f4d513c), Now 1 (A2-05 in review on Bindles/ironauth PR #1, branch feat/scopes at 04e59f5; open, mergeable, not merged and go/v1.0.0 not tagged), Next 0, Later 1 (A2-19 spike complete with GO-04..GO-06 shipped in-repo in go/host; canonical review open), Blocked 1 (A2-20 needs A2-05 merged/tagged plus an owner decision to change ADR-001, which keeps passkeys out of scope for 1.x). A2-14 merged into A2-11 and A2-18 is deferred out of 2.0. Blocked cards do not consume a wave slot."
   },
   "northstars": [
     {
@@ -70,7 +70,7 @@
     {
       "key": "now",
       "label": "Now",
-      "note": "No open Now cards after the 2026-12-20 pass: A2-06 closed with live Passkey ceremony run 50629977190 and A2-08 closed with live CI Reload gate job 156226328109 in run 50629977150, both at commit f4d513c."
+      "note": "A2-05 is in review on canonical Bindles/ironauth PR #1 (feat/scopes at 04e59f5 on top of shared-vector commit 3fed8a0; base main d58f4f5): scoped auth, auth.scopes vectors and drift sync, MinPasswordLength 15, one-use TOTP replay and docs/site. Local go vet/test/race, conformance, drift test and docs checks pass; PR check test is green. PR #1 is open and mergeable, not merged; go/v1.0.0 is not tagged. GSC-25 is an explicit non-goal (in-memory sessions only); GSC-27/28/29 stay open."
     },
     {
       "key": "next",
@@ -85,7 +85,7 @@
     {
       "key": "blocked",
       "label": "Blocked",
-      "note": "Waiting on another repository or an upstream card; not counted in active wave slots. A2-05/A2-20: Bindles/ironauth is public at main d58f4f5 and its baseline tests pass, but its port, vectors sync and go/v1.0.0 tag need owner writes there, and ADR-001 keeps passkeys out of scope for 1.x."
+      "note": "Waiting on another repository or an upstream card; not counted in active wave slots. A2-20: needs A2-05 merged and tagged (PR #1 is open, not merged) plus an owner decision to change DECISIONS.md ADR-001, which keeps WebAuthn/passkeys out of scope for 1.x."
     },
     {
       "key": "shipped",
@@ -160,13 +160,13 @@
     {
       "id": "A2-05",
       "stream": "auth",
-      "status": "blocked",
+      "status": "now",
       "effort": "L",
       "title": "Go scopes in canonical ironauth",
       "desc": "Port the landed in-repo Go scoped auth to Bindles/ironauth (GSC-00..GSC-30), run its suite and tag go/v1.0.0 when parity holds.",
       "done": "Canonical repo tests pass the same legacy vector and a drift test shows both vectors.json copies identical; tag only after that.",
       "dep": "GO-AUTH-01 (shipped)",
-      "evidence": "Blocked on owner writes to the separate Bindles/ironauth repository. Rechecked 2026-12-20: the repo is public at main d58f4f5; a temp clone passes go test ./... and go vet ./... (63 pass, 0 fail, 1 skip), but has no scopes code and its sync test fails against this workspace's vectors.json (canonical has 4 legacy cases; this copy adds scopes-sign-in-and-logout-isolation). The in-repo go/ port passes the legacy auth.scopes vector and shared auth.scopes case; canonical port, vector sync and go/v1.0.0 tag were not done."
+      "evidence": "In review on canonical PR #1 (https://github.com/Bindles/ironauth/pull/1), branch feat/scopes at 04e59f5 on top of shared-vector commit 3fed8a0, base main d58f4f5. Open and mergeable clean; not merged and go/v1.0.0 not tagged, so not shipped. The branch adds auth/scopes.go (strict auth.v2 envelope, duplicate-key rejection, 16 KiB bound, legacy user migration, per-scope CSRF/rotation/sign-out/stale cleanup), registry and prefix collision checks, scope config resolution, scoped mail links/OAuth state/TOTP challenge keys, scoped API-token and remember-token isolation, default MinPasswordLength 15, one-use TOTP replay (Store.ConsumeTOTPStep, User.TOTPLastUsedStep, atomic MemoryStore compare-and-set), auth.scopes vectors plus drift sync, scoped conformance runner and docs/site. Default Go cookies stay _iron_session/_iron_session_remember (named scope _iron_auth_<scope>_session), documented against Rust in canonical PARITY.md. Local Go 1.27.5 windows/amd64 checks pass: go vet ./..., go test ./..., go test -race ./..., go test ./conformance (includes scopes-sign-in-and-logout-isolation) and go test -count=1 -run TestFixtureMatchesRustCheckout -v ./conformance against this workspace's vectors; docs/site checks pass; PR check test is success at 04e59f5. Remaining: PR merge and go/v1.0.0 tag; GSC-25 shared session backend is an explicit non-goal (in-memory only), GSC-27 scoped performance benchmark not run, GSC-28 SQL upgrade/rollback tests not added, GSC-29 legacy in-repo go/ copy decision not made, GSC-30 release closeout pending."
     },
     {
       "id": "A2-06",
@@ -303,7 +303,7 @@
       "desc": "Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust.",
       "done": "Shared passkey cases pass on both hosts; no partial claim.",
       "dep": "A2-05, A2-06",
-      "evidence": "Blocked on A2-05 and an owner decision: canonical Bindles/ironauth is public at main d58f4f5 and baseline tests pass, but DECISIONS.md ADR-001 keeps WebAuthn/passkeys out of scope for 1.x and there is no passkey code or shared passkey case in that repo."
+      "evidence": "Blocked on A2-05 and an owner decision: canonical Bindles/ironauth PR #1 (feat/scopes at 04e59f5) is open, not merged or tagged, so A2-05 is not yet done; main d58f4f5 has baseline tests passing but no scope or passkey code, and DECISIONS.md ADR-001 keeps WebAuthn/passkeys out of scope for 1.x. There is no passkey code or shared passkey case in that repo."
     },
     {
       "id": "A2-21",

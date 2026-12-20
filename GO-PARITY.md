@@ -4,19 +4,45 @@
 `Bindles/iron` on 2026-12-15. Checked on 2026-12-15 against canonical
 `Bindles/ironauth` main `00e0ee1` (v0.2.2 plus unreleased API-token/throttle/
 conformance work) and `Bindles/iron` main `579de68`. **Rechecked 2026-12-20:**
-the canonical repository is now public at
-`https://github.com/Bindles/ironauth`, main
+the canonical repository is public at
+`https://github.com/Bindles/ironauth`; main is
 `d58f4f59d4cd017f397223e688f5fa2212706e4f` (last push 2026-12-16; the `v0.2.2`
 tag points at `e828523f931d05958c2449b2550e65b207a63ae3`). On that commit
 `go test ./...` and `go vet ./...` pass (63 tests pass, 0 fail, 1 skip; Go
-1.27.5 windows/amd64). The skip is `TestFixtureMatchesRustCheckout`; with
-`AUTH_RUST_CONFORMANCE_VECTORS` pointed at this workspace's
-`conformance/vectors.json`, that drift test fails because the canonical copy
-has the four legacy cases and this copy adds `scopes-sign-in-and-logout-isolation`.
-The canonical repo has no scopes/passkey code, and `DECISIONS.md` ADR-001 keeps
-passkeys/WebAuthn out of scope for 1.x. Writes, the port and tag `go/v1.0.0`
-remain owner-only in that repository, so A2-05 and A2-20 stay blocked here.
-The chat plan used card IDs **GSC-00..GSC-30**. The canonical public port contract is
+1.27.5 windows/amd64), and the drift test fails against this workspace's
+`conformance/vectors.json` because main has the four legacy cases while this
+copy adds `scopes-sign-in-and-logout-isolation`.
+
+**A2-05 is in review on canonical PR [#1](https://github.com/Bindles/ironauth/pull/1)**
+(branch `feat/scopes`, head `04e59f53654a0509b887c8b6264bf44ff9fe8e17` on top of
+shared-vector commit `3fed8a0`, base `main` `d58f4f5`; opened 2026-12-20, open
+and mergeable clean, **not merged**; `go/v1.0.0` is **not tagged**). The branch
+adds scoped auth (`auth/scopes.go` with strict `auth.v2` envelope,
+duplicate-key rejection, 16 KiB bound, legacy `user` migration, per-scope
+CSRF/rotation/sign-out/stale cleanup and mail/OAuth/TOTP keys), registry and
+prefix collision checks, scope config resolution, scoped API-token and
+remember-token isolation, default `MinPasswordLength` 15 (breaking change from
+12), one-use TOTP replay (`Store.ConsumeTOTPStep`, `User.TOTPLastUsedStep`,
+atomic `MemoryStore` compare-and-set, reset on Begin/Disable), the `auth.scopes`
+vector and drift sync, scoped conformance runner, and updated docs/site.
+Default Go cookies stay `_iron_session` / `_iron_session_remember` for the
+`user` scope (named scope `_iron_auth_<scope>_session`), documented against Rust
+`_iron_auth_session` in canonical `PARITY.md`. Local Go 1.27.5 windows/amd64
+checks pass: `go vet ./...`, `go test ./...`, `go test -race ./...`,
+`go test ./conformance` (including `scopes-sign-in-and-logout-isolation`) and
+`go test -count=1 -run TestFixtureMatchesRustCheckout -v ./conformance` against
+this workspace's vectors; canonical docs/site checks pass. PR check `test` is
+success at `04e59f5`.
+
+Still open on A2-05: PR #1 has not merged and `go/v1.0.0` is not tagged;
+GSC-25 records the shared session backend as an explicit non-goal for this
+release (canonical and branch remain in-memory `SessionStore` only); GSC-27
+scoped performance benchmark not run; GSC-28 SQL adapter upgrade/rollback tests
+not added beyond legacy-migration coverage; GSC-29 legacy in-repo `go/` v0.1
+copy reconciliation decision not made; GSC-30 release tag/board closeout
+pending. **A2-20** stays blocked on the A2-05 merge/tag and on an owner decision
+to change `DECISIONS.md` ADR-001, which keeps passkeys/WebAuthn out of scope
+for 1.x. The chat plan used card IDs **GSC-00..GSC-30**. The canonical public port contract is
 [Bindles/ironauth/PARITY.md](https://github.com/Bindles/ironauth/blob/main/PARITY.md);
 the longer public scope design is
 [Bindles/iron/AUTH_SCOPES.md](https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md);
@@ -42,8 +68,9 @@ vector and the new shared case
 and Rust (shared kit 83/83, hash
 `3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004`); `go test
 ./...` and `go vet ./...` pass. Canonical `Bindles/ironauth` was not edited or
-tagged in this pass, so GSC-00..GSC-30 below remain open against it; the
-scope-wipe fix lives in the in-repo copy only. **Update 2026-12-20 (2.0 pass:
+tagged in this pass, so GSC-00..GSC-30 below remained open against it; the
+scope-wipe fix lived in the in-repo copy only until the 2026-12-20 PR #1
+(`feat/scopes` at `04e59f5`, open, unmerged) ported it to the canonical branch. **Update 2026-12-20 (2.0 pass:
 A2-04, A2-10, A2-11, A2-12, A2-15, A2-19, GO-04..GO-06).** The shared kit adds
 six trace cases, the `devise_for :admins` admin-scope case, three storage cases,
 the shared route-check and host HTTP semantics cases and the ORM depth shared
@@ -133,34 +160,36 @@ pass the same case files.
 
 ## Recovered facts and current gaps
 
-Checked against canonical `Bindles/ironauth` main `00e0ee1` unless noted; the
-2026-12-20 recheck on public main `d58f4f5` is recorded in the header, and the
-canonical repo still lacks scopes code.
+Checked against canonical `Bindles/ironauth` main `d58f4f5` unless marked
+PR #1; PR #1 (`feat/scopes` at `04e59f5`) is **open and unmerged**, so main
+rows stay as checked and the PR column/notes mark branch behavior.
 
-| Item | Rust reference | Go checked on `00e0ee1` | Action |
+| Item | Rust reference | Go on main `d58f4f5` | PR #1 branch / action |
 |---|---|---|---|
-| Session timeout | 30 min | 30 min | keep aligned; lock with test |
-| Remember me | 30 days | 30 days | keep aligned; lock with test |
-| Max attempts | 5 | 5 | keep aligned; lock with test |
-| Password length | 15–128 | min 12, max 128 | raise canonical Go default minimum to 15; release note (GSC-03). Legacy in-repo v0.1 already defaults to 15 but is not the target (GSC-29). |
-| Login throttle | 10 per 5 min; IP budget 4× wider | 10 per 5 min; IP budget 4× wider | scope account keys; test matching Rust |
-| TOTP defaults | 30 s, skew 1, 6 digits, 10 recovery codes, 5 min challenge | same | keep aligned |
-| Session scopes | AUTH-01 target (`auth.v2`) | absent | implement through GSC cards |
-| Sign-out | must touch one named scope | destroys whole session; revokes account remember tokens | change; T3/T7 |
-| CSRF | per scope inside envelope | one token per session | change; T6 |
-| Legacy flat session keys | `auth.user_id`, `auth.session_version`, `auth.signed_in_at` | same names, one flat map | read as `user`, migrate on next write |
-| API tokens | hashed, scoped later by AUTH-01 | hashed, issue/list/revoke/guard exist, no scope binding | bind to scope; T5 |
-| Shared session store | host-supplied seam | canonical `ironauth`: in-memory only, seam not shipped; legacy in-repo v0.1: unpublished `SessionBackend` seam + `go/auth/postgres` example | add seam or record explicit gap (GSC-25); reconcile legacy seam/copy (GSC-29) |
-| TOTP one-use replay | atomic step consume in Rust; five replay tests | open gap: code reusable in ±1 window; legacy v0.1 predates TOTP | fix in GSC-26; close gap in `PARITY.md` |
-| Shared conformance | `conformance/vectors.json` auth cases: four core + `auth.scopes`, all five pass | same copy; four core pass; `auth.scopes` passes in the in-repo `go/` copy (2026-12-18); canonical `ironauth` still `go: absent` | in-repo Go scopes landed under `GO-AUTH-01`; canonical `ironauth` still needs GSC-02/GSC-20; Rust AUTH-01/C-01..C-06 landed 2026-12-17 |
-| Legacy in-repo `go/` v0.1 copy | Rust is host one | predates API tokens and TOTP; has unpublished `SessionBackend` + Postgres adapter and min password 15 | GSC-29 decides sync to canonical or replace with pointer |
+| Session timeout | 30 min | 30 min | keep aligned; locked by test on PR #1 |
+| Remember me | 30 days | 30 days | keep aligned; locked by test on PR #1 |
+| Max attempts | 5 | 5 | keep aligned; locked by test on PR #1 |
+| Password length | 15–128 | min 12, max 128 | PR #1 raises default minimum to 15 (breaking change noted in CHANGELOG/README); legacy in-repo v0.1 already defaults to 15 but is not the target (GSC-29) |
+| Login throttle | 10 per 5 min; IP budget 4× wider | 10 per 5 min; IP budget 4× wider | defaults locked by `TestDefaultConfigMatchesRustParity` on PR #1; each scoped `Auth` owns a separate throttle map, so isolation is structural (no dedicated cross-scope throttle test on PR #1); keep aligned |
+| TOTP defaults | 30 s, skew 1, 6 digits, 10 recovery codes, 5 min challenge | same | keep aligned; scoped challenge keys on PR #1 |
+| Session scopes | AUTH-01 target (`auth.v2`) | absent | PR #1 implements strict `auth.v2` envelope, legacy `user` migration, per-scope entries/CSRF/sign-out/links and registry collision checks; merged claim waits on PR #1 |
+| Sign-out | must touch one named scope | destroys whole session; revokes account remember tokens | PR #1 removes only the acting scope's entry, pending challenge and remember tokens (T3/T7 tests); pending merge |
+| CSRF | per scope inside envelope | one token per session | PR #1 uses a per-scope token inside `auth.v2` (T6 and HTTP prefix tests); pending merge |
+| Legacy flat session keys | `auth.user_id`, `auth.session_version`, `auth.signed_in_at` | same names, one flat map | PR #1 reads as `user` and migrates on next write; pending merge |
+| API tokens | hashed, scoped by AUTH-01 | hashed, issue/list/revoke/guard exist, no scope binding | PR #1 scopes token issue/authenticate/guard/revoke to the acting scope (user token fails admin guard; password change/reset revokes only that scope's tokens); pending merge |
+| Shared session store | host-supplied seam | canonical `ironauth`: in-memory only, seam not shipped; legacy in-repo v0.1: unpublished `SessionBackend` seam + `go/auth/postgres` example | GSC-25 records shared session backend as an explicit non-goal for this release (documented in canonical README/PARITY/PORTING/GUIDES); legacy seam/copy decision stays in GSC-29 |
+| TOTP one-use replay | atomic step consume in Rust; five replay tests | open gap on main: code reusable in ±1 window; legacy v0.1 predates TOTP | PR #1 adds required `Store.ConsumeTOTPStep` + `User.TOTPLastUsedStep`, atomic `MemoryStore` compare-and-set, reset on Begin/Disable, one-use enforcement on sign-in/disable/recovery regeneration and replay tests; pending merge |
+| Shared conformance | `conformance/vectors.json` auth cases: four core + `auth.scopes`, all five pass | main: four cases; drift test fails against workspace vectors | PR #1 adds matching `vectors.json` and scoped conformance runner; `go test ./conformance` and `TestFixtureMatchesRustCheckout` pass locally on `04e59f5` and PR CI `test` is green; canonical `main` stays `go: absent` until merge/tag |
+| Legacy in-repo `go/` v0.1 copy | Rust is host one | predates API tokens and TOTP; has unpublished `SessionBackend` + Postgres adapter and min password 15 | GSC-29 still decides sync to canonical or replace with pointer; GSC-25 non-goal covers the shared store seam |
 
-Known Go gaps recorded in the chat: `SignOut` destroys the whole session
-(scope-wipe risk under `auth.v2`) and `MinPasswordLength` is 12 while Rust is 15.
-Timeout, remember duration, max attempts and max password length were checked
-later and already align. The gofmt/vet/race suite is the release check. The
-legacy in-repo v0.1 copy's 15-character default and unpublished session backend
-do not close the canonical parity gaps.
+Known Go gaps recorded in the chat were `SignOut` destroying the whole session
+(scope-wipe risk under `auth.v2`) and `MinPasswordLength` 12 vs Rust 15. Both
+are addressed on PR #1 pending merge. Timeout, remember duration, max attempts
+and max password length were already aligned. The gofmt/vet/race suite is the
+release check; scoped performance benchmarking (GSC-27), SQL adapter
+upgrade/rollback tests (GSC-28) and the legacy-copy decision (GSC-29) remain
+open. The legacy in-repo v0.1 copy's 15-character default and unpublished
+session backend do not close the canonical parity gaps.
 
 ## Card plan — GSC-00..GSC-30
 
@@ -278,14 +307,20 @@ direct `iron::orm` Rails tests in `crates/iron/tests/rails_orm_port.rs`) is
 Rust-only and the wider Rails suite and direct-runner gaps remain open; the
 A2-11 slice adds direct memory/SQLite tests and a shared ORM case. The in-repo
 Go copy passes both `auth.scopes` vectors under `GO-AUTH-01`; the canonical
-`Bindles/ironauth` GSC-00..GSC-30 cards remain open; see
-[`go/conformance/README.md`](go/conformance/README.md). GSC-00..GSC-30 cover
-auth parity only. GSC-29 covers cross-repo cleanup of the older
+`Bindles/ironauth` scoped port is in review on PR #1 (branch `feat/scopes` at
+`04e59f5`, on top of `3fed8a0`; open, mergeable, not merged and `go/v1.0.0` not
+tagged). PR #1 passes local `go vet ./...`, `go test ./...`, `go test -race
+./...`, `go test ./conformance` and the drift test against this workspace's
+vectors, and PR check `test` is green. GSC-25 is an explicit non-goal
+(in-memory sessions only); GSC-27/28/29 remain open and GSC-30 closeout waits on
+merge/tag. See [`go/conformance/README.md`](go/conformance/README.md) and
+canonical [PR #1](https://github.com/Bindles/ironauth/pull/1). GSC-00..GSC-30
+cover auth parity only. GSC-29 covers cross-repo cleanup of the older
 `Bindles/iron/go/auth` v0.1 copy. The A2-19 spike defines Go host HTTP/trace
 parity cards GO-04..GO-06 (shipped in-repo on 2026-12-20) and the
 process-handoff cards GO-RELOAD-01/02 (GO-RELOAD-01 open pending the canonical
 repo, GO-RELOAD-02 parked), and no Go passkey claim is made (A2-20 is blocked
-on A2-05).
+on A2-05 merge/tag and an ADR-001 owner decision).
 
 ## What was not preserved
 

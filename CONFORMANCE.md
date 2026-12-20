@@ -110,7 +110,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical. Rust passes all five; the in-repo Go port passes four (all but the token-lifecycle case, which it skips), including `auth.scopes`; canonical `ironauth` stays `go: absent` for `auth.scopes` (§2.3) | exists |
+| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical on PR #1's `feat/scopes` branch (`04e59f5`), while canonical `main` `d58f4f5` still has only the four legacy cases. Rust passes all five; the in-repo Go port passes four (all but the token-lifecycle case, which it skips), including `auth.scopes`; canonical `ironauth` main stays `go: absent` for `auth.scopes`, while PR #1 (`feat/scopes` at `04e59f5`, open, unmerged) carries the matching vector, passes the drift test locally and in CI, and passes `go test ./conformance` (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -177,22 +177,25 @@ auth kit now, alongside the migration above.
   updates both copies.
 - **Vectors first, red in both ports.** Write the vectors first and make them
   fail in both Rust and Go before implementation. Do not weaken a case to make
-  it pass. The `auth.scopes` case was added to both copies; Rust AUTH-01 and
-  the in-repo `go/` port pass it (GO-AUTH-01, 2026-12-18); canonical
-  `Bindles/ironauth` stays red until GSC-20.
+  it pass. The `auth.scopes` case is in both copies; Rust AUTH-01 and
+  the in-repo `go/` port pass it (GO-AUTH-01, 2026-12-18), and canonical PR #1
+  (`feat/scopes` at `04e59f5`, open, unmerged) passes the drift test and shared
+  scope case locally and in CI. Canonical `main` stays red until the PR merges
+  and tags (GSC-20/GSC-30).
 - **HTTP-only.** Auth cases are HTTP-only. Rust and Go may use different
   storage shapes and still pass the same case files.
 - **Two hosts or it is a parity gap.** A feature is supported only when both
   ports pass the same case files. A case that only one port runs is a parity
   gap, not a feature. Until both pass, the feature table says
   `iron: pass, go: absent`.
-- **Scope-wipe risk in Go.** Canonical `Bindles/ironauth` `SignOut` destroys
-  the whole session and revokes the account's remember tokens. Under `auth.v2`
-  that is a scope-wipe risk and must be fixed before the scope vectors can pass
-  (GSC-08; tests T3 and T7). The in-repo `go/` v0.1 copy had the same destructive
-  sign-out; it was fixed on 2026-12-18 under GO-AUTH-01 and `SignOut` now
-  removes only the acting scope's entry and remember tokens. GSC-29 still tracks
-  the canonical copy.
+- **Scope-wipe risk in Go.** Canonical `Bindles/ironauth` main `SignOut`
+  destroys the whole session and revokes the account's remember tokens. Under
+  `auth.v2` that is a scope-wipe risk (GSC-08; tests T3 and T7). The in-repo
+  `go/` v0.1 copy had the same destructive sign-out; it was fixed on 2026-12-18
+  under GO-AUTH-01 and `SignOut` now removes only the acting scope's entry,
+  pending challenge and remember tokens. Canonical PR #1 (`feat/scopes` at
+  `04e59f5`, open, unmerged) brings the same fix to the branch; GSC-29 still
+  decides the legacy in-repo copy.
 - **Test IDs.** Unit cases **U1–U17** and shared integration cases **T1–T10**
   are defined in [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
   §10. T1, T3 and T7 prove two scopes survive sign-in and sign-out of the other
@@ -205,7 +208,8 @@ auth kit now, alongside the migration above.
   `MinPasswordLength` 12 vs Rust 15 (max 128 matches). Timeout (30 min),
   remember (30 days), max attempts (5), login throttle and TOTP defaults already
   align. The legacy in-repo `go/` v0.1 copy already defaults to 15, but predates
-  TOTP and API-token parity; it is not the parity target (GSC-29). Full table:
+  TOTP and API-token parity; it is not the parity target (GSC-29). Canonical PR
+  #1 raises the default minimum to 15 on its branch, pending merge; full table:
   [`GO-PARITY.md`](GO-PARITY.md).
 
 ## 3. Layout
@@ -748,8 +752,11 @@ SQLite) and does not change the shared cases or the Go count; A2-11 also adds
 GO-AUTH-01 added scoped auth to the in-repo `go/` copy and the shared
 `auth.scopes` case; the legacy
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` vector passes in Go.
-The wider O-02 Rails ORM suite, direct-runner gaps and canonical
-`Bindles/ironauth` GSC cards remain open.
+The wider O-02 Rails ORM suite and direct-runner gaps remain open. Canonical
+`Bindles/ironauth` scope parity is in review on PR #1 (`feat/scopes` at
+`04e59f5`, open, unmerged): local Go vet/test/race, conformance, drift and docs
+checks pass and PR CI `test` is green; GSC-25 is an explicit non-goal and
+GSC-27/28/29/30 remain open, so the canonical claim waits on merge/tag.
 
 ## 8. The Go gate
 
@@ -798,12 +805,15 @@ opened. The case stays. The doctrine claim waits.
 
 **Auth gate.** For auth, this gate uses the existing `conformance/vectors.json`
 now, not the wider kit. Both copies stay identical through the drift test; auth
-cases are HTTP-only; `auth.scopes` is `iron: pass, go: absent` for canonical
-`Bindles/ironauth` until it passes the shared scope vectors. Rust and the
-in-repo `go/` v0.1 copy now pass the fifth `auth.scopes` case and the shared
-`auth.scopes` case (`GO-AUTH-01` partial, 2026-12-18); canonical
-`Bindles/ironauth` still has no scope support (`go: absent`). GSC-29 tracks the
-reconciliation of the in-repo copy with the canonical repo.
+cases are HTTP-only. Rust and the in-repo `go/` v0.1 copy pass the fifth
+`auth.scopes` case and the shared `auth.scopes` case (`GO-AUTH-01` partial,
+2026-12-18). Canonical `Bindles/ironauth` main still has no scope support, so
+its feature table stays `iron: pass, go: absent`; PR #1 (`feat/scopes` at
+`04e59f5`, open, unmerged) carries the matching vectors, scope implementation,
+`MinPasswordLength` 15 and one-use TOTP replay, passes the drift test and
+`go test ./conformance` locally and PR CI `test`, but waits on merge and the
+`go/v1.0.0` tag. GSC-25 is an explicit non-goal (in-memory sessions only);
+GSC-27/28/29/30 remain open (see [`GO-PARITY.md`](GO-PARITY.md)).
 
 ## 9. Claim states
 
@@ -916,6 +926,8 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 
 | 2026-12-20 | GO-07 lands Go remember-token rotation: `go/auth.Resume` consumes the presented remember token, issues one replacement token and returns `*Resumed` (user plus new raw token); missing, expired and blocked accounts get no replacement and a failed session start deletes the replacement; the Go HTTP handler validates CSRF before resuming, sends the rotated cookie on the resuming response and suppresses stale duplicates; sign-in, register, reset, magic and Google actions revoke the rotated replacement before replacing or clearing the cookie, and a failed resume leaves the presented cookie untouched. The shared `auth.rememberable.remember_flag` case asserts the remember cookie on resume, rotated-token resume in a new jar and old-token refusal | iron and Go pass 97 shared cases (96 core, 97 with `--level all`), 0 failed, 0 skipped, same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |
 
+| 2026-12-20 | Canonical `Bindles/ironauth` PR #1 (branch `feat/scopes` at `04e59f5` on top of shared-vector commit `3fed8a0`, base `main` `d58f4f5`) carries the scoped `auth.v2` port, matching `auth.scopes` vectors and drift sync, `MinPasswordLength` 15, one-use TOTP replay, and updated docs/site; it is open and mergeable, not merged, and `go/v1.0.0` is not tagged | Local Go 1.27.5 windows/amd64: `go vet ./...`, `go test ./...`, `go test -race ./...`, `go test ./conformance` (includes `scopes-sign-in-and-logout-isolation`) and `TestFixtureMatchesRustCheckout` against this workspace's vectors pass; canonical docs/site checks pass; PR check `test` is success at `04e59f5`; GSC-25 is an explicit non-goal (in-memory sessions only), GSC-27/28/29/30 stay open |
+
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
 (flags), P-03 (tenancy), P-04 (webhooks), P-05 (media), P-06 (jobs), P-07
 (storage) landed and the AUTH-14 Devise test wave and the O-02 Rails ORM waves
@@ -947,6 +959,9 @@ Rust `AUTH-01/C-01..C-06` landed, and the fifth `auth.scopes` case is in both
 copies of `conformance/vectors.json`; it passes in Rust and in the in-repo Go
 copy (`GO-AUTH-01` partial: scope config, registry, `auth.v2` envelope,
 per-scope CSRF/cookies, `/admin/auth` fixture scope and the shared scoped
-case). Canonical `Bindles/ironauth` GSC-00..GSC-30
-remain open (see [`GO-PARITY.md`](GO-PARITY.md)); Go 1.27.5 and Rust ran the
-full 97-case shared suite on 2026-12-20 (96 core, 97 with `--level all`).
+case). Canonical `Bindles/ironauth` scope parity is in review on PR #1
+(`feat/scopes` at `04e59f5`; open, not merged, `go/v1.0.0` not tagged): local Go
+vet/test/race, conformance, drift and docs checks pass and PR CI `test` is
+green; GSC-25 is an explicit non-goal and GSC-27/28/29/30 remain open (see
+[`GO-PARITY.md`](GO-PARITY.md)). Go 1.27.5 and Rust ran the full 97-case
+shared suite on 2026-12-20 (96 core, 97 with `--level all`).

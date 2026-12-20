@@ -244,9 +244,14 @@ build unverified), the Go reload spike is complete but the canonical brief
 returned 404 (<code>GO_RELOAD_SPIKE.md</code>), and provenance is an unsigned full-source
 snapshot plus built CLI checksums on a dirty tree (<code>release/README.md</code>).
 A2-12 and A2-21 are shipped; A2-06 and A2-08 are shipped; A2-19 stays open on
-the canonical brief, and A2-05/A2-20 stay blocked on writes to the now-public
-<code>Bindles/ironauth</code> repo (baseline tests pass; no scopes code; ADR-001 keeps
-passkeys out of scope for 1.x).</p>
+the canonical brief. A2-05 is in review on canonical <code>Bindles/ironauth</code> PR #1
+(branch <code>feat/scopes</code> at <code>04e59f5</code> on top of shared-vector commit <code>3fed8a0</code>, base
+<code>main</code> <code>d58f4f5</code>; open and mergeable, not merged, <code>go/v1.0.0</code> not tagged):
+scoped auth, <code>auth.scopes</code> vectors/drift sync, default <code>MinPasswordLength</code> 15 and
+one-use TOTP replay pass local Go checks and PR CI <code>test</code>; GSC-25 is an explicit
+non-goal (in-memory sessions only) and GSC-27/28/29/30 stay open. A2-20 stays
+blocked on A2-05 merge/tag and an ADR-001 owner decision that keeps passkeys out
+of scope for 1.x.</p>
 <p>This file is the source of truth for what ships, what is missing, and what
 &quot;done&quot; means. It is the batteries half of the doctrine. The product half is
 <a href="https://github.com/Bindles/iron/blob/main/SUBDOCTRINE.md" target="_blank" rel="noreferrer"><code>SUBDOCTRINE.md</code></a>; the work order is
@@ -937,7 +942,7 @@ reload because the store is host-owned. Only in-memory throttle counters reset.<
 </thead>
 <tbody><tr>
 <td>AUTH-01</td>
-<td>Scopes: more than one model, separate mounts and stores. Alone in its wave; split into <code>AUTH-01/C-01..C-06</code>. C-01..C-06 landed on iron on 2026-12-17 and in the in-repo Go port on 2026-12-18 (<code>GO-AUTH-01</code> partial; canonical <code>Bindles/ironauth</code> still <code>go: absent</code>).</td>
+<td>Scopes: more than one model, separate mounts and stores. Alone in its wave; split into <code>AUTH-01/C-01..C-06</code>. C-01..C-06 landed on iron on 2026-12-17 and in the in-repo Go port on 2026-12-18 (<code>GO-AUTH-01</code> partial; canonical <code>Bindles/ironauth</code> main still <code>go: absent</code>, with the scoped port in review on PR #1, <code>feat/scopes</code> at <code>04e59f5</code>, open and unmerged).</td>
 </tr>
 <tr>
 <td>AUTH-02</td>
@@ -964,7 +969,8 @@ and <code>AUTH-01/C-01..C-06</code> landed on iron on 2026-12-17: scope config/r
 schema/generator, T1–T10 and facade isolation tests, the fifth shared
 <code>auth.scopes</code> vector passing in Rust, and the reference app/fixture <code>admin</code>
 scope. Scoped auth landed in the in-repo Go port on 2026-12-18 (<code>GO-AUTH-01</code>
-partial; canonical <code>Bindles/ironauth</code> still <code>go: absent</code>).</p>
+partial; canonical <code>Bindles/ironauth</code> main still <code>go: absent</code>, with the scoped
+port in review on PR #1, <code>feat/scopes</code> at <code>04e59f5</code>, open and unmerged).</p>
 <h3 id="45-auth-01-in-one-page">4.5 AUTH-01 in one page</h3>
 <p>The full scope/mount design is <a href="https://github.com/Bindles/iron/blob/main/AUTH_SCOPES.md" target="_blank" rel="noreferrer"><code>AUTH_SCOPES.md</code></a>; the normative
 session value format is
@@ -1000,12 +1006,15 @@ and cookies.</li>
 Both copies now include the <code>auth.scopes</code> vector; it passes in Rust and the
 in-repo Go port (2026-12-18) and fails in canonical <code>Bindles/ironauth</code> until
 GSC-20. Auth cases are HTTP-only; the canonical feature table stays
-<code>iron: pass, go: absent</code> until Go passes the same vectors.</li>
+<code>iron: pass, go: absent</code> until Go passes the same vectors on merged/tagged
+canonical code. Canonical PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>) passes the
+vectors and drift test locally and in CI, but is open, not merged or tagged.</li>
 <li><strong>Cost:</strong> 11–14 engineer-days, risk-adjusted 13–16. The hard part is session
 rotation; the schema is mechanical.</li>
 <li><strong>Risk:</strong> the envelope core and adapter bridge landed on 2026-12-17; sign-in
-rotation and sign-out touch one scope only. Go&#39;s <code>SignOut</code> still has the same
-scope-wipe risk (GSC-08).</li>
+rotation and sign-out touch one scope only. Canonical Go main <code>SignOut</code> still
+has the same scope-wipe risk; PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>) fixes it on
+the branch pending merge (GSC-08).</li>
 </ul>
 <h2 id="5-orm-the-active-record-checklist">5. ORM: the Active Record checklist</h2>
 <p>A checked box means the file or API exists. An empty box is a target. An empty
@@ -1201,27 +1210,27 @@ test port.</li>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>AUTH-01/C-01..C-06 landed 2026-12-17: scoped core, Axum bridge, facade mounts/tables/migrations, generator, isolation tests, <code>auth.scopes</code> vector passing in Rust, reference app and fixture second scope; Go scope parity passes in the in-repo port (2026-12-18), canonical <code>ironauth</code> <code>go: absent</code></td>
+<td>AUTH-01/C-01..C-06 landed 2026-12-17: scoped core, Axum bridge, facade mounts/tables/migrations, generator, isolation tests, <code>auth.scopes</code> vector passing in Rust, reference app and fixture second scope; Go scope parity passes in the in-repo port (2026-12-18), canonical <code>ironauth</code> main <code>go: absent</code>, with PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>, open, unmerged) in review</td>
 <td>GO-AUTH-01, GSC-00..GSC-30</td>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>in-repo Go scopes landed 2026-12-18; canonical <code>ironauth</code> still lacks scopes and its <code>SignOut</code> wipes the whole session</td>
-<td>GO-AUTH-01, GSC-00..GSC-30, GSC-08</td>
+<td>in-repo Go scopes landed 2026-12-18; canonical PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>) fixes scopes, <code>SignOut</code>, vectors and TOTP replay on the branch, but is open, not merged or tagged</td>
+<td>GO-AUTH-01, GSC-00..GSC-30, GSC-08, GSC-26</td>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>canonical Go default <code>MinPasswordLength</code> 12 vs Rust 15 (legacy in-repo v0.1 defaults 15)</td>
+<td>canonical Go main default <code>MinPasswordLength</code> 12 vs Rust 15 (legacy in-repo v0.1 defaults 15); PR #1 raises it to 15 on the branch, pending merge</td>
 <td>GSC-03, GSC-29</td>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>canonical Go TOTP code accepted twice within window (<code>ironauth/PARITY.md</code>)</td>
+<td>canonical Go main accepts a TOTP code twice within window (<code>ironauth/PARITY.md</code>); PR #1 adds atomic one-use replay and tests on the branch, pending merge</td>
 <td>GSC-26</td>
 </tr>
 <tr>
 <td><code>iron::auth</code></td>
-<td>canonical Go has in-memory session store only; legacy in-repo v0.1 has unpublished <code>SessionBackend</code> + Postgres adapter</td>
+<td>canonical Go has an in-memory session store only; PR #1 records shared session backend as an explicit non-goal for this release; legacy in-repo v0.1 has unpublished <code>SessionBackend</code> + Postgres adapter</td>
 <td>GSC-25, GSC-29</td>
 </tr>
 <tr>
@@ -1516,7 +1525,7 @@ cargo run -p rust-anything -- prove .
 </tr>
 <tr>
 <td>2026-12-20</td>
-<td>Iron 2.0 roadmap pass: 16 of 19 cards shipped; A2-06 and A2-08 closed on live CI at commit f4d513c (Passkey ceremony run 50629977190; CI run 50629977150 Reload gate job 156226328109: 11 gate tests, live medians 1.0/1.3/1.5/10.0 ms, total 12.9 ms vs 270 ms, both safety checks) and stayed green at commit ef7e5fc (Passkey ceremony run 50632354672, job 156233818302; CI run 50632354673 Reload gate job 156233818414: 11 gate tests, live medians 1.0/2.5/1.9/9.0 ms, total 25.4 ms vs 270 ms, both safety checks, reload-live artifact), A2-19 spike complete but open pending canonical brief (404), and A2-05/A2-20 blocked on canonical <code>Bindles/ironauth</code>. A2-12 closed with one shared route-check contract in <code>iron-conformance/src/route_check.rs</code>, 2 contract tests, 11 MCP tests and a real <code>iron dev</code> process test (1 pass, 1.08 s; the probe app serves a trace so <code>get_request_trace</code> success is covered). A2-21 closed with docs, full-source provenance (generated release records excluded) and built-artifact checksums for the CLI executable plus its 473-component CycloneDX SBOM (<code>scripts/release-artifacts.mjs</code>, <code>release/built-artifacts.json</code>, <code>release/BUILT_ARTIFACTS.sha256</code>). Canonical <code>Bindles/ironauth</code> rechecked public at main <code>d58f4f5</code>: <code>go test ./...</code> and <code>go vet ./...</code> pass (63 pass, 0 fail, 1 skip), but no scopes code, sync test fails against workspace vectors, ADR-001 keeps passkeys out of scope for 1.x.</td>
+<td>Iron 2.0 roadmap pass: 16 of 19 cards shipped; A2-06 and A2-08 closed on live CI at commit f4d513c (Passkey ceremony run 50629977190; CI run 50629977150 Reload gate job 156226328109: 11 gate tests, live medians 1.0/1.3/1.5/10.0 ms, total 12.9 ms vs 270 ms, both safety checks) and stayed green at commit ef7e5fc (Passkey ceremony run 50632354672, job 156233818302; CI run 50632354673 Reload gate job 156233818414: 11 gate tests, live medians 1.0/2.5/1.9/9.0 ms, total 25.4 ms vs 270 ms, both safety checks, reload-live artifact), A2-19 spike complete but open pending canonical brief (404), and A2-05/A2-20 blocked on canonical <code>Bindles/ironauth</code>. A2-12 closed with one shared route-check contract in <code>iron-conformance/src/route_check.rs</code>, 2 contract tests, 11 MCP tests and a real <code>iron dev</code> process test (1 pass, 1.08 s; the probe app serves a trace so <code>get_request_trace</code> success is covered). A2-21 closed with docs, full-source provenance (generated release records excluded) and built-artifact checksums for the CLI executable plus its 473-component CycloneDX SBOM (<code>scripts/release-artifacts.mjs</code>, <code>release/built-artifacts.json</code>, <code>release/BUILT_ARTIFACTS.sha256</code>). Canonical <code>Bindles/ironauth</code> rechecked public at main <code>d58f4f5</code>: <code>go test ./...</code> and <code>go vet ./...</code> pass (63 pass, 0 fail, 1 skip), but no scopes code, sync test fails against workspace vectors, ADR-001 keeps passkeys out of scope for 1.x. Later on 2026-12-20, A2-05 moved to in review on canonical <code>Bindles/ironauth</code> PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>; open, unmerged, <code>go/v1.0.0</code> not tagged).</td>
 <td>Both real conformance CLIs pass 97/97 <code>--level all</code> (96/96 core) with the same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>; <code>cargo test -p iron-conformance route_check</code>, <code>cargo test -p iron-cli --bin iron mcp</code>, <code>cargo test -p iron-cli --test dev_mcp_process</code>, <code>cargo fmt --check</code> and docs check pass; provenance and built-artifact <code>--check</code> passed on the dirty working tree at generation (source record refreshed at base <code>f4d513c</code>, built-artifact record on base <code>701f08c</code>) and reject the later <code>HEAD</code>, so both need clean-commit regeneration; Docker build, live S3, external review and canonical Go port/tag stay open (live CI for A2-06/A2-08 passed at <code>f4d513c</code> and <code>ef7e5fc</code>)</td>
 </tr>
 <tr>
@@ -1535,8 +1544,9 @@ cargo run -p rust-anything -- prove .
 <td>Local Windows reference-host runs pass; live CI reload job landed; first green run passed 2026-12-20 (CI run <code>50629977150</code>)</td>
 </tr>
 </tbody></table></div>
-<p>| 2026-12-20 | GO-07 lands Go remember-token rotation parity: <code>Resume</code> consumes the presented remember token atomically, issues one replacement token and returns <code>*Resumed</code> (user plus new raw token); expired, missing and blocked accounts get no replacement, and a session-start failure deletes the replacement. The Go HTTP handler validates CSRF before resuming, sends the rotated remember cookie on the resuming response and suppresses duplicate cookies; a sign-in, register, reset, magic or Google action revokes the rotated replacement before it replaces or clears the cookie, and a failed resume leaves the presented cookie untouched so it cannot clear a concurrent winner&#39;s fresh cookie. The shared <code>auth.rememberable.remember_flag</code> case now asserts the remember cookie on resume, captures the rotated token, proves the rotated token resumes in a fresh jar and proves the old token returns no user | <code>go test ./...</code> and <code>go vet ./...</code> pass; iron and Go pass 97/97 <code>--level all</code> (96/96 core, 0 failed, 0 skipped) with the same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>; <code>cargo test -p iron-conformance -p conformance-fixture</code> passes; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |</p>
-<p><strong>Next action:</strong> B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes <code>auth.scopes</code> and the canonical <code>Bindles/ironauth</code> GSC cards stay open; remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM suite and direct-runner gaps, canonical Go parity (A2-05/A2-20), A2-19&#39;s canonical brief review and GO-RELOAD-01, and the release-time clean-commit provenance regeneration (an open release-checklist step, not a 2.0 card).</p>
+<p>| 2026-12-20 | GO-07 lands Go remember-token rotation parity: <code>Resume</code> consumes the presented remember token atomically, issues one replacement token and returns <code>*Resumed</code> (user plus new raw token); expired, missing and blocked accounts get no replacement, and a session-start failure deletes the replacement. The Go HTTP handler validates CSRF before resuming, sends the rotated remember cookie on the resuming response and suppresses duplicate cookies; a sign-in, register, reset, magic or Google action revokes the rotated replacement before it replaces or clears the cookie, and a failed resume leaves the presented cookie untouched so it cannot clear a concurrent winner&#39;s fresh cookie. The shared <code>auth.rememberable.remember_flag</code> case now asserts the remember cookie on resume, captures the rotated token, proves the rotated token resumes in a fresh jar and proves the old token returns no user | <code>go test ./...</code> and <code>go vet ./...</code> pass; iron and Go pass 97/97 <code>--level all</code> (96/96 core, 0 failed, 0 skipped) with the same <code>cases_hash</code> <code>735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda</code>; <code>cargo test -p iron-conformance -p conformance-fixture</code> passes; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |
+| 2026-12-20 | A2-05 in review on canonical <code>Bindles/ironauth</code> PR #1 (branch <code>feat/scopes</code> at <code>04e59f5</code> on top of shared-vector commit <code>3fed8a0</code>, base <code>main</code> <code>d58f4f5</code>): scoped <code>auth.v2</code> port, matching <code>auth.scopes</code> vectors/drift sync, default <code>MinPasswordLength</code> 15, one-use TOTP replay (<code>Store.ConsumeTOTPStep</code>, <code>User.TOTPLastUsedStep</code>, atomic memory compare-and-set), docs and site; default cookies stay <code>_iron_session</code>/<code>_iron_session_remember</code> (named scope <code>_iron_auth_&lt;scope&gt;_session</code>), documented against Rust in canonical <code>PARITY.md</code> | Open and mergeable clean, <strong>not merged</strong>, <code>go/v1.0.0</code> <strong>not tagged</strong>. Local Go 1.27.5 windows/amd64 checks pass: <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, <code>go test ./conformance</code> (includes <code>scopes-sign-in-and-logout-isolation</code>) and <code>go test -count=1 -run TestFixtureMatchesRustCheckout -v ./conformance</code> against this workspace&#39;s vectors; canonical docs/site checks pass; PR check <code>test</code> is success at <code>04e59f5</code>. GSC-25 shared session backend is an explicit non-goal (in-memory only); GSC-27 scoped performance benchmark, GSC-28 SQL upgrade/rollback tests, GSC-29 legacy in-repo Go copy decision and GSC-30 merge/tag/closeout stay open; A2-20 blocked on merge/tag and ADR-001 |</p>
+<p><strong>Next action:</strong> B-01, B-04, PR-01..PR-04, I-02, I-21, I-22, P-01..P-06, I-23, ORM-05, O-01, H-01, H-02, AUTH-11, AUTH-01 C-01..C-06, B-02, B-03, I-24, AUTH-10, AUTH-12, AUTH-17, AUTH-02, AUTH-15, AUTH-18, GO-03, AUTH-13, ST-01, ORM-01 and ORM-03 landed, the AUTH-14 Devise test wave and the O-02 Rails ORM waves landed partially; the in-repo Go copy passes <code>auth.scopes</code>, and canonical A2-05 is in review on PR #1 (<code>feat/scopes</code> at <code>04e59f5</code>; merge and <code>go/v1.0.0</code> tag pending; GSC-25 non-goal, GSC-27/28/29/30 open); remaining cards include the open AUTH-14 parts, I-25 live S3 bucket, the remaining O-02 Rails ORM suite and direct-runner gaps, A2-20 passkey parity (blocked on A2-05 merge/tag and ADR-001), A2-19&#39;s canonical brief review and GO-RELOAD-01, and the release-time clean-commit provenance regeneration (an open release-checklist step, not a 2.0 card).</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/doctrine"><span>Previous</span>Doctrine</a>
