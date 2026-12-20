@@ -4,7 +4,7 @@
   "feature": "auth.timeoutable",
   "level": "core",
   "source": "devise:test/integration/timeoutable_test.rb#user should time out",
-  "notes": "Ported from the Devise timeoutable test. The session stays readable before the 30-minute absolute timeout, then expires on the fixture test clock and the session endpoint returns user null. Both fixtures use the auth core default timeout and read the fixture test clock through the auth clock seam.",
+  "notes": "Ported from the Devise timeoutable test. The session stays readable before the 30-minute absolute timeout, then expires exactly at 30 minutes on the fixture test clock and the session endpoint returns user null. Both fixtures use the auth core default timeout and read the fixture test clock through the auth clock seam.",
   "steps": [
     {
       "when": {
@@ -101,11 +101,11 @@
         "method": "POST",
         "path": "/__conformance/clock",
         "headers": { "Accept": "application/json" },
-        "json": { "advance": 2 }
+        "json": { "advance": 1 }
       },
       "then": {
         "status": 200,
-        "body": { "json": { "now": "2026-01-01T00:30:01Z" } }
+        "body": { "json": { "now": "2026-01-01T00:30:00Z" } }
       }
     },
     {

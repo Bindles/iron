@@ -112,12 +112,7 @@ impl Auth {
                 "Two-factor authentication is already on.",
             ));
         }
-        if !totp_verify(
-            &row.secret,
-            code,
-            self.now_unix(),
-            &self.inner.config.totp,
-        ) {
+        if !totp_verify(&row.secret, code, self.now_unix(), &self.inner.config.totp) {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "That code is not valid.",
@@ -266,8 +261,7 @@ impl Auth {
             .map_err(AuthError::from_session)?
             .unwrap_or_default();
         if started.is_none_or(|started| {
-            self.now_unix() - started
-                > self.inner.config.totp.challenge_ttl.as_secs() as i64
+            self.now_unix() - started > self.inner.config.totp.challenge_ttl.as_secs() as i64
         }) {
             self.clear_totp_challenge(session).await?;
             return Err(totp_expired());
@@ -529,12 +523,9 @@ impl Auth {
         secret: &str,
         code: &str,
     ) -> AuthResult<TotpCheck> {
-        if let Some(step) = totp_verified_step(
-            secret,
-            code,
-            self.now_unix(),
-            &self.inner.config.totp,
-        ) {
+        if let Some(step) =
+            totp_verified_step(secret, code, self.now_unix(), &self.inner.config.totp)
+        {
             return Ok(if self.consume_totp_step(user_id, step).await? {
                 TotpCheck::StepAccepted
             } else {

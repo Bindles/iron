@@ -51,7 +51,7 @@ remember flag on and off, the remember cookie, resume with only that cookie,
 rotated remember-cookie issue, rotated-token resume and old-token refusal,
 trackable sign-in counters including a second sign-in and `last_sign_in_ip`, and
 session timeout (a sign-in stays valid at 1,799 seconds on the fixture test
-clock, then the session returns `user: null` at 1,801 seconds). They come from
+clock, then the session returns `user: null` at exactly 1,800 seconds). They come from
 the Devise integration tests for registerable, recoverable, confirmable,
 lockable, rememberable, trackable and timeoutable. Unlock clears the account
 login throttle so immediate sign-in works on both hosts. The Rust auth core

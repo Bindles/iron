@@ -252,4 +252,4 @@ Two test layers cover the bridge:
   success path of `get_request_trace` over the real process, then stops the
   process tree and the recorded child PID. Both hosts pass the shared suite at 99/99
   (98 core) with the same `cases_hash`
-  `7194185cb90d490d54c9c88c4f530b88bd9522efd6ed470b732fd0fd9510b8fd`.
+  `99c7f1d6778ec21e5b86c927536cfd583e85dfeea2aa35ffcd9e6866ca4b6bda`.

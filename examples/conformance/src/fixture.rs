@@ -216,16 +216,7 @@ impl Fixture {
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
-        let fixture_clock = Arc::downgrade(self);
-        let user_clock = {
-            let fixture = fixture_clock.clone();
-            move || {
-                fixture
-                    .upgrade()
-                    .map(|fixture| lock_fixture(&fixture).clock)
-                    .unwrap_or_default()
-            }
-        };
+        let user_clock = fixture_clock(Arc::downgrade(self));
         let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer.clone())
             .map_err(|error| error.to_string())?;
         auth.with_clock(user_clock);
@@ -244,12 +235,7 @@ impl Fixture {
         admin_config.throttle_attempts = spec().auth.throttle_attempts;
         admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
         let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
-        let admin_clock = move || {
-            fixture_clock
-                .upgrade()
-                .map(|fixture| lock_fixture(&fixture).clock)
-                .unwrap_or_default()
-        };
+        let admin_clock = fixture_clock(Arc::downgrade(self));
         let admin = Auth::new_with_mailer(db.clone(), admin_sessions, admin_config, mailer)
             .map_err(|error| error.to_string())?;
         admin.with_clock(admin_clock);
@@ -337,6 +323,15 @@ impl Mailer for FixtureMailer {
                 .map_err(|error| iron::Error::internal(format!("mail insert failed: {error}")))?;
         }
         Ok(())
+    }
+}
+
+fn fixture_clock(fixture: Weak<Fixture>) -> impl Fn() -> i64 + Send + Sync + 'static {
+    move || {
+        fixture
+            .upgrade()
+            .map(|fixture| lock_fixture(&fixture).clock)
+            .unwrap_or_default()
     }
 }
 

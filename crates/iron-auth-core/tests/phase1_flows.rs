@@ -340,7 +340,7 @@ async fn host_clock_drives_session_timeout_without_sleeping() {
     assert!(auth.current_user(&session).await.unwrap().is_some());
     clock.store(1_767_225_600 + 1_799, Ordering::SeqCst);
     assert!(auth.current_user(&session).await.unwrap().is_some());
-    clock.store(1_767_225_600 + 1_801, Ordering::SeqCst);
+    clock.store(1_767_225_600 + 1_800, Ordering::SeqCst);
     assert!(auth.current_user(&session).await.unwrap().is_none());
 }
 

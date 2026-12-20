@@ -558,7 +558,11 @@ pub(crate) fn api_tokens(
         let mut list = String::from(r#"<ul class="tokens">"#);
         for token in tokens {
             let id = token.id.unwrap_or_default();
-                            let state = if token.expired_at(now) { "expired" } else { "active" };
+            let state = if token.expired_at(now) {
+                "expired"
+            } else {
+                "active"
+            };
             let last_used = token.last_used_at.as_deref().unwrap_or("never");
             let scopes = if token.scopes.is_empty() {
                 "unrestricted".to_string()

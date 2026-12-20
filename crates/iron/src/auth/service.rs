@@ -290,12 +290,13 @@ impl Auth {
         &self.inner.sessions
     }
 
-    /// Use a host clock in Unix seconds for auth timestamps and expiry.
+    /// Use a host clock in Unix seconds for auth expiry, throttle, lock and
+    /// session checks.
     ///
     /// The default is the system clock. A host with a test clock passes a
-    /// function that reads it, so sign-in, timeout, token, throttle and lock
-    /// checks all follow that clock. The core clone shares its inner state, so
-    /// this updates the installed service.
+    /// function that reads it, so session timeout, token expiry, throttle,
+    /// lock and decision checks all follow that clock. The core clone shares
+    /// its inner state, so this updates the installed service.
     pub fn with_clock<F>(&self, clock: F) -> &Self
     where
         F: Fn() -> i64 + Send + Sync + 'static,

@@ -418,9 +418,11 @@ fn shared_cases_match_the_case_schema_and_load() {
         "auth.confirmable.invalid_token",
         "auth.lockable.unlocked_email_no_mail",
         "auth.lockable.invalid_token",
+        "auth.lockable.positive_unlock",
         "auth.rememberable.remember_flag",
         "auth.rememberable.unchecked_no_flag",
         "auth.trackable.sign_in_counters",
+        "auth.timeoutable.session_timeout",
     ] {
         assert!(
             loaded

@@ -358,11 +358,12 @@ impl Auth {
         &self.inner.remember_cookie_name
     }
 
-    /// Use a host clock in Unix seconds for auth timestamps and expiry.
+    /// Use a host clock in Unix seconds for auth expiry, throttle, lock and
+    /// session checks.
     ///
     /// The default reads the system clock. A host with a test clock can pass
-    /// a function that reads it so sign-in, timeout, token, throttle and lock
-    /// checks all follow that clock.
+    /// a function that reads it so session timeout, token expiry, throttle,
+    /// lock and decision checks all follow that clock.
     pub fn with_clock<F>(self, clock: F) -> Auth
     where
         F: Fn() -> i64 + Send + Sync + 'static,
@@ -749,9 +750,7 @@ impl Auth {
             user_id,
             TokenPurpose::Remember,
             digest(&renewed),
-            crate::time::format(
-                self.now_unix() + self.inner.config.remember_for.as_secs() as i64,
-            ),
+            crate::time::format(self.now_unix() + self.inner.config.remember_for.as_secs() as i64),
         );
         // One live remember token per account, as on sign-in. The old row is
         // already gone, so a failure here fails closed and the browser keeps a

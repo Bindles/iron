@@ -563,7 +563,11 @@ async fn t12_scoped_throttle_budgets_are_per_mount() {
         )
         .await
         .unwrap_err();
-    assert_eq!(err.status().as_u16(), 429, "admin success cleared user throttle");
+    assert_eq!(
+        err.status().as_u16(),
+        429,
+        "admin success cleared user throttle"
+    );
 
     // The admin mount allows 4 x 2 = 8 attempts from one IP; the user mount
     // has its own map and still answers 401 for the first attempt from that IP.
