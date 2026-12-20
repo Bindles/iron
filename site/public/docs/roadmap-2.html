@@ -263,17 +263,22 @@ job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>15622632810
   brief was not available (HTTP 404, rechecked 2026-12-20). <strong>A2-05 is in review
   on canonical <code>Bindles/ironauth</code> PR #1</strong> (<a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">pull
   1</a>, branch <code>feat/scopes</code>, head
-  <code>04e59f5</code> on top of shared-vector commit <code>3fed8a0</code>, base <code>main</code> <code>d58f4f5</code>):
+  <code>63afe8a</code>, five commits from base <code>main</code> <code>d58f4f5</code>):
   the branch adds scoped auth, <code>auth.scopes</code> vectors and drift sync, default
-  <code>MinPasswordLength</code> 15 and one-use TOTP replay, and updates docs/site. Locally
-  on Go 1.27.5 Windows amd64, <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race   ./...</code>, the drift test against this workspace&#39;s vectors and
-  <code>go test ./conformance</code> pass; PR check <code>test</code> is green at <code>04e59f5</code>. The PR
-  is open and mergeable, <strong>not merged</strong>, and <code>go/v1.0.0</code> is <strong>not tagged</strong>, so
-  the card is not shipped. Remaining GSC items: GSC-25 shared session backend is
-  an explicit non-goal (in-memory session store only), GSC-27 scoped performance
-  benchmark not run, GSC-28 SQL upgrade/rollback tests not added, GSC-29 legacy
-  in-repo Go copy decision not made and GSC-30 merge/tag/board closeout
-  pending. <strong>A2-20</strong> stays blocked on the A2-05 merge/tag and on an owner
+  <code>MinPasswordLength</code> 15 and one-use TOTP replay, plus <code>f06bc1b</code> scoped
+  benchmarks and throttle tests, <code>da15527</code> docs and <code>63afe8a</code> doc/comment fixes. Locally on Go 1.27.5
+  Windows amd64, <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, the
+  drift test against this workspace&#39;s vectors and <code>go test ./conformance</code> pass;
+  docs/site checks pass (full Go suite at <code>f06bc1b</code>, focused scoped test at
+  <code>63afe8a</code>); PR check <code>test</code> is green at <code>63afe8a</code>. The PR is open
+  and mergeable, <strong>not merged</strong>, and <code>go/v1.0.0</code> is <strong>not tagged</strong>, so the card
+  is not shipped. GSC-24 (Go tests plus Rust per-mount test
+  <code>t12_scoped_throttle_budgets_are_per_mount</code> in <code>crates/iron-auth-core/tests/scopes.rs</code>)
+  and GSC-27 (benchmarks recorded in canonical <code>PERFORMANCE.md</code>) are done on the branch. Remaining GSC items:
+  GSC-25 shared session backend is an explicit non-goal (in-memory session store
+  only), GSC-28 has new SQLite/Postgres migration/rollback notes but no SQL
+  adapter test, GSC-29 legacy in-repo Go copy decision not made and GSC-30
+  merge/tag/board closeout pending. <strong>A2-20</strong> stays blocked on the A2-05 merge/tag and on an owner
   decision to change <code>DECISIONS.md</code> ADR-001, which keeps passkeys out of scope
   for 1.x. The shared kit passes <strong>97/97</strong> cases (<strong>96/96 core</strong>) on iron and
   in-repo Go under fixture spec <strong>v9</strong>, with the same <code>cases_hash</code>
@@ -446,8 +451,8 @@ for a green CI run.</li>
 <td>A2-05 Go scopes in canonical <code>ironauth</code></td>
 <td><strong>In review: PR #1 open; not merged or tagged</strong></td>
 <td align="right">L</td>
-<td>Port the in-repo Go scoped auth to <code>Bindles/ironauth</code> (GSC-00..GSC-30), sync <code>auth.scopes</code> vectors, run its suite and tag <code>go/v1.0.0</code> when parity holds. PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch <code>feat/scopes</code> (head <code>04e59f5</code>, on top of shared-vector commit <code>3fed8a0</code>, base <code>d58f4f5</code>) adds the scoped <code>auth.v2</code> envelope, registry/collision checks, per-scope CSRF/cookies/sign-out/links/OAuth/TOTP challenge keys, legacy migration, <code>MinPasswordLength</code> 15 and one-use TOTP replay (<code>Store.ConsumeTOTPStep</code>, <code>User.TOTPLastUsedStep</code>, atomic memory compare-and-set). Default cookies stay <code>_iron_session</code>/<code>_iron_session_remember</code> (named scope <code>_iron_auth_&lt;scope&gt;_session</code>), documented against Rust in canonical <code>PARITY.md</code>.</td>
-<td>Canonical Go 1.27.5 local checks pass: <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, <code>go test ./conformance</code> (includes <code>scopes-sign-in-and-logout-isolation</code>) and <code>TestFixtureMatchesRustCheckout</code> against this workspace&#39;s vectors; canonical docs/site checks pass; PR check <code>test</code> is green at <code>04e59f5</code> (PR open, mergeable clean). Still open: PR not merged, <code>go/v1.0.0</code> not tagged; GSC-25 explicit non-goal (in-memory sessions only), GSC-27 scoped performance benchmark, GSC-28 SQL upgrade/rollback tests, GSC-29 legacy in-repo Go copy decision and GSC-30 closeout.</td>
+<td>Port the in-repo Go scoped auth to <code>Bindles/ironauth</code> (GSC-00..GSC-30), sync <code>auth.scopes</code> vectors, run its suite and tag <code>go/v1.0.0</code> when parity holds. PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch <code>feat/scopes</code> (head <code>63afe8a</code>, five commits from base <code>d58f4f5</code>: <code>3fed8a0</code>, <code>04e59f5</code>, <code>f06bc1b</code>, <code>da15527</code>, <code>63afe8a</code>) adds the scoped <code>auth.v2</code> envelope, registry/collision checks, per-scope CSRF/cookies/sign-out/links/OAuth/TOTP challenge keys, legacy migration, <code>MinPasswordLength</code> 15 and one-use TOTP replay (<code>Store.ConsumeTOTPStep</code>, <code>User.TOTPLastUsedStep</code>, atomic memory compare-and-set). <code>f06bc1b</code> adds two-scope benchmarks and throttle-isolation tests; <code>da15527</code> records benchmark medians in canonical <code>PERFORMANCE.md</code>, states per-scope/per-mount throttle parity in <code>PARITY.md</code>, and adds SQLite/Postgres rollback and upgrade notes in <code>GUIDES.md</code>.</td>
+<td>Canonical Go 1.27.5 local checks pass: <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, <code>go test ./conformance</code> (includes <code>scopes-sign-in-and-logout-isolation</code>) and <code>TestFixtureMatchesRustCheckout</code> against this workspace&#39;s vectors; canonical docs/site checks pass; PR check <code>test</code> is green at <code>63afe8a</code> (PR open, mergeable clean). Benchmark medians at <code>f06bc1b</code>: <code>CurrentUser</code> 2,741 ns/op (3,184 B/op, 44 allocs/op), two-scope <code>ScopedCurrentUser</code> 3,880 ns/op (3,888 B/op, 63 allocs/op), envelope read 3,652, parse 3,701, encode 1,707 ns/op; no speedup is claimed. GSC-24 and GSC-27 are done on the branch. Still open: PR not merged, <code>go/v1.0.0</code> not tagged; GSC-25 explicit non-goal (in-memory sessions only), GSC-28 has new SQL notes but no SQL adapter test, GSC-29 legacy in-repo Go copy decision and GSC-30 closeout.</td>
 </tr>
 </tbody></table></div>
 <h3 id="next--lifecycle-dev-loop-and-auth-depth-5-shipped">Next — lifecycle, dev loop and auth depth (5 shipped)</h3>
@@ -650,13 +655,16 @@ and the 8 MiB buffered cap already ship; disk spooling stays post-2.0.</li>
 <ul>
 <li><strong>Canonical <code>Bindles/ironauth</code> (A2-05 in review, A2-20 blocked):</strong> public main
 is <code>d58f4f5</code>; PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch
-<code>feat/scopes</code> (head <code>04e59f5</code> on top of <code>3fed8a0</code>) carries the scoped-auth
-port, <code>auth.scopes</code> vector and drift sync, default <code>MinPasswordLength</code> 15 and
-one-use TOTP replay. Local Go checks and PR check <code>test</code> pass, but the PR is
-<strong>not merged</strong> and <code>go/v1.0.0</code> is <strong>not tagged</strong>; GSC-25 is an explicit
-non-goal (in-memory sessions only), and GSC-27 (scoped performance), GSC-28
-(SQL upgrade/rollback tests), GSC-29 (legacy in-repo Go copy) and GSC-30
-(merge/tag/closeout) stay open. A2-20 also needs ADR-001 changed, because it
+<code>feat/scopes</code> (head <code>63afe8a</code>, five commits) carries the scoped-auth port,
+<code>auth.scopes</code> vector and drift sync, default <code>MinPasswordLength</code> 15, one-use
+TOTP replay, scoped throttle tests and scoped benchmarks (<code>f06bc1b</code>) with docs
+(<code>da15527</code>, follow-up <code>63afe8a</code>). The local Go suite passed at <code>f06bc1b</code> and the
+focused scoped tests passed at <code>63afe8a</code>; PR check <code>test</code> passes at <code>63afe8a</code>, but the PR
+is <strong>not merged</strong> and <code>go/v1.0.0</code> is <strong>not tagged</strong>. GSC-24 and GSC-27 are
+done on the branch (GSC-24 has Go tests and the Rust test
+<code>t12_scoped_throttle_budgets_are_per_mount</code>); GSC-25 is an explicit non-goal (in-memory sessions only),
+GSC-28 has new SQLite/Postgres notes but no SQL adapter test, GSC-29 (legacy
+in-repo Go copy) and GSC-30 (merge/tag/closeout) stay open. A2-20 also needs ADR-001 changed, because it
 keeps passkeys/WebAuthn out of scope for 1.x.</li>
 <li><strong>External adopters (H17):</strong> needs two real external repos; none exists
 here. The adoption pack is ready.</li>

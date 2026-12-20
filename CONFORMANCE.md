@@ -110,7 +110,7 @@ has three different things under `conformance/`, and they must not be mixed.
 | Path | What it is | Status |
 |---|---|---|
 | `conformance/README.md` | The current auth contract suite, its cases and how to run it | exists |
-| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical on PR #1's `feat/scopes` branch (`04e59f5`), while canonical `main` `d58f4f5` still has only the four legacy cases. Rust passes all five; the in-repo Go port passes four (all but the token-lifecycle case, which it skips), including `auth.scopes`; canonical `ironauth` main stays `go: absent` for `auth.scopes`, while PR #1 (`feat/scopes` at `04e59f5`, open, unmerged) carries the matching vector, passes the drift test locally and in CI, and passes `go test ./conformance` (§2.3) | exists |
+| `conformance/vectors.json` | Five auth HTTP cases, shared by Rust and Go: four core cases ported to `conformance/cases/auth`, plus `scopes-sign-in-and-logout-isolation` (`auth.scopes`). The canonical `Bindles/ironauth` repo holds the canonical copy; this is the vendored copy; both copies are identical on PR #1's `feat/scopes` branch (`63afe8a`), while canonical `main` `d58f4f5` still has only the four legacy cases. Rust passes all five; the in-repo Go port passes four (all but the token-lifecycle case, which it skips), including `auth.scopes`; canonical `ironauth` main stays `go: absent` for `auth.scopes`, while PR #1 (`feat/scopes` at `63afe8a`, open, unmerged) carries the matching vector, passes the drift test locally and in CI, and passes `go test ./conformance` (§2.3) | exists |
 | `conformance/routes.json` | 17 public auth routes both ports mount, with the statuses each may answer | exists |
 | `conformance/orm/iron.json` | Measured iron ORM benchmark result | exists, **not a case file** |
 | `conformance/orm/rails.json` | Measured ActiveRecord benchmark result | exists, **not a case file** |
@@ -179,7 +179,7 @@ auth kit now, alongside the migration above.
   fail in both Rust and Go before implementation. Do not weaken a case to make
   it pass. The `auth.scopes` case is in both copies; Rust AUTH-01 and
   the in-repo `go/` port pass it (GO-AUTH-01, 2026-12-18), and canonical PR #1
-  (`feat/scopes` at `04e59f5`, open, unmerged) passes the drift test and shared
+  (`feat/scopes` at `63afe8a`, open, unmerged) passes the drift test and shared
   scope case locally and in CI. Canonical `main` stays red until the PR merges
   and tags (GSC-20/GSC-30).
 - **HTTP-only.** Auth cases are HTTP-only. Rust and Go may use different
@@ -194,7 +194,7 @@ auth kit now, alongside the migration above.
   `go/` v0.1 copy had the same destructive sign-out; it was fixed on 2026-12-18
   under GO-AUTH-01 and `SignOut` now removes only the acting scope's entry,
   pending challenge and remember tokens. Canonical PR #1 (`feat/scopes` at
-  `04e59f5`, open, unmerged) brings the same fix to the branch; GSC-29 still
+  `63afe8a`, open, unmerged) brings the same fix to the branch; GSC-29 still
   decides the legacy in-repo copy.
 - **Test IDs.** Unit cases **U1–U17** and shared integration cases **T1–T10**
   are defined in [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md)
@@ -754,9 +754,13 @@ GO-AUTH-01 added scoped auth to the in-repo `go/` copy and the shared
 `TestSharedVectors/scopes-sign-in-and-logout-isolation` vector passes in Go.
 The wider O-02 Rails ORM suite and direct-runner gaps remain open. Canonical
 `Bindles/ironauth` scope parity is in review on PR #1 (`feat/scopes` at
-`04e59f5`, open, unmerged): local Go vet/test/race, conformance, drift and docs
-checks pass and PR CI `test` is green; GSC-25 is an explicit non-goal and
-GSC-27/28/29/30 remain open, so the canonical claim waits on merge/tag.
+`63afe8a`, open, unmerged): local Go vet/test/race, conformance, drift and docs
+checks pass and PR CI `test` is green; `f06bc1b` adds Go scoped throttle tests and
+two-scope benchmarks recorded in canonical `PERFORMANCE.md` (`da15527`), and the
+workspace adds the Rust per-mount test `t12_scoped_throttle_budgets_are_per_mount`
+in `crates/iron-auth-core/tests/scopes.rs`. GSC-24 and GSC-27 are done on the branch; GSC-25 is an explicit non-goal, GSC-28 has
+SQL notes but no SQL adapter test, and GSC-29/30 remain open, so the canonical
+claim waits on merge/tag.
 
 ## 8. The Go gate
 
@@ -809,11 +813,13 @@ cases are HTTP-only. Rust and the in-repo `go/` v0.1 copy pass the fifth
 `auth.scopes` case and the shared `auth.scopes` case (`GO-AUTH-01` partial,
 2026-12-18). Canonical `Bindles/ironauth` main still has no scope support, so
 its feature table stays `iron: pass, go: absent`; PR #1 (`feat/scopes` at
-`04e59f5`, open, unmerged) carries the matching vectors, scope implementation,
-`MinPasswordLength` 15 and one-use TOTP replay, passes the drift test and
-`go test ./conformance` locally and PR CI `test`, but waits on merge and the
-`go/v1.0.0` tag. GSC-25 is an explicit non-goal (in-memory sessions only);
-GSC-27/28/29/30 remain open (see [`GO-PARITY.md`](GO-PARITY.md)).
+`63afe8a`, open, unmerged) carries the matching vectors, scope implementation,
+`MinPasswordLength` 15, one-use TOTP replay, Go and Rust scoped throttle tests and scoped
+benchmarks (`f06bc1b`), docs (`da15527`, follow-up `63afe8a`), passes the drift test and `go test
+./conformance` locally and PR CI `test`, but waits on merge and the `go/v1.0.0`
+tag. GSC-24 and GSC-27 are done on the branch; GSC-25 is an explicit non-goal
+(in-memory sessions only), GSC-28 has SQL notes but no SQL adapter test, and
+GSC-29/30 remain open (see [`GO-PARITY.md`](GO-PARITY.md)).
 
 ## 9. Claim states
 
@@ -926,7 +932,9 @@ GSC-00..GSC-30. The wider migration above continues in parallel.
 
 | 2026-12-20 | GO-07 lands Go remember-token rotation: `go/auth.Resume` consumes the presented remember token, issues one replacement token and returns `*Resumed` (user plus new raw token); missing, expired and blocked accounts get no replacement and a failed session start deletes the replacement; the Go HTTP handler validates CSRF before resuming, sends the rotated cookie on the resuming response and suppresses stale duplicates; sign-in, register, reset, magic and Google actions revoke the rotated replacement before replacing or clearing the cookie, and a failed resume leaves the presented cookie untouched. The shared `auth.rememberable.remember_flag` case asserts the remember cookie on resume, rotated-token resume in a new jar and old-token refusal | iron and Go pass 97 shared cases (96 core, 97 with `--level all`), 0 failed, 0 skipped, same `cases_hash` `735785142c60eb39bad9041b8d3c18d7cb828395d558191b509e32234324afda`; `go test ./...`, `go vet ./...`, `cargo test -p iron-conformance -p conformance-fixture` pass; AUTH-14 stays partial only for timeoutable, positive confirm/unlock flows and the real Rails/Devise suite |
 
-| 2026-12-20 | Canonical `Bindles/ironauth` PR #1 (branch `feat/scopes` at `04e59f5` on top of shared-vector commit `3fed8a0`, base `main` `d58f4f5`) carries the scoped `auth.v2` port, matching `auth.scopes` vectors and drift sync, `MinPasswordLength` 15, one-use TOTP replay, and updated docs/site; it is open and mergeable, not merged, and `go/v1.0.0` is not tagged | Local Go 1.27.5 windows/amd64: `go vet ./...`, `go test ./...`, `go test -race ./...`, `go test ./conformance` (includes `scopes-sign-in-and-logout-isolation`) and `TestFixtureMatchesRustCheckout` against this workspace's vectors pass; canonical docs/site checks pass; PR check `test` is success at `04e59f5`; GSC-25 is an explicit non-goal (in-memory sessions only), GSC-27/28/29/30 stay open |
+| 2026-12-20 | Canonical `Bindles/ironauth` PR #1 (branch `feat/scopes` at `63afe8a`, five commits from base `main` `d58f4f5`) carries the scoped `auth.v2` port, matching `auth.scopes` vectors and drift sync, `MinPasswordLength` 15, one-use TOTP replay, and updated docs/site; it is open and mergeable, not merged, and `go/v1.0.0` is not tagged | Local Go 1.27.5 windows/amd64: `go vet ./...`, `go test ./...`, `go test -race ./...`, `go test ./conformance` (includes `scopes-sign-in-and-logout-isolation`) and `TestFixtureMatchesRustCheckout` against this workspace's vectors pass; canonical docs/site checks pass; PR check `test` is success at `63afe8a`; GSC-24/27 are done on the branch; GSC-25 is an explicit non-goal (in-memory sessions only), GSC-28 has SQL notes but no SQL adapter test, GSC-29/30 stay open |
+
+| 2026-12-20 | Canonical `Bindles/ironauth` PR #1 adds `f06bc1b` two-scope benchmarks (`BenchmarkScopedCurrentUser`, `BenchmarkScopeEnvelopeRead/Parse/Encode`) and scoped throttle tests (`TestScopedThrottleAccountBudgetsAreSeparate`, `TestScopedThrottleIPBudgetIsPerMount`); `da15527` records benchmark medians in `PERFORMANCE.md`, per-scope/per-mount throttle parity in `PARITY.md`, and SQLite/Postgres rollback and upgrade notes in `GUIDES.md` | Local Go 1.27.5: `go vet ./...`, `go test ./...`, `go test -race ./...`, `go test ./conformance` and drift test pass at `f06bc1b`; docs/site checks pass at `63afe8a`; `63afe8a` fixes the benchmark comment, marks the old performance commands as historical, and references the Rust test; PR check `test` is success at `63afe8a` (also green at `da15527`). Medians at `f06bc1b`: `CurrentUser` 2,741 ns/op (3,184 B/op, 44 allocs/op), `ScopedCurrentUser` 3,880 ns/op (3,888 B/op, 63 allocs/op), envelope read 3,652, parse 3,701, encode 1,707 ns/op; no speedup is claimed. Rust per-mount test `t12_scoped_throttle_budgets_are_per_mount` added in `crates/iron-auth-core/tests/scopes.rs` and passes (`cargo test -p iron-auth-core --test scopes t12_scoped_throttle_budgets_are_per_mount`: 1 passed). GSC-24/27 done on branch; PR open, unmerged, `go/v1.0.0` not tagged; GSC-25 non-goal, GSC-28 SQL notes only (no SQL adapter test), GSC-29/30 open |
 
 **Next action:** I-02, I-03, I-12, I-13, I-21, I-22, P-01 (audit), P-02
 (flags), P-03 (tenancy), P-04 (webhooks), P-05 (media), P-06 (jobs), P-07
@@ -960,8 +968,8 @@ copies of `conformance/vectors.json`; it passes in Rust and in the in-repo Go
 copy (`GO-AUTH-01` partial: scope config, registry, `auth.v2` envelope,
 per-scope CSRF/cookies, `/admin/auth` fixture scope and the shared scoped
 case). Canonical `Bindles/ironauth` scope parity is in review on PR #1
-(`feat/scopes` at `04e59f5`; open, not merged, `go/v1.0.0` not tagged): local Go
+(`feat/scopes` at `63afe8a`; open, not merged, `go/v1.0.0` not tagged): local Go
 vet/test/race, conformance, drift and docs checks pass and PR CI `test` is
-green; GSC-25 is an explicit non-goal and GSC-27/28/29/30 remain open (see
+green; `f06bc1b` adds Go scoped throttle tests and two-scope benchmarks (`da15527` records the medians in canonical `PERFORMANCE.md`), and the Rust per-mount test `t12_scoped_throttle_budgets_are_per_mount` passes in the workspace, so GSC-24 and GSC-27 are done on the branch; GSC-25 is an explicit non-goal, GSC-28 has SQL notes but no SQL adapter test, and GSC-29/30 remain open (see
 [`GO-PARITY.md`](GO-PARITY.md)). Go 1.27.5 and Rust ran the full 97-case
 shared suite on 2026-12-20 (96 core, 97 with `--level all`).

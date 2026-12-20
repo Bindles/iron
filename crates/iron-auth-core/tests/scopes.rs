@@ -487,3 +487,119 @@ async fn t11_password_change_clears_only_the_acting_scope() {
     assert!(user_auth.current_user(&session).await.unwrap().is_some());
     assert!(admin_auth.current_user(&session).await.unwrap().is_some());
 }
+
+fn throttled_auth(scope: &str, mailer: &MemoryMailer, attempts: u32) -> Auth {
+    let store = Arc::new(MemoryStore::new());
+    let config = AuthConfig {
+        scope: scope.to_string(),
+        base_url: "http://example.test".to_string(),
+        throttle_attempts: attempts,
+        throttle_window: Duration::from_secs(60),
+        ..AuthConfig::default()
+    };
+    let cookies = CookieConfig::for_scope(scope).unwrap();
+    Auth::new_with_mailer(store, config, cookies, Arc::new(mailer.clone())).unwrap()
+}
+
+#[tokio::test]
+async fn t12_scoped_throttle_budgets_are_per_mount() {
+    let mailer = MemoryMailer::new();
+    let user_auth = throttled_auth("user", &mailer, 2);
+    let admin_auth = throttled_auth("admin", &mailer, 2);
+    let mut session = MemorySession::new();
+    let _ = user_auth
+        .register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let _ = admin_auth
+        .register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+
+    // Two wrong user attempts exhaust only the user scope's account budget.
+    for _ in 0..2 {
+        let err = user_auth
+            .sign_in(
+                "ada@example.com",
+                "wrong-password",
+                false,
+                Some("203.0.113.20"),
+                &mut session,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.status().as_u16(), 401);
+    }
+    let err = user_auth
+        .sign_in(
+            "ada@example.com",
+            "wrong-password",
+            false,
+            Some("203.0.113.20"),
+            &mut session,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status().as_u16(), 429);
+
+    // The same email in admin keeps its own budget and can sign in.
+    admin_auth
+        .sign_in(
+            "ada@example.com",
+            PASSWORD,
+            false,
+            Some("203.0.113.21"),
+            &mut session,
+        )
+        .await
+        .unwrap();
+    let err = user_auth
+        .sign_in(
+            "ada@example.com",
+            PASSWORD,
+            false,
+            Some("203.0.113.20"),
+            &mut session,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status().as_u16(), 429, "admin success cleared user throttle");
+
+    // The admin mount allows 4 x 2 = 8 attempts from one IP; the user mount
+    // has its own map and still answers 401 for the first attempt from that IP.
+    let ip = "198.51.100.50";
+    for i in 0..8 {
+        let email = format!("admin-spray-{i}@example.com");
+        let err = admin_auth
+            .sign_in(&email, "wrong-password", false, Some(ip), &mut session)
+            .await
+            .unwrap_err();
+        assert_eq!(err.status().as_u16(), 401, "admin attempt {i}");
+    }
+    let err = admin_auth
+        .sign_in(
+            "admin-spray-8@example.com",
+            "wrong-password",
+            false,
+            Some(ip),
+            &mut session,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status().as_u16(), 429);
+    let err = user_auth
+        .sign_in(
+            "user-spray@example.com",
+            "wrong-password",
+            false,
+            Some(ip),
+            &mut session,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.status().as_u16(),
+        401,
+        "admin mount IP budget throttled the user mount"
+    );
+}
