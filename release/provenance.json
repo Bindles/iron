@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "28572cfa2d786d5caab5300943986706d3e4ebb7",
+    "commit": "edf8379d43f52202e536b1f5ac6ca41b48599a18",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-20T15:50:14.489Z",
+  "generated_at_utc": "2026-12-20T15:51:26.816Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -182,8 +182,8 @@
     },
     {
       "path": "BATTERIES.md",
-      "bytes": 65170,
-      "sha256": "756bf1023a47926a1c1fc92bc78d28eaef57ddf402dc62e1626b601450c60a88"
+      "bytes": 65188,
+      "sha256": "3539226f98aa7669e24111ee84a93ce5ab597ce549455bc4b1b0f32b9c5630a2"
     },
     {
       "path": "BLOG_1_0.md",
@@ -5392,8 +5392,8 @@
     },
     {
       "path": "site/public/docs/batteries.html",
-      "bytes": 93439,
-      "sha256": "8180318f9311120d56141d1eb794360ff8de37db636d759671f9966afdf240a7"
+      "bytes": 93435,
+      "sha256": "753a242152614996e906a4a805ff1b260a5e94cd44c05daa7172631385ec4915"
     },
     {
       "path": "site/public/docs/blog.html",
