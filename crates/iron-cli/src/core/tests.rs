@@ -4,61 +4,9 @@ use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BLOG_UP: &str = r#"# Core Studio: a small blog in Iron core v0.
-# core/app.up is the canonical app; core/views/blog.rb is an editable Ruby view.
-
-# A blog post.
-model Post
-  # Identity assigned on insert.
-  field id: integer
-  # Required title.
-  field title: string
-  # Published posts cannot be deleted.
-  field published: boolean
-  validate title present
-end
-
-# One REST resource: /posts.
-resource posts -> PostsController
-
-# CRUD controller for Post.
-controller PostsController for Post
-  # GET /posts
-  action index
-    list
-  end
-  # GET /posts/:id
-  action show
-    find
-  end
-  # POST /posts
-  action create
-    validate
-    insert
-  end
-  # PATCH /posts/:id
-  action update
-    find
-    validate
-    update
-  end
-  # DELETE /posts/:id
-  action destroy
-    find
-    if published is true
-      reject 409 "Published posts cannot be deleted"
-    else
-      delete
-    end
-  end
-end
-"#;
+use iron_up::demo::blog_program;
 
 const ROUTES: &str = "use iron::prelude::*;\n\npub fn draw(app: &mut Application) {\n    // iron:core begin\n    // iron:core end\n}\n";
-
-fn blog_program() -> Program {
-    iron_up::parse(Language::Up, BLOG_UP).unwrap()
-}
 
 fn blog_ruby() -> String {
     iron_up::print(&blog_program(), Language::Ruby).unwrap()
@@ -82,7 +30,11 @@ impl App {
         ));
         std::fs::create_dir_all(root.join("core/views")).unwrap();
         std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join(CANONICAL_REL), BLOG_UP).unwrap();
+        std::fs::write(
+            root.join(CANONICAL_REL),
+            iron_up::up::print(&blog_program()).unwrap(),
+        )
+        .unwrap();
         std::fs::write(root.join("core/views/blog.rb"), blog_ruby()).unwrap();
         std::fs::write(root.join(ROUTES_REL), ROUTES).unwrap();
         App { root }

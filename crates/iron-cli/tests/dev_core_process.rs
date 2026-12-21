@@ -8,290 +8,22 @@
 //! `examples/core-studio` app into a temporary folder, lets `iron dev` build
 //! it, and checks over HTTP that the running app serves changed behavior after
 //! a core view edit.
+//!
+//! The shared dev-process harness (probe crate, `iron dev` wrapper and MCP
+//! client) is in `tests/support/mod.rs`; the blog fixture comes from
+//! `iron_up::demo::blog_program()`, the tree behind `crates/up/demo/`.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+mod support;
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use iron_up::{Language, Program};
+use iron_up::demo::blog_program;
+use iron_up::Language;
 use serde_json::{json, Value};
-
-const BLOG_UP: &str = r#"# Core Studio: a small blog in Iron core v0.
-# core/app.up is the canonical app; core/views/blog.rb is an editable Ruby view.
-
-# A blog post.
-model Post
-  # Identity assigned on insert.
-  field id: integer
-  # Required title.
-  field title: string
-  # Published posts cannot be deleted.
-  field published: boolean
-  validate title present
-end
-
-# One REST resource: /posts.
-resource posts -> PostsController
-
-# CRUD controller for Post.
-controller PostsController for Post
-  # GET /posts
-  action index
-    list
-  end
-  # GET /posts/:id
-  action show
-    find
-  end
-  # POST /posts
-  action create
-    validate
-    insert
-  end
-  # PATCH /posts/:id
-  action update
-    find
-    validate
-    update
-  end
-  # DELETE /posts/:id
-  action destroy
-    find
-    if published is true
-      reject 409 "Published posts cannot be deleted"
-    else
-      delete
-    end
-  end
-end
-"#;
-
-const ROUTES: &str = "use iron::prelude::*;\n\npub fn draw(app: &mut Application) {\n    // iron:core begin\n    // iron:core end\n}\n";
-
-fn blog_program() -> Program {
-    iron_up::parse(Language::Up, BLOG_UP).unwrap()
-}
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "iron-dev-core-it-{label}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    dir
-}
-
-/// Pick one free loopback port for the probe app.
-fn free_port() -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind free port");
-    listener.local_addr().unwrap().port()
-}
-
-fn write_probe_app(root: &Path, port: u16) {
-    std::fs::write(
-        root.join("Cargo.toml"),
-        "[package]\nname = \"devcore-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
-    )
-    .unwrap();
-    let template = r###"use std::io::{Read, Write};
-use std::net::TcpListener;
-
-fn main() {
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(__PORT__);
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind the core probe");
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let mut buffer = [0u8; 4096];
-        let _ = stream.read(&mut buffer);
-        let body = "ok";
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = stream.write_all(response.as_bytes());
-    }
-}
-"###;
-    std::fs::write(
-        root.join("src/main.rs"),
-        template.replace("__PORT__", &port.to_string()),
-    )
-    .unwrap();
-    std::fs::write(root.join("src/routes.rs"), ROUTES).unwrap();
-}
-
-struct DevProcess {
-    child: Child,
-    child_pid: Option<u32>,
-    lines: Receiver<String>,
-    log: Arc<Mutex<Vec<String>>>,
-}
-
-impl DevProcess {
-    fn start(app: &Path, port: u16) -> DevProcess {
-        Self::start_with(app, port, |_| {})
-    }
-
-    fn start_with(app: &Path, port: u16, configure: impl FnOnce(&mut Command)) -> DevProcess {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_iron"));
-        command
-            .arg("dev")
-            .current_dir(app)
-            .env("IRON_MCP_PORT", "0")
-            .env("PORT", port.to_string())
-            .env("HOST", "127.0.0.1")
-            .env_remove("IRON_CORE_DATA")
-            .env("CARGO_TARGET_DIR", app.join("target"))
-            .env("CARGO_NET_OFFLINE", "true")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure(&mut command);
-        let mut child = command.spawn().expect("spawn iron dev");
-        let (sender, lines) = mpsc::channel();
-        let log = Arc::new(Mutex::new(Vec::new()));
-        if let Some(stdout) = child.stdout.take() {
-            let sender = sender.clone();
-            let log = Arc::clone(&log);
-            std::thread::spawn(move || {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    if let Ok(mut log) = log.lock() {
-                        log.push(format!("stdout: {line}"));
-                    }
-                    let _ = sender.send(line);
-                }
-            });
-        }
-        if let Some(stderr) = child.stderr.take() {
-            let log = Arc::clone(&log);
-            std::thread::spawn(move || {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    if let Ok(mut log) = log.lock() {
-                        log.push(format!("stderr: {line}"));
-                    }
-                }
-            });
-        }
-        DevProcess {
-            child,
-            child_pid: None,
-            lines,
-            log,
-        }
-    }
-
-    fn wait_for_output(&mut self, deadline: Instant) -> Option<String> {
-        loop {
-            if Instant::now() >= deadline {
-                return None;
-            }
-            match self.lines.recv_timeout(Duration::from_millis(250)) {
-                Ok(line) => return Some(line),
-                Err(RecvTimeoutError::Timeout) => {
-                    if let Ok(Some(status)) = self.child.try_wait() {
-                        panic!("iron dev exited early with {status}:\n{}", self.log_text());
-                    }
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    panic!("iron dev closed its output:\n{}", self.log_text());
-                }
-            }
-        }
-    }
-
-    fn log_text(&self) -> String {
-        self.log
-            .lock()
-            .map(|log| log.join("\n"))
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for DevProcess {
-    fn drop(&mut self) {
-        let pid = self.child.id().to_string();
-        #[cfg(windows)]
-        {
-            let _ = Command::new("taskkill")
-                .args(["/PID", &pid, "/T", "/F"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-        #[cfg(unix)]
-        {
-            if let Some(child_pid) = self.child_pid {
-                let _ = Command::new("kill")
-                    .args(["-TERM", &child_pid.to_string()])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            }
-            let _ = Command::new("pkill")
-                .args(["-TERM", "-P", &pid])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn mcp_rpc(url: &str, body: &Value) -> Value {
-    let rest = url.strip_prefix("http://").expect("loopback http URL");
-    let (authority, path) = rest.split_once('/').expect("host:port and MCP path");
-    let path = format!("/{path}");
-    let payload = body.to_string();
-    let mut stream = TcpStream::connect(authority).expect("connect to dev MCP bridge");
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    write!(
-        stream,
-        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    )
-    .unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
-    let (head, body) = response
-        .split_once("\r\n\r\n")
-        .unwrap_or_else(|| panic!("malformed HTTP response: {response}"));
-    assert!(
-        head.starts_with("HTTP/1.1 200 "),
-        "MCP bridge returned non-200: {head}\n{body}"
-    );
-    serde_json::from_str(body).unwrap_or_else(|error| panic!("invalid JSON: {error}\n{body}"))
-}
-
-fn call_tool_ok(url: &str, id: u64, name: &str, arguments: Value) -> Value {
-    let response = mcp_rpc(
-        url,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": "tools/call",
-            "params": { "name": name, "arguments": arguments },
-        }),
-    );
-    let result = response["result"].clone();
-    assert_eq!(result["isError"], false, "{response}");
-    let text = result["content"][0]["text"].as_str().unwrap();
-    let parsed: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(parsed, result["structuredContent"]);
-    result["structuredContent"].clone()
-}
+use support::{call_tool_ok, free_port, temp_dir, write_probe_app, DevProcess};
 
 /// Poll `get_core_state` until `ready` accepts the state.
 fn wait_for_core(url: &str, ready: impl Fn(&Value) -> bool, dev: &DevProcess) -> Value {
@@ -327,7 +59,7 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
     let root = temp_dir("process");
     let port = free_port();
     let program = blog_program();
-    write_probe_app(&root, port);
+    write_probe_app(&root, "devcore-probe", port, None);
     std::fs::create_dir_all(root.join("core/views")).unwrap();
     // Write the canonical forms; generated files are left for startup to repair.
     std::fs::write(
@@ -342,27 +74,7 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
     .unwrap();
 
     let mut dev = DevProcess::start(&root, port);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut url: Option<String> = None;
-    let mut built = false;
-    let mut running = false;
-    while !(built && running && url.is_some()) {
-        let Some(line) = dev.wait_for_output(deadline) else {
-            panic!(
-                "timed out waiting for iron dev; built={built} running={running} url={url:?}\n{}",
-                dev.log_text()
-            );
-        };
-        if let Some(found) = line.trim().strip_prefix("MCP (read-only): ") {
-            url = Some(found.to_string());
-        } else if line.starts_with("Built in ") {
-            built = true;
-        } else if let Some(pid) = line.trim().strip_prefix("Running ") {
-            dev.child_pid = pid.trim().parse::<u32>().ok();
-            running = true;
-        }
-    }
-    let url = url.expect("iron dev prints the MCP URL");
+    let url = dev.wait_for_startup(Duration::from_secs(120));
 
     // Startup synced from core/app.up, repaired the missing generated file and
     // the build that is serving matches that revision.
@@ -535,7 +247,7 @@ fn a_failed_build_does_not_adopt_the_runtime_on_a_comment_only_core_edit() {
     let root = temp_dir("failed-build");
     let port = free_port();
     let program = blog_program();
-    write_probe_app(&root, port);
+    write_probe_app(&root, "devcore-probe", port, None);
     // Break the probe so the first cargo build fails.
     let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
     let broken_main = main.replace(
@@ -557,17 +269,7 @@ fn a_failed_build_does_not_adopt_the_runtime_on_a_comment_only_core_edit() {
     .unwrap();
 
     let mut dev = DevProcess::start(&root, port);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut url: Option<String> = None;
-    while url.is_none() {
-        let Some(line) = dev.wait_for_output(deadline) else {
-            panic!("timed out waiting for the MCP URL\n{}", dev.log_text());
-        };
-        if let Some(found) = line.trim().strip_prefix("MCP (read-only): ") {
-            url = Some(found.to_string());
-        }
-    }
-    let url = url.expect("iron dev prints the MCP URL");
+    let url = dev.wait_for_mcp_url(Duration::from_secs(120));
 
     // The first build fails, so no child is serving.
     let status_deadline = Instant::now() + Duration::from_secs(90);
@@ -889,45 +591,7 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
     });
 
     // The first build can compile the framework on a cold target folder.
-    let deadline = Instant::now() + Duration::from_secs(600);
-    let mut url: Option<String> = None;
-    let mut built = false;
-    let mut running = false;
-    while !(built && running && url.is_some()) {
-        let now = Instant::now();
-        if now >= deadline {
-            panic!(
-                "timed out waiting for iron dev; built={built} running={running} url={url:?}\n{}",
-                dev.log_text()
-            );
-        }
-        let slice = (now + Duration::from_millis(500)).min(deadline);
-        let Some(line) = dev.wait_for_output(slice) else {
-            // Fail fast on a build or startup error instead of waiting out the
-            // whole deadline while iron dev keeps watching.
-            if let Some(url) = &url {
-                let status = call_tool_ok(url, 50, "get_reload_status", json!({}));
-                if status["building"] == false
-                    && (!status["error"].is_null() || !status["runtime_error"].is_null())
-                {
-                    panic!(
-                        "iron dev could not start the core-studio app: {status}\n{}",
-                        dev.log_text()
-                    );
-                }
-            }
-            continue;
-        };
-        if let Some(found) = line.trim().strip_prefix("MCP (read-only): ") {
-            url = Some(found.to_string());
-        } else if line.starts_with("Built in ") {
-            built = true;
-        } else if let Some(pid) = line.trim().strip_prefix("Running ") {
-            dev.child_pid = pid.trim().parse::<u32>().ok();
-            running = true;
-        }
-    }
-    let url = url.expect("iron dev prints the MCP URL");
+    let url = dev.wait_for_startup(Duration::from_secs(600));
 
     // The real app started from the copied core-studio core/: startup repaired
     // the generated files and the built app is serving that revision.
