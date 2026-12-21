@@ -51,7 +51,8 @@ change the ports.
 
 Two changed views in one scan, a removed view, an unknown file under `core/`,
 non-UTF-8 text or any source outside Iron core v0 is refused. The refusal
-starts with `Rust-only: `, names the file and line, and leaves the last good
+starts with `Rust-only: `, names the file and, when the parser knows it, the
+line, and leaves the last good
 tree and the serving app in place. The generated `resources_only` line makes
 `iron routes`, `list_routes` and `check_route` show the six routes.
 

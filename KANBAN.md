@@ -27,7 +27,7 @@ passed live on 2026-12-20 (CI run `50629977150`, job `156226328109`, commit
 
 **2026-12-21 Core Studio slice:** verified on `work/iron-auth-mail` at the Core Studio pass. `crates/up` (`iron-up`) holds Iron core v0 as one tree with exact UP, Ruby, Python and Rust printings and `Rust-only: ` refusals; `src/iron.rs` emits `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`; `iron core sync` (17 unit tests plus 1 CLI parse test), the `core/` loop in `iron dev` (startup sync, edit rules, adopt rule owned by `CoreState::record_synced`), and `get_core_state` plus the `get_errors` core entry over the read-only MCP bridge (12 MCP tests) all pass. `examples/core-studio/` is the proof app at revision `13a449ecf83c` with `core/app.up` and three checked-in views (`blog.rb`, `blog.py`, `blog.rs`), 3 crate tests and `smoke.sh` (pass). Real-process tests: `dev_core_process` 2 pass, `dev_mcp_process` 1 pass. `cargo test -p iron-up` 31 pass. Phase 2 cards CS-01..CS-07 are in `CORE_STUDIO_2.md` (CS-01 shipped, the rest planned). Core v0 limits stay named in `CORE_STUDIO.md`.
 
-## Next task list (2026-12-20)
+## Next task list (2026-12-20, updated 2026-12-21)
 
 Built from the open cards and blockers after the A2-05 review and the 2.0 pass:
 

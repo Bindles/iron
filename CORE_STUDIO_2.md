@@ -25,8 +25,9 @@ tree, and replays one shared behavior script against a running HTTP server.
   its four printers and parsers, validation, the interpreter (where behavior is
   defined), the Iron emitter, the random program generator and tests in the
   same change. A construct without all of those is refused, not approximated.
-- **One owner per file.** Cards below name the files they own; no two cards in
-  flight edit the same printer or parser.
+- **One owner per file.** Cards below name the files they are expected to
+  edit. Cards that touch the same parser, emitter or CLI module never run at
+  the same time: CS-03, CS-04 and CS-05 are strictly sequential.
 
 ## Waves
 
@@ -41,7 +42,7 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.
 | CS-02 Durable JSON store selected by `IRON_CORE_DATA` | Planned | M | `crates/up/src/iron.rs`, `crates/up/tests/iron.rs`, `examples/core-studio/tests/core_studio.rs`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | With `IRON_CORE_DATA` unset the generated store stays in memory, so dev reloads and the existing tests do not change. When it is set to a path, the generated store loads `next_id` and records from that file at first use and saves after `create`, `update` and `destroy`. A missing file starts empty. A save writes a temporary file in the same folder and renames it over the target. A file that cannot be read or parsed answers `500 {"error":"core store: <detail>"}` and is left unchanged; a failed save restores the in-memory state so a response never reports success that is not on disk. Exit test: restart test keeps records and `next_id`; corrupt-file test answers 500 and leaves bytes untouched; unset-env parity script and smoke pass unchanged. |
 | CS-03 Guard in `update` | Planned | M | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs`, `crates/up/tests/*`, `crates/iron-cli/src/core/mod.rs` concepts, `CORE_STUDIO.md` | `update` accepts the same `if field is literal` reject guard as `destroy`. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and `{"error": message}`. The AST becomes `ActionKind::Update(Option<Condition>)` (shared condition type), `get_core_state` adds `condition.<Controller>.update` with the same id shape as `destroy`, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps `Rust-only: ` and the line. |
 
-### Wave B — language breadth (after CS-03 lands)
+### Wave B — language breadth (CS-04 starts after CS-03; CS-05 starts after CS-04)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|

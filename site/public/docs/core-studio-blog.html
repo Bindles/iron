@@ -270,7 +270,7 @@ side owns it today: Rust. A refusal before the write step writes no file.</li>
 are plain deterministic Rust. There is no model call and no guessing step.
 Metaprogramming in the source is refused, not emulated. Comments and names
 live in the tree, so parsing a printed form gives an equal tree, and the
-revision is the SHA-256 of the canonical UP bytes.</li>
+revision is the first 12 hex digits of the SHA-256 of the canonical UP bytes.</li>
 </ul>
 <p>The emitter needs names for its support code. If a model field or controller
 were called <code>Store</code>, <code>Value</code>, <code>Context</code> or <code>OnceLock</code>, the generated Rust would
@@ -315,10 +315,12 @@ still serving an older revision. In both cases <code>serving.in_sync</code> coul
 child only when the child was already serving the previous good revision and no
 rebuild is pending. A failed first build or a failed rebuild is never adopted,
 and <code>serving.in_sync</code> stays <code>false</code> until a build actually serves the current
-revision. A real-process test starts <code>iron dev</code>, breaks <code>core/app.up</code>, checks
-the refusal through <code>get_core_state</code> and <code>get_errors</code>, restores the file and
-checks that the serving revision follows the build. The rule is a state-machine
-test, not a comment in a handler.</p>
+revision. A real-process test starts <code>iron dev</code>, edits a Ruby view and checks
+that the serving revision follows the rebuild on a new generation, breaks
+<code>core/app.up</code> and checks the refusal through <code>get_core_state</code> and <code>get_errors</code>,
+then restores the canonical bytes and checks that the error clears and
+<code>in_sync</code> becomes true again. The rule is a state-machine test, not a comment
+in a handler.</p>
 <h2 id="what-the-slice-does-not-claim">What the slice does not claim</h2>
 <p>Core v0 is one model, one presence rule, one resource, one controller, five
 actions and one destroy guard. Everything else is refused, including a second

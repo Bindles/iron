@@ -210,7 +210,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section" id="core-studio">
-      <p class="kicker">The core loop — Iron Core Studio</p>
+      <p class="kicker">02 — Iron Core Studio</p>
       <div class="section-head">
         <h2>Edit in Ruby. Run in Rust.<br>Ask the bridge.</h2>
         <p>Iron Core Studio is the vertical slice for agent-driven app edits: one tree with exact UP, Ruby, Python and Rust printings, printed to Iron Rust, hot-reloaded by <code>iron dev</code>, and observed through the read-only MCP bridge. Exact or refuse: every refusal starts with <code>Rust-only:</code>. No AI in the translation path.</p>
@@ -220,7 +220,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
         <article class="card">
           <span class="num">01</span>
           <h3>Four forms, one tree</h3>
-          <p><code>core/app.up</code> is canonical; <code>blog.rb</code>, <code>blog.py</code> and <code>blog.rs</code> are editable views of the same tree. Any edit outside core v0 is refused with <code>Rust-only:</code>, the file and the line, and writes no file.</p>
+          <p><code>core/app.up</code> is canonical; <code>blog.rb</code>, <code>blog.py</code> and <code>blog.rs</code> are editable views of the same tree. Any edit outside core v0 is refused with <code>Rust-only:</code>, the file and, when the parser knows it, the line; a refusal writes no file.</p>
           <p class="tagline">cargo test -p iron-up · 31 pass</p>
         </article>
         <article class="card">
@@ -248,7 +248,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
 
     <section class="section split">
       <div>
-        <p class="kicker" id="wager">02 — The wager</p>
+        <p class="kicker" id="wager">03 — The wager</p>
         <h2>Productive conventions, without a runtime that guesses.</h2>
       </div>
       <div class="prose">
@@ -273,7 +273,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section">
-      <p class="kicker" id="promises">03 — The promise ledger</p>
+      <p class="kicker" id="promises">04 — The promise ledger</p>
       <div class="section-head">
         <h2>Four promises you can check today.</h2>
         <p>Not a warranty. Each promise names the code that keeps it and the observation that would prove it false. The full ledger has ten.</p>
@@ -311,7 +311,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section">
-      <p class="kicker" id="works">04 — What works today</p>
+      <p class="kicker" id="works">05 — What works today</p>
       <div class="section-head">
         <h2>Eight subsystems, built and tested.</h2>
         <p>Not a mock-up. Every card below is exercised by the suite; the demo application and the host tests use real requests.</p>
@@ -370,7 +370,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section shape" aria-labelledby="shape-title">
-      <p class="kicker">05 — The shape</p>
+      <p class="kicker">06 — The shape</p>
       <h2 id="shape-title">From URL to HTML, in four files.</h2>
 
       <div class="steps">
@@ -420,7 +420,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section">
-      <p class="kicker" id="architecture">06 — Architecture</p>
+      <p class="kicker" id="architecture">07 — Architecture</p>
       <div class="section-head">
         <h2>Boring at the bottom. Novel at the top.</h2>
         <p>We do not write an HTTP server, an async runtime or a database driver. We write the part Rails actually is.</p>
@@ -473,7 +473,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section">
-      <p class="kicker" id="performance">07 — Performance</p>
+      <p class="kicker" id="performance">08 — Performance</p>
       <div class="section-head">
         <h2>Fast by construction. Measured, not asserted.</h2>
         <p>No interpreter and no runtime method lookup. The route table is built once, templates are parsed once in production, and a request is a fixed sequence of Rust calls. The numbers are medians from one shared machine, not a cross-framework ranking.</p>
@@ -488,7 +488,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section doctrine">
-      <p class="kicker" id="doctrine">08 — Doctrine</p>
+      <p class="kicker" id="doctrine">09 — Doctrine</p>
       <div class="section-head">
         <h2>The document we argue with.</h2>
         <p>Ten principles, a hierarchy for when they collide, and a ledger of promises with evidence and falsifiers. When a pull request and the doctrine disagree, one of them changes on purpose.</p>
@@ -513,7 +513,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
 
     <section class="section split vision">
       <div>
-        <p class="kicker">09 — Vision</p>
+        <p class="kicker">10 — Vision</p>
         <h2>The framework should disappear into the application.</h2>
       </div>
       <div class="prose">
@@ -534,7 +534,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section">
-      <p class="kicker" id="edges">10 — Honest edges</p>
+      <p class="kicker" id="edges">11 — Honest edges</p>
       <div class="section-head">
         <h2>What is not here, said plainly.</h2>
         <p>A limitation discovered in production is a bug report. A limitation read in the README is a decision. This project prefers decisions.</p>
@@ -550,7 +550,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
     </section>
 
     <section class="section roadmap">
-      <p class="kicker">11 — Roadmap</p>
+      <p class="kicker">12 — Roadmap</p>
       <div class="section-head">
         <h2>1.0 is tagged. Two external cards stay open.</h2>
         <p>The 1.0 board has 36 of 38 cards shipped (95%). H17 (two external adopters) and D10 (an independent security review) need work outside this repository. The 2.0 plan has 19 cards: 16 shipped, A2-05 in review on canonical Go PR #1, A2-19 open on the canonical Go brief, and A2-20 blocked. The Iron Core Studio vertical slice shipped on 21 December 2026.</p>

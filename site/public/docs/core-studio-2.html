@@ -255,8 +255,9 @@ stay deterministic Rust. No metaprogramming. Runtime truth is Rust.</li>
 its four printers and parsers, validation, the interpreter (where behavior is
 defined), the Iron emitter, the random program generator and tests in the
 same change. A construct without all of those is refused, not approximated.</li>
-<li><strong>One owner per file.</strong> Cards below name the files they own; no two cards in
-flight edit the same printer or parser.</li>
+<li><strong>One owner per file.</strong> Cards below name the files they are expected to
+edit. Cards that touch the same parser, emitter or CLI module never run at
+the same time: CS-03, CS-04 and CS-05 are strictly sequential.</li>
 </ul>
 <h2 id="waves">Waves</h2>
 <p>Wave A fits the runtime and the first language rule. Wave B adds breadth to the
@@ -294,7 +295,7 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 <td><code>update</code> accepts the same <code>if field is literal</code> reject guard as <code>destroy</code>. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and <code>{&quot;error&quot;: message}</code>. The AST becomes <code>ActionKind::Update(Option&lt;Condition&gt;)</code> (shared condition type), <code>get_core_state</code> adds <code>condition.&lt;Controller&gt;.update</code> with the same id shape as <code>destroy</code>, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps <code>Rust-only: </code> and the line.</td>
 </tr>
 </tbody></table></div>
-<h3 id="wave-b--language-breadth-after-cs-03-lands">Wave B — language breadth (after CS-03 lands)</h3>
+<h3 id="wave-b--language-breadth-cs-04-starts-after-cs-03-cs-05-starts-after-cs-04">Wave B — language breadth (CS-04 starts after CS-03; CS-05 starts after CS-04)</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>

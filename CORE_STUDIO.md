@@ -20,13 +20,12 @@ Three rules hold for every part of the slice:
 | Path | Role |
 |---|---|
 | `core/app.up` | The canonical app. The tree in this file is the source of truth. |
-| `core/views/blog.rb`, `core/views/blog.py`, `core/views/blog.rs` | Editable views of the same tree in Ruby, Python and Rust (a `.rs` view is a view, not compiled code). |
-| `core/views/*.py`, `core/views/*.rs` | Optional extra views. Files directly under `core/views/` with a `.rb`, `.py` or `.rs` extension are views. |
+| `core/views/blog.rb`, `core/views/blog.py`, `core/views/blog.rs` | Editable views of the same tree in Ruby, Python and Rust (a `.rs` view is a view, not compiled code). Any file directly under `core/views/` with a `.rb`, `.py` or `.rs` extension is a view. |
 | `src/generated_core.rs` | Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and `PostsController` with the five actions. Do not edit it by hand. |
 | `src/routes.rs` | Holds the generated block between `// iron:core begin` and `// iron:core end`: the controller import and `app.resources_only::<PostsController>("posts", &["index", "show", "create", "update", "destroy"]);`. Keep both marker lines. |
 | `src/lib.rs`, `src/main.rs` | A small starter app: `Config::from_env("core-studio").without_csrf()`, in-memory store, `routes::draw`. |
-| `tests/core_studio.rs` | Proves the checked-in generated file equals `emit_iron` and the HTTP app behaves like the core interpreter. |
-| `smoke.sh` | Runs `iron core sync --check`, the crate tests and a live HTTP CRUD run. |
+| `tests/core_studio.rs` | Proves each checked-in view is a canonical printing of the tree, the checked-in generated file equals `emit_iron`, and the HTTP app behaves like the core interpreter. |
+| `smoke.sh` | Runs `iron core sync --check`, accepts each view with `iron core sync --from`, checks again, runs the crate tests and a live HTTP CRUD run. |
 
 The app in `core/app.up` is a blog: a `Post` model (`id: integer`,
 `title: string`, `published: boolean`), a presence rule on `title`, the `/posts`

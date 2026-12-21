@@ -262,11 +262,7 @@ are plain deterministic Rust code. No metaprogramming is accepted.</li>
 </tr>
 <tr>
 <td><code>core/views/blog.rb</code>, <code>core/views/blog.py</code>, <code>core/views/blog.rs</code></td>
-<td>Editable views of the same tree in Ruby, Python and Rust (a <code>.rs</code> view is a view, not compiled code).</td>
-</tr>
-<tr>
-<td><code>core/views/*.py</code>, <code>core/views/*.rs</code></td>
-<td>Optional extra views. Files directly under <code>core/views/</code> with a <code>.rb</code>, <code>.py</code> or <code>.rs</code> extension are views.</td>
+<td>Editable views of the same tree in Ruby, Python and Rust (a <code>.rs</code> view is a view, not compiled code). Any file directly under <code>core/views/</code> with a <code>.rb</code>, <code>.py</code> or <code>.rs</code> extension is a view.</td>
 </tr>
 <tr>
 <td><code>src/generated_core.rs</code></td>
@@ -282,11 +278,11 @@ are plain deterministic Rust code. No metaprogramming is accepted.</li>
 </tr>
 <tr>
 <td><code>tests/core_studio.rs</code></td>
-<td>Proves the checked-in generated file equals <code>emit_iron</code> and the HTTP app behaves like the core interpreter.</td>
+<td>Proves each checked-in view is a canonical printing of the tree, the checked-in generated file equals <code>emit_iron</code>, and the HTTP app behaves like the core interpreter.</td>
 </tr>
 <tr>
 <td><code>smoke.sh</code></td>
-<td>Runs <code>iron core sync --check</code>, the crate tests and a live HTTP CRUD run.</td>
+<td>Runs <code>iron core sync --check</code>, accepts each view with <code>iron core sync --from</code>, checks again, runs the crate tests and a live HTTP CRUD run.</td>
 </tr>
 </tbody></table></div>
 <p>The app in <code>core/app.up</code> is a blog: a <code>Post</code> model (<code>id: integer</code>,

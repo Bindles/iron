@@ -558,7 +558,6 @@ const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 const githubSources = new Set([
   "AUTH_GOOGLE_SETUP.md",
   "go/GOOGLE_SETUP.md",
-  "crates/up/REPORT.md",
   "RELEASE.md",
   "benchmarks/README.md",
   "benchmarks/reload/README.md",

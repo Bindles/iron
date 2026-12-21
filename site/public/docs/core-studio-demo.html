@@ -308,7 +308,8 @@ hand edit is overwritten by the next sync.</li>
 </ul>
 <p>Two changed views in one scan, a removed view, an unknown file under <code>core/</code>,
 non-UTF-8 text or any source outside Iron core v0 is refused. The refusal
-starts with <code>Rust-only: </code>, names the file and line, and leaves the last good
+starts with <code>Rust-only: </code>, names the file and, when the parser knows it, the
+line, and leaves the last good
 tree and the serving app in place. The generated <code>resources_only</code> line makes
 <code>iron routes</code>, <code>list_routes</code> and <code>check_route</code> show the six routes.</p>
 <h2 id="run-loop-with-iron-dev">Run loop with <code>iron dev</code></h2>

@@ -42,7 +42,7 @@ Two rules follow from that decision and hold for every part of the slice:
   are plain deterministic Rust. There is no model call and no guessing step.
   Metaprogramming in the source is refused, not emulated. Comments and names
   live in the tree, so parsing a printed form gives an equal tree, and the
-  revision is the SHA-256 of the canonical UP bytes.
+  revision is the first 12 hex digits of the SHA-256 of the canonical UP bytes.
 
 The emitter needs names for its support code. If a model field or controller
 were called `Store`, `Value`, `Context` or `OnceLock`, the generated Rust would
@@ -91,10 +91,12 @@ adopt_runtime)`. The dev loop passes `!rebuild_pending`; the state adopts the
 child only when the child was already serving the previous good revision and no
 rebuild is pending. A failed first build or a failed rebuild is never adopted,
 and `serving.in_sync` stays `false` until a build actually serves the current
-revision. A real-process test starts `iron dev`, breaks `core/app.up`, checks
-the refusal through `get_core_state` and `get_errors`, restores the file and
-checks that the serving revision follows the build. The rule is a state-machine
-test, not a comment in a handler.
+revision. A real-process test starts `iron dev`, edits a Ruby view and checks
+that the serving revision follows the rebuild on a new generation, breaks
+`core/app.up` and checks the refusal through `get_core_state` and `get_errors`,
+then restores the canonical bytes and checks that the error clears and
+`in_sync` becomes true again. The rule is a state-machine test, not a comment
+in a handler.
 
 ## What the slice does not claim
 
