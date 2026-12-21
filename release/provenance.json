@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "783b3790bb99117d8835708582fb4d4ffdd1b478",
+    "commit": "9b22d40874bb3615759e264e138550e697a093e1",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T04:37:54.376Z",
+  "generated_at_utc": "2026-12-21T05:24:47.562Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -182,8 +182,8 @@
     },
     {
       "path": "BATTERIES.md",
-      "bytes": 73826,
-      "sha256": "8411fdef9e48ac217acf8f7837e9166cf4c1e5ff98cd489368cf5c9ee11fabfc"
+      "bytes": 75243,
+      "sha256": "86b697baa8a67d21fea1ea19b3ca035d5b4582ab39ab7073a66b05f32ea46f97"
     },
     {
       "path": "BLOG_1_0.md",
@@ -197,8 +197,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 65011,
-      "sha256": "71e1bf3522efccd65f9811d2badbf46faec477ad64e13095140a3b8a40eab6ad"
+      "bytes": 66497,
+      "sha256": "fbc83a93edbf3d5c242020ce0746c89bcfcc6cc950e60a4b84cca77403b59597"
     },
     {
       "path": "CLAUDE.md",
@@ -212,8 +212,8 @@
     },
     {
       "path": "CORE_STUDIO.md",
-      "bytes": 22603,
-      "sha256": "ffd5ebc32955414e0843f8790216cf281b30f2dbfae594c2017fcbbe8addacfa"
+      "bytes": 23449,
+      "sha256": "81c98b7a2bc10a146fa5a43134099b23d564bef8b67e7c42215735b248bcb5c1"
     },
     {
       "path": "CORE_STUDIO_2.md",
@@ -222,8 +222,8 @@
     },
     {
       "path": "CORE_STUDIO_BLOG.md",
-      "bytes": 8059,
-      "sha256": "df660a6b1b650980be558d8f8e6e5e414e471aec5afc2d4b018556533221b9c5"
+      "bytes": 8186,
+      "sha256": "8cde499e5a3e1f269d7b25a966b797a12d0072eb2d42313beff7e849f7a2dd91"
     },
     {
       "path": "Cargo.lock",
@@ -242,8 +242,8 @@
     },
     {
       "path": "DEV_MCP.md",
-      "bytes": 11614,
-      "sha256": "d52be01fe0ccef5c19b046d716caecd2f052bd1bb11e1187d96f3a0523a04d6a"
+      "bytes": 11725,
+      "sha256": "7125c4e3d076428f1ec639020b8ba24b9970568c2397c15b6f7e8deb3048851f"
     },
     {
       "path": "DOCTRINE.md",
@@ -302,8 +302,8 @@
     },
     {
       "path": "KANBAN.md",
-      "bytes": 122095,
-      "sha256": "09cfdb36f0908ac0ec008e63b025a6b3784262bd9650c47ea522c6ae1c78a1e1"
+      "bytes": 123156,
+      "sha256": "d4eed87284fdbe5cd7e1a3d089e7495d5845311550ab23b65b594a9810994d00"
     },
     {
       "path": "LICENSE",
@@ -357,13 +357,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 181322,
-      "sha256": "1e94b5af7e39a0bc66b30ba8b26dcef9e3aec97c983f99b7220481b3a5c9276f"
+      "bytes": 181602,
+      "sha256": "3b0a73ecacba61a50781eb351acfae1de95173793f4c75d0ab97e651a1e952cc"
     },
     {
       "path": "RELEASE.md",
-      "bytes": 26755,
-      "sha256": "bcde0448d1eaa31597e2128760169e3f7154fb4e28a855768b3f36f5be349d00"
+      "bytes": 27124,
+      "sha256": "e0d83438a43b7d79f12ec5c9733551a1121d996c83c103852be2a0aab16b7681"
     },
     {
       "path": "RESEARCH_2027.md",
@@ -372,8 +372,8 @@
     },
     {
       "path": "ROADMAP_2.0.md",
-      "bytes": 35482,
-      "sha256": "65c6fb55f7859fc7bc888d7a65e053c53bf8640906f13a6bfdbf8511931d2e3b"
+      "bytes": 35872,
+      "sha256": "6d900d202fda08e839d0ab333d0ef9a3892151a533414ccd1951c61301ba812c"
     },
     {
       "path": "SECURITY.md",
@@ -2467,8 +2467,8 @@
     },
     {
       "path": "crates/iron-cli/tests/dev_core_process.rs",
-      "bytes": 22948,
-      "sha256": "aa435bf0ce72666510f8197fbe01170818c287d7ca06cb9a90949337b26a2e5d"
+      "bytes": 40183,
+      "sha256": "1eb199da2d4bab06bde20c02a6b0efa726c2a59b933600794fc1281c154294ca"
     },
     {
       "path": "crates/iron-cli/tests/dev_mcp_process.rs",
@@ -4627,8 +4627,8 @@
     },
     {
       "path": "examples/core-studio/README.md",
-      "bytes": 5123,
-      "sha256": "f372656f69d4a5c1cebf695c3e562d8693f0d407fc627480bd02ce4c59a52d36"
+      "bytes": 5347,
+      "sha256": "5a94464a62163a04f4b652e5dfa261a170b09becd8b609231d01a1c59060167a"
     },
     {
       "path": "examples/core-studio/core/app.up",
@@ -5437,8 +5437,8 @@
     },
     {
       "path": "site/public/design/card-board/roadmap-2.0.json",
-      "bytes": 34423,
-      "sha256": "cba3017386d60d83bae3c677afa289ffe85af3d645337644206bbe75b1809bcc"
+      "bytes": 34616,
+      "sha256": "5815aab31cc6f93c16779f1b4a9ac4c4a723db73ac387f2e9f16a1df54b4d7cc"
     },
     {
       "path": "site/public/design/card-board/skills/card-board-colors/SKILL.md",
@@ -5522,8 +5522,8 @@
     },
     {
       "path": "site/public/docs/batteries.html",
-      "bytes": 103507,
-      "sha256": "cecc034b9f1eda0ea1eea3c4459bb905de9de80758587ea7364baeb9d735c7ca"
+      "bytes": 105302,
+      "sha256": "7741319b70d045646644a4e5eba6cc510e44774824ff299e892e95bcd3dcd364"
     },
     {
       "path": "site/public/docs/blog.html",
@@ -5537,8 +5537,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 81561,
-      "sha256": "b9833d28450d02cdf88cc74195437cc256a6f527776701666bf88d7d26413778"
+      "bytes": 83355,
+      "sha256": "51c2a06ad3d62e6d10edc440c8eeae8d9c2cad20e116847d5ee4bd96299c016c"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -5552,18 +5552,18 @@
     },
     {
       "path": "site/public/docs/core-studio-blog.html",
-      "bytes": 18548,
-      "sha256": "b235aac98ca7e52d9c96a7e1cf83a08f8c294efead97d006e5d9aad0d64c5958"
+      "bytes": 18697,
+      "sha256": "e10305cdda501a24dcd412708fa4e513d049a26156f7119642be21acbaca9228"
     },
     {
       "path": "site/public/docs/core-studio-demo.html",
-      "bytes": 15717,
-      "sha256": "46f9ea213746e863def1d11d33c40a3ab05113be39491323685d31afc5c64b60"
+      "bytes": 16002,
+      "sha256": "0b1cec820b1d2af598e1dc19cb6b945c7db0050f10849eb5ad0c5743c5afaa89"
     },
     {
       "path": "site/public/docs/core-studio.html",
-      "bytes": 39362,
-      "sha256": "9308c3b5ef167bdabafd5fb77a68322a8ff80bdcb2ab0353cf92fa7ac5518ae6"
+      "bytes": 40437,
+      "sha256": "0146200a25047822dd838fd3c5493185517079778f3db6f9e30c9dff2a747961"
     },
     {
       "path": "site/public/docs/deploy.html",
@@ -5572,8 +5572,8 @@
     },
     {
       "path": "site/public/docs/dev-mcp.html",
-      "bytes": 25618,
-      "sha256": "104b92c74a7563c3b38ec801173f1ae8e2990b0b37ea181cc493103db02d6732"
+      "bytes": 25736,
+      "sha256": "4bc50123d630880bd4e4b297637a0b623b637e4a4a20af259666913a848663e5"
     },
     {
       "path": "site/public/docs/doctrine.html",
@@ -5657,8 +5657,8 @@
     },
     {
       "path": "site/public/docs/readme.html",
-      "bytes": 237257,
-      "sha256": "6cc59048437951a2b84f987718b5909593260cfb43ba06a19530f6a6bb707549"
+      "bytes": 237592,
+      "sha256": "38dcdca224f25aeb05fbbb6ab31d777793497925b4360407bb6d833f3bbf3435"
     },
     {
       "path": "site/public/docs/release-blog.html",
@@ -5672,8 +5672,8 @@
     },
     {
       "path": "site/public/docs/roadmap-2.html",
-      "bytes": 53769,
-      "sha256": "dfb4175babba9565eda60054f9c019b3bd1b5a9f8f6cd716cad4522cc92c1c8b"
+      "bytes": 54247,
+      "sha256": "2ae56d38c99c29873cb9a6edd73a678e62688a97d3b438c89fba775f2d5a899f"
     },
     {
       "path": "site/public/docs/upgrading.html",
