@@ -2751,7 +2751,7 @@ live service or external review stay open there.
   `release/SHA256SUMS` cover the full source snapshot (excluding the generated
   release records), and `release/built-artifacts.json` with
   `release/BUILT_ARTIFACTS.sha256` records the sizes and SHA-256 checksums of
-  the locally built `target/release/iron.exe` and its 473-component CycloneDX
+  the locally built `target/release/iron.exe` and its 474-component CycloneDX
   SBOM at `target/sbom.cdx.json`. Neither record is external attestation or a
   reproducible-build proof; crate tarballs are not covered. Both records are
   regenerated on a clean source commit (`dirty: false`) and committed as a

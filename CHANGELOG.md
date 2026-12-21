@@ -210,7 +210,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   state, timestamp and toolchain versions; `--check` verifies hashes and HEAD.
   `scripts/release-artifacts.mjs` builds or checks the release CLI, regenerates
   the CycloneDX SBOM with `scripts/sbom.mjs`, and records the sizes and SHA-256
-  checksums of `target/release/iron.exe` and `target/sbom.cdx.json` (473
+  checksums of `target/release/iron.exe` and `target/sbom.cdx.json` (474
   components) in `release/built-artifacts.json` and
   `release/BUILT_ARTIFACTS.sha256`. `--check` validates required fields,
   artifact names/kinds, HEAD, rustc host and checksums, and rejects
