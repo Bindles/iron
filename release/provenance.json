@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "0becce8d07a838ba98770e934ab7487d7d51ee83",
+    "commit": "f1c48fc5b03085f8f70918c387e3e36fc248a512",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T21:39:14.400Z",
+  "generated_at_utc": "2026-12-21T21:47:57.737Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -227,8 +227,8 @@
     },
     {
       "path": "CORE_STUDIO_2.md",
-      "bytes": 24260,
-      "sha256": "0f1ad85ab8dedcc50e28424bdc583ffdfdb5a90762fb650dca61b2f38ecebded"
+      "bytes": 24464,
+      "sha256": "211e6c1dfbbd6353a370bf7395cc9fd95d05ff52a89297bb9781a42987d38e6c"
     },
     {
       "path": "CORE_STUDIO_3.md",
@@ -2392,8 +2392,8 @@
     },
     {
       "path": "crates/iron-cli/src/core/mod.rs",
-      "bytes": 54814,
-      "sha256": "d2c2faa2de2234142ecb9ca81216f53224253179b1231b2d615fa9bdec234a4a"
+      "bytes": 54757,
+      "sha256": "b6aa78ddcf7b5f27c22babea3d4e19bb70e8d51b1883c9f08c789ff4265b8ffb"
     },
     {
       "path": "crates/iron-cli/src/core/state.rs",
@@ -2402,8 +2402,8 @@
     },
     {
       "path": "crates/iron-cli/src/core/tests.rs",
-      "bytes": 68438,
-      "sha256": "6d2dc2fe73758e15728fca0fc790721decd54ba721f3d90014eb5799f79d20ae"
+      "bytes": 72375,
+      "sha256": "430a29f381b8ee543e00ae622446dd1da60d545522cfc78c14d087c4bd8de0ff"
     },
     {
       "path": "crates/iron-cli/src/core/verify.rs",
@@ -2462,8 +2462,8 @@
     },
     {
       "path": "crates/iron-cli/src/dev/mcp.rs",
-      "bytes": 88538,
-      "sha256": "60194b2f17187dbaf0df21b54ceb413aecbe8482ac5fe353fa6474cd52ec5674"
+      "bytes": 89669,
+      "sha256": "dae7387db77c7bd0cf52e0f1f332f837709f84bbfcb755b22552fca0f30c2382"
     },
     {
       "path": "crates/iron-cli/src/dev/pe_loader.rs",
@@ -5611,9 +5611,19 @@
       "sha256": "ca3511fb2da491591172bfb3000988c9d6e02a3c04069fe5c814eb808c699ce2"
     },
     {
+      "path": "site/markdown-lint.mjs",
+      "bytes": 2101,
+      "sha256": "06666d1678006a5b08a4b94839fbbd8a5ea70b34613093c0dbd29ca501e8c4c6"
+    },
+    {
+      "path": "site/markdown-lint.test.mjs",
+      "bytes": 1901,
+      "sha256": "36413899b1d5e184055ab57c3ebefd05214554749df3e63dee8294dee0c50aad"
+    },
+    {
       "path": "site/package.json",
-      "bytes": 482,
-      "sha256": "9ecfa7765b0b59062f24d840c61b42aaadfe6bcb3b3a2bb3efaabb583d871796"
+      "bytes": 535,
+      "sha256": "d8782240faf10d18b1f55ea83674a467fcc168811faff9d7fac6d5df60fdcb5f"
     },
     {
       "path": "site/public/design/card-board/PROMPT.md",
@@ -5772,8 +5782,8 @@
     },
     {
       "path": "site/public/docs/core-studio-2.html",
-      "bytes": 39877,
-      "sha256": "60f202ae65a5228f24f3a3e0629ec229aa35ee6ece791e262f8d6262d112d581"
+      "bytes": 40104,
+      "sha256": "2a1101c39297d8f1aeab1e429dc5fda6663c4f3cc1b9ba9308aba2c422aaaaf7"
     },
     {
       "path": "site/public/docs/core-studio-3.html",
@@ -6022,8 +6032,8 @@
     },
     {
       "path": "site/render-docs.mjs",
-      "bytes": 9304,
-      "sha256": "c3e478bf2d8ae1c4bb8c8a83ec8cfa8b0281995af3b2344008ce72b82811fdaa"
+      "bytes": 8416,
+      "sha256": "bd126e3a0ba990082f0dc5f533efc1339870e5c84715c3ba3cf67fe618433807"
     },
     {
       "path": "site/stamp-build.mjs",
