@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "1eeea88524562e40821827cb7bad9b724a861210",
+    "commit": "783b3790bb99117d8835708582fb4d4ffdd1b478",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T03:26:20.970Z",
+  "generated_at_utc": "2026-12-21T04:37:54.376Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -182,8 +182,8 @@
     },
     {
       "path": "BATTERIES.md",
-      "bytes": 72315,
-      "sha256": "a9a9cb835a710d29fb28ca9944559f25b21f291cd8d298068534ab889bfd4c53"
+      "bytes": 73826,
+      "sha256": "8411fdef9e48ac217acf8f7837e9166cf4c1e5ff98cd489368cf5c9ee11fabfc"
     },
     {
       "path": "BLOG_1_0.md",
@@ -197,8 +197,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 63253,
-      "sha256": "7d7e55666ff4201f754caf05566c10931320edd0eec91530ed7faee847f1b9e8"
+      "bytes": 65011,
+      "sha256": "71e1bf3522efccd65f9811d2badbf46faec477ad64e13095140a3b8a40eab6ad"
     },
     {
       "path": "CLAUDE.md",
@@ -212,18 +212,18 @@
     },
     {
       "path": "CORE_STUDIO.md",
-      "bytes": 16948,
-      "sha256": "c4c99837ef7d90c4abd3795c4daaef836aeddc9fc8bc080d6f5759dae4ce11bb"
+      "bytes": 22603,
+      "sha256": "ffd5ebc32955414e0843f8790216cf281b30f2dbfae594c2017fcbbe8addacfa"
     },
     {
       "path": "CORE_STUDIO_2.md",
-      "bytes": 9770,
-      "sha256": "690dc3bcc508d0d0db41424327776d83938fc9eb445ab97555af41f9d8b7c582"
+      "bytes": 10513,
+      "sha256": "e2ea73483d2040a2a76c26cfe53d5e9b7884cb576dc6af1337d4d2b26ab1d647"
     },
     {
       "path": "CORE_STUDIO_BLOG.md",
-      "bytes": 7958,
-      "sha256": "eb2797edc5725e4386aadee8798a6963559867383103d49bb0cdb12036ddd408"
+      "bytes": 8059,
+      "sha256": "df660a6b1b650980be558d8f8e6e5e414e471aec5afc2d4b018556533221b9c5"
     },
     {
       "path": "Cargo.lock",
@@ -302,8 +302,8 @@
     },
     {
       "path": "KANBAN.md",
-      "bytes": 120350,
-      "sha256": "38250e73bbd82b6812523fffc6dd4f94a69dd014f9702e0b252999dd33b373a9"
+      "bytes": 122095,
+      "sha256": "09cfdb36f0908ac0ec008e63b025a6b3784262bd9650c47ea522c6ae1c78a1e1"
     },
     {
       "path": "LICENSE",
@@ -357,13 +357,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 180340,
-      "sha256": "edbb49b3af1a248c2bab5417ed663341a9acfe44f2c3b705f6aee86fb0d4695c"
+      "bytes": 181322,
+      "sha256": "1e94b5af7e39a0bc66b30ba8b26dcef9e3aec97c983f99b7220481b3a5c9276f"
     },
     {
       "path": "RELEASE.md",
-      "bytes": 25282,
-      "sha256": "14064471f5138288508ed7f2dd32461295c804d344cfecd460f3e91b40ae3f52"
+      "bytes": 26755,
+      "sha256": "bcde0448d1eaa31597e2128760169e3f7154fb4e28a855768b3f36f5be349d00"
     },
     {
       "path": "RESEARCH_2027.md",
@@ -372,8 +372,8 @@
     },
     {
       "path": "ROADMAP_2.0.md",
-      "bytes": 34806,
-      "sha256": "fd8de276dc5c0600e40c071fcdb57501d57b48723c6ad51769236d01945b0a27"
+      "bytes": 35482,
+      "sha256": "65c6fb55f7859fc7bc888d7a65e053c53bf8640906f13a6bfdbf8511931d2e3b"
     },
     {
       "path": "SECURITY.md",
@@ -4167,8 +4167,8 @@
     },
     {
       "path": "crates/up/REPORT.md",
-      "bytes": 18696,
-      "sha256": "b830c3d64aa4c24c5755b94799b54f31080721198cbf4a8399844bd8346bea45"
+      "bytes": 19002,
+      "sha256": "9b4b9832ec85b8da0dd472d3e8c989ccdffd383b9accf06862f924b26327df7a"
     },
     {
       "path": "crates/up/demo/blog.py",
@@ -4212,8 +4212,8 @@
     },
     {
       "path": "crates/up/src/iron.rs",
-      "bytes": 14420,
-      "sha256": "25bd71c3bbc3d757e7fd8e0b85c8ce7015c5536b15220fa683e06548c575b79c"
+      "bytes": 27400,
+      "sha256": "3a4b20b16f3dce2294d5662806dd087cc7de867a230d3f83c4dde2a27c10c824"
     },
     {
       "path": "crates/up/src/lib.rs",
@@ -4267,8 +4267,8 @@
     },
     {
       "path": "crates/up/tests/iron.rs",
-      "bytes": 11341,
-      "sha256": "a0fd2c814a557392ba0b5f9626340b056a01c74a8c89c91c561348862756e83b"
+      "bytes": 14079,
+      "sha256": "437d739d4266a3ce313ecffd2a17008fbdc519b237cff806123aac9c03a21627"
     },
     {
       "path": "crates/up/tests/refusals.rs",
@@ -4627,8 +4627,8 @@
     },
     {
       "path": "examples/core-studio/README.md",
-      "bytes": 3812,
-      "sha256": "fd7c29f87ba6ef465bce27deb92b9e087834e70e5a26eb345f1c7db275455bb7"
+      "bytes": 5123,
+      "sha256": "f372656f69d4a5c1cebf695c3e562d8693f0d407fc627480bd02ce4c59a52d36"
     },
     {
       "path": "examples/core-studio/core/app.up",
@@ -4657,13 +4657,13 @@
     },
     {
       "path": "examples/core-studio/src/generated_core.rs",
-      "bytes": 5845,
-      "sha256": "1cfda6cb9c138e3a627a5230666b64dc9df64ca908e0eb13fda0c07a1c4bec48"
+      "bytes": 13882,
+      "sha256": "da330c3319be781371311774522c959612cf4a0494886c78334a9a646c2d9ae3"
     },
     {
       "path": "examples/core-studio/src/lib.rs",
-      "bytes": 704,
-      "sha256": "f6c87677f489dee1993fdbf4967ed24bd0bca57b4d5418ebc77ec0c1c905736e"
+      "bytes": 752,
+      "sha256": "a4b35cbd8207733b895ce52bed85a433384804246cb1abd33e8beb40c275e19a"
     },
     {
       "path": "examples/core-studio/src/main.rs",
@@ -4677,8 +4677,8 @@
     },
     {
       "path": "examples/core-studio/tests/core_studio.rs",
-      "bytes": 7794,
-      "sha256": "615541f89ec138b573d1b8da943f1196f6fcf89ffb2809696cfc847d9531ba72"
+      "bytes": 25832,
+      "sha256": "f4e6e2caee03b786973b079170e681135ef23b268219d1b9d4610ae9eb604eb4"
     },
     {
       "path": "examples/hot-reload/guest/Cargo.toml",
@@ -5522,8 +5522,8 @@
     },
     {
       "path": "site/public/docs/batteries.html",
-      "bytes": 101705,
-      "sha256": "d3c1da143493caa27aab8fa2fca9bdcbd8dc619e1aa7e50a018e159586814a2c"
+      "bytes": 103507,
+      "sha256": "cecc034b9f1eda0ea1eea3c4459bb905de9de80758587ea7364baeb9d735c7ca"
     },
     {
       "path": "site/public/docs/blog.html",
@@ -5537,8 +5537,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 79528,
-      "sha256": "8baa2fea7354adeb73ec014477b62700b0ba06ac2a9bc54d8f2177c7b724f248"
+      "bytes": 81561,
+      "sha256": "b9833d28450d02cdf88cc74195437cc256a6f527776701666bf88d7d26413778"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -5547,23 +5547,23 @@
     },
     {
       "path": "site/public/docs/core-studio-2.html",
-      "bytes": 21632,
-      "sha256": "84d54c76e0ae8177f00f4debdc260a53a07226afb969156b4580b4da39a95567"
+      "bytes": 22480,
+      "sha256": "78acc9933a4067b5f024bacd429da176700092aca54c2da06c351fad806e4fa9"
     },
     {
       "path": "site/public/docs/core-studio-blog.html",
-      "bytes": 18447,
-      "sha256": "01f609f1230ee16240b05f177888eff78ad961a2c202737d61bd07c3e87e8d2b"
+      "bytes": 18548,
+      "sha256": "b235aac98ca7e52d9c96a7e1cf83a08f8c294efead97d006e5d9aad0d64c5958"
     },
     {
       "path": "site/public/docs/core-studio-demo.html",
-      "bytes": 14045,
-      "sha256": "1d827dbc400230ebbd6f61c291ca5142c3dcb55933f2d68b5a7e3efa35a56c5e"
+      "bytes": 15717,
+      "sha256": "46f9ea213746e863def1d11d33c40a3ab05113be39491323685d31afc5c64b60"
     },
     {
       "path": "site/public/docs/core-studio.html",
-      "bytes": 32566,
-      "sha256": "1055330c8fb6b1939f1ad97d893f022b4ed0af91d6df02569c885d23c3cb9c3a"
+      "bytes": 39362,
+      "sha256": "9308c3b5ef167bdabafd5fb77a68322a8ff80bdcb2ab0353cf92fa7ac5518ae6"
     },
     {
       "path": "site/public/docs/deploy.html",
@@ -5657,8 +5657,8 @@
     },
     {
       "path": "site/public/docs/readme.html",
-      "bytes": 236076,
-      "sha256": "2e2d345690e168ab28a6c07742e2409306dc5c98e8c81b957a216732715b8350"
+      "bytes": 237257,
+      "sha256": "6cc59048437951a2b84f987718b5909593260cfb43ba06a19530f6a6bb707549"
     },
     {
       "path": "site/public/docs/release-blog.html",
@@ -5672,8 +5672,8 @@
     },
     {
       "path": "site/public/docs/roadmap-2.html",
-      "bytes": 53027,
-      "sha256": "5ddb2f76df200f237ef54c88552bb5a54eb8e77d5b069dd40c03cbe18e45a85e"
+      "bytes": 53769,
+      "sha256": "dfb4175babba9565eda60054f9c019b3bd1b5a9f8f6cd716cad4522cc92c1c8b"
     },
     {
       "path": "site/public/docs/upgrading.html",
@@ -5692,8 +5692,8 @@
     },
     {
       "path": "site/public/index.html",
-      "bytes": 38356,
-      "sha256": "636c14ab91db20fcaab4d8e3559779f59a301f9f8aed31f21ed04c87cf477def"
+      "bytes": 38534,
+      "sha256": "aa2fb021129e0688a66e1751e6726037b926f1099018b5707803727143d63201"
     },
     {
       "path": "site/public/iron-core/NOTICE.txt",
