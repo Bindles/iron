@@ -9,6 +9,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio CS-08 rollback and follow-up guards (2026-12-21): `CoreState`
+  keeps the canonical UP bytes of the last 5 distinct synced revisions in
+  `.iron/core-history/<revision>.up` and `get_core_state` adds `history`
+  (`revision`, `sha256`, `current`, newest first). New
+  `iron core restore <revision>` verifies the snapshot hash, parses and
+  validates it, rewrites `core/app.up`, views, `src/generated_core.rs` and the
+  `src/routes.rs` block through the sync path (or prints
+  `ok: already at revision <rev>` when nothing differs), and refuses unknown,
+  malformed, corrupt or mismatched revisions without writing; a running
+  `iron dev` rebuilds and serves the restored revision. `.iron/` joins
+  `.gitignore`. The emitted store reloads its JSON file on every use (fresh
+  cross-process reads) and waits at most 2 s for its write lock, answering
+  500 with `the store lock is still held after 2000 ms; try again` when the
+  lock stays held. `iron smoke` runs the full `iron core verify` script for
+  core apps (5 checks on the example). Sync's `--check`, `--dry-run` and the
+  MCP preview share one plan comparison; the docs renderer lints Markdown
+  sources (unclosed code fences and literal escapes in prose); a test pins
+  the `DEV_MCP.md` tool headings to `tools/list` order. Docs: `CORE_STUDIO.md`,
+  `CORE_STUDIO_2.md` (CS-08 shipped), `DEV_MCP.md`, README, KANBAN,
+  ROADMAP_2.0, RELEASE, BATTERIES, `crates/up/REPORT.md` and the site pages.
 - Core Studio Phase 2 CS-03 to CS-07 (2026-12-21): one tree now holds one to
   three independent units (model, resource, controller, store each), zero to
   two validation rules per model (`presence` and `length min N max M` on string
@@ -19,7 +39,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   rule counts zero to two, guarded updates and length bounds. The emitted Iron
   Rust adds per-unit stores with `IRON_CORE_DATA` (file for one resource, folder
   of `<segment>.json` files for several), an OS lock file `.<name>.lock` and a
-  fresh reload under the lock on every write, retry of a failed load on every
+  fresh reload under the lock on every write (now every read reloads too, with
+  a bounded 2 s lock wait; see the CS-08 entry), retry of a failed load on every
   store use so a fixed file recovers without a restart, `limit`/`offset` list
   queries (1..=100, default 100 / 0, 400 `invalid query: ...`), and
   `x-iron-core-revision` on every JSON answer and the `204`. `iron core sync`

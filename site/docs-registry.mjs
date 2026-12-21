@@ -91,7 +91,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Demo",
     title: "Run the Core Studio example — iron",
     description:
-      "Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.",
+      "Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, iron core restore, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.",
   },
   {
     source: "CORE_STUDIO_2.md",
@@ -101,7 +101,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Phase 2",
     title: "Core Studio Phase 2 — from a slice to a small product — iron",
     description:
-      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), plus the planned CS-08 minimal rollback (`iron core restore <revision>`), with exit tests, waves, non-goals and open limits.",
+      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape, HTTP behavior replay and minimal rollback (CS-01 to CS-08 shipped 2026-12-21: `iron core restore <revision>`, revision history, fresh store reads and a bounded store lock), with exit tests, waves, non-goals and open limits.",
   },
   {
     source: "GO_RELOAD_SPIKE.md",

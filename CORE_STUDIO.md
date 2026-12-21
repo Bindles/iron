@@ -173,6 +173,43 @@ broken route markers, unknown files); a parse error carries `hint: null`.
 - A `src/routes.rs` without exactly one `// iron:core begin` line followed by
   exactly one `// iron:core end` line, or a missing `src/routes.rs`.
 
+## `iron core restore <revision>`
+
+```text
+iron core restore <revision>
+```
+
+`iron dev` keeps the canonical UP bytes of the last 5 distinct synced revisions
+in `.iron/core-history/<revision>.up` (outside `core/`, so the core scan never
+sees it; `.iron/` is in `.gitignore`). History is newest first by snapshot
+time and survives a dev restart; a snapshot whose bytes do not match its file
+name is removed, extra snapshots past 5 are pruned, and refusals never enter
+history. Revisions synced only with `iron core sync` outside `iron dev` are not
+recorded. A failed snapshot write never fails a sync; that revision is then not
+listed.
+
+`iron core restore <revision>` puts a kept tree back on disk:
+
+- The argument must be exactly 12 lowercase hex digits.
+- The snapshot bytes must hash to the requested revision and be canonical UP;
+  the snapshot is parsed, validated and printed, then written through the same
+  plan and write path as `iron core sync`. `core/app.up`, views whose bytes
+  differ, `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`
+  are rewritten when they differ. Store records are never touched.
+- Success prints
+  `ok: restored <revision>; models ...; resources ...; five actions each`, or
+  `ok: already at revision <revision>` when every file already matches (nothing
+  is written).
+- An unknown revision refuses with
+  `Rust-only: unknown core revision <rev>; kept revisions: ...` (or
+  `no core revisions are kept yet`), names `.iron/core-history/<rev>.up` and
+  carries a hint; a corrupt or mismatched snapshot names that file with a hint;
+  a folder without `core/` refuses like sync. No refusal writes a file.
+- Restoring keeps the pre-restore revision in history, so the undo can itself
+  be undone. In a running `iron dev`, the restored `src/generated_core.rs`
+  makes the watcher rebuild and serve the restored revision on a new
+  generation.
+
 ## `iron core verify`, `openapi` and `script`
 
 ```text
@@ -356,9 +393,11 @@ The generated store reads `IRON_CORE_DATA` once, at first use:
   `<segment>.json` file per resource (for example `posts.json`, `comments.json`)
   with its own `next_id` and records; the folder must exist. `iron deploy:init`
   and `iron smoke` set `/app/db/core.json` (single) or `/app/db/core` (multi).
-- Each store loads its file at first use and saves after `create`, `update` and
-  `destroy`. Reads (`index`, `show`) never write the file and are answered from
-  the in-memory store.
+- When a path is set, every store use reloads the file from disk before it
+  answers: a read (`index`, `show`) sees another process's last committed save
+  without a restart, and a missing file reloads as an empty store
+  (`next_id: 1`). A save happens after `create`, `update` and `destroy` while
+  the store lock is held. Reads never write the file.
 
 Each file holds `next_id` and the records in one JSON object:
 
@@ -404,9 +443,12 @@ Save rules and locking:
 - Every write first takes an exclusive OS lock on `.<name>.lock` beside the
   store file (created if needed, left in place) and reloads the store file fresh
   under that lock, so a write never overwrites another process's committed
-  records and never reuses an id. A read uses the in-memory snapshot and does
-  not reload: a process that has only read sees other processes' writes after
-  its next write.
+  records and never reuses an id. The lock wait is bounded: the write retries
+  `try_lock` every 10 ms for up to 2 seconds, then answers
+  `500 {"error":"core store: <file>: the store lock is still held after 2000 ms; try again"}`
+  and changes nothing. Reads reload the file under the in-process mutex only
+  and never wait for another process's lock; a read can show the last complete
+  save while a write is in flight.
 - A failed save removes the temporary file (best effort), restores the
   previous records and `next_id` in memory and answers
   `500 {"error":"core store: <detail>"}`. A response never reports a write
@@ -421,7 +463,7 @@ Save rules and locking:
   memory or disk. A file with `next_id: i64::MAX` still loads when every
   record id is smaller.
 - The lock covers writes from several processes sharing one file; it is not a
-  read cache invalidation or a multi-file transaction. Each save rewrites the
+  multi-file transaction. Each save rewrites the
   whole file and each write clones the record list for the rollback snapshot,
   so a write costs O(n) time and memory. `IRON_CORE_DATA` is read once per
   process; changing it needs a restart.
@@ -437,7 +479,12 @@ stay unchanged. `iron smoke` starts a core app with a temporary
 `IRON_CORE_DATA` store, checks `/health`, `/ready` and one route, skips the `/`
 page check (a core app has no root page) and checks `GET /<segment>` for every
 resource: status `200`, a JSON array body and
-`x-iron-core-revision: <canonical revision>`.
+`x-iron-core-revision: <canonical revision>`. It then replays the full
+`iron core verify` behavior script against the running app (using the same
+temporary store) and adds a
+`core verify  N steps match core/app.up, revision <rev>` line: a core smoke
+run passes 5 checks for one resource (22 steps, revision `13a449ecf83c` on the
+example) and 6 for several resources. A script mismatch fails `iron smoke`.
 
 ## MCP: `get_core_state`, `get_errors`, `get_core_openapi`, `preview_core_edit`
 
@@ -453,6 +500,7 @@ resource: status `200`, a JSON array body and
   "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
   "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
   "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
+  "history": [ { "revision": "13a449ecf83c", "sha256": "<64 hex>", "current": true } ],
   "concepts": {
     "models": [
       { "model": "Post",
@@ -485,6 +533,13 @@ resource: status `200`, a JSON array body and
   entries carry `min` and `max`), every resource with `id: route.<segment>` and
   every controller with `conditions` entries (`condition.<Controller>.destroy`
   and `condition.<Controller>.update`), for every unit.
+- `history` lists the kept revisions newest first by snapshot time
+  (`revision`, full `sha256`, and `current: true` on the last good revision).
+  It holds at most 5 distinct synced revisions, loaded from
+  `.iron/core-history/<revision>.up` at `iron dev` startup, so it survives a
+  dev restart and lists exactly the revisions `iron core restore <revision>`
+  accepts. Refusals never enter it, and a snapshot whose bytes do not match
+  its file name is removed on load.
 - `serving.generation` is the `iron dev` build generation of the process that
   is actually serving; `serving.revision` is the tree that process was built
   from, or adopted after a sync that left the runtime alone (`null` before the
@@ -501,7 +556,8 @@ resource: status `200`, a JSON array body and
   (`line` is `null` when the parser does not know it; `hint` is `null` for a
   parse error and names the next step for sync and layout refusals).
 - Before any state is recorded, `revision`, `sha256`, `concepts`, `last_sync`,
-  `error` and `serving.generation` are `null`, `views` is `[]`.
+  `error` and `serving.generation` are `null`, `views` is `[]`; `history`
+  lists any snapshots loaded from `.iron/core-history/` (`[]` on a fresh app).
 - An app without a `core/` folder returns the tool error `core_unavailable`.
 
 `get_errors` keeps its `kind: "build"` and `kind: "runtime"` entries and adds a
@@ -531,7 +587,7 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   schema), 9 behavior (compiled Rust against the interpreter for every sample,
   multi-unit and random programs, including the JSON behavior script), 3 demo
   files, 12 Iron emitter, 6 refusal and 8 round-trip tests.
-- `cargo test -p core-studio`: 9 tests. Every checked-in view (`blog.rb`,
+- `cargo test -p core-studio`: 10 tests. Every checked-in view (`blog.rb`,
   `blog.py`, `blog.rs`) equals `iron_up::print` for its language and parses
   back to an equal tree; the checked-in `src/generated_core.rs` equals
   `emit_iron` byte for byte and `src/routes.rs` contains the emitted block; the
@@ -542,13 +598,16 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   `IRON_CORE_DATA`: a restart keeps records and `next_id`; corrupt, empty,
   wrongly typed or inconsistent files and a directory path answer 500 and leave
   the path untouched, and a repaired file recovers without a restart; a failed
-  write keeps the in-memory record until the next write reloads the store; two
-  processes share one file through the lock file without reusing ids; a store
+  write (lock blocked by a folder, missing folder) answers 500 and leaves the
+  file and later reads unchanged; two processes share one file with fresh
+  reads (B reads A's record without a write) and locked writes that never
+  reuse ids; a held store lock times out after 2 s with 500 and the next write
+  succeeds; a store
   at the end of the id space answers 500 on `create` without changing memory,
   file or the state loaded after a restart; and `limit`/`offset` pagination and
   every invalid query answer 400.
-- `cargo test -p iron-cli --bin iron core`: 26 tests. Core sync and verify
-  tests: sync writes
+- `cargo test -p iron-cli --bin iron core`: 33 tests. Core sync, restore and
+  verify tests: sync writes
   all files, view edit, `core/app.up` wins with `superseded_views`, refusal
   writes nothing and names the line, hints, two views refused, removed view
   refused, unknown and non-UTF-8 files refused, comment-only edit changes the
@@ -557,16 +616,23 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   accept, startup repairs stale generated files, `--check` and `--dry-run`
   write nothing, `preview_source` validates in memory, missing or duplicated
   markers, bad `--from` inputs, no `core/` folder, preview refusing an unknown
-  file under `core/` like sync does, and the `CoreState` JSON shape. The
+  file under `core/` like sync does, and the `CoreState` JSON shape. History
+  tests cover the 5-revision cap, no duplicates, move-to-front, loading from
+  disk, corrupt snapshot removal, refusals not recorded, a failed snapshot
+  write and a kept revision whose rewrite fails; restore tests cover
+  byte-for-byte restore with repair of a broken `core/app.up`, the
+  already-at-revision no-op, CLI output, and refusals for unknown, malformed,
+  unparseable and mismatched revisions that write nothing. The
   verify tests run `verify_against` against a loopback stub server: an honest
   server passes every step, a wrong status or body fails with the step and
   both answers, a wrong or missing `x-iron-core-revision` header fails the
   step, and a refused connection or non-http URL is a setup error.
-- `cargo test -p iron-cli --bin iron`: 313 tests (26 core, 13 MCP and the rest
+- `cargo test -p iron-cli --bin iron`: 321 tests (33 core, 14 MCP and the rest
   of the CLI suite).
-- `cargo test -p iron-cli --bin iron mcp`: 13 MCP unit tests, including
-  `get_core_state`, `get_core_openapi`, `preview_core_edit`, `core_unavailable`
-  and the `get_errors` merge.
+- `cargo test -p iron-cli --bin iron mcp`: 14 MCP unit tests, including
+  `get_core_state`, `get_core_openapi`, `preview_core_edit`, `core_unavailable`,
+  the `get_errors` merge, and a doc guard that `DEV_MCP.md` documents every
+  tool in `tools/list` order.
 - `cargo test -p iron-cli --test dev_core_process`: 3 tests. Two start a real
   `iron dev` in a temporary probe app with `core/`: startup repairs the
   missing generated file, a Ruby view edit syncs, regenerates and restarts on
@@ -582,14 +648,20 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   the view, rebuilds and restarts on a new serving generation; the rebuilt app
   answers `DELETE /posts/1` with `423` and the new message, keeps the record
   (`GET /posts/1` `200`), then serves update (`PATCH` `200`), delete after
-  unpublish (`204`) and `404` for the deleted record.
+  unpublish (`204`) and `404` for the deleted record. Then
+  `iron core restore <first revision>` runs from the shell: `iron dev` syncs
+  the restored files, rebuilds and serves the `409` guard again on a new
+  generation, `history` lists the restored revision as current beside the
+  edited one, and a second restore of the same revision prints
+  `ok: already at revision <rev>`.
 - `cargo test -p iron-cli --test dev_mcp_process`: a real `iron dev` with the
   eight-tool list, and `core_unavailable` for `get_core_state`,
   `get_core_openapi` and `preview_core_edit` on an app without `core/`.
 - `cargo test -p iron-cli --test deploy_smoke`: generated apps pass
   `deploy:init` and `smoke`; a core starter from `iron new --core` syncs,
   deploys with `IRON_CORE_DATA`, checks `openapi` and `script`, and passes
-  `smoke` with the resource route and revision header checks.
+  `smoke` with the resource route, revision header and `core verify` check
+  (5 checks).
 
 ## Limits
 
@@ -603,11 +675,14 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   source of custom code.
 - By default the stores are in memory: a restart or reload starts with no
   records. With `IRON_CORE_DATA` set, each store is one JSON file (or one file
-  per resource in a folder), whole-file saves serialised by a lock file, the
-  folder must exist, and a load error answers 500 until the file is fixed.
+  per resource in a folder), every read reloads the file, whole-file saves are
+  serialised by a lock file with a 2 s wait, the folder must exist, and a load
+  error answers 500 until the file is fixed.
 - `iron dev` does not accept a removed view as a change; restore the file or
   edit `core/app.up`. `iron core sync` in a folder with no views succeeds and
   keeps `core/app.up` as the only input.
-- Phase 2 cards CS-01 to CS-07 are shipped; the closure record is in
+- Phase 2 cards CS-01 to CS-08 are shipped; the closure record is in
   [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+- Rollback is the code tree only (store records are never rolled back), CLI
+  only (the MCP bridge stays read-only), and history keeps 5 revisions.
 "

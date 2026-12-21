@@ -177,10 +177,54 @@ const prepareHtml = (html) =>
       '<a href="$1" target="_blank" rel="noreferrer"',
     );
 
+// Lint the Markdown sources before rendering: code fences must balance, and
+// prose outside code must not carry literal escapes such as a backslash-n or
+// backslash-quote left by a string tool. A failure stops docs and check:docs.
+const lintMarkdown = (source, name) => {
+  const problems = [];
+  const lines = source.replaceAll("\r\n", "\n").split("\n");
+  let inFence = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    // Inline code may show escapes on purpose; prose may not.
+    const prose = line.replace(/`[^`]*`/g, "");
+    if (/\\[n"]/.test(prose)) {
+      problems.push(
+        `${name}:${index + 1}: literal escape in prose: ${line.trim().slice(0, 100)}`,
+      );
+    }
+  }
+  if (inFence) problems.push(`${name}: a code fence is not closed`);
+  return problems;
+};
+
+const sources = new Map();
+let sourceProblems = 0;
+for (const page of docs) {
+  const source = await readFile(join(root, page.source), "utf8");
+  sources.set(page.key, source);
+  if (page.plainText) continue;
+  for (const problem of lintMarkdown(source, page.source)) {
+    console.error(problem);
+    sourceProblems += 1;
+  }
+}
+if (sourceProblems > 0) {
+  console.error(
+    `\n${sourceProblems} documentation source problem(s); fix the Markdown before rendering.`,
+  );
+  process.exit(1);
+}
+
 let stale = 0;
 
 for (const page of docs) {
-  const source = await readFile(join(root, page.source), "utf8");
+  const source = sources.get(page.key);
   let article;
   let toc = "";
 

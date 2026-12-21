@@ -131,6 +131,7 @@ Returns the Iron core state kept by `iron dev`:
   "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
   "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
   "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
+  "history": [ { "revision": "13a449ecf83c", "sha256": "<64 hex>", "current": true } ],
   "concepts": {
     "models": [ { "model": "Post", "fields": [], "validation": [] } ],
     "resources": [ { "id": "route.posts", "segment": "posts", "path": "/posts", "controller": "PostsController", "model": "Post", "actions": [] } ],
@@ -150,7 +151,10 @@ attempt succeeded and `serving.revision == revision`. A refused edit adds
 and keeps the last good revision, concepts and serving state. `concepts` covers
 every unit (one to three models, resources and controllers) and `last_sync`
 carries `superseded_views`, the changed views that lost to a `core/app.up` edit
-in the same scan. The full field list and the concept ids are in
+in the same scan. `history` lists the kept revisions newest first (`revision`,
+full `sha256`, and `current: true` on the last good revision), at most 5,
+loaded from `.iron/core-history/` at startup and accepted by
+`iron core restore <revision>`. The full field list and the concept ids are in
 `CORE_STUDIO.md`.
 
 Tool error: `core_unavailable` when the app has no `core/` folder.
@@ -344,10 +348,11 @@ not expose the dev MCP bridge itself.
 
 Two test layers cover the bridge:
 
-- `cargo test -p iron-cli --bin iron mcp` runs 13 tests: tool discovery, all
+- `cargo test -p iron-cli --bin iron mcp` runs 14 tests: tool discovery, all
   eight tools, loopback binding, the Host guard, the route contract, the core
-  state and error merge, the OpenAPI and preview tools, and the dev lifecycle
-  helper.
+  state and error merge, the OpenAPI and preview tools, the dev lifecycle
+  helper, and a doc guard that `DEV_MCP.md` has one `###` tool heading per
+  name in `tools/list` order.
 - `cargo test -p iron-cli --test dev_mcp_process` runs 1 test that starts a
   real `iron dev` process in a temporary std-only probe app and reads the
   printed loopback MCP URL. The probe app serves a schema-1 trace on its

@@ -72,6 +72,7 @@ fn core_query_params(query: &str) -> std::result::Result<(u32, u64), String> {
 }
 
 fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, String> {
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(2000);
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -83,9 +84,25 @@ fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, Strin
         .truncate(false)
         .open(&lock_path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    file.lock()
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(file)
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "{}: the store lock is still held after {} ms; try again",
+                        path.display(),
+                        WAIT.as_millis()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::Error(error)) => {
+                return Err(format!("{}: {error}", path.display()));
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -211,8 +228,8 @@ fn store_post() -> std::result::Result<MutexGuard<'static, Store<Post>>, String>
         })
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.load_error.is_some() {
-        let path = guard.path.clone();
+    let path = guard.path.clone();
+    if guard.load_error.is_some() || path.is_some() {
         match core_load_post(path) {
             Ok(store) => {
                 *guard = store;

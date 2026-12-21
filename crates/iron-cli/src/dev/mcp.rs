@@ -1196,7 +1196,7 @@ mod tests {
             temp,
             status,
             trace_port,
-            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new(&temp.0))),
         )
     }
 
@@ -1333,6 +1333,27 @@ mod tests {
             let _ = socket.write_all(response.as_bytes());
         });
         (port, receiver)
+    }
+
+    #[test]
+    fn dev_mcp_md_documents_every_tool_in_tools_list_order() {
+        // The doc is the user contract: every tool name in TOOL_NAMES must have
+        // one `### ` heading under `## Tools`, in the same order.
+        let doc = include_str!("../../../../DEV_MCP.md");
+        let tools = doc
+            .split_once("## Tools\n")
+            .expect("DEV_MCP.md has a ## Tools section")
+            .1;
+        let tools = tools
+            .split_once("\n## ")
+            .map(|(section, _)| section)
+            .unwrap_or(tools);
+        let documented: Vec<&str> = tools
+            .lines()
+            .filter_map(|line| line.strip_prefix("### `"))
+            .filter_map(|line| line.strip_suffix('`'))
+            .collect();
+        assert_eq!(documented, TOOL_NAMES);
     }
 
     #[test]
@@ -1879,7 +1900,7 @@ mod tests {
             temp.0.clone(),
             LiveReload::new(),
             Arc::new(AtomicU16::new(0)),
-            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new(&temp.0))),
             busy_port,
         )
         .unwrap();
@@ -1898,7 +1919,7 @@ mod tests {
             missing_root,
             LiveReload::new(),
             Arc::new(AtomicU16::new(0)),
-            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new(&temp.0))),
             0,
         )
         .unwrap();
@@ -1924,7 +1945,7 @@ mod tests {
             &temp.0,
             status,
             Arc::new(AtomicU16::new(trace_port)),
-            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new(&temp.0))),
             0,
         )
         .expect("the iron dev helper starts the bridge");
@@ -1980,7 +2001,7 @@ mod tests {
     fn core_state_is_reported_and_core_refusals_merge_into_get_errors() {
         let temp = Temp::new("core");
         let status = LiveReload::new();
-        let core = Arc::new(std::sync::Mutex::new(crate::core::CoreState::new()));
+        let core = Arc::new(std::sync::Mutex::new(crate::core::CoreState::new(&temp.0)));
         let server = start_server_with_core(&temp, status.clone(), 0, Arc::clone(&core));
 
         // Without a core/ folder the tool is a domain failure, not a JSON-RPC error.
@@ -1988,11 +2009,12 @@ mod tests {
         assert_eq!(unavailable["isError"], true, "{unavailable}");
         assert_eq!(structured(&unavailable)["error"], "core_unavailable");
 
-        let mut state = crate::core::CoreState::new();
+        let mut state = crate::core::CoreState::new(&temp.0);
         state.record_synced(
             &crate::core::SyncReport {
                 revision: "0123456789ab".to_string(),
                 sha256: format!("{}0123", "0123456789ab".repeat(5)),
+                app_up: iron_up::up::print(&iron_up::demo::blog_program()).unwrap(),
                 source: "core/views/blog.rb".to_string(),
                 views: vec![("core/views/blog.rb".to_string(), "ruby".to_string())],
                 runtime_changed: true,
@@ -2120,7 +2142,7 @@ mod tests {
         .unwrap();
         let report = crate::core::sync(root).unwrap();
         let generated_before = std::fs::read_to_string(root.join("src/generated_core.rs")).unwrap();
-        let mut state = crate::core::CoreState::new();
+        let mut state = crate::core::CoreState::new(&temp.0);
         state.record_synced(&report, false);
         let server = start_server_with_core(
             &temp,

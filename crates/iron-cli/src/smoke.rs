@@ -5,7 +5,8 @@
 //! `GET /`, `GET /health`, `GET /ready` and one concrete application route.
 //! A core app (one with `core/app.up`) has no root page: smoke gives it a
 //! temporary `IRON_CORE_DATA` store and checks `GET /<segment>` for every
-//! resource, the JSON array body and the `x-iron-core-revision` header.
+//! resource, the JSON array body and the `x-iron-core-revision` header, then
+//! runs the full `iron core verify` behavior script against the running app.
 //! A failure returns a plain error so `--json` uses the stable CLI envelope.
 
 use std::io::{Read, Write};
@@ -66,7 +67,7 @@ pub fn run(root: &Path) -> Result<u8, String> {
         exited: false,
     };
 
-    let result = run_checks(&mut app, port, &route, core.as_ref());
+    let result = run_checks(&mut app, &root, port, &route, core.as_ref());
     let logs = app.stop_and_logs();
     let _ = std::fs::remove_file(&database);
     let _ = std::fs::remove_file(format!("{}.tmp", database.display()));
@@ -172,6 +173,7 @@ fn discover_core(root: &Path) -> Result<Option<CoreApp>, String> {
 
 fn run_checks(
     app: &mut AppProcess,
+    root: &Path,
     port: u16,
     route: &(String, String),
     core: Option<&CoreApp>,
@@ -264,6 +266,17 @@ fn run_checks(
                 response.status, core.revision
             ));
         }
+        // Replay the whole behavior script (create, validation, guards, update,
+        // pagination, destroy) against the running app, as `iron core verify`
+        // does. The store is the smoke run's temporary folder.
+        let base = format!("http://127.0.0.1:{port}");
+        let steps = crate::core::verify::verify_against(root, &base)
+            .map_err(|message| format!("core verify failed: {message}"))?;
+        lines.push(format!(
+            "core verify  {} steps match core/app.up, revision {}",
+            steps.len(),
+            core.revision
+        ));
     }
     Ok(lines)
 }

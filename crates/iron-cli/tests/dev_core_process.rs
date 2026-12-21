@@ -759,6 +759,101 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
     assert_eq!(missing, json!({ "error": "Post not found" }));
     let errors = call_tool_ok(&url, 60, "get_errors", json!({}));
     assert_eq!(errors["errors"], json!([]), "{errors}");
+    // History lists the edited revision as current and keeps the first one.
+    let edited_revision = edited["revision"].as_str().unwrap().to_string();
+    let edited_generation = edited["serving"]["generation"].as_u64().unwrap();
+    let history = edited["history"].as_array().expect("history list");
+    assert_eq!(history[0]["revision"], edited_revision.as_str());
+    assert_eq!(history[0]["current"], true);
+    assert!(history
+        .iter()
+        .any(|entry| entry["revision"] == first_revision.as_str() && entry["current"] == false));
+
+    // Undo the core edit from the shell. `iron core restore` rewrites
+    // core/app.up, the view and src/generated_core.rs from the kept snapshot;
+    // `iron dev` sees the new generated file, rebuilds and restarts the app.
+    let restored = std::process::Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["core", "restore", &first_revision])
+        .current_dir(&root)
+        .output()
+        .expect("iron core restore runs");
+    let stdout = String::from_utf8_lossy(&restored.stdout);
+    let stderr = String::from_utf8_lossy(&restored.stderr);
+    assert!(
+        restored.status.success(),
+        "iron core restore failed: {stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains(&format!("ok: restored {first_revision}")),
+        "{stdout}{stderr}"
+    );
+    let restored_state = wait_for_core_for(
+        &url,
+        |state| {
+            state["revision"] == first_revision.as_str()
+                && state["serving"]["in_sync"] == true
+                && state["serving"]["revision"] == first_revision.as_str()
+                && state["serving"]["generation"].as_u64().unwrap_or(0) > edited_generation
+                && state["concepts"]["controllers"][0]["conditions"][0]["reject"]["status"] == 409
+        },
+        &dev,
+        Duration::from_secs(180),
+    );
+    assert_eq!(
+        restored_state["concepts"]["controllers"][0]["conditions"][0]["reject"],
+        json!({ "status": 409, "message": "Published posts cannot be deleted" })
+    );
+    let history = restored_state["history"].as_array().expect("history list");
+    assert_eq!(history[0]["revision"], first_revision.as_str());
+    assert_eq!(history[0]["current"], true);
+    assert!(history
+        .iter()
+        .any(|entry| entry["revision"] == edited_revision.as_str() && entry["current"] == false));
+    assert!(std::fs::read_to_string(root.join("core/app.up"))
+        .unwrap()
+        .contains("reject 409 \"Published posts cannot be deleted\""));
+    assert!(std::fs::read_to_string(&generated)
+        .unwrap()
+        .contains("core_error(409, \"Published posts cannot be deleted\")"));
+
+    // The rebuilt real app serves the restored behavior again.
+    let created = expect_json(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"After restore","published":true}"#),
+        201,
+    );
+    assert_eq!(created["id"], 1);
+    let refused_again = expect_json(port, "DELETE", "/posts/1", None, 409);
+    assert_eq!(
+        refused_again,
+        json!({ "error": "Published posts cannot be deleted" })
+    );
+    assert_eq!(
+        expect_json(port, "GET", "/posts/1", None, 200)["title"],
+        "After restore"
+    );
+    let errors = call_tool_ok(&url, 60, "get_errors", json!({}));
+    assert_eq!(errors["errors"], json!([]), "{errors}");
+
+    // Restoring the same revision again from the shell writes nothing.
+    let again = std::process::Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["core", "restore", &first_revision])
+        .current_dir(&root)
+        .output()
+        .expect("iron core restore runs again");
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&again.stdout)
+            .contains(&format!("ok: already at revision {first_revision}")),
+        "{}",
+        String::from_utf8_lossy(&again.stdout)
+    );
 
     drop(dev);
     let _ = std::fs::remove_dir_all(&root);

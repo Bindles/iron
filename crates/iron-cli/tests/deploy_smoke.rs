@@ -291,6 +291,10 @@ fn a_core_starter_syncs_deploys_and_passes_smoke() {
         stdout.contains("ok  GET /posts  200 json, revision "),
         "{stdout}"
     );
-    assert!(stdout.contains("Smoke passed: 4 checks."), "{stdout}");
+    assert!(
+        stdout.contains("ok  core verify  22 steps match core/app.up, revision "),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Smoke passed: 5 checks."), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }

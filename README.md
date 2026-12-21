@@ -2720,21 +2720,28 @@ exist. Details and limits are in
 `iron deploy:init` detects `core/app.up` and sets `IRON_CORE_DATA` to
 `/app/db/core.json` (single resource) or `/app/db/core` (several) in
 `deploy.json` and the Dockerfile; `iron smoke` gives a core app a temporary
-store and checks `GET /<segment>` (`200`, JSON array, `x-iron-core-revision`)
-for every resource beside `/health` and `/ready`.
+store, checks `GET /<segment>` (`200`, JSON array, `x-iron-core-revision`) for
+every resource beside `/health` and `/ready`, and replays the full
+`iron core verify` behavior script against the running app (5 checks on the
+example). `iron dev` keeps the last 5 synced revisions in
+`.iron/core-history/`, lists them in `get_core_state.history`, and
+`iron core restore <revision>` puts a kept tree back on disk (a running dev
+loop rebuilds and serves it).
 
 Checks on 2026-12-21: `cargo test -p iron-up` (44 pass: 6 unit, 9 behavior, 3
-demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p core-studio` (9
+demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p core-studio` (10
 pass: views, generated file, HTTP parity with the revision header, restart
 persistence, corrupt-file 500s and recovery when the file is fixed, failed
-write, two-process lock, exhausted id space, pagination and bad queries),
-`cargo test -p iron-cli --bin iron` (313 pass, 26 core tests including verify
-failures for a wrong status, body or header), `cargo test -p iron-cli --test
-dev_core_process` (3 pass), `cargo test -p iron-cli --test dev_mcp_process` (1
-pass) and `cargo test -p iron-cli --test deploy_smoke` (3 pass, including a
-core starter from `iron new --core`). The `iron-up` crate stays unpublished.
-Core v0 limits and the Phase 2 cards (CS-01 to CS-07 all shipped) are in
-[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+write, fresh cross-process reads with locked writes, bounded lock timeout,
+exhausted id space, pagination and bad queries), `cargo test -p iron-cli
+--bin iron` (321 pass, 33 core tests including history and restore, verify
+failures for a wrong status, body or header, and 14 MCP tests with the
+`DEV_MCP.md` tool guard), `cargo test -p iron-cli --test dev_core_process` (3
+pass, including a real `iron core restore`), `cargo test -p iron-cli --test
+dev_mcp_process` (1 pass) and `cargo test -p iron-cli --test deploy_smoke` (3
+pass, including a core starter from `iron new --core`). The `iron-up` crate
+stays unpublished. Core v0 limits and the Phase 2 cards (CS-01 to CS-08 all
+shipped) are in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 
 ---
 

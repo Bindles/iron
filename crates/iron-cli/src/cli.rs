@@ -233,6 +233,9 @@ pub enum Command {
         check: bool,
         dry_run: bool,
     },
+    CoreRestore {
+        revision: String,
+    },
     CoreVerify {
         base: String,
     },
@@ -302,6 +305,8 @@ COMMANDS:
                                          or .rs view as the source; --check writes
                                          nothing and fails when a file is out of date;
                                          --dry-run lists the files a sync would change
+    core restore <revision>              Restore core/app.up, views and generated files
+                                         from a kept revision history snapshot
     core verify --base URL               Replay the core/app.up behavior script against
                                          a running app and compare every answer
     core openapi                         Print the OpenAPI 3.1 document for core/app.up
@@ -606,6 +611,22 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
                 dry_run,
             })
         }
+        Some("restore") => {
+            if args.len() != 2 {
+                return Err(
+                    "`core restore` needs exactly one revision, such as 13a449ecf83c".to_string(),
+                );
+            }
+            let revision = &args[1];
+            if revision.is_empty() || revision.starts_with('-') {
+                return Err(format!(
+                    "`{revision}` is not a core revision; pass a 12-hex revision such as 13a449ecf83c"
+                ));
+            }
+            Ok(Command::CoreRestore {
+                revision: revision.clone(),
+            })
+        }
         Some("verify") => {
             let mut base: Option<String> = None;
             let mut index = 1;
@@ -654,9 +675,9 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
             Ok(Command::CoreScript)
         }
         Some(other) => Err(format!(
-            "unknown core command `{other}`; expected sync, verify, openapi or script"
+            "unknown core command `{other}`; expected sync, verify, restore, openapi or script"
         )),
-        None => Err("`core` needs a command: sync, verify, openapi or script".to_string()),
+        None => Err("`core` needs a command: sync, verify, restore, openapi or script".to_string()),
     }
 }
 
@@ -1574,6 +1595,15 @@ mod tests {
             }
         );
         assert_eq!(
+            parse(&args(&["core", "restore", "13a449ecf83c"])).unwrap(),
+            Command::CoreRestore {
+                revision: "13a449ecf83c".to_string(),
+            }
+        );
+        assert!(parse(&args(&["core", "restore"])).is_err());
+        assert!(parse(&args(&["core", "restore", "13a449ecf83c", "extra"])).is_err());
+        assert!(parse(&args(&["core", "restore", "--check"])).is_err());
+        assert_eq!(
             parse(&args(&["core", "openapi"])).unwrap(),
             Command::CoreOpenapi
         );
@@ -1601,6 +1631,7 @@ mod tests {
         ]))
         .is_err());
         assert!(HELP.contains("core sync [--from VIEW] [--check] [--dry-run]"));
+        assert!(HELP.contains("core restore <revision>"));
         assert!(HELP.contains("core verify --base URL"));
         assert!(HELP.contains("core openapi"));
         assert!(HELP.contains("core script"));

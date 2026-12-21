@@ -53,13 +53,16 @@ file path to keep records and `next_id` across restarts (a multi-resource app
 takes a folder path with one `<segment>.json` file per resource). The folder
 must exist.
 
-The store loads the file at first use and saves after create, update and
-destroy. Every write takes an exclusive lock on `.<name>.lock` beside the store
-and reloads the file fresh under that lock, so two processes sharing one file
-never reuse an id or overwrite committed records; reads are answered from the
-in-memory snapshot. A save writes a temporary file in the same folder and
-renames it over the target; a failed save restores the in-memory state and
-answers `500 {"error":"core store: <detail>"}`. A missing file starts empty. A
+The store reloads the file from disk on every use when a path is set, so a read
+sees another process's committed save (and a missing file reloads as empty),
+and saves after create, update and destroy. Every write takes an exclusive
+lock on `.<name>.lock` beside the store and reloads the file fresh under that
+lock, so two processes sharing one file never reuse an id or overwrite
+committed records; the lock wait is bounded at 2 s and a held lock answers
+`500 {"error":"core store: <file>: the store lock is still held after 2000 ms; try again"}`.
+A save writes a temporary file in the same folder and renames it over the
+target; a failed save restores the in-memory state and answers
+`500 {"error":"core store: <detail>"}`. A missing file starts empty. A
 file that cannot be read or parsed answers `500 {"error":"core store: <detail>"}`
 on every store action and is left unchanged; once the file is fixed, the
 running process loads it on its next request. When `next_id` is already
@@ -75,10 +78,14 @@ memory or disk. File shape and all load rules are in
   unknown parameter answers `400 {"error":"invalid query: <detail>"}`.
 - Every JSON answer, and the `204` of `DELETE`, carries
   `x-iron-core-revision: <revision>`.
-- `iron smoke` sets a temporary `IRON_CORE_DATA` store and checks
-  `GET /posts` (`200`, JSON array, revision header) beside `/health`, `/ready`
-  and one route. `iron deploy:init` detects `core/app.up` and sets
+- `iron smoke` sets a temporary `IRON_CORE_DATA` store, checks `GET /posts`
+  (`200`, JSON array, revision header) beside `/health`, `/ready` and one route,
+  then runs the full `iron core verify` script against the running app (5
+  checks pass). `iron deploy:init` detects `core/app.up` and sets
   `IRON_CORE_DATA=/app/db/core.json` in `deploy.json` and the Dockerfile.
+- Undo a bad core edit with `iron core restore <revision>` (kept revisions are
+  in `get_core_state.history`; the running dev loop rebuilds the restored
+  tree).
 
 ## Files you can edit
 
@@ -112,8 +119,10 @@ the six routes.
    preview of a candidate edit.
 
 `cargo test -p iron-cli --test dev_core_process` builds a temporary copy of
-this app with `iron dev` and checks over HTTP that a `core/views/blog.rb` edit
-to the destroy guard (`409` to `423`) is served by the rebuilt app.
+this app with `iron dev`, checks over HTTP that a `core/views/blog.rb` edit to
+the destroy guard (`409` to `423`) is served by the rebuilt app, then runs
+`iron core restore <first revision>` and checks that `iron dev` rebuilds and
+serves the `409` guard again.
 
 ## Limits
 
@@ -121,7 +130,8 @@ Core v0 covers one to three models/resources/controllers, zero to two
 validation rules per model (one `presence` and one `length` on string fields),
 the five actions, one optional update guard and one destroy guard per unit. By
 default the stores are in memory, so a reload starts empty; set
-`IRON_CORE_DATA` for durable JSON files (folder must exist; writes serialised by
-a lock file). CSRF is off for the example. [`CORE_STUDIO_2.md`](../../CORE_STUDIO_2.md)
-lists the Phase 2 cards (CS-01 to CS-07 all shipped); [`DEV_MCP.md`](../../DEV_MCP.md)
+`IRON_CORE_DATA` for durable JSON files (folder must exist; every use reloads
+the file; writes serialised by a lock file with a 2 s wait). CSRF is off for
+the example. [`CORE_STUDIO_2.md`](../../CORE_STUDIO_2.md) lists the Phase 2
+cards (CS-01 to CS-08 all shipped); [`DEV_MCP.md`](../../DEV_MCP.md)
 documents the eight-tool bridge.

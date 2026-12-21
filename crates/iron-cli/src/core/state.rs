@@ -1,9 +1,14 @@
 //! The live core state that `iron dev` shares with the read-only MCP bridge.
 
+use std::path::{Path, PathBuf};
+
 use iron_up::Program;
 use serde_json::{json, Value};
 
-use super::{concepts_json, Refusal, SyncReport};
+use super::{concepts_json, history_file, revision_of, sha256_hex, Refusal, SyncReport};
+
+/// How many synced revisions the history keeps.
+pub const HISTORY_LIMIT: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LastSync {
@@ -13,10 +18,74 @@ pub struct LastSync {
     pub superseded_views: Vec<String>,
 }
 
+/// One kept revision: the canonical UP bytes and the hashes the snapshot file
+/// is checked against when it is loaded or restored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub revision: String,
+    pub sha256: String,
+    pub app_up: String,
+}
+
+/// Load the kept snapshots from `.iron/core-history/`. A file whose bytes do
+/// not hash to its file name is removed; files past `HISTORY_LIMIT` are
+/// removed, keeping the newest by file modification time.
+fn load_history(root: &Path) -> Vec<HistoryEntry> {
+    let Ok(entries) = std::fs::read_dir(root.join(super::HISTORY_REL)) else {
+        return Vec::new();
+    };
+    let mut kept: Vec<(std::time::SystemTime, HistoryEntry)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some(revision) = name.strip_suffix(".up") else {
+            continue;
+        };
+        let text = std::fs::read_to_string(&path).ok();
+        let Some(text) = text.filter(|text| revision_of(text) == revision) else {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        };
+        let modified = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        kept.push((
+            modified,
+            HistoryEntry {
+                revision: revision.to_string(),
+                sha256: sha256_hex(&text),
+                app_up: text,
+            },
+        ));
+    }
+    kept.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.1.revision.cmp(&right.1.revision))
+    });
+    let mut history = Vec::new();
+    for (index, (_, entry)) in kept.into_iter().enumerate() {
+        if index < HISTORY_LIMIT {
+            history.push(entry);
+        } else {
+            let _ = std::fs::remove_file(history_file(root, &entry.revision));
+        }
+    }
+    history
+}
+
 /// What `iron dev` knows about the core: the last good tree, the last attempt,
-/// and which revision is actually serving.
+/// the kept revisions and which revision is actually serving.
 #[derive(Debug, Clone, Default)]
 pub struct CoreState {
+    root: PathBuf,
     present: bool,
     revision: Option<String>,
     sha256: Option<String>,
@@ -27,11 +96,20 @@ pub struct CoreState {
     error: Option<Refusal>,
     serving_generation: Option<u64>,
     serving_revision: Option<String>,
+    history: Vec<HistoryEntry>,
 }
 
 impl CoreState {
-    pub fn new() -> Self {
-        Self::default()
+    /// Build the state for the app at `root` and load the kept revision
+    /// snapshots from `.iron/core-history/`, newest first by file modification
+    /// time. History lists exactly the revisions `iron core restore` can use.
+    pub fn new(root: &Path) -> Self {
+        let mut state = Self {
+            root: root.to_path_buf(),
+            ..Self::default()
+        };
+        state.history = load_history(root);
+        state
     }
 
     pub fn present(&self) -> bool {
@@ -43,12 +121,38 @@ impl CoreState {
         self.program.as_ref()
     }
 
+    /// Remove snapshot files that are no longer in the history.
+    fn prune_history(&self) {
+        let Ok(entries) = std::fs::read_dir(self.root.join(super::HISTORY_REL)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(revision) = name.strip_suffix(".up") else {
+                continue;
+            };
+            if !self.history.iter().any(|kept| kept.revision == revision) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
     /// Save a successful sync. The last good concepts stay until replaced.
     ///
     /// `adopt_runtime` says the running child (if any) already serves the new
     /// revision: the sync did not change the runtime and no rebuild is
     /// pending. Nothing is adopted unless a child is serving and it served the
     /// previous good revision, and never when the sync changed the runtime.
+    ///
+    /// The canonical UP bytes are written to `.iron/core-history/<revision>.up`
+    /// and the revision moves to the front of the history. A failed snapshot
+    /// write never fails the sync: a revision that is not yet in history is
+    /// then not listed, so every listed revision has a snapshot. A revision
+    /// that was already kept stays listed (its file already holds the same
+    /// bytes).
     pub fn record_synced(&mut self, report: &SyncReport, adopt_runtime: bool) {
         let was_serving_current =
             self.serving_generation.is_some() && self.serving_revision == self.revision;
@@ -72,9 +176,30 @@ impl CoreState {
         if adopt_runtime && !report.runtime_changed && was_serving_current {
             self.serving_revision = self.revision.clone();
         }
+        let entry = HistoryEntry {
+            revision: report.revision.clone(),
+            sha256: report.sha256.clone(),
+            app_up: report.app_up.clone(),
+        };
+        let already_kept = self
+            .history
+            .iter()
+            .any(|kept| kept.revision == entry.revision);
+        let persisted = std::fs::create_dir_all(self.root.join(super::HISTORY_REL)).is_ok()
+            && std::fs::write(
+                history_file(&self.root, &entry.revision),
+                entry.app_up.as_bytes(),
+            )
+            .is_ok();
+        if persisted || already_kept {
+            self.history.retain(|kept| kept.revision != entry.revision);
+            self.history.insert(0, entry);
+            self.history.truncate(HISTORY_LIMIT);
+            self.prune_history();
+        }
     }
 
-    /// Save a refusal. The revision, concepts and serving state stay.
+    /// Save a refusal. The revision, concepts, history and serving state stay.
     pub fn record_refused(&mut self, refusal: &Refusal) {
         self.present = true;
         self.last_sync = Some(LastSync {
@@ -103,6 +228,17 @@ impl CoreState {
 
     /// The document returned by the `get_core_state` MCP tool.
     pub fn to_json(&self) -> Value {
+        let history: Vec<Value> = self
+            .history
+            .iter()
+            .map(|entry| {
+                json!({
+                    "revision": entry.revision,
+                    "sha256": entry.sha256,
+                    "current": self.revision.as_deref() == Some(entry.revision.as_str()),
+                })
+            })
+            .collect();
         json!({
             "revision": self.revision,
             "serving": {
@@ -114,6 +250,7 @@ impl CoreState {
             "views": self.views,
             "generated": super::GENERATED_LIST,
             "concepts": self.concepts,
+            "history": history,
             "last_sync": self.last_sync.as_ref().map(|sync| json!({
                 "ok": sync.ok,
                 "source": sync.source,

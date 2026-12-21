@@ -244,6 +244,7 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             check,
             dry_run,
         } => core::run_cli(Path::new("."), from.as_deref(), check, dry_run),
+        cli::Command::CoreRestore { revision } => core::run_restore_cli(Path::new("."), &revision),
         cli::Command::CoreVerify { base } => core::verify::run_cli(Path::new("."), &base),
         cli::Command::CoreOpenapi => core::run_openapi_cli(Path::new(".")),
         cli::Command::CoreScript => core::run_script_cli(Path::new(".")),

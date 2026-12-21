@@ -636,10 +636,11 @@ fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
 }
 
 #[test]
-fn failed_save_restores_the_in_memory_state() {
+fn a_failed_write_leaves_the_store_file_and_reads_unchanged() {
     let dir = temp_dir("save-failure");
     let folder = dir.join("store");
     let data = folder.join("data.json");
+    let lock = folder.join(".data.json.lock");
     let port = free_port();
     let server = ServerProcess::start(port, Some(&data));
 
@@ -676,9 +677,11 @@ fn failed_save_restores_the_in_memory_state() {
         json!({"id": 1, "title": "Saved", "published": false})
     );
 
-    // A failed update writes nothing: the write cannot start because the
-    // folder is missing, so the in-memory record keeps the saved value.
-    std::fs::remove_dir_all(&folder).unwrap();
+    // A failed update writes nothing: a folder where the lock file goes makes
+    // the lock fail. The store file is still readable, so reads keep showing
+    // the saved record and the file on disk is unchanged.
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
     let failed = http_request(
         port,
         "PATCH",
@@ -688,27 +691,29 @@ fn failed_save_restores_the_in_memory_state() {
     assert_eq!(failed.status, 500, "{}", failed.body);
     let error = body_json(&failed)["error"].as_str().unwrap().to_string();
     assert!(error.starts_with("core store: "), "{error}");
-    std::fs::create_dir_all(&folder).unwrap();
     let shown = http_request(port, "GET", "/posts/1", None);
     assert_eq!(shown.status, 200, "{}", shown.body);
     assert_eq!(
         body_json(&shown),
         json!({"id": 1, "title": "Saved", "published": false})
     );
+    let on_disk: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(
+        on_disk["records"],
+        json!([{"id": 1, "title": "Saved", "published": false}]),
+        "{on_disk}"
+    );
 
-    // A failed destroy also leaves the in-memory record in place.
-    std::fs::remove_dir_all(&folder).unwrap();
+    // A failed destroy also leaves the record and the file in place.
     let failed = http_request(port, "DELETE", "/posts/1", None);
     assert_eq!(failed.status, 500, "{}", failed.body);
-    std::fs::create_dir_all(&folder).unwrap();
     let shown = http_request(port, "GET", "/posts/1", None);
     assert_eq!(shown.status, 200, "{}", shown.body);
     assert_eq!(body_json(&shown)["title"], "Saved");
 
-    // The store file went away with the folder. Every write reloads the file
-    // under the lock first, so the next create starts a fresh store (id 1)
-    // and the stale in-memory record is replaced.
-    assert!(!data.exists(), "the folder removal took the store file too");
+    // Remove the blocking folder: the lock file works again and writes resume
+    // from the state on disk, with no temporary file left behind.
+    std::fs::remove_dir(&lock).unwrap();
     let created = http_request(
         port,
         "POST",
@@ -718,20 +723,24 @@ fn failed_save_restores_the_in_memory_state() {
     assert_eq!(created.status, 201, "{}", created.body);
     assert_eq!(
         body_json(&created),
-        json!({"id": 1, "title": "Second", "published": false})
+        json!({"id": 2, "title": "Second", "published": false})
     );
     let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
-    assert_eq!(saved["next_id"], 2, "{saved}");
+    assert_eq!(saved["next_id"], 3, "{saved}");
     assert_eq!(
         saved["records"],
-        json!([{"id": 1, "title": "Second", "published": false}]),
+        json!([
+            {"id": 1, "title": "Saved", "published": false},
+            {"id": 2, "title": "Second", "published": false}
+        ]),
         "{saved}"
     );
-    let list = http_request(port, "GET", "/posts", None);
-    assert_eq!(
-        body_json(&list),
-        json!([{"id": 1, "title": "Second", "published": false}])
-    );
+    let leftovers: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "data.json" && name != ".data.json.lock")
+        .collect();
+    assert!(leftovers.is_empty(), "extra files: {leftovers:?}");
 
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
@@ -890,9 +899,7 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
     let a = ServerProcess::start(port_a, Some(&data));
     let b = ServerProcess::start(port_b, Some(&data));
 
-    // B reads first, while the file does not exist yet: its in-memory store is
-    // empty. A read does not reload the file, so B still answers [] after A
-    // creates id 1.
+    // B reads first, while the file does not exist yet.
     let list = http_request(port_b, "GET", "/posts", None);
     assert_eq!(list.status, 200, "{}", list.body);
     assert_eq!(body_json(&list), json!([]));
@@ -904,9 +911,18 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
     );
     assert_eq!(created.status, 201, "{}", created.body);
     assert_eq!(body_json(&created)["id"], 1);
+
+    // B's read reloads the file from disk, so it sees the record A wrote
+    // without a write of its own.
     let list = http_request(port_b, "GET", "/posts", None);
     assert_eq!(list.status, 200, "{}", list.body);
-    assert_eq!(body_json(&list), json!([]));
+    assert_eq!(
+        body_json(&list),
+        json!([{"id": 1, "title": "From A", "published": false}])
+    );
+    let shown = http_request(port_b, "GET", "/posts/1", None);
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert_eq!(body_json(&shown)["title"], "From A");
 
     // B's write reloads the file under the lock first, so it gets id 2 and
     // keeps the record A wrote.
@@ -948,9 +964,13 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
     assert_eq!(saved["next_id"], 4, "{saved}");
     assert_eq!(saved["records"].as_array().unwrap().len(), 3, "{saved}");
 
-    // B has not written since its own create: a read is served from memory
-    // and shows its cached two records until its next write reloads the file.
-    assert_eq!(titles(port_b), vec!["From A", "From B"]);
+    // B has not written since its own create: its next read still reloads the
+    // file and shows A's third record.
+    assert_eq!(titles(port_b), vec!["From A", "From B", "From A again"]);
+    // A one-record read reloads too: B wrote last.
+    let shown = http_request(port_a, "GET", "/posts/3", None);
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert_eq!(body_json(&shown)["title"], "From A again");
     let created = http_request(
         port_b,
         "POST",
@@ -963,8 +983,11 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
         titles(port_b),
         vec!["From A", "From B", "From A again", "From B again"]
     );
-    // A's memory stays on its own three records until its next write.
-    assert_eq!(titles(port_a), vec!["From A", "From B", "From A again"]);
+    // A reads B's fourth record right away, with no write in between.
+    assert_eq!(
+        titles(port_a),
+        vec!["From A", "From B", "From A again", "From B again"]
+    );
     // The store on disk agrees and the lock file sits beside it.
     let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
     assert_eq!(saved["next_id"], 5, "{saved}");
@@ -981,5 +1004,61 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
     assert!(leftovers.is_empty(), "extra files: {leftovers:?}");
     drop(a);
     drop(b);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_held_store_lock_times_out_with_500_and_the_next_write_succeeds() {
+    let dir = temp_dir("lock-timeout");
+    let data = dir.join("data.json");
+    let lock_path = dir.join(".data.json.lock");
+    let port = free_port();
+    let server = ServerProcess::start(port, Some(&data));
+    let lock_file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    lock_file.lock().unwrap();
+    let started = Instant::now();
+    let response = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Blocked","published":false}"#),
+    );
+    let waited = started.elapsed();
+    assert_eq!(response.status, 500, "{}", response.body);
+    assert!(
+        response
+            .body
+            .contains("the store lock is still held after 2000 ms; try again"),
+        "{}",
+        response.body
+    );
+    assert!(
+        waited >= Duration::from_millis(1900) && waited < Duration::from_secs(10),
+        "the wait is bounded: {waited:?}"
+    );
+    // The refused write changed nothing: no store file was made.
+    assert!(
+        !data.exists(),
+        "a timed-out write must not create the store file"
+    );
+    // Once the lock is free, the next write works.
+    lock_file.unlock().unwrap();
+    drop(lock_file);
+    let created = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"After unlock","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 1);
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"], 2, "{saved}");
+    drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -198,9 +198,9 @@ fn emitted_store_uses_iron_core_data_for_a_durable_json_file() {
     assert!(source.contains(
         "fn store_post() -> std::result::Result<MutexGuard<'static, Store<Post>>, String>"
     ));
-    // A store that failed to load retries on the next use, so a fixed file
-    // recovers without a restart.
-    assert!(source.contains("if guard.load_error.is_some() {\n        let path = guard.path.clone();\n        match core_load_post(path) {\n            Ok(store) => {\n                *guard = store;\n            }"));
+    // A durable store reloads from the file on every use, so a read sees what
+    // another process wrote and a fixed file recovers without a restart.
+    assert!(source.contains("let path = guard.path.clone();\n    if guard.load_error.is_some() || path.is_some() {\n        match core_load_post(path) {\n            Ok(store) => {\n                *guard = store;\n            }"));
     assert!(source.contains(
         "guard.load_error = Some(message.clone());\n                return Err(message);"
     ));
@@ -211,7 +211,14 @@ fn emitted_store_uses_iron_core_data_for_a_durable_json_file() {
     assert!(source.contains(
         "fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, String> {"
     ));
-    assert!(source.contains("file.lock()"));
+    // The store lock is bounded: a held lock times out instead of blocking
+    // forever.
+    assert!(source
+        .contains("const WAIT: std::time::Duration = std::time::Duration::from_millis(2000);"));
+    assert!(source.contains("match file.try_lock() {\n            Ok(()) => return Ok(file),"));
+    assert!(source.contains("Err(std::fs::TryLockError::WouldBlock) => {"));
+    assert!(source.contains("the store lock is still held after {} ms; try again"));
+    assert!(!source.contains("file.lock()"));
     assert!(source.contains("let fresh = core_load_post(Some(path))?;"));
     assert!(source.contains("*store = fresh;"));
     // Saving: a temporary file in the same folder is renamed over the target.

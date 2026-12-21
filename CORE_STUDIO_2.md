@@ -1,7 +1,6 @@
 # Core Studio Phase 2 — from a slice to a small product
 
-Status: Phase 2 shipped, 2026-12-21; CS-01 to CS-07 shipped. CS-08 (minimal
-rollback) is planned and not started. Phase 1 is the vertical
+Status: Phase 2 shipped, 2026-12-21; CS-01 to CS-08 shipped. Phase 1 is the vertical
 slice in [`CORE_STUDIO.md`](CORE_STUDIO.md): one model, one presence rule, one
 resource, five actions, a destroy guard, four printed forms, Iron Rust emission,
 the `iron dev` core loop and read-only MCP observation. The story is in
@@ -14,8 +13,9 @@ of them pass: a Core Studio app survives a restart with its records (CS-02), a
 guard in `update` is part of the tree and runs before validation (CS-03),
 validation returns the first of two errors in declared order (CS-04), one tree
 serves one to three independent resources (CS-05), deploy and smoke know the
-core store (CS06), and one behavior script replays against a running HTTP
-server (CS-07).
+core store (CS06), one behavior script replays against a running HTTP server
+(CS-07), and an agent can undo a bad core edit with `iron core restore`
+(CS-08).
 
 ## Rules that do not change
 
@@ -59,11 +59,11 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.
 | CS-06 Deploy shape for a Core Studio app | **Shipped 2026-12-21** | M | `examples/core-studio/` (Dockerfile wiring only when Docker is available), `DEPLOY.md`, `CORE_STUDIO.md`, `examples/core-studio/smoke.sh` | `iron deploy:init` and `iron smoke` work on the Core Studio example, and the generated deploy notes name `IRON_CORE_DATA` and a writable file path for the durable store. `smoke` checks `/posts` instead of only the default routes. Exit test: real `iron smoke` run against the example on loopback with no cloud credentials; a Docker build is claimed only if Docker is present on the host and the image runs. |
 | CS-07 Behavior replay over HTTP | **Shipped 2026-12-21** | M | `crates/up/src/compiled.rs` (script as data), `crates/iron-cli/src/core/` (`verify`), `CORE_STUDIO.md`, `DEV_MCP.md` | The deterministic behavior script becomes printable as JSON, and `iron core verify --base URL` replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by `iron dev` or the smoke binary; a seeded wrong answer fails with the step name. |
 
-### Wave D — rollback (CS-08 planned, not started)
+### Wave D — rollback (CS-08 shipped)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|
-| CS-08 Minimal rollback: `iron core restore <revision>` | **Planned** | S | `crates/iron-cli/src/core/{state,mod}.rs`, `crates/iron-cli/src/core/tests.rs`, `crates/iron-cli/src/dev.rs`, `crates/iron-cli/src/dev/mcp.rs`, `crates/iron-cli/src/{cli,main,templates}.rs`, `crates/iron-cli/tests/dev_core_process.rs`, `.gitignore`, `DEV_MCP.md`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | `CoreState` keeps a short history of synced revisions and `iron core restore <revision>` puts an earlier tree back on disk, so an agent can undo a bad core edit. History holds the last 5 distinct revisions, newest first; refusals never enter it; a repeat sync of the same revision does not duplicate it. `get_core_state` adds `history` (`revision`, `sha256`, `current`) so an agent can pick a target. Restore rewrites `core/app.up`, the views, `src/generated_core.rs` and the `src/routes.rs` block through the sync write path; a running `iron dev` sees the canonical edit, syncs, rebuilds and serves the restored revision. |
+| CS-08 Minimal rollback: `iron core restore <revision>` | **Shipped 2026-12-21** | S | `crates/iron-cli/src/core/{state,mod}.rs`, `crates/iron-cli/src/core/tests.rs`, `crates/iron-cli/src/dev.rs`, `crates/iron-cli/src/dev/mcp.rs`, `crates/iron-cli/src/{cli,main,templates}.rs`, `crates/iron-cli/tests/dev_core_process.rs`, `.gitignore`, `DEV_MCP.md`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | `CoreState` keeps a short history of synced revisions and `iron core restore <revision>` puts an earlier tree back on disk, so an agent can undo a bad core edit. History holds the last 5 distinct revisions, newest first; refusals never enter it; a repeat sync of the same revision does not duplicate it. `get_core_state` adds `history` (`revision`, `sha256`, `current`) so an agent can pick a target. Restore rewrites `core/app.up`, the views, `src/generated_core.rs` and the `src/routes.rs` block through the sync write path; a running `iron dev` sees the canonical edit, syncs, rebuilds and serves the restored revision. |
 
 **Design.** `CoreState` lives in the `iron dev` process, and `iron core restore`
 is a separate CLI command that cannot read that memory. The minimal bridge is
@@ -139,6 +139,24 @@ revisions.
 stay green. A restore run in `smoke.sh` is optional and stays out of the first
 cut.
 
+**Evidence (2026-12-21):** `CoreState::new(root)` loads `.iron/core-history/`;
+`record_synced` writes the snapshot, moves the revision to the front, caps at 5
+and prunes (a failed snapshot write leaves the sync successful and an unkept
+revision unlisted); `get_core_state.history` lists `{revision, sha256, current}`
+newest first; `iron core restore <revision>` prints
+`ok: restored <revision>; models ...; resources ...; five actions each` or
+`ok: already at revision <revision>`, and refuses unknown, malformed,
+unparseable or mismatched revisions without writing. The real-app process test
+runs `iron core restore <first revision>` while `iron dev` is up: the dev loop
+rebuilds and serves the `409` guard again on a new generation. `cargo test -p
+iron-cli --bin iron`: 321 pass (33 core tests, including 7 new history and
+restore tests; 14 MCP tests, including the `DEV_MCP.md` tool-list guard);
+`cargo test -p core-studio`: 10 pass (fresh cross-process reads, bounded lock
+timeout); `cargo test -p iron-up`: 44 pass (emitter checks for the fresh-read
+store and `try_lock` wait); `dev_core_process`: 3 pass; `deploy_smoke`: 3 pass;
+`iron smoke` in `examples/core-studio`: 5 checks pass; `sh
+examples/core-studio/smoke.sh` pass.
+
 ## Outside Phase 2 (explicitly deferred)
 
 - **ERB/HTML templates, layouts, forms and redirects.** JSON stays the only
@@ -154,8 +172,8 @@ cut.
 - **Arbitrary handwritten source outside the canonical subsets, direct import
   of `examples/blog`, and publishing `iron-up`.**
 - **Rollback of store data, an undo history longer than the last 5 revisions,
-  and any write tool on the MCP bridge.** CS-08 plans code-tree rollback from
-  the CLI only.
+  and any write tool on the MCP bridge.** CS-08 ships code-tree rollback from
+  the CLI only; the bridge stays read-only.
 
 ## Order and evidence
 
@@ -168,8 +186,13 @@ cut.
    units) and CS-06/CS-07 (deploy shape, `iron core verify --base URL`, OpenAPI
    and behavior script) shipped in one follow-up pass on 2026-12-21. The Phase
    2 closure section below lists the evidence for each card.
-4. CS-08 (minimal rollback) is planned for the next pass and not started. Its
-   design, build order and exit tests are in the Wave D card above.
+4. CS-08 (minimal rollback) shipped in the follow-up pass on 2026-12-21:
+   revision history in `.iron/core-history/`, `history` in `get_core_state`,
+   `iron core restore <revision>`, the real-app restore process test, plus the
+   follow-up guards: a docs source lint, MCP tool doc test, `iron smoke`
+   running `iron core verify`, one shared plan comparison for sync, `--check`,
+   `--dry-run` and preview, fresh store reads and a bounded lock wait. Evidence
+   is in the Wave D card and the closure section below.
 
 A card ships only when its named check passes on the integrated tree and the
 evidence is recorded in `CORE_STUDIO.md`, `RELEASE.md`, `KANBAN.md`,
@@ -223,12 +246,33 @@ has its named checks passing.
   without `id`. Refusals carry a `hint`, and a view edit that loses to a
   `core/app.up` edit in the same scan is named in `superseded_views`.
 
+- **CS-08 Minimal rollback.** `CoreState` keeps the canonical UP bytes of the
+  last 5 distinct synced revisions in `.iron/core-history/<revision>.up`,
+  newest first by snapshot time; a snapshot whose bytes do not hash to its
+  file name is removed on load, refusals never enter history, and a failed
+  snapshot write never fails a sync. `get_core_state.history` lists
+  `{revision, sha256, current}` and survives a dev restart. `iron core restore
+  <revision>` verifies the 12-hex id and the snapshot hash, parses, validates
+  and prints the snapshot, then writes through the sync plan path (store
+  records are never touched); an up-to-date tree prints `ok: already at
+  revision <rev>` and writes nothing, and refused restores list the kept
+  revisions or say none are kept. A running `iron dev` rebuilds and serves the
+  restored revision. `.iron/` is in the generated and repository `.gitignore`.
+  Follow-up guards shipped together: the docs renderer lints Markdown sources
+  (unbalanced, unclosed code fences and literal escapes in prose); a test pins
+  the `DEV_MCP.md` tool headings to `tools/list` order; `iron smoke` replays
+  the full `iron core verify` script for core apps (5 checks on the example);
+  sync's `--check`, `--dry-run` and MCP preview share one plan comparison; the
+  emitted store reloads from disk on every use (fresh cross-process reads) and
+  waits at most 2 s for its write lock, answering 500 with
+  `the store lock is still held after 2000 ms; try again`.
+
 Evidence on 2026-12-21: `cargo test -p iron-up` 44 pass (6 unit, 9 behavior, 3
 demo files, 12 emitter, 6 refusals, 8 round-trip); `cargo test -p core-studio`
-9 pass; `cargo test -p iron-cli --bin iron` 313 pass (26 core, 13 MCP tests);
+10 pass; `cargo test -p iron-cli --bin iron` 321 pass (33 core, 14 MCP tests);
 `cargo test -p iron-cli --test dev_core_process` 3 pass; `cargo test -p
 iron-cli --test dev_mcp_process` 1 pass; `cargo test -p iron-cli --test
 deploy_smoke` 3 pass; `iron core verify --base URL` against the example prints
 `ok: 22 steps match core/app.up (revision 13a449ecf83c)`; `iron smoke` in
-`examples/core-studio` passes 4 checks; `bash examples/core-studio/smoke.sh`
+`examples/core-studio` passes 5 checks; `bash examples/core-studio/smoke.sh`
 passes; `cd site && bun run docs && bun run check:docs` passes.

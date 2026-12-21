@@ -74,23 +74,28 @@ ten-phase soak) and `1a95111` (prior nine-phase soak). The live reload-budget CI
 
 **2026-12-21 Core Studio slice, Phase 2 complete:** the Iron Core Studio
 vertical slice is in this working tree beside 2.0, with all Phase 2 cards
-CS-01 to CS-07 shipped: `crates/up` (`iron-up`: one tree with exact UP, Ruby,
+CS-01 to CS-08 shipped: `crates/up` (`iron-up`: one tree with exact UP, Ruby,
 Python and Rust printings and `Rust-only: ` refusals; one to three units; zero to
 two validation rules including `length`; an optional update guard and a destroy
 guard per unit), `iron core sync` (with `--check`, `--dry-run`, `--from`),
+`iron core restore <revision>` (last 5 synced revisions in
+`.iron/core-history/`, listed in `get_core_state.history`),
 `iron core verify --base URL`, `iron core openapi`, `iron core script`,
 `src/generated_core.rs` and `iron:core` routes-block emission, per-unit stores
-behind `IRON_CORE_DATA` with a lock file and reload under the lock on writes,
-the `core/` loop in `iron dev`, the eight-tool read-only MCP bridge (adds
-`get_core_openapi` and `preview_core_edit`), `iron new --core`, core detection
-in `iron deploy:init` and `iron smoke`, and `examples/core-studio/` (blog app,
-revision `13a449ecf83c`, three checked-in views). Focused checks on 2026-12-21:
-`cargo test -p iron-up` (44 pass), `cargo test -p core-studio` (9 pass),
-`cargo test -p iron-cli --bin iron` (313 pass, 26 core tests, 13 MCP tests), `cargo test -p
-iron-cli --test dev_core_process` (3 pass), `cargo test -p iron-cli --test
-dev_mcp_process` (1 pass), `cargo test -p iron-cli --test deploy_smoke` (3
-pass), `iron smoke` in `examples/core-studio` (4 checks), `iron core verify
---base URL` (22 steps match) and `sh examples/core-studio/smoke.sh` (pass). The
+behind `IRON_CORE_DATA` that reload on every use with a lock file and a bounded
+2 s lock wait on writes, the `core/` loop in `iron dev`, the eight-tool
+read-only MCP bridge (adds `get_core_openapi` and `preview_core_edit`),
+`iron new --core`, core detection in `iron deploy:init` and `iron smoke`
+(core smoke also runs the full `iron core verify` script), and
+`examples/core-studio/` (blog app, revision `13a449ecf83c`, three checked-in
+views). Focused checks on 2026-12-21: `cargo test -p iron-up` (44 pass),
+`cargo test -p core-studio` (10 pass), `cargo test -p iron-cli --bin iron`
+(321 pass, 33 core tests, 14 MCP tests), `cargo test -p iron-cli --test
+dev_core_process` (3 pass, including a real `iron core restore`),
+`cargo test -p iron-cli --test dev_mcp_process` (1 pass), `cargo test -p
+iron-cli --test deploy_smoke` (3 pass), `iron smoke` in `examples/core-studio`
+(5 checks), `iron core verify --base URL` (22 steps match) and `sh
+examples/core-studio/smoke.sh` (pass). The
 slice is not one of the 19 2.0 cards; its manual is
 [`CORE_STUDIO.md`](CORE_STUDIO.md), the story is
 [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md) and the Phase 2 cards are in
@@ -289,11 +294,11 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 | Piece | Status | Evidence |
 |---|---|---|
 | `iron-up` crate (`crates/up`) | Shipped | One tree in `src/ast.rs`; UP, Ruby, Python and Rust are exact printings; `src/iron.rs` emits `src/generated_core.rs` and the `iron:core` routes block; `ParseError` carries source lines; reserved support names refused. One to three units, zero to two validation rules (`presence`, `length`), an optional update guard and a destroy guard. `cargo test -p iron-up`: 44 pass (6 unit including OpenAPI schema tests, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). `iron-up` stays unpublished. |
-| `iron core sync`, verify, openapi, script | Shipped | `crates/iron-cli/src/core/`: sync from `core/app.up` or one view (`--from`), `--check` writes nothing, `--dry-run` lists changed files with no write, refusals start with `Rust-only: `, carry a `hint`, name the file and line, and write no file; superseded view edits are reported. `iron core verify --base URL` replays the JSON behavior script over HTTP and checks status, body and revision header; `iron core openapi` and `iron core script` print the contract. `cargo test -p iron-cli --bin iron`: 313 pass (26 core unit including verify negative tests, 13 MCP). |
-| `iron dev` core loop | Shipped | Startup core sync, watch of `core/`, `core/app.up` wins over a view edit in one scan (named in `superseded_views`), two changed views or a removed view refused, any canonical edit rebuilds because `CORE_REVISION` is embedded in the generated Rust, adopt rule owned by `CoreState::record_synced(report, adopt_runtime)`. `cargo test -p iron-cli --test dev_core_process`: 3 pass, including no adoption after a failed build and a real `examples/core-studio` app copy that serves a changed destroy guard (`409` to `423`) and full CRUD after a core view edit. |
-| MCP core tools | Shipped | Eight read-only tools; `get_core_state` returns revision, serving generation/revision/`in_sync`, canonical SHA-256, views, generated outputs, list-shaped concepts for every unit, last sync with `superseded_views`, and error with `hint`; `get_errors` merges `kind: "core"`; `get_core_openapi` returns the OpenAPI 3.1 document; `preview_core_edit` validates a candidate in memory and writes nothing; `core_unavailable` for an app without `core/`. `cargo test -p iron-cli --bin iron mcp`: 13 pass; `dev_mcp_process`: 1 pass. |
-| `examples/core-studio/` | Shipped | Blog app at revision `13a449ecf83c`: `core/app.up`, three checked-in views (`blog.rb`, `blog.py`, `blog.rs`), generated Rust, routes block, per-unit JSON store behind `IRON_CORE_DATA` (in-memory by default; OS lock file and fresh reload under the lock on every write; atomic temp-file save; `500` on a bad file or failed save with rollback, load retried after the file is fixed; `create` refuses an exhausted id space), `limit`/`offset` queries, `x-iron-core-revision` header, 9 crate tests and `smoke.sh` (sync checks, `--dry-run`, crate tests, live CRUD, `iron core verify`, revision header). |
-| Deploy and starter | Shipped; Docker build not run | `iron new NAME --core [DIR]` writes a synced core starter with `core/app.up` and `core/views/blog.rb`; `iron deploy:init` detects `core/app.up` and sets `IRON_CORE_DATA` (`/app/db/core.json` or `/app/db/core`) in `deploy.json` and the Dockerfile; `iron smoke` sets a temporary store and checks `/health`, `/ready`, one route and `GET /<segment>` (200, JSON array, revision header) per resource. `deploy_smoke`: 3 pass; `iron smoke` in the example: 4 checks pass. Docker is not installed on this host. |
+| `iron core sync`, restore, verify, openapi, script | Shipped | `crates/iron-cli/src/core/`: sync from `core/app.up` or one view (`--from`), `--check` writes nothing, `--dry-run` lists changed files with no write, refusals start with `Rust-only: `, carry a `hint`, name the file and line, and write no file; superseded view edits are reported. `iron core restore <revision>` restores a kept revision from `.iron/core-history/<revision>.up` after a hash check and reuses the sync write path (or prints `ok: already at revision <rev>`). `iron core verify --base URL` replays the JSON behavior script over HTTP and checks status, body and revision header; `iron core openapi` and `iron core script` print the contract. `cargo test -p iron-cli --bin iron`: 321 pass (33 core unit including history, restore and verify negative tests, 14 MCP). |
+| `iron dev` core loop | Shipped | Startup core sync, watch of `core/`, `core/app.up` wins over a view edit in one scan (named in `superseded_views`), two changed views or a removed view refused, any canonical edit rebuilds because `CORE_REVISION` is embedded in the generated Rust, adopt rule owned by `CoreState::record_synced(report, adopt_runtime)`. Revision history keeps the last 5 synced snapshots in `.iron/core-history/` (loaded at startup, moved to front on sync, pruned, corrupt files dropped). `cargo test -p iron-cli --test dev_core_process`: 3 pass, including no adoption after a failed build and a real `examples/core-studio` app copy that serves a changed destroy guard (`409` to `423`), full CRUD after a core view edit, then `iron core restore <first revision>` makes the dev loop rebuild and serve the `409` guard again. |
+| MCP core tools | Shipped | Eight read-only tools; `get_core_state` returns revision, serving generation/revision/`in_sync`, canonical SHA-256, views, generated outputs, list-shaped concepts for every unit, last sync with `superseded_views`, `history` (`revision`, `sha256`, `current`, newest first), and error with `hint`; `get_errors` merges `kind: "core"`; `get_core_openapi` returns the OpenAPI 3.1 document; `preview_core_edit` validates a candidate in memory and writes nothing; `core_unavailable` for an app without `core/`. `cargo test -p iron-cli --bin iron mcp`: 14 pass (including a doc guard that `DEV_MCP.md` documents every tool in `tools/list` order); `dev_mcp_process`: 1 pass. |
+| `examples/core-studio/` | Shipped | Blog app at revision `13a449ecf83c`: `core/app.up`, three checked-in views (`blog.rb`, `blog.py`, `blog.rs`), generated Rust, routes block, per-unit JSON store behind `IRON_CORE_DATA` (in-memory by default; every store use reloads the file, OS lock file with a bounded 2 s wait and fresh reload under the lock on every write; atomic temp-file save; `500` on a bad file, failed save or held lock; load error retried after the file is fixed; `create` refuses an exhausted id space), `limit`/`offset` queries, `x-iron-core-revision` header, 10 crate tests and `smoke.sh` (sync checks, `--dry-run`, crate tests, live CRUD, `iron core verify`, revision header). |
+| Deploy and starter | Shipped; Docker build not run | `iron new NAME --core [DIR]` writes a synced core starter with `core/app.up` and `core/views/blog.rb`; `iron deploy:init` detects `core/app.up` and sets `IRON_CORE_DATA` (`/app/db/core.json` or `/app/db/core`) in `deploy.json` and the Dockerfile; `iron smoke` sets a temporary store and checks `/health`, `/ready`, one route and `GET /<segment>` (200, JSON array, revision header) per resource, then replays the full `iron core verify` behavior script against the running app. `deploy_smoke`: 3 pass; `iron smoke` in the example: 5 checks pass. Docker is not installed on this host. |
 | Docs and site | Shipped | `CORE_STUDIO.md`, `CORE_STUDIO_BLOG.md`, `CORE_STUDIO_2.md`, `examples/core-studio/README.md`, `DEV_MCP.md`, `README.md`, `CHANGELOG.md`, `KANBAN.md`, `RELEASE.md`, `BATTERIES.md`, `crates/up/REPORT.md`, docs registry, home page and the 2.0 board card. |
 
 Open limits (named, not hidden): core v0 covers one to three units (model,
@@ -301,11 +306,13 @@ resource, controller), zero to two validation rules per model (`presence`,
 `length`), five actions, one optional update guard and one destroy guard per
 unit, and one segment per unit with no relations; the generated stores are in
 memory by default, and with `IRON_CORE_DATA` they are JSON files (folder for
-several resources; reads use the in-memory snapshot, writes lock and reload the
-file, folder must exist); a view is an exact printing, not custom code; `--check`
-cannot be combined with `--from` or `--dry-run`; the Docker image is not built
-on this host. Phase 2 cards CS-01 to CS-07 all shipped on 2026-12-21; the
-closure record is in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+several resources; every use reloads the file, writes lock with a bounded 2 s
+wait and reload under the lock, folder must exist); a view is an exact
+printing, not custom code; `--check` cannot be combined with `--from` or
+`--dry-run`; rollback restores the code tree only (not store records), from the
+CLI only, and history keeps 5 revisions; the Docker image is not built on this
+host. Phase 2 cards CS-01 to CS-08 all shipped on 2026-12-21; the closure
+record is in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 
 ### Outside 2.0 (explicitly deferred)
 

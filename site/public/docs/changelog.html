@@ -237,6 +237,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio CS-08 rollback and follow-up guards (2026-12-21): <code>CoreState</code>
+keeps the canonical UP bytes of the last 5 distinct synced revisions in
+<code>.iron/core-history/&lt;revision&gt;.up</code> and <code>get_core_state</code> adds <code>history</code>
+(<code>revision</code>, <code>sha256</code>, <code>current</code>, newest first). New
+<code>iron core restore &lt;revision&gt;</code> verifies the snapshot hash, parses and
+validates it, rewrites <code>core/app.up</code>, views, <code>src/generated_core.rs</code> and the
+<code>src/routes.rs</code> block through the sync path (or prints
+<code>ok: already at revision &lt;rev&gt;</code> when nothing differs), and refuses unknown,
+malformed, corrupt or mismatched revisions without writing; a running
+<code>iron dev</code> rebuilds and serves the restored revision. <code>.iron/</code> joins
+<code>.gitignore</code>. The emitted store reloads its JSON file on every use (fresh
+cross-process reads) and waits at most 2 s for its write lock, answering
+500 with <code>the store lock is still held after 2000 ms; try again</code> when the
+lock stays held. <code>iron smoke</code> runs the full <code>iron core verify</code> script for
+core apps (5 checks on the example). Sync&#39;s <code>--check</code>, <code>--dry-run</code> and the
+MCP preview share one plan comparison; the docs renderer lints Markdown
+sources (unclosed code fences and literal escapes in prose); a test pins
+the <code>DEV_MCP.md</code> tool headings to <code>tools/list</code> order. Docs: <code>CORE_STUDIO.md</code>,
+<code>CORE_STUDIO_2.md</code> (CS-08 shipped), <code>DEV_MCP.md</code>, README, KANBAN,
+ROADMAP_2.0, RELEASE, BATTERIES, <code>crates/up/REPORT.md</code> and the site pages.</li>
 <li>Core Studio Phase 2 CS-03 to CS-07 (2026-12-21): one tree now holds one to
 three independent units (model, resource, controller, store each), zero to
 two validation rules per model (<code>presence</code> and <code>length min N max M</code> on string
@@ -247,7 +267,8 @@ parse the new constructs; the random generator covers one to three units,
 rule counts zero to two, guarded updates and length bounds. The emitted Iron
 Rust adds per-unit stores with <code>IRON_CORE_DATA</code> (file for one resource, folder
 of <code>&lt;segment&gt;.json</code> files for several), an OS lock file <code>.&lt;name&gt;.lock</code> and a
-fresh reload under the lock on every write, retry of a failed load on every
+fresh reload under the lock on every write (now every read reloads too, with
+a bounded 2 s lock wait; see the CS-08 entry), retry of a failed load on every
 store use so a fixed file recovers without a restart, <code>limit</code>/<code>offset</code> list
 queries (1..=100, default 100 / 0, 400 <code>invalid query: ...</code>), and
 <code>x-iron-core-revision</code> on every JSON answer and the <code>204</code>. <code>iron core sync</code>

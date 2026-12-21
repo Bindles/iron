@@ -385,10 +385,13 @@ CS-03 to CS-07 completed the core v0 surface (see `CORE_STUDIO_2.md`):
   `emit_iron` writes one model, store, validation function and controller per
   unit; `emit_routes_block` writes one `resources_only` line per unit.
 - **Generated store breadth.** Per-unit stores read `IRON_CORE_DATA` (a file
-  for one unit, a folder of `<segment>.json` files for several). Every write
-  takes an OS lock on `.<name>.lock` beside the store and reloads the file
-  fresh under the lock; reads use the in-memory snapshot; a failed load is
-  retried on the next store use so a fixed file recovers without a restart.
+  for one unit, a folder of `<segment>.json` files for several). Every store
+  use, reads included, reloads the file from disk (a missing file reloads as
+  empty), so a read sees another process's committed save and a fixed file
+  recovers without a restart. Every write takes an OS lock on `.<name>.lock`
+  beside the store and reloads the file fresh under the lock; the lock wait is
+  bounded (`try_lock` every 10 ms for up to 2 s) and a held lock answers 500
+  with `the store lock is still held after 2000 ms; try again`.
   `index` accepts `?limit=&offset=` (1..=100, default 100; 0 or more, default
   0) and refuses bad, repeated or unknown parameters with
   `400 {"error":"invalid query: <detail>"}`. Every JSON answer and the `204`

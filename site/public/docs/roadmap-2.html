@@ -307,20 +307,25 @@ job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>15622632810
   the dated log is in <code>BATTERIES.md</code>.</p>
 <p><strong>2026-12-21 Core Studio slice, Phase 2 complete:</strong> the Iron Core Studio
 vertical slice is in this working tree beside 2.0, with all Phase 2 cards
-CS-01 to CS-07 shipped: <code>crates/up</code> (<code>iron-up</code>: one tree with exact UP, Ruby,
+CS-01 to CS-08 shipped: <code>crates/up</code> (<code>iron-up</code>: one tree with exact UP, Ruby,
 Python and Rust printings and <code>Rust-only: </code> refusals; one to three units; zero to
 two validation rules including <code>length</code>; an optional update guard and a destroy
 guard per unit), <code>iron core sync</code> (with <code>--check</code>, <code>--dry-run</code>, <code>--from</code>),
+<code>iron core restore &lt;revision&gt;</code> (last 5 synced revisions in
+<code>.iron/core-history/</code>, listed in <code>get_core_state.history</code>),
 <code>iron core verify --base URL</code>, <code>iron core openapi</code>, <code>iron core script</code>,
 <code>src/generated_core.rs</code> and <code>iron:core</code> routes-block emission, per-unit stores
-behind <code>IRON_CORE_DATA</code> with a lock file and reload under the lock on writes,
-the <code>core/</code> loop in <code>iron dev</code>, the eight-tool read-only MCP bridge (adds
-<code>get_core_openapi</code> and <code>preview_core_edit</code>), <code>iron new --core</code>, core detection
-in <code>iron deploy:init</code> and <code>iron smoke</code>, and <code>examples/core-studio/</code> (blog app,
-revision <code>13a449ecf83c</code>, three checked-in views). Focused checks on 2026-12-21:
-<code>cargo test -p iron-up</code> (44 pass), <code>cargo test -p core-studio</code> (9 pass),
-<code>cargo test -p iron-cli --bin iron</code> (313 pass, 26 core tests, 13 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3
-pass), <code>iron smoke</code> in <code>examples/core-studio</code> (4 checks), <code>iron core verify --base URL</code> (22 steps match) and <code>sh examples/core-studio/smoke.sh</code> (pass). The
+behind <code>IRON_CORE_DATA</code> that reload on every use with a lock file and a bounded
+2 s lock wait on writes, the <code>core/</code> loop in <code>iron dev</code>, the eight-tool
+read-only MCP bridge (adds <code>get_core_openapi</code> and <code>preview_core_edit</code>),
+<code>iron new --core</code>, core detection in <code>iron deploy:init</code> and <code>iron smoke</code>
+(core smoke also runs the full <code>iron core verify</code> script), and
+<code>examples/core-studio/</code> (blog app, revision <code>13a449ecf83c</code>, three checked-in
+views). Focused checks on 2026-12-21: <code>cargo test -p iron-up</code> (44 pass),
+<code>cargo test -p core-studio</code> (10 pass), <code>cargo test -p iron-cli --bin iron</code>
+(321 pass, 33 core tests, 14 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass, including a real <code>iron core restore</code>),
+<code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3 pass), <code>iron smoke</code> in <code>examples/core-studio</code>
+(5 checks), <code>iron core verify --base URL</code> (22 steps match) and <code>sh examples/core-studio/smoke.sh</code> (pass). The
 slice is not one of the 19 2.0 cards; its manual is
 <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the story is
 <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a> and the Phase 2 cards are in
@@ -702,29 +707,29 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 <td>One tree in <code>src/ast.rs</code>; UP, Ruby, Python and Rust are exact printings; <code>src/iron.rs</code> emits <code>src/generated_core.rs</code> and the <code>iron:core</code> routes block; <code>ParseError</code> carries source lines; reserved support names refused. One to three units, zero to two validation rules (<code>presence</code>, <code>length</code>), an optional update guard and a destroy guard. <code>cargo test -p iron-up</code>: 44 pass (6 unit including OpenAPI schema tests, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). <code>iron-up</code> stays unpublished.</td>
 </tr>
 <tr>
-<td><code>iron core sync</code>, verify, openapi, script</td>
+<td><code>iron core sync</code>, restore, verify, openapi, script</td>
 <td>Shipped</td>
-<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 313 pass (26 core unit including verify negative tests, 13 MCP).</td>
+<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core restore &lt;revision&gt;</code> restores a kept revision from <code>.iron/core-history/&lt;revision&gt;.up</code> after a hash check and reuses the sync write path (or prints <code>ok: already at revision &lt;rev&gt;</code>). <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 321 pass (33 core unit including history, restore and verify negative tests, 14 MCP).</td>
 </tr>
 <tr>
 <td><code>iron dev</code> core loop</td>
 <td>Shipped</td>
-<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan (named in <code>superseded_views</code>), two changed views or a removed view refused, any canonical edit rebuilds because <code>CORE_REVISION</code> is embedded in the generated Rust, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. <code>cargo test -p iron-cli --test dev_core_process</code>: 3 pass, including no adoption after a failed build and a real <code>examples/core-studio</code> app copy that serves a changed destroy guard (<code>409</code> to <code>423</code>) and full CRUD after a core view edit.</td>
+<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan (named in <code>superseded_views</code>), two changed views or a removed view refused, any canonical edit rebuilds because <code>CORE_REVISION</code> is embedded in the generated Rust, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. Revision history keeps the last 5 synced snapshots in <code>.iron/core-history/</code> (loaded at startup, moved to front on sync, pruned, corrupt files dropped). <code>cargo test -p iron-cli --test dev_core_process</code>: 3 pass, including no adoption after a failed build and a real <code>examples/core-studio</code> app copy that serves a changed destroy guard (<code>409</code> to <code>423</code>), full CRUD after a core view edit, then <code>iron core restore &lt;first revision&gt;</code> makes the dev loop rebuild and serve the <code>409</code> guard again.</td>
 </tr>
 <tr>
 <td>MCP core tools</td>
 <td>Shipped</td>
-<td>Eight read-only tools; <code>get_core_state</code> returns revision, serving generation/revision/<code>in_sync</code>, canonical SHA-256, views, generated outputs, list-shaped concepts for every unit, last sync with <code>superseded_views</code>, and error with <code>hint</code>; <code>get_errors</code> merges <code>kind: &quot;core&quot;</code>; <code>get_core_openapi</code> returns the OpenAPI 3.1 document; <code>preview_core_edit</code> validates a candidate in memory and writes nothing; <code>core_unavailable</code> for an app without <code>core/</code>. <code>cargo test -p iron-cli --bin iron mcp</code>: 13 pass; <code>dev_mcp_process</code>: 1 pass.</td>
+<td>Eight read-only tools; <code>get_core_state</code> returns revision, serving generation/revision/<code>in_sync</code>, canonical SHA-256, views, generated outputs, list-shaped concepts for every unit, last sync with <code>superseded_views</code>, <code>history</code> (<code>revision</code>, <code>sha256</code>, <code>current</code>, newest first), and error with <code>hint</code>; <code>get_errors</code> merges <code>kind: &quot;core&quot;</code>; <code>get_core_openapi</code> returns the OpenAPI 3.1 document; <code>preview_core_edit</code> validates a candidate in memory and writes nothing; <code>core_unavailable</code> for an app without <code>core/</code>. <code>cargo test -p iron-cli --bin iron mcp</code>: 14 pass (including a doc guard that <code>DEV_MCP.md</code> documents every tool in <code>tools/list</code> order); <code>dev_mcp_process</code>: 1 pass.</td>
 </tr>
 <tr>
 <td><code>examples/core-studio/</code></td>
 <td>Shipped</td>
-<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, per-unit JSON store behind <code>IRON_CORE_DATA</code> (in-memory by default; OS lock file and fresh reload under the lock on every write; atomic temp-file save; <code>500</code> on a bad file or failed save with rollback, load retried after the file is fixed; <code>create</code> refuses an exhausted id space), <code>limit</code>/<code>offset</code> queries, <code>x-iron-core-revision</code> header, 9 crate tests and <code>smoke.sh</code> (sync checks, <code>--dry-run</code>, crate tests, live CRUD, <code>iron core verify</code>, revision header).</td>
+<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, per-unit JSON store behind <code>IRON_CORE_DATA</code> (in-memory by default; every store use reloads the file, OS lock file with a bounded 2 s wait and fresh reload under the lock on every write; atomic temp-file save; <code>500</code> on a bad file, failed save or held lock; load error retried after the file is fixed; <code>create</code> refuses an exhausted id space), <code>limit</code>/<code>offset</code> queries, <code>x-iron-core-revision</code> header, 10 crate tests and <code>smoke.sh</code> (sync checks, <code>--dry-run</code>, crate tests, live CRUD, <code>iron core verify</code>, revision header).</td>
 </tr>
 <tr>
 <td>Deploy and starter</td>
 <td>Shipped; Docker build not run</td>
-<td><code>iron new NAME --core [DIR]</code> writes a synced core starter with <code>core/app.up</code> and <code>core/views/blog.rb</code>; <code>iron deploy:init</code> detects <code>core/app.up</code> and sets <code>IRON_CORE_DATA</code> (<code>/app/db/core.json</code> or <code>/app/db/core</code>) in <code>deploy.json</code> and the Dockerfile; <code>iron smoke</code> sets a temporary store and checks <code>/health</code>, <code>/ready</code>, one route and <code>GET /&lt;segment&gt;</code> (200, JSON array, revision header) per resource. <code>deploy_smoke</code>: 3 pass; <code>iron smoke</code> in the example: 4 checks pass. Docker is not installed on this host.</td>
+<td><code>iron new NAME --core [DIR]</code> writes a synced core starter with <code>core/app.up</code> and <code>core/views/blog.rb</code>; <code>iron deploy:init</code> detects <code>core/app.up</code> and sets <code>IRON_CORE_DATA</code> (<code>/app/db/core.json</code> or <code>/app/db/core</code>) in <code>deploy.json</code> and the Dockerfile; <code>iron smoke</code> sets a temporary store and checks <code>/health</code>, <code>/ready</code>, one route and <code>GET /&lt;segment&gt;</code> (200, JSON array, revision header) per resource, then replays the full <code>iron core verify</code> behavior script against the running app. <code>deploy_smoke</code>: 3 pass; <code>iron smoke</code> in the example: 5 checks pass. Docker is not installed on this host.</td>
 </tr>
 <tr>
 <td>Docs and site</td>
@@ -737,11 +742,13 @@ resource, controller), zero to two validation rules per model (<code>presence</c
 <code>length</code>), five actions, one optional update guard and one destroy guard per
 unit, and one segment per unit with no relations; the generated stores are in
 memory by default, and with <code>IRON_CORE_DATA</code> they are JSON files (folder for
-several resources; reads use the in-memory snapshot, writes lock and reload the
-file, folder must exist); a view is an exact printing, not custom code; <code>--check</code>
-cannot be combined with <code>--from</code> or <code>--dry-run</code>; the Docker image is not built
-on this host. Phase 2 cards CS-01 to CS-07 all shipped on 2026-12-21; the
-closure record is in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
+several resources; every use reloads the file, writes lock with a bounded 2 s
+wait and reload under the lock, folder must exist); a view is an exact
+printing, not custom code; <code>--check</code> cannot be combined with <code>--from</code> or
+<code>--dry-run</code>; rollback restores the code tree only (not store records), from the
+CLI only, and history keeps 5 revisions; the Docker image is not built on this
+host. Phase 2 cards CS-01 to CS-08 all shipped on 2026-12-21; the closure
+record is in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
 <h3 id="outside-20-explicitly-deferred">Outside 2.0 (explicitly deferred)</h3>
 <ul>
 <li><strong>A2-18 Disk-spooled uploads (L):</strong> stream large uploads to a temporary disk

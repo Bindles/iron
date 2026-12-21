@@ -166,7 +166,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
 
     println!("iron dev — watching src/, views/, public/, config/, core/, .env and Cargo.toml");
     println!("templates reload without a restart; Rust, config, .env and Cargo.toml changes restart the app");
-    let core_state = Arc::new(Mutex::new(CoreState::new()));
+    let core_state = Arc::new(Mutex::new(CoreState::new(root)));
     let mut core_snapshot = startup_core(root, &core_state);
     let _mcp = start_dev_mcp(
         root,

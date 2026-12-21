@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Core Studio Phase 2 — from a slice to a small product — iron</title>
-  <meta name="description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), plus the planned CS-08 minimal rollback (`iron core restore &lt;revision&gt;`), with exit tests, waves, non-goals and open limits.">
+  <meta name="description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape, HTTP behavior replay and minimal rollback (CS-01 to CS-08 shipped 2026-12-21: `iron core restore &lt;revision&gt;`, revision history, fresh store reads and a bounded store lock), with exit tests, waves, non-goals and open limits.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio-2">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Core Studio Phase 2 — from a slice to a small product — iron">
-  <meta property="og:description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), plus the planned CS-08 minimal rollback (`iron core restore &lt;revision&gt;`), with exit tests, waves, non-goals and open limits.">
+  <meta property="og:description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape, HTTP behavior replay and minimal rollback (CS-01 to CS-08 shipped 2026-12-21: `iron core restore &lt;revision&gt;`, revision history, fresh store reads and a bounded store lock), with exit tests, waves, non-goals and open limits.">
   <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio-2">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -233,8 +233,7 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Core Studio · Phase 2</p>
 <h1 id="core-studio-phase-2--from-a-slice-to-a-small-product">Core Studio Phase 2 — from a slice to a small product</h1>
-<p>Status: Phase 2 shipped, 2026-12-21; CS-01 to CS-07 shipped. CS-08 (minimal
-rollback) is planned and not started. Phase 1 is the vertical
+<p>Status: Phase 2 shipped, 2026-12-21; CS-01 to CS-08 shipped. Phase 1 is the vertical
 slice in <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>: one model, one presence rule, one
 resource, five actions, a destroy guard, four printed forms, Iron Rust emission,
 the <code>iron dev</code> core loop and read-only MCP observation. The story is in
@@ -246,8 +245,9 @@ of them pass: a Core Studio app survives a restart with its records (CS-02), a
 guard in <code>update</code> is part of the tree and runs before validation (CS-03),
 validation returns the first of two errors in declared order (CS-04), one tree
 serves one to three independent resources (CS-05), deploy and smoke know the
-core store (CS06), and one behavior script replays against a running HTTP
-server (CS-07).</p>
+core store (CS06), one behavior script replays against a running HTTP server
+(CS-07), and an agent can undo a bad core edit with <code>iron core restore</code>
+(CS-08).</p>
 <h2 id="rules-that-do-not-change">Rules that do not change</h2>
 <ul>
 <li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>, names the file
@@ -351,7 +351,7 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 <td>The deterministic behavior script becomes printable as JSON, and <code>iron core verify --base URL</code> replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by <code>iron dev</code> or the smoke binary; a seeded wrong answer fails with the step name.</td>
 </tr>
 </tbody></table></div>
-<h3 id="wave-d--rollback-cs-08-planned-not-started">Wave D — rollback (CS-08 planned, not started)</h3>
+<h3 id="wave-d--rollback-cs-08-shipped">Wave D — rollback (CS-08 shipped)</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -364,7 +364,7 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 </thead>
 <tbody><tr>
 <td>CS-08 Minimal rollback: <code>iron core restore &lt;revision&gt;</code></td>
-<td><strong>Planned</strong></td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">S</td>
 <td><code>crates/iron-cli/src/core/{state,mod}.rs</code>, <code>crates/iron-cli/src/core/tests.rs</code>, <code>crates/iron-cli/src/dev.rs</code>, <code>crates/iron-cli/src/dev/mcp.rs</code>, <code>crates/iron-cli/src/{cli,main,templates}.rs</code>, <code>crates/iron-cli/tests/dev_core_process.rs</code>, <code>.gitignore</code>, <code>DEV_MCP.md</code>, <code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_2.md</code></td>
 <td><code>CoreState</code> keeps a short history of synced revisions and <code>iron core restore &lt;revision&gt;</code> puts an earlier tree back on disk, so an agent can undo a bad core edit. History holds the last 5 distinct revisions, newest first; refusals never enter it; a repeat sync of the same revision does not duplicate it. <code>get_core_state</code> adds <code>history</code> (<code>revision</code>, <code>sha256</code>, <code>current</code>) so an agent can pick a target. Restore rewrites <code>core/app.up</code>, the views, <code>src/generated_core.rs</code> and the <code>src/routes.rs</code> block through the sync write path; a running <code>iron dev</code> sees the canonical edit, syncs, rebuilds and serves the restored revision.</td>
@@ -439,6 +439,21 @@ registry; <code>cd site &amp;&amp; bun run docs &amp;&amp; bun run check:docs</c
 <code>iron core sync --check</code> and <code>sh examples/core-studio/smoke.sh</code> on the example
 stay green. A restore run in <code>smoke.sh</code> is optional and stays out of the first
 cut.</p>
+<p><strong>Evidence (2026-12-21):</strong> <code>CoreState::new(root)</code> loads <code>.iron/core-history/</code>;
+<code>record_synced</code> writes the snapshot, moves the revision to the front, caps at 5
+and prunes (a failed snapshot write leaves the sync successful and an unkept
+revision unlisted); <code>get_core_state.history</code> lists <code>{revision, sha256, current}</code>
+newest first; <code>iron core restore &lt;revision&gt;</code> prints
+<code>ok: restored &lt;revision&gt;; models ...; resources ...; five actions each</code> or
+<code>ok: already at revision &lt;revision&gt;</code>, and refuses unknown, malformed,
+unparseable or mismatched revisions without writing. The real-app process test
+runs <code>iron core restore &lt;first revision&gt;</code> while <code>iron dev</code> is up: the dev loop
+rebuilds and serves the <code>409</code> guard again on a new generation. <code>cargo test -p iron-cli --bin iron</code>: 321 pass (33 core tests, including 7 new history and
+restore tests; 14 MCP tests, including the <code>DEV_MCP.md</code> tool-list guard);
+<code>cargo test -p core-studio</code>: 10 pass (fresh cross-process reads, bounded lock
+timeout); <code>cargo test -p iron-up</code>: 44 pass (emitter checks for the fresh-read
+store and <code>try_lock</code> wait); <code>dev_core_process</code>: 3 pass; <code>deploy_smoke</code>: 3 pass;
+<code>iron smoke</code> in <code>examples/core-studio</code>: 5 checks pass; <code>sh examples/core-studio/smoke.sh</code> pass.</p>
 <h2 id="outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</h2>
 <ul>
 <li><strong>ERB/HTML templates, layouts, forms and redirects.</strong> JSON stays the only
@@ -454,8 +469,8 @@ truth is Rust and the tree interpreter is the comparison model.</li>
 <li><strong>Arbitrary handwritten source outside the canonical subsets, direct import
 of <code>examples/blog</code>, and publishing <code>iron-up</code>.</strong></li>
 <li><strong>Rollback of store data, an undo history longer than the last 5 revisions,
-and any write tool on the MCP bridge.</strong> CS-08 plans code-tree rollback from
-the CLI only.</li>
+and any write tool on the MCP bridge.</strong> CS-08 ships code-tree rollback from
+the CLI only; the bridge stays read-only.</li>
 </ul>
 <h2 id="order-and-evidence">Order and evidence</h2>
 <ol>
@@ -468,8 +483,13 @@ process tests and docs. Evidence is listed in the card.</li>
 units) and CS-06/CS-07 (deploy shape, <code>iron core verify --base URL</code>, OpenAPI
 and behavior script) shipped in one follow-up pass on 2026-12-21. The Phase
 2 closure section below lists the evidence for each card.</li>
-<li>CS-08 (minimal rollback) is planned for the next pass and not started. Its
-design, build order and exit tests are in the Wave D card above.</li>
+<li>CS-08 (minimal rollback) shipped in the follow-up pass on 2026-12-21:
+revision history in <code>.iron/core-history/</code>, <code>history</code> in <code>get_core_state</code>,
+<code>iron core restore &lt;revision&gt;</code>, the real-app restore process test, plus the
+follow-up guards: a docs source lint, MCP tool doc test, <code>iron smoke</code>
+running <code>iron core verify</code>, one shared plan comparison for sync, <code>--check</code>,
+<code>--dry-run</code> and preview, fresh store reads and a bounded lock wait. Evidence
+is in the Wave D card and the closure section below.</li>
 </ol>
 <p>A card ships only when its named check passes on the integrated tree and the
 evidence is recorded in <code>CORE_STUDIO.md</code>, <code>RELEASE.md</code>, <code>KANBAN.md</code>,
@@ -480,7 +500,7 @@ was not run on the host.</p>
 <p>CS-03 to CS-07 shipped in one pass on the integrated tree; every card below
 has its named checks passing.</p>
 <ul>
-<li><strong>CS-03 Guard in <code>update</code>.</strong> <code>ActionKind::Update(Option&lt;Condition&gt;)</code> shares
+<li><p><strong>CS-03 Guard in <code>update</code>.</strong> <code>ActionKind::Update(Option&lt;Condition&gt;)</code> shares
 the <code>Condition</code> type with <code>destroy</code>; the guard prints and parses in UP, Ruby,
 Python and Rust (<code>find</code>, <code>if &lt;field&gt; is &lt;lit&gt;</code>, <code>reject &lt;status&gt; &quot;&lt;msg&gt;&quot;</code>,
 <code>else</code>, <code>validate</code>, <code>update</code>), runs in the interpreter and the emitted Rust
@@ -488,26 +508,30 @@ after the record is found and the body is parsed and before validation, and
 appears in <code>concepts.controllers[].conditions</code> as
 <code>condition.&lt;Controller&gt;.update</code>. The random generator emits guarded and
 unguarded updates; the <code>article</code> and <code>catalog</code> demos carry update guards
-(<code>423</code>).</li>
-<li><strong>CS-04 <code>length</code> rule.</strong> <code>Model.validation</code> is a list of zero to two rules in
+(<code>423</code>).</p>
+</li>
+<li><p><strong>CS-04 <code>length</code> rule.</strong> <code>Model.validation</code> is a list of zero to two rules in
 declared order: at most one <code>presence</code> and one <code>length min &lt;n&gt; max &lt;n&gt;</code> on
 string fields (<code>min &gt;= 1</code>, <code>max &gt;= min</code>, inclusive, Unicode scalar values on
 the untrimmed value). Messages are <code>&quot;&lt;Field&gt; is too short (minimum is &lt;n&gt; characters)&quot;</code> and <code>&quot;&lt;Field&gt; is too long (maximum is &lt;n&gt; characters)&quot;</code>; the
 first failing rule in declared order answers <code>422</code>. Concepts list
 <code>validation.&lt;Model&gt;.&lt;field&gt;.&lt;presence|length&gt;</code> in declared order. A third
-rule, two rules on one field and wrong bounds are refused in every form.</li>
-<li><strong>CS-05 Many resources.</strong> One to three units per program, each with its own
+rule, two rules on one field and wrong bounds are refused in every form.</p>
+</li>
+<li><p><strong>CS-05 Many resources.</strong> One to three units per program, each with its own
 model, segment, controller, store, <code>next_id</code> and route line (<code>resources_only</code>
 in declaration order); duplicate model names, controller names or segments
 and cross-resource constructs are refused. The <code>catalog</code> demo (Post + Comment)
-is checked in and the random generator covers one, two and three units.</li>
-<li><strong>CS-06 Deploy shape.</strong> <code>iron deploy:init</code> detects <code>core/app.up</code> and sets
+is checked in and the random generator covers one, two and three units.</p>
+</li>
+<li><p><strong>CS-06 Deploy shape.</strong> <code>iron deploy:init</code> detects <code>core/app.up</code> and sets
 <code>IRON_CORE_DATA=/app/db/core.json</code> (single) or <code>/app/db/core</code> (multi) in
 <code>deploy.json</code> and the Dockerfile; <code>iron new NAME --core</code> writes a synced core
 starter; <code>iron smoke</code> sets a temporary store and checks <code>GET /&lt;segment&gt;</code>
 (<code>200</code>, JSON array, <code>x-iron-core-revision</code>) for every resource. A Docker
-build is not claimed: Docker was not exercised on this host.</li>
-<li><strong>CS-07 Behavior replay.</strong> <code>iron core script</code> prints the script as JSON,
+build is not claimed: Docker was not exercised on this host.</p>
+</li>
+<li><p><strong>CS-07 Behavior replay.</strong> <code>iron core script</code> prints the script as JSON,
 <code>iron core verify --base URL</code> replays it over HTTP and compares status, JSON
 body and the revision header (mismatch names the step and both answers; a
 connection failure is a setup error). <code>iron core openapi</code> and the MCP tool
@@ -517,14 +541,34 @@ file under <code>core/</code> like sync does); <code>iron core sync --dry-run</c
 step on a wrong status or body and on a wrong or missing
 <code>x-iron-core-revision</code> header; OpenAPI request bodies use an input schema
 without <code>id</code>. Refusals carry a <code>hint</code>, and a view edit that loses to a
-<code>core/app.up</code> edit in the same scan is named in <code>superseded_views</code>.</li>
+<code>core/app.up</code> edit in the same scan is named in <code>superseded_views</code>.</p>
+</li>
+<li><p><strong>CS-08 Minimal rollback.</strong> <code>CoreState</code> keeps the canonical UP bytes of the
+last 5 distinct synced revisions in <code>.iron/core-history/&lt;revision&gt;.up</code>,
+newest first by snapshot time; a snapshot whose bytes do not hash to its
+file name is removed on load, refusals never enter history, and a failed
+snapshot write never fails a sync. <code>get_core_state.history</code> lists
+<code>{revision, sha256, current}</code> and survives a dev restart. <code>iron core restore &lt;revision&gt;</code> verifies the 12-hex id and the snapshot hash, parses, validates
+and prints the snapshot, then writes through the sync plan path (store
+records are never touched); an up-to-date tree prints <code>ok: already at revision &lt;rev&gt;</code> and writes nothing, and refused restores list the kept
+revisions or say none are kept. A running <code>iron dev</code> rebuilds and serves the
+restored revision. <code>.iron/</code> is in the generated and repository <code>.gitignore</code>.
+Follow-up guards shipped together: the docs renderer lints Markdown sources
+(unbalanced, unclosed code fences and literal escapes in prose); a test pins
+the <code>DEV_MCP.md</code> tool headings to <code>tools/list</code> order; <code>iron smoke</code> replays
+the full <code>iron core verify</code> script for core apps (5 checks on the example);
+sync&#39;s <code>--check</code>, <code>--dry-run</code> and MCP preview share one plan comparison; the
+emitted store reloads from disk on every use (fresh cross-process reads) and
+waits at most 2 s for its write lock, answering 500 with
+<code>the store lock is still held after 2000 ms; try again</code>.</p>
+</li>
 </ul>
 <p>Evidence on 2026-12-21: <code>cargo test -p iron-up</code> 44 pass (6 unit, 9 behavior, 3
 demo files, 12 emitter, 6 refusals, 8 round-trip); <code>cargo test -p core-studio</code>
-9 pass; <code>cargo test -p iron-cli --bin iron</code> 313 pass (26 core, 13 MCP tests);
+10 pass; <code>cargo test -p iron-cli --bin iron</code> 321 pass (33 core, 14 MCP tests);
 <code>cargo test -p iron-cli --test dev_core_process</code> 3 pass; <code>cargo test -p iron-cli --test dev_mcp_process</code> 1 pass; <code>cargo test -p iron-cli --test deploy_smoke</code> 3 pass; <code>iron core verify --base URL</code> against the example prints
 <code>ok: 22 steps match core/app.up (revision 13a449ecf83c)</code>; <code>iron smoke</code> in
-<code>examples/core-studio</code> passes 4 checks; <code>bash examples/core-studio/smoke.sh</code>
+<code>examples/core-studio</code> passes 5 checks; <code>bash examples/core-studio/smoke.sh</code>
 passes; <code>cd site &amp;&amp; bun run docs &amp;&amp; bun run check:docs</code> passes.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">

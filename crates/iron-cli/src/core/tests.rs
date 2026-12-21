@@ -485,7 +485,7 @@ fn a_comment_only_edit_changes_the_revision_and_the_generated_revision_header() 
 
     // A sync that changes the runtime is never adopted by the running child:
     // the state needs a new serving generation before it is in sync again.
-    let mut state = CoreState::new();
+    let mut state = CoreState::new(&app.root);
     state.record_synced(&old_report, true);
     assert!(!state.in_sync(), "no child is serving yet");
     state.mark_serving(3);
@@ -958,7 +958,8 @@ fn a_core_app_up_edit_wins_over_a_view_edit_and_reports_it() {
 
 #[test]
 fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
-    let mut state = CoreState::new();
+    let app = synced("state");
+    let mut state = CoreState::new(&app.root);
     assert!(!state.present());
     let empty = state.to_json();
     assert_eq!(empty["revision"], Value::Null);
@@ -977,7 +978,6 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
     assert!(empty["error"].is_null());
     assert!(!state.in_sync());
 
-    let app = synced("state");
     let report = check(&app.root).unwrap();
     state.record_synced(&report, true);
     assert!(state.present());
@@ -1106,7 +1106,7 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
 
     // With no child serving (a failed first build) there is nothing to adopt,
     // even when the sync leaves the runtime alone.
-    let mut fresh = CoreState::new();
+    let mut fresh = CoreState::new(&app.root);
     fresh.record_synced(&comment_report, true);
     assert!(!fresh.in_sync());
     assert_eq!(fresh.to_json()["serving"]["generation"], Value::Null);
@@ -1115,7 +1115,7 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
 
     // A sync that leaves the runtime alone is not adopted while a rebuild is
     // pending (`adopt_runtime = false`); the child is still on the old code.
-    let mut rebuild = CoreState::new();
+    let mut rebuild = CoreState::new(&app.root);
     rebuild.record_synced(&report, true);
     rebuild.mark_serving(7);
     let mut same_tree = report.clone();
@@ -1144,4 +1144,293 @@ fn preview_refuses_an_unknown_file_under_core_like_sync_does() {
     assert_eq!(dry.file, "core/notes.txt");
     std::fs::remove_file(app.path("core/notes.txt")).unwrap();
     assert!(preview_source(&app.root, Language::Up, &canonical).is_ok());
+}
+
+/// Sync the blog with a distinct destroy guard message and return the report.
+fn app_with_guard(app: &App, message: &str) -> SyncReport {
+    let program = blog_program();
+    let text = iron_up::up::print(&program)
+        .unwrap()
+        .replace("Published posts cannot be deleted", message);
+    app.write(CANONICAL_REL, &text);
+    sync(&app.root).expect("the edited blog syncs")
+}
+
+fn history_revisions(state: &CoreState) -> Vec<String> {
+    state.to_json()["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["revision"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn history_keeps_five_revisions_loads_from_disk_and_moves_the_newest_to_the_front() {
+    let app = App::new("history");
+    let mut reports = Vec::new();
+    for index in 1..=7 {
+        reports.push(app_with_guard(
+            &app,
+            &format!("Published posts are locked by revision {index}"),
+        ));
+    }
+    let mut state = CoreState::new(&app.root);
+    assert!(history_revisions(&state).is_empty());
+    for report in &reports {
+        state.record_synced(report, true);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let json = state.to_json();
+    let history = json["history"].as_array().unwrap();
+    assert_eq!(history.len(), 5);
+    let newest_first: Vec<String> = reports
+        .iter()
+        .rev()
+        .take(5)
+        .map(|report| report.revision.clone())
+        .collect();
+    assert_eq!(history_revisions(&state), newest_first);
+    assert_eq!(history[0]["current"], true);
+    assert!(history[1..].iter().all(|entry| entry["current"] == false));
+    assert_eq!(history[0]["sha256"], reports[6].sha256.as_str());
+    let snapshot_dir = app.path(HISTORY_REL);
+    assert_eq!(std::fs::read_dir(&snapshot_dir).unwrap().count(), 5);
+    for evicted in [&reports[0], &reports[1]] {
+        assert!(!history_file(&app.root, &evicted.revision).exists());
+    }
+    // A new state loads the same history from disk, newest first.
+    let loaded = CoreState::new(&app.root);
+    assert_eq!(history_revisions(&loaded), newest_first);
+    assert_eq!(
+        loaded.to_json()["history"][0]["sha256"],
+        reports[6].sha256.as_str()
+    );
+    assert_eq!(loaded.to_json()["history"][0]["current"], false);
+    // Recording a revision that was evicted moves it to the front and evicts
+    // the oldest kept revision, on disk too.
+    state.record_synced(&reports[1], true);
+    let mut moved = vec![reports[1].revision.clone()];
+    moved.extend(newest_first.iter().take(4).cloned());
+    assert_eq!(history_revisions(&state), moved);
+    assert!(!history_file(&app.root, &reports[2].revision).exists());
+    assert_eq!(std::fs::read_dir(&snapshot_dir).unwrap().count(), 5);
+    // A refusal changes no history entry.
+    let mut refused = CoreState::new(&app.root);
+    let refusal = Refusal {
+        message: "Rust-only: line 2: expected an instruction".to_string(),
+        file: CANONICAL_REL.to_string(),
+        line: Some(2),
+        hint: None,
+    };
+    refused.record_refused(&refusal);
+    assert_eq!(history_revisions(&refused), moved);
+    assert_eq!(refused.to_json()["last_sync"]["ok"], false);
+}
+
+#[test]
+fn restore_writes_a_kept_revision_and_repairs_a_broken_canonical_file() {
+    let app = App::new("restore");
+    let first = app_with_guard(&app, "Published posts are locked by the first revision");
+    let second = app_with_guard(&app, "Published posts are locked by the second revision");
+    assert_ne!(first.revision, second.revision);
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    state.record_synced(&second, true);
+    assert_eq!(state.to_json()["history"][0]["current"], true);
+    let first_program = iron_up::parse(Language::Up, &first.app_up).unwrap();
+    let restored = restore(&app.root, &first.revision).expect("the first revision restores");
+    assert_eq!(restored.revision, first.revision);
+    assert_eq!(restored.sha256, first.sha256);
+    assert_eq!(restored.app_up, first.app_up);
+    for written in [CANONICAL_REL, "core/views/blog.rb", GENERATED_REL] {
+        assert!(
+            restored.files_written.contains(&written.to_string()),
+            "{written} missing from {:?}",
+            restored.files_written
+        );
+    }
+    // The routes block only names controllers, so it is unchanged and not rewritten.
+    assert!(!restored.files_written.contains(&ROUTES_REL.to_string()));
+    assert_eq!(app.read(CANONICAL_REL), first.app_up);
+    assert_eq!(
+        app.read("core/views/blog.rb"),
+        iron_up::print(&first_program, Language::Ruby).unwrap()
+    );
+    assert_eq!(app.read(GENERATED_REL), emit_iron(&first_program).unwrap());
+    assert!(app
+        .read(GENERATED_REL)
+        .contains(&format!("CORE_REVISION: &str = \"{}\"", first.revision)));
+    // Restoring the same revision again is a no-op that writes nothing.
+    let steady = snapshot(&app.root);
+    let again = restore(&app.root, &first.revision).expect("the second restore succeeds");
+    assert!(again.files_written.is_empty(), "{:?}", again.files_written);
+    assert_eq!(snapshot(&app.root), steady);
+    // A broken core/app.up on disk does not block a restore.
+    app.write(CANONICAL_REL, "not a core program\n");
+    let repaired = restore(&app.root, &first.revision).expect("restore repairs the broken file");
+    assert_eq!(repaired.files_written, vec![CANONICAL_REL.to_string()]);
+    assert_eq!(app.read(CANONICAL_REL), first.app_up);
+    // The live state only lists the restored revision as current after it syncs.
+    assert_eq!(history_revisions(&state)[0], second.revision);
+    state.record_synced(&restored, true);
+    assert_eq!(history_revisions(&state)[0], first.revision);
+    assert_eq!(state.to_json()["history"][0]["current"], true);
+}
+
+#[test]
+fn restore_refuses_unknown_corrupt_or_mismatched_revisions_without_writing() {
+    let app = App::new("restore-refusals");
+    let first = app_with_guard(&app, "Published posts are locked by the first revision");
+    let before = snapshot(&app.root);
+    // No history yet.
+    let unknown = restore(&app.root, "000000000000").unwrap_err();
+    assert!(unknown.message.starts_with("Rust-only: "), "{unknown:?}");
+    assert!(
+        unknown.message.contains("no core revisions are kept yet"),
+        "{unknown:?}"
+    );
+    assert!(unknown.hint.is_some());
+    assert_eq!(snapshot(&app.root), before);
+    // With history, the refusal lists the kept revisions.
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    let unknown = restore(&app.root, "000000000000").unwrap_err();
+    assert!(
+        unknown
+            .message
+            .contains(&format!("kept revisions: {}", first.revision)),
+        "{unknown:?}"
+    );
+    assert_eq!(unknown.file, format!("{HISTORY_REL}/000000000000.up"));
+    assert_eq!(snapshot(&app.root), before);
+    // Not a 12-hex revision.
+    for bad in ["xyz", "ABCDEF012345", "13a449ecf83", "13a449ecf83c0"] {
+        let refusal = restore(&app.root, bad).unwrap_err();
+        assert!(refusal.message.contains("12-hex"), "{bad}: {refusal:?}");
+    }
+    assert_eq!(snapshot(&app.root), before);
+    // Mismatched snapshot bytes: valid UP of another tree under this name.
+    let other = iron_up::up::print(&blog_program()).unwrap().replace(
+        "Published posts cannot be deleted",
+        "Published posts are locked by another tree",
+    );
+    let snapshot_path = history_file(&app.root, &first.revision);
+    std::fs::write(&snapshot_path, &other).unwrap();
+    let mismatch = restore(&app.root, &first.revision).unwrap_err();
+    assert!(mismatch.message.contains("hashes to"), "{mismatch:?}");
+    assert!(mismatch.hint.is_some());
+    assert_eq!(
+        mismatch.file,
+        format!("{HISTORY_REL}/{}.up", first.revision)
+    );
+    assert_eq!(snapshot(&app.root), before);
+    // Unparseable snapshot whose name matches its bytes: refused before any write.
+    let garbage = "this is not iron core\n";
+    let garbage_revision = revision_of(garbage);
+    std::fs::write(history_file(&app.root, &garbage_revision), garbage).unwrap();
+    let corrupt = restore(&app.root, &garbage_revision).unwrap_err();
+    assert!(corrupt.message.starts_with("Rust-only: "), "{corrupt:?}");
+    assert!(corrupt.hint.is_some());
+    assert_eq!(corrupt.file, format!("{HISTORY_REL}/{garbage_revision}.up"));
+    assert_eq!(snapshot(&app.root), before);
+    // A folder with no core/ folder refuses like sync does.
+    let empty = std::env::temp_dir().join(format!(
+        "iron-cli-restore-empty-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&empty).unwrap();
+    let missing = restore(&empty, &first.revision).unwrap_err();
+    assert!(missing.message.contains("no core/ folder"), "{missing:?}");
+    let _ = std::fs::remove_dir_all(&empty);
+}
+
+#[test]
+fn a_corrupt_snapshot_file_is_dropped_when_state_loads_from_disk() {
+    let app = App::new("history-corrupt");
+    let first = app_with_guard(&app, "Published posts are locked by the first revision");
+    let second = app_with_guard(&app, "Published posts are locked by the second revision");
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    state.record_synced(&second, true);
+    // Corrupt the snapshot for the first revision; its name no longer matches.
+    let path = history_file(&app.root, &first.revision);
+    std::fs::write(&path, &second.app_up).unwrap();
+    let loaded = CoreState::new(&app.root);
+    assert_eq!(history_revisions(&loaded), vec![second.revision.clone()]);
+    assert!(!path.exists());
+    // A stray file that is not a .up snapshot is left alone and never listed.
+    app.write(&format!("{HISTORY_REL}/notes.txt"), "keep me\n");
+    let loaded = CoreState::new(&app.root);
+    assert_eq!(history_revisions(&loaded), vec![second.revision.clone()]);
+    assert_eq!(app.read(&format!("{HISTORY_REL}/notes.txt")), "keep me\n");
+}
+
+#[test]
+fn a_failed_snapshot_write_keeps_the_sync_and_leaves_history_empty() {
+    let app = App::new("history-write-failure");
+    let report = sync(&app.root).unwrap();
+    // Make `.iron` a regular file so the snapshot folder cannot be created.
+    app.write(".iron", "not a folder\n");
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&report, true);
+    assert!(history_revisions(&state).is_empty());
+    let json = state.to_json();
+    assert_eq!(json["last_sync"]["ok"], true);
+    assert_eq!(json["revision"], report.revision.as_str());
+    assert_eq!(json["error"], serde_json::Value::Null);
+    let unknown = restore(&app.root, &report.revision).unwrap_err();
+    assert!(
+        unknown.message.contains("no core revisions are kept yet"),
+        "{unknown:?}"
+    );
+    std::fs::remove_file(app.path(".iron")).unwrap();
+}
+
+#[test]
+fn a_kept_revision_stays_listed_when_its_snapshot_rewrite_fails() {
+    let app = App::new("history-rewrite-failure");
+    let first = app_with_guard(&app, "Published posts are locked by the first revision");
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    // Remove the snapshot file and block writes: the revision is already in
+    // history, so it stays listed and keeps its bytes.
+    std::fs::remove_dir_all(app.path(HISTORY_REL)).unwrap();
+    app.write(HISTORY_REL, "blocked\n");
+    state.record_synced(&first, true);
+    assert_eq!(history_revisions(&state), vec![first.revision.clone()]);
+    assert_eq!(
+        state.to_json()["history"][0]["sha256"],
+        first.sha256.as_str()
+    );
+    assert_eq!(state.to_json()["last_sync"]["ok"], true);
+    std::fs::remove_file(app.path(HISTORY_REL)).unwrap();
+}
+
+#[test]
+fn run_restore_cli_prints_the_restored_tree_or_the_already_message() {
+    let app = App::new("restore-cli");
+    let first = app_with_guard(&app, "Published posts are locked by the first revision");
+    let second = app_with_guard(&app, "Published posts are locked by the second revision");
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    state.record_synced(&second, true);
+    assert_eq!(run_restore_cli(&app.root, &first.revision).unwrap(), 0);
+    assert_eq!(run_restore_cli(&app.root, &first.revision).unwrap(), 0);
+    let unknown = run_restore_cli(&app.root, "000000000000").unwrap_err();
+    assert!(
+        unknown.starts_with("Rust-only: unknown core revision 000000000000"),
+        "{unknown}"
+    );
+    assert!(
+        unknown.contains(&format!(
+            "kept revisions: {}, {}",
+            first.revision, second.revision
+        )),
+        "{unknown}"
+    );
 }

@@ -153,6 +153,7 @@ fn core_query_params(query: &str) -> std::result::Result<(u32, u64), String> {
 }
 
 fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, String> {
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(2000);
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -164,9 +165,25 @@ fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, Strin
         .truncate(false)
         .open(&lock_path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    file.lock()
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(file)
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "{}: the store lock is still held after {} ms; try again",
+                        path.display(),
+                        WAIT.as_millis()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::Error(error)) => {
+                return Err(format!("{}: {error}", path.display()));
+            }
+        }
+    }
 }
 
 "#;
@@ -193,9 +210,10 @@ fn emit_unit(out: &mut String, unit: &Unit, multi: bool) -> Result<(), ParseErro
 
     // The store. With `IRON_CORE_DATA` unset it starts empty in each process
     // (so a reload resets it). When the variable names a file (a folder per
-    // resource when the program has several units), the store loads `next_id`
-    // and records at first use, reloads under an exclusive lock before every
-    // write and saves after it.
+    // resource when the program has several units), the store reloads
+    // `next_id` and records from that file on every use, so a read sees what
+    // other processes wrote; before a write it takes a bounded exclusive lock,
+    // reloads under the lock and saves before the lock is released.
     out.push_str(&format!(
         "static STORE_{prefix}: OnceLock<Mutex<Store<{model_name}>>> = OnceLock::new();\n\n"
     ));
@@ -340,8 +358,8 @@ fn emit_unit(out: &mut String, unit: &Unit, multi: bool) -> Result<(), ParseErro
     out.push_str("        })\n");
     out.push_str("        .lock()\n");
     out.push_str("        .unwrap_or_else(|poisoned| poisoned.into_inner());\n");
-    out.push_str("    if guard.load_error.is_some() {\n");
-    out.push_str("        let path = guard.path.clone();\n");
+    out.push_str("    let path = guard.path.clone();\n");
+    out.push_str("    if guard.load_error.is_some() || path.is_some() {\n");
     out.push_str(&format!("        match core_load_{helper}(path) {{\n"));
     out.push_str("            Ok(store) => {\n");
     out.push_str("                *guard = store;\n");

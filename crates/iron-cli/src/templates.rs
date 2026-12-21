@@ -841,7 +841,7 @@ db/                    JSON database (git-ignored)
 }
 
 pub fn gitignore() -> String {
-    "/target\n/db/*.json\n/db/*.json.tmp\n".to_string()
+    "/target\n/db/*.json\n/db/*.json.tmp\n.iron/\n".to_string()
 }
 
 /// Start marker of the managed block in a generated application's `AGENTS.md`.

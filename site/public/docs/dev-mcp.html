@@ -351,6 +351,7 @@ already the same. Any of the three kinds can be present at once.</p>
   &quot;canonical&quot;: { &quot;path&quot;: &quot;core/app.up&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot; },
   &quot;views&quot;: [ { &quot;path&quot;: &quot;core/views/blog.rb&quot;, &quot;language&quot;: &quot;ruby&quot; } ],
   &quot;generated&quot;: [ &quot;src/generated_core.rs&quot;, &quot;src/routes.rs#iron:core&quot; ],
+  &quot;history&quot;: [ { &quot;revision&quot;: &quot;13a449ecf83c&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot;, &quot;current&quot;: true } ],
   &quot;concepts&quot;: {
     &quot;models&quot;: [ { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: [] } ],
     &quot;resources&quot;: [ { &quot;id&quot;: &quot;route.posts&quot;, &quot;segment&quot;: &quot;posts&quot;, &quot;path&quot;: &quot;/posts&quot;, &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [] } ],
@@ -369,7 +370,10 @@ attempt succeeded and <code>serving.revision == revision</code>. A refused edit 
 and keeps the last good revision, concepts and serving state. <code>concepts</code> covers
 every unit (one to three models, resources and controllers) and <code>last_sync</code>
 carries <code>superseded_views</code>, the changed views that lost to a <code>core/app.up</code> edit
-in the same scan. The full field list and the concept ids are in
+in the same scan. <code>history</code> lists the kept revisions newest first (<code>revision</code>,
+full <code>sha256</code>, and <code>current: true</code> on the last good revision), at most 5,
+loaded from <code>.iron/core-history/</code> at startup and accepted by
+<code>iron core restore &lt;revision&gt;</code>. The full field list and the concept ids are in
 <code>CORE_STUDIO.md</code>.</p>
 <p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder.</p>
 <h3 id="get_request_trace"><code>get_request_trace</code></h3>
@@ -518,10 +522,11 @@ keeps a Go matcher and passes the same HTTP case. The conformance fixture does
 not expose the dev MCP bridge itself.</p>
 <p>Two test layers cover the bridge:</p>
 <ul>
-<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 13 tests: tool discovery, all
+<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 14 tests: tool discovery, all
 eight tools, loopback binding, the Host guard, the route contract, the core
-state and error merge, the OpenAPI and preview tools, and the dev lifecycle
-helper.</li>
+state and error merge, the OpenAPI and preview tools, the dev lifecycle
+helper, and a doc guard that <code>DEV_MCP.md</code> has one <code>###</code> tool heading per
+name in <code>tools/list</code> order.</li>
 <li><code>cargo test -p iron-cli --test dev_mcp_process</code> runs 1 test that starts a
 real <code>iron dev</code> process in a temporary std-only probe app and reads the
 printed loopback MCP URL. The probe app serves a schema-1 trace on its

@@ -71,10 +71,27 @@ CS-03 to CS-07 shipped on the integrated tree; the closure record is in
 
 Open after this pass: core v0 limits (one to three units, zero to two rules per
 model, one optional update guard and one destroy guard per unit; stores are in
-memory by default or JSON files when `IRON_CORE_DATA` is set; reads use the
-in-memory snapshot and reload on the next write; views are exact printings;
-`--check` cannot be combined with `--from` or `--dry-run`; Docker image builds
-not run).
+memory by default or JSON files when `IRON_CORE_DATA` is set; every store use
+reloads the file and writes wait at most 2 s for the lock; views are exact
+printings; `--check` cannot be combined with `--from` or `--dry-run`; Docker
+image builds not run).
+
+## Core Studio CS-08 and follow-up guards evidence (2026-12-21 pass)
+
+CS-08 shipped on the integrated tree; the closure record is in
+[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+
+| Item | Result | Command or report |
+|---|---|---|
+| CS-08 minimal rollback | Pass locally | `SyncReport.app_up` carries the canonical UP bytes; `CoreState::new(root)` loads `.iron/core-history/<revision>.up` newest first, removes snapshots whose bytes do not match the file name, keeps 5 and deletes the rest; `record_synced` writes the snapshot, moves the revision to the front and prunes, and a failed snapshot write never fails the sync (an unkept revision is then not listed); `record_refused` leaves history alone; `get_core_state.history` lists `{revision, sha256, current}` newest first. `iron core restore <revision>` checks 12 lowercase hex digits, reads the snapshot, refuses unknown revisions (listing the kept revisions or saying none are kept), mismatched hashes, unparseable or non-canonical snapshots with the file and a hint, and writes nothing on any refusal; a good restore parses, validates and prints the snapshot and writes through the sync plan path (`ok: restored <rev>; models ...; resources ...; five actions each`, or `ok: already at revision <rev>` when nothing differs). A running `iron dev` rebuilds and serves the restored revision. `.iron/` is in the generated and repository `.gitignore`. |
+| Rollback and guard tests | Pass locally | `cargo test -p iron-cli --bin iron`: 321 pass (33 core tests: 7 new history/restore tests plus the `.gitignore`/`restore` CLI parse checks; 14 MCP tests including the `DEV_MCP.md` tool-list doc guard). `cargo test -p iron-cli --test dev_core_process`: 3 pass; the real-app test runs `iron core restore <first revision>` while `iron dev` is up and checks the restored `409` guard, a new serving generation, `history` order and the `ok: already at revision` line. |
+| Store fresh reads and bounded lock | Pass locally | The emitted store reloads its JSON file on every use when `IRON_CORE_DATA` is set (a read sees another process's save; a missing file reloads as empty), and `core_lock` uses `try_lock` every 10 ms for up to 2 s, answering `500 {"error":"core store: <file>: the store lock is still held after 2000 ms; try again"}` without writing. `cargo test -p iron-up`: 44 pass (12 emitter tests, including the reload condition and `try_lock` wait). `cargo test -p core-studio`: 10 pass (fresh cross-process reads with locked writes; held-lock timeout then success; failed write leaves file and reads unchanged). |
+| Contract guards | Pass locally | `site/render-docs.mjs` lints Markdown sources before rendering (unclosed code fences and literal `\\n` / `\\"` escapes outside inline code fail both `docs` and `check:docs`). A `dev::mcp::tests` guard pins the `### ` tool headings in `DEV_MCP.md` to `TOOL_NAMES`/`tools/list` order. `iron smoke` for a core app runs the full `iron core verify` script after the route checks (5 checks on `examples/core-studio`: 22 steps match, revision `13a449ecf83c`); `deploy_smoke`: 3 pass. Sync `--check`, `--dry-run` and MCP preview share `plan_from_program` + `plan_changes` (`changed_files`), so they list the same files in the same order; `stale_refusal` keeps the `--check` wording. `sh examples/core-studio/smoke.sh` and `cd site && bun run docs && bun run check:docs` pass. |
+
+Open after CS-08: rollback is the code tree only (store records are never
+rolled back), CLI only (the MCP bridge stays read-only), exact 12-hex revision
+only, revisions synced only with `iron core sync` outside `iron dev` are not
+recorded, history keeps 5 revisions, and the store lock wait is 2 s.
 
 ### Open items after the 2.0 pass
 
