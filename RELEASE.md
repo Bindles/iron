@@ -175,7 +175,7 @@ Phase 2 cards CS-02..CS-07 in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 - [x] `bun scripts/release-artifacts.mjs --check` exits 0 and confirms the
       built-artifact checksum record. **Ran on 2026-12-20 after `cargo build
       --release -p iron-cli --locked`: the record covers `target/release/iron.exe`
-      and `target/sbom.cdx.json` (473 components), recorded in
+      and `target/sbom.cdx.json` (474 components), recorded in
       `release/built-artifacts.json` and `release/BUILT_ARTIFACTS.sha256` with
       `signed: false`, `dirty: false` and host `x86_64-pc-windows-gnu`; the
       check passed, required fields and names/kinds are validated, and
