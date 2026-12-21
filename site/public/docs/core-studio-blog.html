@@ -336,7 +336,9 @@ refusals, 7 Iron emitter, 8 round-trip); <code>cargo test -p core-studio</code> 
 tests, including the checked-in views, the generated-file equality and an
 HTTP-versus-interpreter comparison over the full behavior script; after CS-02
 the two counts are 32 and 7. <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> passes 30 tests; the real-process tests
-<code>dev_core_process</code> (2) and <code>dev_mcp_process</code> (1) pass; and
+<code>dev_core_process</code> (3; the third builds a copy of <code>examples/core-studio</code>
+with <code>iron dev</code> and checks that an edited destroy guard is served over HTTP)
+and <code>dev_mcp_process</code> (1) pass; and
 <code>bash examples/core-studio/smoke.sh</code> runs the sync check, the crate tests and a
 live HTTP CRUD run. None of these numbers is a full workspace claim.</p>
 <h2 id="what-comes-next">What comes next</h2>

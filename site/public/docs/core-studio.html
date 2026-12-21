@@ -649,11 +649,21 @@ nothing, missing or duplicated markers, bad <code>--from</code> inputs, no <code
 folder, and the <code>CoreState</code> JSON shape.</li>
 <li><code>cargo test -p iron-cli --bin iron mcp</code>: the MCP unit tests, including
 <code>get_core_state</code>, <code>core_unavailable</code>, and the <code>get_errors</code> merge.</li>
-<li><code>cargo test -p iron-cli --test dev_core_process</code>: starts a real <code>iron dev</code>
-in a temporary app with <code>core/</code>. Startup repairs the missing generated file;
-a Ruby view edit syncs, regenerates and restarts on a new serving generation;
-a broken <code>core/app.up</code> is refused with file and line in <code>get_core_state</code> and
-<code>get_errors</code>; restoring the canonical bytes clears the error.</li>
+<li><code>cargo test -p iron-cli --test dev_core_process</code>: 3 tests. Two start a real
+<code>iron dev</code> in a temporary probe app with <code>core/</code>: startup repairs the
+missing generated file, a Ruby view edit syncs, regenerates and restarts on
+a new serving generation, a broken <code>core/app.up</code> is refused with file and
+line in <code>get_core_state</code> and <code>get_errors</code>, restoring the canonical bytes
+clears the error, and a failed build does not adopt the runtime on a
+comment-only edit. The third copies the real <code>examples/core-studio</code> app
+(sources and <code>core/</code>) into a temporary folder, lets <code>iron dev</code> build it in
+the workspace target folder, and drives the running app over HTTP: <code>GET /posts</code> is <code>[]</code>, <code>POST /posts</code> with <code>published: true</code> answers <code>201</code>, and
+<code>DELETE /posts/1</code> answers <code>409</code> with <code>Published posts cannot be deleted</code>.
+After a <code>core/views/blog.rb</code> edit changes the guard to <code>423</code> / <code>Published posts are locked</code>, <code>iron dev</code> syncs the view, rebuilds and restarts on a new
+serving generation; the rebuilt app answers <code>DELETE /posts/1</code> with <code>423</code> and
+the new message, keeps the record (<code>GET /posts/1</code> <code>200</code>), then serves update
+(<code>PATCH</code> <code>200</code>), delete after unpublish (<code>204</code>) and <code>404</code> for the deleted
+record.</li>
 <li><code>cargo test -p iron-cli --test dev_mcp_process</code>: a real <code>iron dev</code> with the
 six-tool list, and <code>core_unavailable</code> for an app without <code>core/</code>.</li>
 </ul>

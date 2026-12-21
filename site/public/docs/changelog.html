@@ -237,6 +237,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio dev smoke test on the real example app (2026-12-21):
+<code>crates/iron-cli/tests/dev_core_process.rs</code> adds a third real-process test
+that copies the <code>examples/core-studio</code> sources and <code>core/</code> folder into a
+temporary app and builds it with <code>iron dev</code>. Over HTTP the running app
+first answers <code>201</code> on <code>POST /posts</code> with <code>published: true</code> and <code>409</code>
+(<code>Published posts cannot be deleted</code>) on <code>DELETE /posts/1</code>. After a
+<code>core/views/blog.rb</code> edit changes the destroy guard to <code>423</code> (<code>Published posts are locked</code>), <code>iron dev</code> syncs the view, rebuilds and restarts on a
+new serving generation; the rebuilt app answers <code>DELETE /posts/1</code> with
+<code>423</code> and the new message, keeps the record, and serves <code>PATCH</code> <code>200</code>,
+delete after unpublish <code>204</code> and <code>404</code> after delete. The test builds into
+the shared workspace target folder on the plain <code>cargo build</code> path
+(<code>IRON_DEV_NO_FAST_LINKER=1</code>) so it reuses the cached framework artifacts;
+the two probe-crate tests are unchanged. <code>CORE_STUDIO.md</code>, <code>DEV_MCP.md</code>,
+<code>examples/core-studio/README.md</code>, README, KANBAN, ROADMAP_2.0, RELEASE and
+BATTERIES record the third test. Checks on 2026-12-21:
+<code>cargo test -p iron-cli --test dev_core_process</code> (3 pass),
+<code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass),
+<code>cargo test -p iron-up</code> (32 pass), <code>cargo test -p core-studio</code> (7 pass),
+<code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass)
+and <code>bash examples/core-studio/smoke.sh</code> (pass).</li>
 <li>Core Studio Phase 2 CS-02 — durable JSON store (2026-12-21): <code>emit_iron</code>
 now generates a store that reads <code>IRON_CORE_DATA</code> at first use. Unset or
 empty keeps the in-memory store, so reloads, the interpreter parity test and

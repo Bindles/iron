@@ -286,6 +286,8 @@ Two test layers cover the bridge:
   path of `get_request_trace` and `get_core_state` (`core_unavailable`, because
   the probe has no `core/`) over the real process, then stops the process tree
   and the recorded child PID. `cargo test -p iron-cli --test dev_core_process`
-  does the same for an app with `core/`: see `CORE_STUDIO.md`. Both hosts pass the shared suite at 100/100
+  does the same for an app with `core/`, and also builds the real
+  `examples/core-studio` app to check changed HTTP behavior after a core view
+  edit: see `CORE_STUDIO.md`. Both hosts pass the shared suite at 100/100
   (99 core) with the same `cases_hash`
   `6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`.

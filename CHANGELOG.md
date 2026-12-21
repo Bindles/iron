@@ -9,6 +9,27 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio dev smoke test on the real example app (2026-12-21):
+  `crates/iron-cli/tests/dev_core_process.rs` adds a third real-process test
+  that copies the `examples/core-studio` sources and `core/` folder into a
+  temporary app and builds it with `iron dev`. Over HTTP the running app
+  first answers `201` on `POST /posts` with `published: true` and `409`
+  (`Published posts cannot be deleted`) on `DELETE /posts/1`. After a
+  `core/views/blog.rb` edit changes the destroy guard to `423` (`Published
+  posts are locked`), `iron dev` syncs the view, rebuilds and restarts on a
+  new serving generation; the rebuilt app answers `DELETE /posts/1` with
+  `423` and the new message, keeps the record, and serves `PATCH` `200`,
+  delete after unpublish `204` and `404` after delete. The test builds into
+  the shared workspace target folder on the plain `cargo build` path
+  (`IRON_DEV_NO_FAST_LINKER=1`) so it reuses the cached framework artifacts;
+  the two probe-crate tests are unchanged. `CORE_STUDIO.md`, `DEV_MCP.md`,
+  `examples/core-studio/README.md`, README, KANBAN, ROADMAP_2.0, RELEASE and
+  BATTERIES record the third test. Checks on 2026-12-21:
+  `cargo test -p iron-cli --test dev_core_process` (3 pass),
+  `cargo test -p iron-cli --test dev_mcp_process` (1 pass),
+  `cargo test -p iron-up` (32 pass), `cargo test -p core-studio` (7 pass),
+  `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync` (30 pass)
+  and `bash examples/core-studio/smoke.sh` (pass).
 - Core Studio Phase 2 CS-02 — durable JSON store (2026-12-21): `emit_iron`
   now generates a store that reads `IRON_CORE_DATA` at first use. Unset or
   empty keeps the in-memory store, so reloads, the interpreter parity test and

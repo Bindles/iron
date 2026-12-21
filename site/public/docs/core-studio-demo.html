@@ -342,6 +342,9 @@ the revision without a restart.</li>
 <code>check_route</code>) for the revision, serving generation, <code>in_sync</code>, concepts
 and any standing refusal.</li>
 </ol>
+<p><code>cargo test -p iron-cli --test dev_core_process</code> builds a temporary copy of
+this app with <code>iron dev</code> and checks over HTTP that a <code>core/views/blog.rb</code> edit
+to the destroy guard (<code>409</code> to <code>423</code>) is served by the rebuilt app.</p>
 <h2 id="limits">Limits</h2>
 <p>Core v0 is one model, one presence rule, one resource, one controller, five
 actions and one destroy guard. By default the store is in memory, so a reload

@@ -375,11 +375,23 @@ error, and it is not repeated when the build error text is already the same.
   folder, and the `CoreState` JSON shape.
 - `cargo test -p iron-cli --bin iron mcp`: the MCP unit tests, including
   `get_core_state`, `core_unavailable`, and the `get_errors` merge.
-- `cargo test -p iron-cli --test dev_core_process`: starts a real `iron dev`
-  in a temporary app with `core/`. Startup repairs the missing generated file;
-  a Ruby view edit syncs, regenerates and restarts on a new serving generation;
-  a broken `core/app.up` is refused with file and line in `get_core_state` and
-  `get_errors`; restoring the canonical bytes clears the error.
+- `cargo test -p iron-cli --test dev_core_process`: 3 tests. Two start a real
+  `iron dev` in a temporary probe app with `core/`: startup repairs the
+  missing generated file, a Ruby view edit syncs, regenerates and restarts on
+  a new serving generation, a broken `core/app.up` is refused with file and
+  line in `get_core_state` and `get_errors`, restoring the canonical bytes
+  clears the error, and a failed build does not adopt the runtime on a
+  comment-only edit. The third copies the real `examples/core-studio` app
+  (sources and `core/`) into a temporary folder, lets `iron dev` build it in
+  the workspace target folder, and drives the running app over HTTP: `GET
+  /posts` is `[]`, `POST /posts` with `published: true` answers `201`, and
+  `DELETE /posts/1` answers `409` with `Published posts cannot be deleted`.
+  After a `core/views/blog.rb` edit changes the guard to `423` / `Published
+  posts are locked`, `iron dev` syncs the view, rebuilds and restarts on a new
+  serving generation; the rebuilt app answers `DELETE /posts/1` with `423` and
+  the new message, keeps the record (`GET /posts/1` `200`), then serves update
+  (`PATCH` `200`), delete after unpublish (`204`) and `404` for the deleted
+  record.
 - `cargo test -p iron-cli --test dev_mcp_process`: a real `iron dev` with the
   six-tool list, and `core_unavailable` for an app without `core/`.
 

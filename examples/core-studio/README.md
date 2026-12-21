@@ -88,6 +88,10 @@ tree and the serving app in place. The generated `resources_only` line makes
    `check_route`) for the revision, serving generation, `in_sync`, concepts
    and any standing refusal.
 
+`cargo test -p iron-cli --test dev_core_process` builds a temporary copy of
+this app with `iron dev` and checks over HTTP that a `core/views/blog.rb` edit
+to the destroy guard (`409` to `423`) is served by the rebuilt app.
+
 ## Limits
 
 Core v0 is one model, one presence rule, one resource, one controller, five

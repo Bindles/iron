@@ -2,9 +2,12 @@
 //! a refusal, a repair, and the read-only `get_core_state` / `get_errors`
 //! tools over HTTP.
 //!
-//! The test starts a real `iron dev` process in a small temporary app with a
-//! `core/` folder. The app is a tiny std-only probe crate so the test does not
-//! need a full framework build.
+//! The first two tests start a real `iron dev` process in a small temporary
+//! app with a `core/` folder. The app is a tiny std-only probe crate so those
+//! tests do not need a full framework build. The last test copies the real
+//! `examples/core-studio` app into a temporary folder, lets `iron dev` build
+//! it, and checks over HTTP that the running app serves changed behavior after
+//! a core view edit.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -137,17 +140,24 @@ struct DevProcess {
 
 impl DevProcess {
     fn start(app: &Path, port: u16) -> DevProcess {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
+        Self::start_with(app, port, |_| {})
+    }
+
+    fn start_with(app: &Path, port: u16, configure: impl FnOnce(&mut Command)) -> DevProcess {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_iron"));
+        command
             .arg("dev")
             .current_dir(app)
             .env("IRON_MCP_PORT", "0")
             .env("PORT", port.to_string())
+            .env("HOST", "127.0.0.1")
+            .env_remove("IRON_CORE_DATA")
             .env("CARGO_TARGET_DIR", app.join("target"))
             .env("CARGO_NET_OFFLINE", "true")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn iron dev");
+            .stderr(Stdio::piped());
+        configure(&mut command);
+        let mut child = command.spawn().expect("spawn iron dev");
         let (sender, lines) = mpsc::channel();
         let log = Arc::new(Mutex::new(Vec::new()));
         if let Some(stdout) = child.stdout.take() {
@@ -285,7 +295,16 @@ fn call_tool_ok(url: &str, id: u64, name: &str, arguments: Value) -> Value {
 
 /// Poll `get_core_state` until `ready` accepts the state.
 fn wait_for_core(url: &str, ready: impl Fn(&Value) -> bool, dev: &DevProcess) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(90);
+    wait_for_core_for(url, ready, dev, Duration::from_secs(90))
+}
+
+fn wait_for_core_for(
+    url: &str,
+    ready: impl Fn(&Value) -> bool,
+    dev: &DevProcess,
+    timeout: Duration,
+) -> Value {
+    let deadline = Instant::now() + timeout;
     let mut id = 100;
     loop {
         id += 1;
@@ -628,6 +647,320 @@ fn a_failed_build_does_not_adopt_the_runtime_on_a_comment_only_core_edit() {
     assert_eq!(serving["serving"]["revision"], comment_revision.as_str());
     assert!(serving["serving"]["generation"].as_u64().unwrap() >= 1);
     assert!(serving["error"].is_null(), "{serving}");
+
+    drop(dev);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A forward-slash path that a TOML manifest and Cargo accept on Windows
+/// (canonicalize adds the `\\?\` prefix, which is stripped here).
+fn manifest_path(path: &Path) -> String {
+    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let separator = std::path::MAIN_SEPARATOR;
+    let text = full.display().to_string();
+    // Windows canonical paths start with the verbatim prefix (two separators,
+    // a question mark and a separator); Cargo rejects it in a manifest path.
+    let prefix = format!("{separator}{separator}?{separator}");
+    let text = text.strip_prefix(&prefix).unwrap_or(&text);
+    text.replace(separator, "/")
+}
+
+/// Copy the real `examples/core-studio` sources and `core/` folder into
+/// `root` with a manifest that points at this workspace's `crates/iron`.
+/// `src/generated_core.rs` is not copied so `iron dev` startup must create
+/// it, as it does for a freshly synced app.
+fn write_core_studio_app(repo: &Path, root: &Path) {
+    let example = repo.join("examples/core-studio");
+    for file in ["src/main.rs", "src/lib.rs", "src/routes.rs"] {
+        std::fs::copy(example.join(file), root.join(file))
+            .unwrap_or_else(|error| panic!("copy {file} from examples/core-studio: {error}"));
+    }
+    copy_dir(&example.join("core"), &root.join("core"));
+    let iron = manifest_path(&repo.join("crates/iron"));
+    let manifest = format!(
+        "[package]\nname = \"core-studio-dev-smoke\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[lib]\nname = \"core_studio\"\npath = \"src/lib.rs\"\n\n[dependencies]\niron = {{ package = \"iron-framework\", path = \"{iron}\" }}\nserde_json = \"1\"\ntokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n"
+    );
+    std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
+    // Reuse the workspace lockfile so offline resolution picks the exact
+    // crate versions that are already compiled in the shared target folder.
+    let lock = repo.join("Cargo.lock");
+    if lock.is_file() {
+        std::fs::copy(&lock, root.join("Cargo.lock")).unwrap();
+    }
+}
+
+/// The target folder where the workspace dependencies are compiled. The
+/// real-app test builds there so it reuses the framework artifacts instead of
+/// compiling the dependency graph again in a private folder.
+fn workspace_target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+}
+
+/// One HTTP/1.1 request to the app under test, retried while the app is
+/// restarting or still binding its port.
+fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match try_http_request(port, method, path, body) {
+            Ok(response) => return response,
+            Err(error) => {
+                if Instant::now() >= deadline {
+                    panic!("{method} {path} on port {port} failed: {error}");
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
+fn try_http_request(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> std::io::Result<(u16, String)> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let payload = body.unwrap_or("");
+    let content_type = if body.is_some() {
+        "Content-Type: application/json\r\n"
+    } else {
+        ""
+    };
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\n{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    )?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    let (head, body) = response.split_once("\r\n\r\n").ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("malformed HTTP response: {response}"),
+        )
+    })?;
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("HTTP response has no status code: {head}"),
+            )
+        })?;
+    Ok((status, body.to_string()))
+}
+
+/// Check the status of a JSON response and return its parsed body.
+fn expect_json(port: u16, method: &str, path: &str, body: Option<&str>, status: u16) -> Value {
+    let (actual, text) = http_request(port, method, path, body);
+    assert_eq!(actual, status, "{method} {path} returned {text}");
+    serde_json::from_str(&text)
+        .unwrap_or_else(|error| panic!("{method} {path} did not return JSON: {error}\n{text}"))
+}
+
+#[test]
+fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = temp_dir("core-studio-app");
+    let port = free_port();
+    write_core_studio_app(&repo, &root);
+    let target = workspace_target_dir();
+
+    let mut dev = DevProcess::start_with(&root, port, |command| {
+        // Build into the shared workspace target folder and keep the system
+        // linker (the plain `cargo build` path). That path reuses the
+        // dependency artifacts already cached there; the probe tests cover
+        // the default fast-linker build.
+        command
+            .env("CARGO_TARGET_DIR", &target)
+            .env("IRON_DEV_NO_FAST_LINKER", "1");
+    });
+
+    // The first build can compile the framework on a cold target folder.
+    let deadline = Instant::now() + Duration::from_secs(600);
+    let mut url: Option<String> = None;
+    let mut built = false;
+    let mut running = false;
+    while !(built && running && url.is_some()) {
+        let now = Instant::now();
+        if now >= deadline {
+            panic!(
+                "timed out waiting for iron dev; built={built} running={running} url={url:?}\n{}",
+                dev.log_text()
+            );
+        }
+        let slice = (now + Duration::from_millis(500)).min(deadline);
+        let Some(line) = dev.wait_for_output(slice) else {
+            // Fail fast on a build or startup error instead of waiting out the
+            // whole deadline while iron dev keeps watching.
+            if let Some(url) = &url {
+                let status = call_tool_ok(url, 50, "get_reload_status", json!({}));
+                if status["building"] == false
+                    && (!status["error"].is_null() || !status["runtime_error"].is_null())
+                {
+                    panic!(
+                        "iron dev could not start the core-studio app: {status}\n{}",
+                        dev.log_text()
+                    );
+                }
+            }
+            continue;
+        };
+        if let Some(found) = line.trim().strip_prefix("MCP (read-only): ") {
+            url = Some(found.to_string());
+        } else if line.starts_with("Built in ") {
+            built = true;
+        } else if let Some(pid) = line.trim().strip_prefix("Running ") {
+            dev.child_pid = pid.trim().parse::<u32>().ok();
+            running = true;
+        }
+    }
+    let url = url.expect("iron dev prints the MCP URL");
+
+    // The real app started from the copied core-studio core/: startup repaired
+    // the generated files and the built app is serving that revision.
+    let initial = wait_for_core(
+        &url,
+        |state| {
+            state["serving"]["in_sync"] == true
+                && state["serving"]["generation"].as_u64().unwrap_or(0) >= 1
+        },
+        &dev,
+    );
+    assert_eq!(initial["concepts"]["model"], "Post");
+    assert_eq!(initial["last_sync"]["source"], "core/app.up");
+    assert_eq!(initial["last_sync"]["ok"], true);
+    assert_eq!(
+        initial["concepts"]["condition"]["reject"],
+        json!({ "status": 409, "message": "Published posts cannot be deleted" })
+    );
+    let first_revision = initial["revision"]
+        .as_str()
+        .expect("a revision")
+        .to_string();
+    let first_generation = initial["serving"]["generation"].as_u64().unwrap();
+    assert!(root.join("src/generated_core.rs").is_file());
+    assert!(root.join("src/routes.rs").is_file());
+
+    // The running Iron app serves the original behavior over HTTP: create a
+    // published post and the destroy guard refuses with 409.
+    let (status, body) = http_request(port, "GET", "/posts", None);
+    assert_eq!(status, 200, "GET /posts: {body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!([]));
+    let created = expect_json(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Hello","published":true}"#),
+        201,
+    );
+    assert_eq!(created["id"], 1);
+    assert_eq!(created["title"], "Hello");
+    assert_eq!(created["published"], true);
+    assert_eq!(
+        expect_json(port, "GET", "/posts/1", None, 200)["title"],
+        "Hello"
+    );
+    let refused_delete = expect_json(port, "DELETE", "/posts/1", None, 409);
+    assert_eq!(
+        refused_delete,
+        json!({ "error": "Published posts cannot be deleted" })
+    );
+    assert_eq!(
+        expect_json(port, "GET", "/posts/1", None, 200)["title"],
+        "Hello"
+    );
+
+    // Edit the Ruby view: the destroy guard now rejects with 423. `iron dev`
+    // syncs the view, rebuilds the app and restarts it on a new generation.
+    let view_path = root.join("core/views/blog.rb");
+    let view = std::fs::read_to_string(&view_path).unwrap();
+    let edited_view = view.replace(
+        "return { status: 409, error: \"Published posts cannot be deleted\" }",
+        "return { status: 423, error: \"Published posts are locked\" }",
+    );
+    assert_ne!(
+        edited_view, view,
+        "the core-studio destroy guard was not found in core/views/blog.rb"
+    );
+    std::fs::write(&view_path, &edited_view).unwrap();
+    let edited = wait_for_core_for(
+        &url,
+        |state| {
+            state["last_sync"]["source"] == "core/views/blog.rb"
+                && state["last_sync"]["ok"] == true
+                && state["last_sync"]["runtime_changed"] == true
+                && state["serving"]["in_sync"] == true
+                && state["revision"].as_str() != Some(first_revision.as_str())
+        },
+        &dev,
+        Duration::from_secs(180),
+    );
+    assert_eq!(edited["serving"]["revision"], edited["revision"]);
+    assert!(
+        edited["serving"]["generation"].as_u64().unwrap() > first_generation,
+        "{edited}"
+    );
+    assert_eq!(
+        edited["concepts"]["condition"]["reject"],
+        json!({ "status": 423, "message": "Published posts are locked" })
+    );
+    assert!(std::fs::read_to_string(root.join("core/app.up"))
+        .unwrap()
+        .contains("reject 423 \"Published posts are locked\""));
+
+    // The rebuilt real app serves the changed behavior. The restart reset the
+    // in-memory store, so create a fresh published post and check the guard.
+    let (status, body) = http_request(port, "GET", "/posts", None);
+    assert_eq!(status, 200, "GET /posts after the edit: {body}");
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!([]));
+    let created = expect_json(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"After edit","published":true}"#),
+        201,
+    );
+    assert_eq!(created["id"], 1);
+    let locked = expect_json(port, "DELETE", "/posts/1", None, 423);
+    assert_eq!(locked, json!({ "error": "Published posts are locked" }));
+    assert_eq!(
+        expect_json(port, "GET", "/posts/1", None, 200)["title"],
+        "After edit"
+    );
+    let updated = expect_json(
+        port,
+        "PATCH",
+        "/posts/1",
+        Some(r#"{"title":"After edit","published":false}"#),
+        200,
+    );
+    assert_eq!(updated["published"], false);
+    let (status, body) = http_request(port, "DELETE", "/posts/1", None);
+    assert_eq!(status, 204, "DELETE /posts/1: {body}");
+    let missing = expect_json(port, "GET", "/posts/1", None, 404);
+    assert_eq!(missing, json!({ "error": "Post not found" }));
+    let errors = call_tool_ok(&url, 60, "get_errors", json!({}));
+    assert_eq!(errors["errors"], json!([]), "{errors}");
 
     drop(dev);
     let _ = std::fs::remove_dir_all(&root);

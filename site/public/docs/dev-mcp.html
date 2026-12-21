@@ -475,7 +475,9 @@ loopback <code>/_iron/trace</code> endpoint, so the test calls <code>initialize<
 path of <code>get_request_trace</code> and <code>get_core_state</code> (<code>core_unavailable</code>, because
 the probe has no <code>core/</code>) over the real process, then stops the process tree
 and the recorded child PID. <code>cargo test -p iron-cli --test dev_core_process</code>
-does the same for an app with <code>core/</code>: see <code>CORE_STUDIO.md</code>. Both hosts pass the shared suite at 100/100
+does the same for an app with <code>core/</code>, and also builds the real
+<code>examples/core-studio</code> app to check changed HTTP behavior after a core view
+edit: see <code>CORE_STUDIO.md</code>. Both hosts pass the shared suite at 100/100
 (99 core) with the same <code>cases_hash</code>
 <code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code>.</li>
 </ul>

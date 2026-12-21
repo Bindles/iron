@@ -316,8 +316,9 @@ behind <code>IRON_CORE_DATA</code> (atomic temp-file rename, <code>500</code> on
 failed save, in-memory rollback on a failed save, exhausted-id refusal).
 Focused checks on 2026-12-21: <code>cargo test -p iron-up</code> (32 pass),
 <code>cargo test -p core-studio</code> (7 pass: app checks and four durable-store process
-tests), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code>
-(1 pass) and <code>bash examples/core-studio/smoke.sh</code> (pass). The slice is not one
+tests), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass: two probe-app tests plus a real
+<code>examples/core-studio</code> app that serves <code>409</code> before and <code>423</code> with full CRUD
+after a <code>core/views/blog.rb</code> guard edit), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass) and <code>bash examples/core-studio/smoke.sh</code> (pass). The slice is not one
 of the 19 2.0 cards; its manual is <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the
 story is <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a> and the Phase 2 cards
 CS-01..CS-07 are in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> (CS-01 and CS-02
@@ -518,7 +519,7 @@ for a green CI run.</li>
 <td>A2-12 Dev MCP bridge (read-only)</td>
 <td><strong>Shipped 2026-12-20</strong></td>
 <td align="right">L</td>
-<td>Loopback-only bridge in <code>iron dev</code> with six read-only tools (<code>get_core_state</code> and the <code>get_errors</code> core entry were added by the Core Studio slice), Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> and <code>CORE_STUDIO.md</code> document shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v11 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (12 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass; six-tool list and <code>core_unavailable</code> for an app without <code>core/</code>) and <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass; real <code>iron dev</code> core startup sync, view edit, refusal and recovery) pass.</td>
+<td>Loopback-only bridge in <code>iron dev</code> with six read-only tools (<code>get_core_state</code> and the <code>get_errors</code> core entry were added by the Core Studio slice), Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> and <code>CORE_STUDIO.md</code> document shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v11 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (12 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass; six-tool list and <code>core_unavailable</code> for an app without <code>core/</code>) and <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass; real <code>iron dev</code> core startup sync, view edit, refusal and recovery in a probe app, and a real <code>examples/core-studio</code> app copy serving changed HTTP behavior after a view edit) pass.</td>
 </tr>
 <tr>
 <td>A2-13 <code>iron certify --json</code></td>
@@ -706,7 +707,7 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 <tr>
 <td><code>iron dev</code> core loop</td>
 <td>Shipped</td>
-<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan, two changed views or a removed view refused, rebuild only when generated Rust or routes change, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. <code>cargo test -p iron-cli --test dev_core_process</code>: 2 pass, including no adoption after a failed build.</td>
+<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan, two changed views or a removed view refused, rebuild only when generated Rust or routes change, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. <code>cargo test -p iron-cli --test dev_core_process</code>: 3 pass, including no adoption after a failed build and a real <code>examples/core-studio</code> app copy that serves a changed destroy guard (<code>409</code> to <code>423</code>) and full CRUD after a core view edit.</td>
 </tr>
 <tr>
 <td>MCP <code>get_core_state</code></td>
