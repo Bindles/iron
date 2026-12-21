@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 use core_studio::build_with;
@@ -1003,14 +1004,105 @@ fn two_processes_share_one_store_file_and_reload_under_the_lock() {
         titles(port_a),
         vec!["From A", "From B", "From A again", "From B again"]
     );
+
+    // An update in B is visible to A on its next read, without a write from A.
+    let updated = http_request(
+        port_b,
+        "PATCH",
+        "/posts/2",
+        Some(r#"{"title":"From B edited","published":false}"#),
+    );
+    assert_eq!(updated.status, 200, "{}", updated.body);
+    assert_eq!(body_json(&updated)["title"], "From B edited");
+    assert_eq!(
+        titles(port_a),
+        vec!["From A", "From B edited", "From A again", "From B again"]
+    );
+
+    // A delete in A is visible to B on its next read and one-record lookup.
+    let deleted = http_request(port_a, "DELETE", "/posts/3", None);
+    assert_eq!(deleted.status, 204, "{}", deleted.body);
+    let gone = http_request(port_b, "GET", "/posts/3", None);
+    assert_eq!(gone.status, 404, "{}", gone.body);
+    assert_eq!(body_json(&gone), json!({"error": "Post not found"}));
+    assert_eq!(
+        titles(port_b),
+        vec!["From A", "From B edited", "From B again"]
+    );
+
     // The store on disk agrees and the lock file sits beside it.
     let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
     assert_eq!(saved["next_id"], 5, "{saved}");
-    assert_eq!(saved["records"].as_array().unwrap().len(), 4, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 3, "{saved}");
     assert!(
         dir.join(".data.json.lock").is_file(),
         "the store lock file is made beside the store"
     );
+    let leftovers: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "data.json" && !name.ends_with(".lock"))
+        .collect();
+    assert!(leftovers.is_empty(), "extra files: {leftovers:?}");
+    drop(a);
+    drop(b);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_writers_share_one_store_file_without_lost_records() {
+    let dir = temp_dir("concurrent-writers");
+    let data = dir.join("data.json");
+    let port_a = free_port();
+    let port_b = free_port();
+    let a = ServerProcess::start(port_a, Some(&data));
+    let b = ServerProcess::start(port_b, Some(&data));
+
+    // Two processes write at the same time. The file lock must serialize them
+    // so every id is distinct and no record is lost.
+    let barrier = Arc::new(Barrier::new(2));
+    let mut handles = Vec::new();
+    for (port, label) in [(port_a, "A"), (port_b, "B")] {
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            let mut ids = Vec::new();
+            for index in 1..=5 {
+                let body = format!(r#"{{"title":"{label}-{index}","published":false}}"#);
+                let response = http_request(port, "POST", "/posts", Some(&body));
+                assert_eq!(response.status, 201, "{}", response.body);
+                ids.push(body_json(&response)["id"].as_i64().unwrap());
+            }
+            ids
+        }));
+    }
+    let mut ids: Vec<i64> = handles
+        .into_iter()
+        .flat_map(|handle| handle.join().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, (1..=10).collect::<Vec<i64>>());
+
+    let mut expected: Vec<String> = (1..=5)
+        .flat_map(|index| [format!("A-{index}"), format!("B-{index}")])
+        .collect();
+    expected.sort();
+    for port in [port_a, port_b] {
+        let list = http_request(port, "GET", "/posts", None);
+        assert_eq!(list.status, 200, "{}", list.body);
+        let body = body_json(&list);
+        let records = body.as_array().unwrap();
+        assert_eq!(records.len(), 10, "{body}");
+        let mut titles: Vec<String> = records
+            .iter()
+            .map(|record| record["title"].as_str().unwrap().to_string())
+            .collect();
+        titles.sort();
+        assert_eq!(titles, expected);
+    }
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"], 11, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 10, "{saved}");
     let leftovers: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -1029,6 +1121,14 @@ fn a_held_store_lock_times_out_with_500_and_the_next_write_succeeds() {
     let lock_path = dir.join(".data.json.lock");
     let port = free_port();
     let server = ServerProcess::start(port, Some(&data));
+    let seeded = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Existing","published":false}"#),
+    );
+    assert_eq!(seeded.status, 201, "{}", seeded.body);
+    let before_lock = std::fs::read(&data).unwrap();
     let lock_file = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -1036,32 +1136,49 @@ fn a_held_store_lock_times_out_with_500_and_the_next_write_succeeds() {
         .open(&lock_path)
         .unwrap();
     lock_file.lock().unwrap();
-    let started = Instant::now();
-    let response = http_request(
-        port,
+    // A read does not need the write lock and still sees the saved record.
+    let listed = http_request(port, "GET", "/posts", None);
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    assert_eq!(
+        body_json(&listed),
+        json!([{"id": 1, "title": "Existing", "published": false}])
+    );
+    let timed_out_write = |method: &str, path: &str, body: Option<&str>| {
+        let started = Instant::now();
+        let response = http_request(port, method, path, body);
+        let waited = started.elapsed();
+        assert_eq!(response.status, 500, "{method} {path}: {}", response.body);
+        assert!(
+            response
+                .body
+                .contains("the store lock is still held after 2000 ms; try again"),
+            "{method} {path}: {}",
+            response.body
+        );
+        assert!(
+            waited >= Duration::from_millis(1900) && waited < Duration::from_secs(10),
+            "{method} {path}: the wait is bounded: {waited:?}"
+        );
+    };
+    // Create, update and destroy all use the same bounded lock wait.
+    timed_out_write(
         "POST",
         "/posts",
         Some(r#"{"title":"Blocked","published":false}"#),
     );
-    let waited = started.elapsed();
-    assert_eq!(response.status, 500, "{}", response.body);
-    assert!(
-        response
-            .body
-            .contains("the store lock is still held after 2000 ms; try again"),
-        "{}",
-        response.body
+    timed_out_write(
+        "PATCH",
+        "/posts/1",
+        Some(r#"{"title":"Blocked edit","published":false}"#),
     );
-    assert!(
-        waited >= Duration::from_millis(1900) && waited < Duration::from_secs(10),
-        "the wait is bounded: {waited:?}"
+    timed_out_write("DELETE", "/posts/1", None);
+    // The refused writes changed nothing: the store bytes are unchanged.
+    assert_eq!(
+        std::fs::read(&data).unwrap(),
+        before_lock,
+        "a timed-out write must not change the store file"
     );
-    // The refused write changed nothing: no store file was made.
-    assert!(
-        !data.exists(),
-        "a timed-out write must not create the store file"
-    );
-    // Once the lock is free, the next write works.
+    // Once the lock is free, the next write works and uses the next id.
     lock_file.unlock().unwrap();
     drop(lock_file);
     let created = http_request(
@@ -1071,9 +1188,10 @@ fn a_held_store_lock_times_out_with_500_and_the_next_write_succeeds() {
         Some(r#"{"title":"After unlock","published":false}"#),
     );
     assert_eq!(created.status, 201, "{}", created.body);
-    assert_eq!(body_json(&created)["id"], 1);
+    assert_eq!(body_json(&created)["id"], 2);
     let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
-    assert_eq!(saved["next_id"], 2, "{saved}");
+    assert_eq!(saved["next_id"], 3, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 2, "{saved}");
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }

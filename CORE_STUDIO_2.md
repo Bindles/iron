@@ -156,8 +156,10 @@ runs `iron core restore <first revision>` while `iron dev` is up: the dev loop
 rebuilds and serves the `409` guard again on a new generation. `cargo test -p
 iron-cli --bin iron`: 322 pass (34 core tests, including 8 new history and
 restore tests; 14 MCP tests, including the `DEV_MCP.md` tool-list guard);
-`cargo test -p core-studio`: 10 pass (fresh cross-process reads, bounded lock
-timeout); `cargo test -p iron-up`: 44 pass (emitter checks for the fresh-read
+`cargo test -p core-studio`: 11 pass (fresh cross-process reads for create,
+update and delete, concurrent writers without lost records, and a bounded
+create/update/destroy lock timeout with a clear 500); `cargo test -p iron-up`:
+44 pass (emitter checks for the fresh-read
 store and `try_lock` wait); `dev_core_process`: 3 pass; `deploy_smoke`: 3 pass;
 `iron smoke` in `examples/core-studio`: 5 checks pass; `sh
 examples/core-studio/smoke.sh` pass.

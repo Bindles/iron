@@ -458,8 +458,10 @@ unparseable or mismatched revisions without writing. The real-app process test
 runs <code>iron core restore &lt;first revision&gt;</code> while <code>iron dev</code> is up: the dev loop
 rebuilds and serves the <code>409</code> guard again on a new generation. <code>cargo test -p iron-cli --bin iron</code>: 322 pass (34 core tests, including 8 new history and
 restore tests; 14 MCP tests, including the <code>DEV_MCP.md</code> tool-list guard);
-<code>cargo test -p core-studio</code>: 10 pass (fresh cross-process reads, bounded lock
-timeout); <code>cargo test -p iron-up</code>: 44 pass (emitter checks for the fresh-read
+<code>cargo test -p core-studio</code>: 11 pass (fresh cross-process reads for create,
+update and delete, concurrent writers without lost records, and a bounded
+create/update/destroy lock timeout with a clear 500); <code>cargo test -p iron-up</code>:
+44 pass (emitter checks for the fresh-read
 store and <code>try_lock</code> wait); <code>dev_core_process</code>: 3 pass; <code>deploy_smoke</code>: 3 pass;
 <code>iron smoke</code> in <code>examples/core-studio</code>: 5 checks pass; <code>sh examples/core-studio/smoke.sh</code> pass.</p>
 <h2 id="outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</h2>
