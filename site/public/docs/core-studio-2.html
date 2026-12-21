@@ -366,56 +366,79 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 <td>CS-08 Minimal rollback: <code>iron core restore &lt;revision&gt;</code></td>
 <td><strong>Planned</strong></td>
 <td align="right">S</td>
-<td><code>crates/iron-cli/src/core/{state,mod}.rs</code>, <code>crates/iron-cli/src/core/tests.rs</code>, <code>crates/iron-cli/src/dev/mcp.rs</code>, <code>crates/iron-cli/src/{cli,main,templates}.rs</code>, <code>crates/iron-cli/tests/dev_core_process.rs</code>, <code>DEV_MCP.md</code>, <code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_2.md</code></td>
-<td><code>CoreState</code> keeps a short in-memory history of synced revisions and <code>iron core restore &lt;revision&gt;</code> puts an earlier tree back on disk, so an agent can undo a bad core edit. History holds the last 5 distinct revisions, newest first; refusals never enter it; a repeat sync of the same revision does not duplicate it. <code>get_core_state</code> adds <code>history</code> (<code>revision</code>, <code>sha256</code>, <code>current</code>) so an agent can pick a target. Restore rewrites <code>core/app.up</code>, the views, <code>src/generated_core.rs</code> and the <code>src/routes.rs</code> block through the sync write path; the running <code>iron dev</code> sees the canonical edit, syncs, rebuilds and serves the restored revision. Limits: the code tree only (store records are never rolled back), CLI only (MCP stays read-only), exact 12-hex revision only, history capped at 5 and lost when <code>.iron/core-history/</code> is removed.</td>
+<td><code>crates/iron-cli/src/core/{state,mod}.rs</code>, <code>crates/iron-cli/src/core/tests.rs</code>, <code>crates/iron-cli/src/dev.rs</code>, <code>crates/iron-cli/src/dev/mcp.rs</code>, <code>crates/iron-cli/src/{cli,main,templates}.rs</code>, <code>crates/iron-cli/tests/dev_core_process.rs</code>, <code>.gitignore</code>, <code>DEV_MCP.md</code>, <code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_2.md</code></td>
+<td><code>CoreState</code> keeps a short history of synced revisions and <code>iron core restore &lt;revision&gt;</code> puts an earlier tree back on disk, so an agent can undo a bad core edit. History holds the last 5 distinct revisions, newest first; refusals never enter it; a repeat sync of the same revision does not duplicate it. <code>get_core_state</code> adds <code>history</code> (<code>revision</code>, <code>sha256</code>, <code>current</code>) so an agent can pick a target. Restore rewrites <code>core/app.up</code>, the views, <code>src/generated_core.rs</code> and the <code>src/routes.rs</code> block through the sync write path; a running <code>iron dev</code> sees the canonical edit, syncs, rebuilds and serves the restored revision.</td>
 </tr>
 </tbody></table></div>
 <p><strong>Design.</strong> <code>CoreState</code> lives in the <code>iron dev</code> process, and <code>iron core restore</code>
-is a separate CLI command that cannot read that memory. The minimal bridge:
-every <code>CoreState::record_synced</code> keeps the entry in memory and writes the
-snapshot to <code>.iron/core-history/&lt;revision&gt;.up</code> beside the app root (outside
-<code>core/</code>, so the core scan never sees it) and deletes snapshot files past the
-cap. <code>iron core restore &lt;revision&gt;</code> reads that snapshot, parses and validates
-it, and writes the same files as <code>iron core sync</code> from that tree. A missing
-snapshot refuses with <code>Rust-only: ...</code> and lists the kept revisions; a corrupt
-snapshot names the file and carries a hint; neither writes a file. Restore
-keeps the pre-restore revision in history, so the undo can itself be undone.
-<code>/.iron/</code> joins the generated <code>.gitignore</code>.</p>
+is a separate CLI command that cannot read that memory. The minimal bridge is
+one snapshot file per revision at <code>.iron/core-history/&lt;revision&gt;.up</code> beside
+the app root (outside <code>core/</code>, so the core scan never sees it), written with
+the canonical UP bytes that were hashed for the revision. <code>CoreState</code> takes
+the app root (<code>CoreState::new(root)</code>). At <code>iron dev</code> startup, <code>startup_core</code>
+loads the snapshot files newest first by file modification time, drops a file
+whose recomputed revision does not match its name, keeps 5 and deletes the
+rest, so history and <code>get_core_state.history</code> survive a dev restart and list
+exactly what restore can use. <code>CoreState::record_synced</code> moves the recorded
+revision to the front (rewriting its snapshot file) and prunes past 5; a
+failed snapshot write never fails a sync and the revision is not added to
+history, so every listed revision has a snapshot. <code>iron core restore &lt;revision&gt;</code> reads the snapshot, recomputes its revision and refuses when the
+bytes do not match the requested revision, parses and validates it, and
+writes the same files as <code>iron core sync</code> from that tree. A missing snapshot
+or unknown revision refuses with <code>Rust-only: ...</code> and lists the kept revisions
+(or says none are kept); a corrupt or mismatched snapshot names the file and
+carries a hint; neither writes a file. Restore keeps the pre-restore revision
+in history, so the undo can itself be undone. <code>.iron/</code> joins the generated
+<code>.gitignore</code> and the repository <code>.gitignore</code>.</p>
+<p><strong>Limits:</strong> code tree only (store records are never rolled back); CLI only
+(MCP stays read-only); exact 12-hex revision only; revisions synced only with
+<code>iron core sync</code> outside <code>iron dev</code> are not recorded; history holds 5
+revisions.</p>
 <p><strong>Build order</strong> (one small step at a time; each step ends with its tests green):</p>
 <ol>
-<li>History in <code>CoreState</code> (<code>core/state.rs</code>): <code>HISTORY_LIMIT = 5</code>, newest-first
-distinct entries <code>{ revision, sha256, app_up }</code>, a <code>history()</code> accessor and
-a <code>history</code> array in <code>to_json</code>; <code>record_synced</code> records the entry and
-writes/prunes <code>.iron/core-history/&lt;revision&gt;.up</code>; <code>record_refused</code> leaves
-history alone. Tests: cap at 5, no duplicate revision, restore moves the
-restored revision to the front, refusals not recorded, <code>get_core_state</code>
-history shape.</li>
+<li>History in <code>CoreState</code> (<code>core/state.rs</code>, <code>core/mod.rs</code>, <code>dev.rs</code>):
+<code>SyncReport</code> gains <code>app_up: String</code> (the canonical UP bytes already hashed
+for <code>revision</code>); <code>HISTORY_LIMIT = 5</code>; <code>CoreState::new(root)</code> loads
+<code>.iron/core-history/*.up</code> newest first, verifies each file&#39;s revision from
+its bytes, keeps 5 and deletes the rest; <code>record_synced</code> keeps newest-first
+distinct entries <code>{ revision, sha256, app_up }</code>, rewrites the snapshot and
+prunes, and ignores a snapshot write error without listing that revision;
+<code>record_refused</code> leaves history alone; <code>to_json</code> adds <code>history</code>
+(<code>revision</code>, <code>sha256</code>, <code>current</code>, newest first). Update the 12 <code>CoreState</code>
+call sites (<code>dev.rs</code> and the tests in <code>core/tests.rs</code> and <code>dev/mcp.rs</code>).
+Tests: cap at 5, no duplicate revision, restore moves the restored revision
+to the front, loaded history survives a new <code>CoreState::new(root)</code>, a file
+whose bytes do not match its name is dropped, refusals not recorded, a
+failed snapshot write leaves history empty and the sync successful,
+<code>get_core_state</code> history shape.</li>
 <li>Restore core (<code>core/mod.rs</code>): <code>restore(root, revision) -&gt; Result&lt;SyncReport, Refusal&gt;</code>
-reads the snapshot and reuses the sync plan and write path. Success prints
+reads the snapshot, verifies its revision, and reuses the sync plan and
+write path. Success prints
 <code>ok: restored &lt;revision&gt;; models ...; resources ...; five actions each</code>;
 an up-to-date tree prints <code>ok: already at revision &lt;revision&gt;</code> and writes
 nothing. Tests: restore to an earlier revision writes canonical UP, views,
-generated Rust and routes byte for byte; an unknown revision lists the
-kept revisions with a hint and writes nothing; a corrupt snapshot names the
-file with a hint and writes nothing; restore repairs a broken <code>core/app.up</code>
-on disk.</li>
-<li>CLI and dev loop (<code>cli.rs</code>, <code>main.rs</code>, <code>templates.rs</code>,
+generated Rust and routes byte for byte; an unknown revision (with and
+without kept revisions) and a missing <code>core/</code> folder refuse with a hint and
+write nothing; an unparseable snapshot and a snapshot whose bytes hash to a
+different revision are refused with the file and a hint, with no write;
+restore repairs a broken <code>core/app.up</code> on disk.</li>
+<li>CLI and dev loop (<code>cli.rs</code>, <code>main.rs</code>, <code>templates.rs</code>, <code>.gitignore</code>,
 <code>tests/dev_core_process.rs</code>): parse <code>iron core restore &lt;revision&gt;</code> (exactly
-one argument; missing or extra arguments refused), add it to <code>HELP</code>, add
-<code>/.iron/</code> to the generated <code>.gitignore</code>. Process test: a view edit changes
-the destroy guard (<code>409</code> to <code>423</code>); <code>iron core restore &lt;old revision&gt;</code> makes
-<code>iron dev</code> sync, rebuild and serve the old guard again with <code>serving.in_sync</code>
-true at the restored revision.</li>
+one argument; missing or extra arguments refused), add it to <code>HELP</code>, update
+the <code>core</code> subcommand error strings (<code>expected sync, verify, openapi, script or restore</code>) and the tests that pin them, add <code>.iron/</code> to the generated
+<code>.gitignore</code> and the repository <code>.gitignore</code>. Process test: a view edit
+changes the destroy guard (<code>409</code> to <code>423</code>); <code>iron core restore &lt;old revision&gt;</code>
+makes <code>iron dev</code> sync, rebuild and serve the old guard again with
+<code>serving.in_sync</code> true at the restored revision.</li>
 <li>Docs and site: <code>CORE_STUDIO.md</code> (command and history, <code>history</code> in
 <code>get_core_state</code>), <code>DEV_MCP.md</code> (state shape), this card&#39;s evidence row,
 README, CHANGELOG, KANBAN, ROADMAP_2.0, RELEASE, BATTERIES and the docs
 registry; <code>cd site &amp;&amp; bun run docs &amp;&amp; bun run check:docs</code>.</li>
 </ol>
-<p><strong>Exit tests (tight):</strong> the unit tests in steps 1 and 2, the CLI parse tests
-and the one <code>dev_core_process</code> restore test in step 3, plus unchanged
-<code>cargo test -p core-studio</code>, <code>dev_mcp_process</code>, <code>iron core sync --check</code> and
-<code>sh examples/core-studio/smoke.sh</code> on the example. A restore run in <code>smoke.sh</code>
-is optional and stays out of the first cut.</p>
+<p><strong>After the steps pass:</strong> <code>cargo test -p core-studio</code>, <code>dev_mcp_process</code>,
+<code>iron core sync --check</code> and <code>sh examples/core-studio/smoke.sh</code> on the example
+stay green. A restore run in <code>smoke.sh</code> is optional and stays out of the first
+cut.</p>
 <h2 id="outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</h2>
 <ul>
 <li><strong>ERB/HTML templates, layouts, forms and redirects.</strong> JSON stays the only
