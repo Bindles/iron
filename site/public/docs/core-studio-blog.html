@@ -330,11 +330,12 @@ reload starts empty. A view is an exact printing of the tree, not a place for
 custom code. <code>iron-up</code> is unpublished. The rest of Iron, including the
 standalone Iron Core experiment in <code>tools/iron-core/</code>, is not changed by this
 slice; the two share a name and little else.</p>
-<p>The honest evidence on 2026-12-21 is command-shaped: <code>cargo test -p iron-up</code>
-passes 31 tests (3 unit, 4 behavior, 3 demo, 6 refusals, 7 Iron emitter, 8
-round-trip); <code>cargo test -p core-studio</code> passes 3 tests, including the
-checked-in views, the generated-file equality and an HTTP-versus-interpreter
-comparison over the full behavior script; <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> passes 30 tests; the real-process tests
+<p>The honest evidence at the slice pass on 2026-12-21 is command-shaped:
+<code>cargo test -p iron-up</code> passed 31 tests (3 unit, 4 behavior, 3 demo, 6
+refusals, 7 Iron emitter, 8 round-trip); <code>cargo test -p core-studio</code> passed 3
+tests, including the checked-in views, the generated-file equality and an
+HTTP-versus-interpreter comparison over the full behavior script; after CS-02
+the two counts are 32 and 7. <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> passes 30 tests; the real-process tests
 <code>dev_core_process</code> (2) and <code>dev_mcp_process</code> (1) pass; and
 <code>bash examples/core-studio/smoke.sh</code> runs the sync check, the crate tests and a
 live HTTP CRUD run. None of these numbers is a full workspace claim.</p>

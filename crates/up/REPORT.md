@@ -329,8 +329,9 @@ slice needs (see `CORE_STUDIO.md`):
   Result<String, ParseError>` validates the tree and writes one self-contained
   `generated_core.rs`: the model struct, a `OnceLock<Mutex<Store>>` store (in
   memory by default, or a JSON file selected by `IRON_CORE_DATA` with load
-  checks, atomic temp-file save, `500 {"error":"core store: <detail>"}` errors
-  and rollback of a failed save; see `CORE_STUDIO.md`), JSON helpers, the
+  checks, atomic temp-file save, `500 {"error":"core store: <detail>"}` errors,
+  rollback of a failed save and refusal of an exhausted id space; see
+  `CORE_STUDIO.md`), JSON helpers, the
   validation function, and a `#[iron::controller]` struct and impl with the
   five actions. `emit_routes_block(&Program)` writes
   the two lines for the `iron:core` block in `src/routes.rs`. An invalid tree is

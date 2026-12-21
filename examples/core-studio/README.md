@@ -54,8 +54,11 @@ the target; a failed save restores the in-memory state and answers
 `500 {"error":"core store: <detail>"}`. A missing file starts empty. A file
 that cannot be read or parsed answers `500 {"error":"core store: <detail>"}`
 on every store action and is left unchanged; fix it and restart. One process
-owns the file; there is no cross-process lock. File shape and all load rules
-are in [`CORE_STUDIO.md`](../../CORE_STUDIO.md#durable-json-store).
+owns the file; there is no cross-process lock. When `next_id` is already
+`i64::MAX`, `create` answers
+`500 {"error":"core store: record id space is exhausted"}` without changing
+memory or disk. File shape and all load rules are in
+[`CORE_STUDIO.md`](../../CORE_STUDIO.md#durable-json-store).
 
 ## Files you can edit
 

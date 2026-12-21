@@ -248,14 +248,18 @@ records, unique ids, <code>next_id</code> above every id), saves after <code>cre
 renaming it over the target, and answers
 <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code> for a load error (file unchanged) or
 a failed save (temporary file removed, previous records and <code>next_id</code>
-restored in memory). <code>examples/core-studio/tests/core_studio.rs</code> adds three
-real-binary process tests: a restart keeps records and <code>next_id</code>; corrupt,
-empty and inconsistent files answer 500 on every store action and keep their
-bytes; and a failed save restores in-memory state on create, update and
-destroy. <code>CORE_STUDIO.md</code> documents file shape, load/save rules and limits
-(one process, no cross-process lock, folder must exist). Checks on
-2026-12-21: <code>cargo test -p iron-up</code> (32 pass: 3 unit, 4 behavior, 3 demo, 6
-refusals, 8 emitter, 8 round-trip), <code>cargo test -p core-studio</code> (6 pass),
+restored in memory). A <code>next_id</code> already at <code>i64::MAX</code> answers
+<code>500 {&quot;error&quot;:&quot;core store: record id space is exhausted&quot;}</code> on <code>create</code>
+without changing memory or disk. <code>examples/core-studio/tests/core_studio.rs</code>
+adds four real-binary process tests: a restart keeps records and <code>next_id</code>;
+corrupt, empty, wrongly typed and inconsistent files and a directory path
+answer 500 on every store action and keep the path untouched; a failed save
+restores in-memory state on create, update and destroy; and an exhausted id
+space is refused cleanly and stays refused after a restart. <code>CORE_STUDIO.md</code>
+documents file shape, load/save rules and limits (one process, no
+cross-process lock, folder must exist). Checks on 2026-12-21:
+<code>cargo test -p iron-up</code> (32 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 8
+emitter, 8 round-trip), <code>cargo test -p core-studio</code> (7 pass),
 <code>iron core sync --check</code> (ok), <code>bash examples/core-studio/smoke.sh</code> (pass).</li>
 <li>Iron 2.0 shared conformance cases: six trace cases, the host HTTP semantics
 case under <code>conformance/cases/http/</code>, the <code>devise_for :admins</code> admin-scope

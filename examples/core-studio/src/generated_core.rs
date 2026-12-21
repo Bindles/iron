@@ -315,10 +315,14 @@ impl PostsController {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
+        let next_next_id = match store.next_id.checked_add(1) {
+            Some(next_id) => next_id,
+            None => return core_store_error("record id space is exhausted"),
+        };
         let previous_records = store.records.clone();
         let previous_next_id = store.next_id;
         record.id = store.next_id;
-        store.next_id += 1;
+        store.next_id = next_next_id;
         let stored = record.clone();
         store.records.push(record);
         if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {

@@ -313,9 +313,10 @@ in <code>iron dev</code> with startup sync, <code>get_core_state</code> and <cod
 over the read-only MCP bridge, and <code>examples/core-studio/</code> (blog app, revision
 <code>13a449ecf83c</code>, three checked-in views). CS-02 adds a durable JSON store
 behind <code>IRON_CORE_DATA</code> (atomic temp-file rename, <code>500</code> on a bad file or
-failed save, in-memory rollback on a failed save). Focused checks on
-2026-12-21: <code>cargo test -p iron-up</code> (32 pass), <code>cargo test -p core-studio</code> (6
-pass: app checks and durable-store process tests), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code>
+failed save, in-memory rollback on a failed save, exhausted-id refusal).
+Focused checks on 2026-12-21: <code>cargo test -p iron-up</code> (32 pass),
+<code>cargo test -p core-studio</code> (7 pass: app checks and four durable-store process
+tests), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code>
 (1 pass) and <code>bash examples/core-studio/smoke.sh</code> (pass). The slice is not one
 of the 19 2.0 cards; its manual is <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the
 story is <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a> and the Phase 2 cards
@@ -715,7 +716,7 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 <tr>
 <td><code>examples/core-studio/</code></td>
 <td>Shipped</td>
-<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, CS-02 durable JSON store behind <code>IRON_CORE_DATA</code> (in-memory by default; atomic temp-file save; <code>500</code> on a bad file or failed save with rollback), 6 crate tests (checked-in views, generated-file equality, HTTP vs interpreter, restart persistence, corrupt-file 500, failed-save rollback) and <code>smoke.sh</code> live CRUD run.</td>
+<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, CS-02 durable JSON store behind <code>IRON_CORE_DATA</code> (in-memory by default; atomic temp-file save; <code>500</code> on a bad file or failed save with rollback; <code>create</code> refuses an exhausted id space), 7 crate tests (checked-in views, generated-file equality, HTTP vs interpreter, restart persistence, corrupt-file and directory 500s, failed-save rollback, exhausted id space) and <code>smoke.sh</code> live CRUD run.</td>
 </tr>
 <tr>
 <td>Docs and site</td>

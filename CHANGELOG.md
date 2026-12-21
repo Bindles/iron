@@ -20,14 +20,18 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   renaming it over the target, and answers
   `500 {"error":"core store: <detail>"}` for a load error (file unchanged) or
   a failed save (temporary file removed, previous records and `next_id`
-  restored in memory). `examples/core-studio/tests/core_studio.rs` adds three
-  real-binary process tests: a restart keeps records and `next_id`; corrupt,
-  empty and inconsistent files answer 500 on every store action and keep their
-  bytes; and a failed save restores in-memory state on create, update and
-  destroy. `CORE_STUDIO.md` documents file shape, load/save rules and limits
-  (one process, no cross-process lock, folder must exist). Checks on
-  2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3 demo, 6
-  refusals, 8 emitter, 8 round-trip), `cargo test -p core-studio` (6 pass),
+  restored in memory). A `next_id` already at `i64::MAX` answers
+  `500 {"error":"core store: record id space is exhausted"}` on `create`
+  without changing memory or disk. `examples/core-studio/tests/core_studio.rs`
+  adds four real-binary process tests: a restart keeps records and `next_id`;
+  corrupt, empty, wrongly typed and inconsistent files and a directory path
+  answer 500 on every store action and keep the path untouched; a failed save
+  restores in-memory state on create, update and destroy; and an exhausted id
+  space is refused cleanly and stays refused after a restart. `CORE_STUDIO.md`
+  documents file shape, load/save rules and limits (one process, no
+  cross-process lock, folder must exist). Checks on 2026-12-21:
+  `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 8
+  emitter, 8 round-trip), `cargo test -p core-studio` (7 pass),
   `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass).
 - Iron 2.0 shared conformance cases: six trace cases, the host HTTP semantics
   case under `conformance/cases/http/`, the `devise_for :admins` admin-scope

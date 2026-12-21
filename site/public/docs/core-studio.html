@@ -527,9 +527,14 @@ ids are positive and unique, and <code>next_id</code> is greater than every reco
 action that uses the store answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>
 (the detail names the file and the reason) and the file is never changed.
 The load error stays for the life of the process; fix the file and restart to
-load it. Body checks on <code>create</code> and <code>update</code> and the id check still run
-before the store is read, so a bad id, bad body or blank title keeps its
-<code>400</code>/<code>422</code> answer even when the file is bad.</li>
+load it. The action order does not change: the <code>:id</code> check and the body
+checks still run before the store read on every action that does them, so a
+bad id, a malformed body or a wrong-typed body keeps its <code>400</code> answer on
+<code>show</code>, <code>create</code>, <code>update</code> and <code>destroy</code> even when the file is bad, and
+<code>create</code> still answers <code>422</code> for a blank title before the store is read. On
+<code>update</code> the store load and the record lookup come before validation, so a
+blank title on a bad file answers <code>500</code> (or <code>404</code> when the file loads and the
+record is missing).</li>
 </ul>
 <p>Save rules:</p>
 <ul>
@@ -546,11 +551,17 @@ that is not on disk. Earlier successful saves stay on disk.</li>
 file stays beside the target and the target still holds the last complete
 save. Saves do not call <code>fsync</code>, so the rename is atomic for readers of the
 file but is not a power-loss durability guarantee.</li>
+<li><code>next_id</code> never advances past <code>i64::MAX</code>. When <code>next_id</code> is already
+<code>i64::MAX</code>, <code>create</code> answers
+<code>500 {&quot;error&quot;:&quot;core store: record id space is exhausted&quot;}</code> before changing
+memory or disk. A file with <code>next_id: i64::MAX</code> still loads when every
+record id is smaller.</li>
 </ul>
 <p>Limits: one process owns the file. There is no cross-process lock or merge, so
 two processes that point at the same file overwrite each other. Each save
-rewrites the whole file. <code>IRON_CORE_DATA</code> is read once per process; changing it
-needs a restart.</p>
+rewrites the whole file and each write clones the record list for the rollback
+snapshot, so a write costs O(n) time and memory. <code>IRON_CORE_DATA</code> is read once
+per process; changing it needs a restart.</p>
 <h2 id="mcp-get_core_state-and-get_errors">MCP: <code>get_core_state</code> and <code>get_errors</code></h2>
 <p><code>iron dev</code> keeps one <code>CoreState</code> and shares it with the read-only MCP bridge
 (see <code>DEV_MCP.md</code> for the transport and every tool).</p>
@@ -612,7 +623,7 @@ error, and it is not repeated when the build error text is already the same.</p>
 <li><code>cargo test -p iron-up</code>: 32 tests: core round trips, refusals with line
 numbers, the Iron Rust emitter and routes block (<code>tests/iron.rs</code>, 8 tests,
 including the durable store code for <code>IRON_CORE_DATA</code>).</li>
-<li><code>cargo test -p core-studio</code>: 6 tests. Every checked-in view
+<li><code>cargo test -p core-studio</code>: 7 tests. Every checked-in view
 (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>) equals <code>iron_up::print</code> for its language
 and parses back to an equal tree. The checked-in
 <code>src/generated_core.rs</code> equals <code>emit_iron</code> byte for byte and <code>src/routes.rs</code>
@@ -620,12 +631,14 @@ contains the emitted block; the real HTTP app, called through
 <code>Application::call</code> with <code>IRON_CORE_DATA</code> unset, matches the core interpreter
 on every step of <code>behavior_script</code> (status and JSON body), and refuses bad
 bodies, blank titles, bad ids and missing records with the documented status
-and JSON. Three tests start a real <code>core-studio</code> binary on loopback with
-<code>IRON_CORE_DATA</code>: a restart keeps the records and <code>next_id</code>; corrupt, empty or
-inconsistent store files answer <code>500 {&quot;error&quot;:&quot;core store: ...&quot;}</code> on every
-store action and leave the bytes untouched with no temp file; and a failed
-save on create, update and destroy restores the in-memory records and
-<code>next_id</code>.</li>
+and JSON. Four tests start a real <code>core-studio</code> binary on loopback with
+<code>IRON_CORE_DATA</code>: a restart keeps the records and <code>next_id</code>; corrupt, empty,
+wrongly typed or inconsistent store files and a directory path answer
+<code>500 {&quot;error&quot;:&quot;core store: ...&quot;}</code> on every store action and leave the path
+untouched with no temp file; a failed save on create, update and destroy
+restores the in-memory records and <code>next_id</code>; and a store at the end of the
+id space (<code>next_id: i64::MAX</code>) answers 500 on <code>create</code> without changing
+memory, file or the state loaded after a restart.</li>
 <li><code>cargo test -p iron-cli --bin iron core</code>: core sync unit tests: sync writes
 all files, view edit, <code>core/app.up</code> wins, refusal writes nothing and names the
 line, two views refused, removed view refused, unknown and non-UTF-8 files

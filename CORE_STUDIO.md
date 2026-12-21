@@ -246,9 +246,14 @@ Load rules:
   action that uses the store answers `500 {"error":"core store: <detail>"}`
   (the detail names the file and the reason) and the file is never changed.
   The load error stays for the life of the process; fix the file and restart to
-  load it. Body checks on `create` and `update` and the id check still run
-  before the store is read, so a bad id, bad body or blank title keeps its
-  `400`/`422` answer even when the file is bad.
+  load it. The action order does not change: the `:id` check and the body
+  checks still run before the store read on every action that does them, so a
+  bad id, a malformed body or a wrong-typed body keeps its `400` answer on
+  `show`, `create`, `update` and `destroy` even when the file is bad, and
+  `create` still answers `422` for a blank title before the store is read. On
+  `update` the store load and the record lookup come before validation, so a
+  blank title on a bad file answers `500` (or `404` when the file loads and the
+  record is missing).
 
 Save rules:
 
@@ -265,11 +270,17 @@ Save rules:
   file stays beside the target and the target still holds the last complete
   save. Saves do not call `fsync`, so the rename is atomic for readers of the
   file but is not a power-loss durability guarantee.
+- `next_id` never advances past `i64::MAX`. When `next_id` is already
+  `i64::MAX`, `create` answers
+  `500 {"error":"core store: record id space is exhausted"}` before changing
+  memory or disk. A file with `next_id: i64::MAX` still loads when every
+  record id is smaller.
 
 Limits: one process owns the file. There is no cross-process lock or merge, so
 two processes that point at the same file overwrite each other. Each save
-rewrites the whole file. `IRON_CORE_DATA` is read once per process; changing it
-needs a restart.
+rewrites the whole file and each write clones the record list for the rollback
+snapshot, so a write costs O(n) time and memory. `IRON_CORE_DATA` is read once
+per process; changing it needs a restart.
 
 ## MCP: `get_core_state` and `get_errors`
 
@@ -338,7 +349,7 @@ error, and it is not repeated when the build error text is already the same.
 - `cargo test -p iron-up`: 32 tests: core round trips, refusals with line
   numbers, the Iron Rust emitter and routes block (`tests/iron.rs`, 8 tests,
   including the durable store code for `IRON_CORE_DATA`).
-- `cargo test -p core-studio`: 6 tests. Every checked-in view
+- `cargo test -p core-studio`: 7 tests. Every checked-in view
   (`blog.rb`, `blog.py`, `blog.rs`) equals `iron_up::print` for its language
   and parses back to an equal tree. The checked-in
   `src/generated_core.rs` equals `emit_iron` byte for byte and `src/routes.rs`
@@ -346,12 +357,14 @@ error, and it is not repeated when the build error text is already the same.
   `Application::call` with `IRON_CORE_DATA` unset, matches the core interpreter
   on every step of `behavior_script` (status and JSON body), and refuses bad
   bodies, blank titles, bad ids and missing records with the documented status
-  and JSON. Three tests start a real `core-studio` binary on loopback with
-  `IRON_CORE_DATA`: a restart keeps the records and `next_id`; corrupt, empty or
-  inconsistent store files answer `500 {"error":"core store: ..."}` on every
-  store action and leave the bytes untouched with no temp file; and a failed
-  save on create, update and destroy restores the in-memory records and
-  `next_id`.
+  and JSON. Four tests start a real `core-studio` binary on loopback with
+  `IRON_CORE_DATA`: a restart keeps the records and `next_id`; corrupt, empty,
+  wrongly typed or inconsistent store files and a directory path answer
+  `500 {"error":"core store: ..."}` on every store action and leave the path
+  untouched with no temp file; a failed save on create, update and destroy
+  restores the in-memory records and `next_id`; and a store at the end of the
+  id space (`next_id: i64::MAX`) answers 500 on `create` without changing
+  memory, file or the state loaded after a restart.
 - `cargo test -p iron-cli --bin iron core`: core sync unit tests: sync writes
   all files, view edit, `core/app.up` wins, refusal writes nothing and names the
   line, two views refused, removed view refused, unknown and non-UTF-8 files

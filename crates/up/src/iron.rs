@@ -506,9 +506,15 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
         "        if let Err(message) = {helper}_validate(&record) {{\n            return core_error(422, &message);\n        }}\n"
     ));
     out.push_str(store_write);
+    out.push_str("        let next_next_id = match store.next_id.checked_add(1) {\n");
+    out.push_str("            Some(next_id) => next_id,\n");
+    out.push_str(
+        "            None => return core_store_error(\"record id space is exhausted\"),\n",
+    );
+    out.push_str("        };\n");
     out.push_str(snapshot);
     out.push_str("        record.id = store.next_id;\n");
-    out.push_str("        store.next_id += 1;\n");
+    out.push_str("        store.next_id = next_next_id;\n");
     out.push_str("        let stored = record.clone();\n");
     out.push_str("        store.records.push(record);\n");
     out.push_str(save);

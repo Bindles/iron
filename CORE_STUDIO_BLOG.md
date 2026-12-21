@@ -109,12 +109,13 @@ custom code. `iron-up` is unpublished. The rest of Iron, including the
 standalone Iron Core experiment in `tools/iron-core/`, is not changed by this
 slice; the two share a name and little else.
 
-The honest evidence on 2026-12-21 is command-shaped: `cargo test -p iron-up`
-passes 31 tests (3 unit, 4 behavior, 3 demo, 6 refusals, 7 Iron emitter, 8
-round-trip); `cargo test -p core-studio` passes 3 tests, including the
-checked-in views, the generated-file equality and an HTTP-versus-interpreter
-comparison over the full behavior script; `cargo test -p iron-cli --bin iron --
-core mcp parses_core_sync` passes 30 tests; the real-process tests
+The honest evidence at the slice pass on 2026-12-21 is command-shaped:
+`cargo test -p iron-up` passed 31 tests (3 unit, 4 behavior, 3 demo, 6
+refusals, 7 Iron emitter, 8 round-trip); `cargo test -p core-studio` passed 3
+tests, including the checked-in views, the generated-file equality and an
+HTTP-versus-interpreter comparison over the full behavior script; after CS-02
+the two counts are 32 and 7. `cargo test -p iron-cli --bin iron -- core mcp
+parses_core_sync` passes 30 tests; the real-process tests
 `dev_core_process` (2) and `dev_mcp_process` (1) pass; and
 `bash examples/core-studio/smoke.sh` runs the sync check, the crate tests and a
 live HTTP CRUD run. None of these numbers is a full workspace claim.

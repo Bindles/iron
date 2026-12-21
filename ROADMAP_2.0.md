@@ -80,9 +80,10 @@ in `iron dev` with startup sync, `get_core_state` and `get_errors` core entries
 over the read-only MCP bridge, and `examples/core-studio/` (blog app, revision
 `13a449ecf83c`, three checked-in views). CS-02 adds a durable JSON store
 behind `IRON_CORE_DATA` (atomic temp-file rename, `500` on a bad file or
-failed save, in-memory rollback on a failed save). Focused checks on
-2026-12-21: `cargo test -p iron-up` (32 pass), `cargo test -p core-studio` (6
-pass: app checks and durable-store process tests), `cargo test -p iron-cli --bin
+failed save, in-memory rollback on a failed save, exhausted-id refusal).
+Focused checks on 2026-12-21: `cargo test -p iron-up` (32 pass),
+`cargo test -p core-studio` (7 pass: app checks and four durable-store process
+tests), `cargo test -p iron-cli --bin
 iron -- core mcp parses_core_sync` (30 pass), `cargo test -p iron-cli --test
 dev_core_process` (2 pass), `cargo test -p iron-cli --test dev_mcp_process`
 (1 pass) and `bash examples/core-studio/smoke.sh` (pass). The slice is not one
@@ -287,7 +288,7 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 | `iron core sync` | Shipped | `crates/iron-cli/src/core/`: sync from `core/app.up` or one view (`--from`), `--check` writes nothing, refusals start with `Rust-only: `, name the file and line, and write no file. `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync`: 30 pass (17 core sync, 1 CLI parse, 12 MCP). |
 | `iron dev` core loop | Shipped | Startup core sync, watch of `core/`, `core/app.up` wins over a view edit in one scan, two changed views or a removed view refused, rebuild only when generated Rust or routes change, adopt rule owned by `CoreState::record_synced(report, adopt_runtime)`. `cargo test -p iron-cli --test dev_core_process`: 2 pass, including no adoption after a failed build. |
 | MCP `get_core_state` | Shipped | Read-only tool returning revision, serving generation/revision/`in_sync`, canonical SHA-256, views, generated outputs, concepts, last sync and error; `get_errors` merges `kind: "core"`; `core_unavailable` for an app without `core/`. `cargo test -p iron-cli --bin iron mcp`: 12 pass; `dev_mcp_process`: 1 pass. |
-| `examples/core-studio/` | Shipped | Blog app at revision `13a449ecf83c`: `core/app.up`, three checked-in views (`blog.rb`, `blog.py`, `blog.rs`), generated Rust, routes block, CS-02 durable JSON store behind `IRON_CORE_DATA` (in-memory by default; atomic temp-file save; `500` on a bad file or failed save with rollback), 6 crate tests (checked-in views, generated-file equality, HTTP vs interpreter, restart persistence, corrupt-file 500, failed-save rollback) and `smoke.sh` live CRUD run. |
+| `examples/core-studio/` | Shipped | Blog app at revision `13a449ecf83c`: `core/app.up`, three checked-in views (`blog.rb`, `blog.py`, `blog.rs`), generated Rust, routes block, CS-02 durable JSON store behind `IRON_CORE_DATA` (in-memory by default; atomic temp-file save; `500` on a bad file or failed save with rollback; `create` refuses an exhausted id space), 7 crate tests (checked-in views, generated-file equality, HTTP vs interpreter, restart persistence, corrupt-file and directory 500s, failed-save rollback, exhausted id space) and `smoke.sh` live CRUD run. |
 | Docs and site | Shipped | `CORE_STUDIO.md`, `CORE_STUDIO_BLOG.md`, `CORE_STUDIO_2.md`, `examples/core-studio/README.md`, updated `DEV_MCP.md`, `README.md`, `CHANGELOG.md`, `KANBAN.md`, `RELEASE.md`, `BATTERIES.md`, `crates/up/REPORT.md`, docs registry, home page and the 2.0 board card. |
 
 Open limits (named, not hidden): core v0 covers one model, one presence rule,

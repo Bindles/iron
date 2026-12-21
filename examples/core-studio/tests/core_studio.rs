@@ -469,7 +469,7 @@ fn durable_store_survives_a_restart_and_keeps_next_id() {
 #[test]
 fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
     let dir = temp_dir("corrupt");
-    let cases: [(&str, &[u8]); 5] = [
+    let cases: [(&str, &[u8]); 7] = [
         ("syntax.json", b"{not json\n"),
         ("empty.json", b""),
         ("shape.json", br#"{"next_id": 1}"#),
@@ -480,6 +480,14 @@ fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
         (
             "zero-id.json",
             br#"{"next_id": 2, "records": [{"id": 0, "title": "Old", "published": false}]}"#,
+        ),
+        (
+            "wrong-type.json",
+            br#"{"next_id": 2, "records": [{"id": 1, "title": 7, "published": false}]}"#,
+        ),
+        (
+            "unknown-field.json",
+            br#"{"next_id": 2, "records": [{"id": 1, "title": "Old", "published": false, "extra": 1}]}"#,
         ),
     ];
     for (name, bytes) in cases {
@@ -529,6 +537,25 @@ fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
         drop(server);
         std::fs::remove_file(&data).unwrap();
     }
+
+    // A path that cannot be read (a directory) also answers 500 and is left alone.
+    let folder = dir.join("as-directory");
+    std::fs::create_dir_all(&folder).unwrap();
+    let port = free_port();
+    let server = ServerProcess::start(port, Some(&folder));
+    let response = http_request(port, "GET", "/posts", None);
+    assert_eq!(response.status, 500, "{}", response.body);
+    let error = body_json(&response)["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with("core store: "), "{error}");
+    assert!(
+        error.contains(&folder.display().to_string()),
+        "the error must name the path: {error}"
+    );
+    assert!(
+        std::fs::read_dir(&folder).unwrap().next().is_none(),
+        "the directory stays empty"
+    );
+    drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -612,5 +639,66 @@ fn failed_save_restores_the_in_memory_state() {
     assert_eq!(saved["records"].as_array().unwrap().len(), 2, "{saved}");
 
     drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn exhausted_record_id_space_answers_500_and_keeps_the_store() {
+    let dir = temp_dir("id-space");
+    let data = dir.join("data.json");
+    // i64::MAX - 1 is the last id that can be assigned and saved with a valid next_id.
+    std::fs::write(&data, br#"{"next_id": 9223372036854775806, "records": []}"#).unwrap();
+    let port = free_port();
+    let server = ServerProcess::start(port, Some(&data));
+    let created = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Last id","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"].as_i64(), Some(i64::MAX - 1));
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"].as_i64(), Some(i64::MAX), "{saved}");
+
+    // The next create cannot advance next_id: 500, no state change, no write.
+    let before = std::fs::read(&data).unwrap();
+    let failed = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Overflow","published":false}"#),
+    );
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    let error = body_json(&failed)["error"].as_str().unwrap().to_string();
+    assert_eq!(error, "core store: record id space is exhausted");
+    let list = http_request(port, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    let body = body_json(&list);
+    let records = body.as_array().unwrap();
+    assert_eq!(records.len(), 1, "{body}");
+    assert_eq!(records[0]["id"].as_i64(), Some(i64::MAX - 1));
+    assert_eq!(records[0]["title"], "Last id");
+    assert_eq!(
+        std::fs::read(&data).unwrap(),
+        before,
+        "the file stays as it was"
+    );
+    drop(server);
+
+    // A restart still loads next_id = i64::MAX and refuses another create.
+    let second_port = free_port();
+    let second = ServerProcess::start(second_port, Some(&data));
+    let failed = http_request(
+        second_port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Overflow again","published":false}"#),
+    );
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    let list = http_request(second_port, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(body_json(&list).as_array().unwrap().len(), 1);
+    drop(second);
     let _ = std::fs::remove_dir_all(&dir);
 }
