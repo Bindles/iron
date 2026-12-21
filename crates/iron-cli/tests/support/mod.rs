@@ -3,8 +3,8 @@
 //! the std-only probe crate, the `iron dev` process wrapper and the read-only
 //! MCP client.
 //!
-//! Each test file uses a subset of these helpers.
-#![allow(dead_code)]
+//! Each test file uses a subset of these helpers; helpers that only one test
+//! file calls carry `#[allow(dead_code)]`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -57,62 +57,46 @@ pub fn write_probe_app(root: &Path, package: &str, port: u16, trace: Option<&str
         ),
     )
     .unwrap();
-    let template = if trace.is_some() {
-        r###"use std::io::{Read, Write};
+    let (trace_const, respond) = match trace {
+        Some(_) => (
+            "const TRACE: &str = r##\"__TRACE__\"##;\n\n",
+            "    if request.starts_with(\"GET /_iron/trace\") {\n        (\"200 OK\", \"application/json\", TRACE)\n    } else {\n        (\"404 Not Found\", \"application/json\", r#\"{\"error\":\"not found\"}\"#)\n    }\n",
+        ),
+        None => (
+            "",
+            "    let _ = request;\n    (\"200 OK\", \"text/plain\", \"ok\")\n",
+        ),
+    };
+    let template = r###"use std::io::{Read, Write};
 use std::net::TcpListener;
 
-const TRACE: &str = r##"__TRACE__"##;
-
-fn main() {
+__TRACE_CONST__fn main() {
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(__PORT__);
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind the dev trace probe");
+    let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind the dev probe");
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let mut buffer = [0u8; 4096];
         let read = stream.read(&mut buffer).unwrap_or(0);
         let request = String::from_utf8_lossy(&buffer[..read]);
-        let (status, body) = if request.starts_with("GET /_iron/trace") {
-            ("200 OK", TRACE)
-        } else {
-            ("404 Not Found", "{\"error\":\"not found\"}")
-        };
+        let (status, content_type, body) = respond(&request);
         let response = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let _ = stream.write_all(response.as_bytes());
     }
 }
-"###
-    } else {
-        r###"use std::io::{Read, Write};
-use std::net::TcpListener;
 
-fn main() {
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(__PORT__);
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind the core probe");
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let mut buffer = [0u8; 4096];
-        let _ = stream.read(&mut buffer);
-        let body = "ok";
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = stream.write_all(response.as_bytes());
-    }
-}
-"###
-    };
+fn respond(request: &str) -> (&'static str, &'static str, &'static str) {
+__RESPOND__}
+"###;
     let main = template
         .replace("__PORT__", &port.to_string())
+        .replace("__TRACE_CONST__", trace_const)
+        .replace("__RESPOND__", respond)
         .replace("__TRACE__", trace.unwrap_or(""));
     std::fs::write(root.join("src/main.rs"), main).unwrap();
     std::fs::write(
@@ -219,7 +203,8 @@ impl DevProcess {
     }
 
     /// Wait for the `MCP (read-only): <url>` line that `iron dev` prints
-    /// before the first build starts.
+    /// before the first build starts. Only `dev_core_process.rs` uses this.
+    #[allow(dead_code)]
     pub fn wait_for_mcp_url(&mut self, timeout: Duration) -> String {
         let deadline = Instant::now() + timeout;
         let mut url: Option<String> = None;
