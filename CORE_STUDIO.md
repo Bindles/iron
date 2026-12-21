@@ -195,7 +195,9 @@ listed.
   the snapshot is parsed, validated and printed, then written through the same
   plan and write path as `iron core sync`. `core/app.up`, views whose bytes
   differ, `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`
-  are rewritten when they differ. Store records are never touched.
+  are rewritten when they differ. Store records are never touched. Like sync,
+  restore refuses any file under `core/` that is not a core file or is not
+  UTF-8 before it writes anything.
 - Success prints
   `ok: restored <revision>; models ...; resources ...; five actions each`, or
   `ok: already at revision <revision>` when every file already matches (nothing
@@ -606,7 +608,7 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   at the end of the id space answers 500 on `create` without changing memory,
   file or the state loaded after a restart; and `limit`/`offset` pagination and
   every invalid query answer 400.
-- `cargo test -p iron-cli --bin iron core`: 33 tests. Core sync, restore and
+- `cargo test -p iron-cli --bin iron core`: 34 tests. Core sync, restore and
   verify tests: sync writes
   all files, view edit, `core/app.up` wins with `superseded_views`, refusal
   writes nothing and names the line, hints, two views refused, removed view
@@ -627,7 +629,7 @@ as a normal tool result, with `file` named `candidate.<up|rb|py|rs>`.
   server passes every step, a wrong status or body fails with the step and
   both answers, a wrong or missing `x-iron-core-revision` header fails the
   step, and a refused connection or non-http URL is a setup error.
-- `cargo test -p iron-cli --bin iron`: 321 tests (33 core, 14 MCP and the rest
+- `cargo test -p iron-cli --bin iron`: 322 tests (34 core, 14 MCP and the rest
   of the CLI suite).
 - `cargo test -p iron-cli --bin iron mcp`: 14 MCP unit tests, including
   `get_core_state`, `get_core_openapi`, `preview_core_edit`, `core_unavailable`,

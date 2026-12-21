@@ -81,6 +81,14 @@ fn load_history(root: &Path) -> Vec<HistoryEntry> {
     history
 }
 
+/// True when the snapshot file for `revision` exists and its bytes hash to
+/// that revision, so `iron core restore` can use it.
+fn snapshot_matches(root: &Path, revision: &str) -> bool {
+    std::fs::read_to_string(history_file(root, revision))
+        .map(|text| revision_of(&text) == revision)
+        .unwrap_or(false)
+}
+
 /// What `iron dev` knows about the core: the last good tree, the last attempt,
 /// the kept revisions and which revision is actually serving.
 #[derive(Debug, Clone, Default)]
@@ -150,9 +158,9 @@ impl CoreState {
     /// The canonical UP bytes are written to `.iron/core-history/<revision>.up`
     /// and the revision moves to the front of the history. A failed snapshot
     /// write never fails the sync: a revision that is not yet in history is
-    /// then not listed, so every listed revision has a snapshot. A revision
-    /// that was already kept stays listed (its file already holds the same
-    /// bytes).
+    /// then not listed, and a revision that was already kept stays listed only
+    /// when its snapshot file still exists with the matching bytes. Every
+    /// listed revision is then one `iron core restore` can use.
     pub fn record_synced(&mut self, report: &SyncReport, adopt_runtime: bool) {
         let was_serving_current =
             self.serving_generation.is_some() && self.serving_revision == self.revision;
@@ -191,12 +199,13 @@ impl CoreState {
                 entry.app_up.as_bytes(),
             )
             .is_ok();
-        if persisted || already_kept {
-            self.history.retain(|kept| kept.revision != entry.revision);
+        let keep = persisted || (already_kept && snapshot_matches(&self.root, &entry.revision));
+        self.history.retain(|kept| kept.revision != entry.revision);
+        if keep {
             self.history.insert(0, entry);
             self.history.truncate(HISTORY_LIMIT);
-            self.prune_history();
         }
+        self.prune_history();
     }
 
     /// Save a refusal. The revision, concepts, history and serving state stay.

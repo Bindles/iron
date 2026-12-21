@@ -323,7 +323,7 @@ read-only MCP bridge (adds <code>get_core_openapi</code> and <code>preview_core_
 <code>examples/core-studio/</code> (blog app, revision <code>13a449ecf83c</code>, three checked-in
 views). Focused checks on 2026-12-21: <code>cargo test -p iron-up</code> (44 pass),
 <code>cargo test -p core-studio</code> (10 pass), <code>cargo test -p iron-cli --bin iron</code>
-(321 pass, 33 core tests, 14 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass, including a real <code>iron core restore</code>),
+(322 pass, 34 core tests, 14 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass, including a real <code>iron core restore</code>),
 <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3 pass), <code>iron smoke</code> in <code>examples/core-studio</code>
 (5 checks), <code>iron core verify --base URL</code> (22 steps match) and <code>sh examples/core-studio/smoke.sh</code> (pass). The
 slice is not one of the 19 2.0 cards; its manual is
@@ -709,7 +709,7 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 <tr>
 <td><code>iron core sync</code>, restore, verify, openapi, script</td>
 <td>Shipped</td>
-<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core restore &lt;revision&gt;</code> restores a kept revision from <code>.iron/core-history/&lt;revision&gt;.up</code> after a hash check and reuses the sync write path (or prints <code>ok: already at revision &lt;rev&gt;</code>). <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 321 pass (33 core unit including history, restore and verify negative tests, 14 MCP).</td>
+<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core restore &lt;revision&gt;</code> restores a kept revision from <code>.iron/core-history/&lt;revision&gt;.up</code> after a hash check and reuses the sync write path (or prints <code>ok: already at revision &lt;rev&gt;</code>). <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 322 pass (34 core unit including history, restore and verify negative tests, 14 MCP).</td>
 </tr>
 <tr>
 <td><code>iron dev</code> core loop</td>

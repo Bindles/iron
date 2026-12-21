@@ -1392,23 +1392,45 @@ fn a_failed_snapshot_write_keeps_the_sync_and_leaves_history_empty() {
 }
 
 #[test]
-fn a_kept_revision_stays_listed_when_its_snapshot_rewrite_fails() {
+fn a_kept_revision_without_its_snapshot_is_not_listed_after_a_failed_rewrite() {
     let app = App::new("history-rewrite-failure");
     let first = app_with_guard(&app, "Published posts are locked by the first revision");
     let mut state = CoreState::new(&app.root);
     state.record_synced(&first, true);
-    // Remove the snapshot file and block writes: the revision is already in
-    // history, so it stays listed and keeps its bytes.
+    // Remove the snapshot file and block writes: the rewrite fails and the
+    // revision has no snapshot, so it leaves history and restore refuses it
+    // (history lists only revisions restore can use).
     std::fs::remove_dir_all(app.path(HISTORY_REL)).unwrap();
     app.write(HISTORY_REL, "blocked\n");
     state.record_synced(&first, true);
-    assert_eq!(history_revisions(&state), vec![first.revision.clone()]);
-    assert_eq!(
-        state.to_json()["history"][0]["sha256"],
-        first.sha256.as_str()
-    );
+    assert!(history_revisions(&state).is_empty());
     assert_eq!(state.to_json()["last_sync"]["ok"], true);
+    let unknown = restore(&app.root, &first.revision).unwrap_err();
+    assert!(
+        unknown.message.contains("no core revisions are kept yet"),
+        "{unknown:?}"
+    );
     std::fs::remove_file(app.path(HISTORY_REL)).unwrap();
+}
+
+#[test]
+fn restore_refuses_an_unknown_file_under_core_like_sync_does() {
+    let app = App::new("restore-other");
+    let first = sync(&app.root).unwrap();
+    let second = app_with_guard(&app, "Published posts are locked by the second revision");
+    let mut state = CoreState::new(&app.root);
+    state.record_synced(&first, true);
+    state.record_synced(&second, true);
+    app.write("core/notes.txt", "not a core file\n");
+    let before = snapshot(&app.root);
+    let refusal = restore(&app.root, &first.revision).unwrap_err();
+    assert!(refusal.message.starts_with("Rust-only: "), "{refusal:?}");
+    assert!(refusal.message.contains("core/notes.txt"), "{refusal:?}");
+    assert_eq!(refusal.file, "core/notes.txt");
+    assert!(refusal.hint.is_some());
+    assert_eq!(snapshot(&app.root), before);
+    std::fs::remove_file(app.path("core/notes.txt")).unwrap();
+    assert!(restore(&app.root, &first.revision).is_ok());
 }
 
 #[test]

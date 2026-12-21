@@ -123,8 +123,8 @@ revisions.
 3. CLI and dev loop (`cli.rs`, `main.rs`, `templates.rs`, `.gitignore`,
    `tests/dev_core_process.rs`): parse `iron core restore <revision>` (exactly
    one argument; missing or extra arguments refused), add it to `HELP`, update
-   the `core` subcommand error strings (`expected sync, verify, openapi, script
-   or restore`) and the tests that pin them, add `.iron/` to the generated
+   the `core` subcommand error strings (`expected sync, verify, restore,
+   openapi or script`) and the tests that pin them, add `.iron/` to the generated
    `.gitignore` and the repository `.gitignore`. Process test: a view edit
    changes the destroy guard (`409` to `423`); `iron core restore <old revision>`
    makes `iron dev` sync, rebuild and serve the old guard again with
@@ -149,7 +149,7 @@ newest first; `iron core restore <revision>` prints
 unparseable or mismatched revisions without writing. The real-app process test
 runs `iron core restore <first revision>` while `iron dev` is up: the dev loop
 rebuilds and serves the `409` guard again on a new generation. `cargo test -p
-iron-cli --bin iron`: 321 pass (33 core tests, including 7 new history and
+iron-cli --bin iron`: 322 pass (34 core tests, including 8 new history and
 restore tests; 14 MCP tests, including the `DEV_MCP.md` tool-list guard);
 `cargo test -p core-studio`: 10 pass (fresh cross-process reads, bounded lock
 timeout); `cargo test -p iron-up`: 44 pass (emitter checks for the fresh-read
@@ -269,7 +269,7 @@ has its named checks passing.
 
 Evidence on 2026-12-21: `cargo test -p iron-up` 44 pass (6 unit, 9 behavior, 3
 demo files, 12 emitter, 6 refusals, 8 round-trip); `cargo test -p core-studio`
-10 pass; `cargo test -p iron-cli --bin iron` 321 pass (33 core, 14 MCP tests);
+10 pass; `cargo test -p iron-cli --bin iron` 322 pass (34 core, 14 MCP tests);
 `cargo test -p iron-cli --test dev_core_process` 3 pass; `cargo test -p
 iron-cli --test dev_mcp_process` 1 pass; `cargo test -p iron-cli --test
 deploy_smoke` 3 pass; `iron core verify --base URL` against the example prints

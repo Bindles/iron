@@ -438,6 +438,11 @@ fn plan_from_program(
     app_up_text: String,
     source: String,
 ) -> Result<Plan, Refusal> {
+    // Every planner path refuses unknown or non-UTF-8 files under `core/`
+    // before anything else, so sync, preview and restore always agree.
+    if let Some(problem) = other_problem(snapshot) {
+        return Err(problem);
+    }
     let mut view_texts = BTreeMap::new();
     for path in snapshot.views.keys() {
         let Some(view_lang) = view_language(path) else {
@@ -1112,24 +1117,26 @@ pub fn concepts_json(program: &Program) -> Value {
     })
 }
 
-fn sync_line(report: &SyncReport) -> String {
-    let models: Vec<&str> = report
-        .program
+/// The model names and resource paths listed on sync and restore lines.
+fn unit_summary(program: &Program) -> (String, String) {
+    let models: Vec<&str> = program
         .units
         .iter()
         .map(|unit| unit.model.name.as_str())
         .collect();
-    let resources: Vec<String> = report
-        .program
+    let resources: Vec<String> = program
         .units
         .iter()
         .map(|unit| format!("/{}", unit.resource.segment))
         .collect();
+    (models.join(", "), resources.join(", "))
+}
+
+fn sync_line(report: &SyncReport) -> String {
+    let (models, resources) = unit_summary(&report.program);
     format!(
         "ok: models {}; resources {}; five actions each; revision {}",
-        models.join(", "),
-        resources.join(", "),
-        report.revision
+        models, resources, report.revision
     )
 }
 
@@ -1176,23 +1183,10 @@ pub fn run_restore_cli(root: &Path, revision: &str) -> Result<u8, String> {
             if report.files_written.is_empty() {
                 println!("ok: already at revision {}", report.revision);
             } else {
-                let models: Vec<&str> = report
-                    .program
-                    .units
-                    .iter()
-                    .map(|unit| unit.model.name.as_str())
-                    .collect();
-                let resources: Vec<String> = report
-                    .program
-                    .units
-                    .iter()
-                    .map(|unit| format!("/{}", unit.resource.segment))
-                    .collect();
+                let (models, resources) = unit_summary(&report.program);
                 println!(
                     "ok: restored {}; models {}; resources {}; five actions each",
-                    report.revision,
-                    models.join(", "),
-                    resources.join(", ")
+                    report.revision, models, resources
                 );
             }
             Ok(0)

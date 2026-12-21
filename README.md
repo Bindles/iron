@@ -2734,7 +2734,7 @@ pass: views, generated file, HTTP parity with the revision header, restart
 persistence, corrupt-file 500s and recovery when the file is fixed, failed
 write, fresh cross-process reads with locked writes, bounded lock timeout,
 exhausted id space, pagination and bad queries), `cargo test -p iron-cli
---bin iron` (321 pass, 33 core tests including history and restore, verify
+--bin iron` (322 pass, 34 core tests including history and restore, verify
 failures for a wrong status, body or header, and 14 MCP tests with the
 `DEV_MCP.md` tool guard), `cargo test -p iron-cli --test dev_core_process` (3
 pass, including a real `iron core restore`), `cargo test -p iron-cli --test

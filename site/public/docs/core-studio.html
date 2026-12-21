@@ -436,7 +436,9 @@ listed.</p>
 the snapshot is parsed, validated and printed, then written through the same
 plan and write path as <code>iron core sync</code>. <code>core/app.up</code>, views whose bytes
 differ, <code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>
-are rewritten when they differ. Store records are never touched.</li>
+are rewritten when they differ. Store records are never touched. Like sync,
+restore refuses any file under <code>core/</code> that is not a core file or is not
+UTF-8 before it writes anything.</li>
 <li>Success prints
 <code>ok: restored &lt;revision&gt;; models ...; resources ...; five actions each</code>, or
 <code>ok: already at revision &lt;revision&gt;</code> when every file already matches (nothing
@@ -868,7 +870,7 @@ succeeds; a store
 at the end of the id space answers 500 on <code>create</code> without changing memory,
 file or the state loaded after a restart; and <code>limit</code>/<code>offset</code> pagination and
 every invalid query answer 400.</li>
-<li><code>cargo test -p iron-cli --bin iron core</code>: 33 tests. Core sync, restore and
+<li><code>cargo test -p iron-cli --bin iron core</code>: 34 tests. Core sync, restore and
 verify tests: sync writes
 all files, view edit, <code>core/app.up</code> wins with <code>superseded_views</code>, refusal
 writes nothing and names the line, hints, two views refused, removed view
@@ -889,7 +891,7 @@ verify tests run <code>verify_against</code> against a loopback stub server: an 
 server passes every step, a wrong status or body fails with the step and
 both answers, a wrong or missing <code>x-iron-core-revision</code> header fails the
 step, and a refused connection or non-http URL is a setup error.</li>
-<li><code>cargo test -p iron-cli --bin iron</code>: 321 tests (33 core, 14 MCP and the rest
+<li><code>cargo test -p iron-cli --bin iron</code>: 322 tests (34 core, 14 MCP and the rest
 of the CLI suite).</li>
 <li><code>cargo test -p iron-cli --bin iron mcp</code>: 14 MCP unit tests, including
 <code>get_core_state</code>, <code>get_core_openapi</code>, <code>preview_core_edit</code>, <code>core_unavailable</code>,

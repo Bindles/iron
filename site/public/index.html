@@ -221,24 +221,24 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
           <span class="num">01</span>
           <h3>Four forms, one tree</h3>
           <p><code>core/app.up</code> is canonical; <code>blog.rb</code>, <code>blog.py</code> and <code>blog.rs</code> are editable views of the same tree. Any edit outside core v0 is refused with <code>Rust-only:</code>, the file and, when the parser knows it, the line; a refusal writes no file.</p>
-          <p class="tagline">cargo test -p iron-up · 32 pass</p>
+          <p class="tagline">cargo test -p iron-up · 44 pass</p>
         </article>
         <article class="card">
           <span class="num">02</span>
           <h3>Sync, rebuild, serve</h3>
-          <p><code>iron core sync</code> prints the views, <code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>. <code>iron dev</code> applies a core edit, rebuilds when the generated Rust changes and keeps the last good build when an edit is refused.</p>
-          <p class="tagline">cargo test -p core-studio · 7 pass</p>
+          <p><code>iron core sync</code> prints the views, <code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>. <code>iron dev</code> applies a core edit, rebuilds when the generated Rust changes and keeps the last good build when an edit is refused. <code>iron core restore &lt;revision&gt;</code> puts a kept revision back on disk; a running dev loop rebuilds and serves it.</p>
+          <p class="tagline">cargo test -p core-studio · 10 pass</p>
         </article>
         <article class="card">
           <span class="num">03</span>
           <h3>Read the live state</h3>
-          <p>The loopback MCP bridge adds <code>get_core_state</code>: revision, serving generation, <code>in_sync</code>, views, concepts and any standing refusal. <code>get_errors</code> adds a <code>kind: "core"</code> entry. Read-only, no shell tool.</p>
-          <p class="tagline">6 tools · loopback only</p>
+          <p>The loopback MCP bridge adds <code>get_core_state</code>: revision, serving generation, <code>in_sync</code>, views, concepts, kept revision <code>history</code> and any standing refusal. <code>get_errors</code> adds a <code>kind: "core"</code> entry. Read-only, no shell tool.</p>
+          <p class="tagline">8 tools · loopback only</p>
         </article>
       </div>
 
       <p class="hero-note">
-        Core v0: one to three units, zero to two validation rules per model (<code>presence</code>, <code>length</code>), five actions, an optional update guard and a destroy guard. The generated stores are in memory by default, or JSON files when <code>IRON_CORE_DATA</code> is set (lock file and fresh reload on every write, atomic temp-file save, 500 on a bad file, rollback on a failed save, recovery when the file is fixed), with <code>limit</code>/<code>offset</code> list queries and the <code>x-iron-core-revision</code> header. <code>iron core verify --base URL</code> replays the behavior script, <code>iron core openapi</code> prints the contract and the MCP bridge has eight read-only tools. The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>). CS-01 to CS-07 all shipped on 21 December 2026.
+        Core v0: one to three units, zero to two validation rules per model (<code>presence</code>, <code>length</code>), five actions, an optional update guard and a destroy guard. The generated stores are in memory by default, or JSON files when <code>IRON_CORE_DATA</code> is set (fresh reload on every use, lock file with a 2 s wait and reload under the lock on every write, atomic temp-file save, 500 on a bad file, failed save or held lock, recovery when the file is fixed), with <code>limit</code>/<code>offset</code> list queries and the <code>x-iron-core-revision</code> header. <code>iron core verify --base URL</code> replays the behavior script, <code>iron core restore &lt;revision&gt;</code> restores one of the last 5 synced revisions, <code>iron core openapi</code> prints the contract and the MCP bridge has eight read-only tools. The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>). CS-01 to CS-08 all shipped on 21 December 2026.
         <a href="/docs/core-studio">Read the Core Studio manual</a>
         · <a href="/docs/core-studio-demo">Run the example</a>
         · <a href="/docs/core-studio-blog">Read the story</a>

@@ -1339,7 +1339,8 @@ mod tests {
     fn dev_mcp_md_documents_every_tool_in_tools_list_order() {
         // The doc is the user contract: every tool name in TOOL_NAMES must have
         // one `### ` heading under `## Tools`, in the same order.
-        let doc = include_str!("../../../../DEV_MCP.md");
+        // A Windows checkout can hand us CRLF; the headings are the same.
+        let doc = include_str!("../../../../DEV_MCP.md").replace("\r\n", "\n");
         let tools = doc
             .split_once("## Tools\n")
             .expect("DEV_MCP.md has a ## Tools section")
