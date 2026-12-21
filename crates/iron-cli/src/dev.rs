@@ -21,6 +21,11 @@
 //! * `public/**` — not a restart. A stylesheet change is sent as a style
 //!   refresh, so an open page swaps styles in place; any other file is served
 //!   from disk and a page reload shows it.
+//! * `core/**` — a core sync (see [`crate::core`]). `core/app.up` wins over a
+//!   changed view; one changed view is used as the input. The sync rewrites
+//!   `src/generated_core.rs` and `src/routes.rs` only when the tree changed, and
+//!   the normal Rust restart below then rebuilds the app. A comment-only edit
+//!   changes the revision but not the runtime, so the child keeps serving.
 //!
 //! ## Browser refresh
 //!
@@ -46,7 +51,8 @@
 //!
 //! Every `iron dev` run also starts a loopback-only MCP bridge on `127.0.0.1`
 //! (see [`mcp`] and `DEV_MCP.md`). It reads live reload status, build and
-//! runtime errors, the request trace ring, routes and route checks. It never
+//! runtime errors, the core state, the request trace ring, routes and route
+//! checks. It never
 //! uses the application's public bind address and has no write tools.
 //! `IRON_MCP_PORT` overrides its port; the default is the application port + 1.
 //!
@@ -94,8 +100,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::core::{self, CoreChange, CoreState, SyncReport};
 
 /// How often the watched tree is re-read. The reload budget allows 40 ms to
 /// detect a save, so the scan must run at least that often.
@@ -156,18 +164,22 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         None
     };
 
-    println!("iron dev — watching src/, views/, public/, config/, .env and Cargo.toml");
+    println!("iron dev — watching src/, views/, public/, config/, core/, .env and Cargo.toml");
     println!("templates reload without a restart; Rust, config, .env and Cargo.toml changes restart the app");
+    let core_state = Arc::new(Mutex::new(CoreState::new()));
+    let mut core_snapshot = startup_core(root, &core_state);
     let _mcp = start_dev_mcp(
         root,
         status.clone(),
         Arc::clone(&trace_port),
+        Arc::clone(&core_state),
         mcp::preferred_port(app_port),
     )?;
 
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
+    let generation = status.generation();
     build_and_start(
         root,
         &package,
@@ -177,6 +189,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         &mut child,
         false,
     );
+    mark_serving_if_built(&status, &core_state, generation);
     let mut watch = watch::WindowsWatch::new(root);
 
     loop {
@@ -198,13 +211,59 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         if !watch_ok {
             watch = None;
         }
+        // Core edits come first: a sync can rewrite src/generated_core.rs and
+        // src/routes.rs, and the Rust scan below must see those writes.
+        let next_core = core::snapshot(root);
+        let mut synced: Option<SyncReport> = None;
+        if next_core != core_snapshot {
+            let change = core::apply_change(root, &core_snapshot, &next_core);
+            // Consume the sync's own writes so the next scan does not treat
+            // regenerated views as user edits.
+            core_snapshot = core::snapshot(root);
+            match change {
+                CoreChange::Noop => {}
+                CoreChange::Refused(refusal) => {
+                    println!("Core edit refused: {}", refusal.display());
+                    core_state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .record_refused(&refusal);
+                }
+                CoreChange::Synced(report) => {
+                    println!(
+                        "Core synced from {} (revision {})",
+                        report.source, report.revision
+                    );
+                    synced = Some(*report);
+                }
+            }
+        }
         let next = ChangeStamp::scan(root);
+        let rebuild_pending = restart_needed(&stamp, &next);
+        if let Some(report) = synced {
+            // Adopt the running child as serving the new revision only when
+            // the sync left the runtime alone and no rebuild is pending (for
+            // example generated files rewritten by a separate `iron core
+            // sync`). `record_synced` also requires a child that served the
+            // previous good revision, so a failed build or rebuild never
+            // adopts anything.
+            core_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .record_synced(&report, !rebuild_pending);
+            if report.runtime_changed || rebuild_pending {
+                println!("Core runtime changed; rebuilding the app");
+            } else {
+                println!("Core runtime unchanged; the running app stays");
+            }
+        }
 
-        if restart_needed(&stamp, &next) {
+        if rebuild_pending {
             let reason = restart_reason(&stamp, &next).unwrap_or("watched files changed");
             println!("Restarting: {reason}");
             let rust_only = stamp.rust_only_changed(&next);
             stamp = next;
+            let generation = status.generation();
             build_and_start(
                 root,
                 &package,
@@ -214,6 +273,7 @@ pub fn run(refresh: bool) -> Result<u8, String> {
                 &mut child,
                 rust_only,
             );
+            mark_serving_if_built(&status, &core_state, generation);
             continue;
         }
         if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
@@ -237,19 +297,63 @@ pub fn run(refresh: bool) -> Result<u8, String> {
 
 /// Start the read-only MCP bridge used by every `iron dev` session.
 ///
-/// The bridge binds `127.0.0.1` only. It shares the reload status and the
-/// current loopback child port with the dev loop, and it stays alive until
-/// `iron dev` exits (dropping it stops the bridge thread).
+/// The bridge binds `127.0.0.1` only. It shares the reload status, the current
+/// loopback child port and the core state with the dev loop, and it stays
+/// alive until `iron dev` exits (dropping it stops the bridge thread).
 fn start_dev_mcp(
     root: &Path,
     status: hotreload_axum::LiveReload,
     trace_port: Arc<AtomicU16>,
+    core: Arc<Mutex<CoreState>>,
     preferred_port: u16,
 ) -> Result<mcp::McpServer, String> {
-    let server = mcp::McpServer::start(root.to_path_buf(), status, trace_port, preferred_port)
-        .map_err(|error| format!("could not start the read-only dev MCP bridge: {error}"))?;
+    let server =
+        mcp::McpServer::start(root.to_path_buf(), status, trace_port, core, preferred_port)
+            .map_err(|error| format!("could not start the read-only dev MCP bridge: {error}"))?;
     println!("MCP (read-only): {}", server.url());
     Ok(server)
+}
+
+/// Run the startup core sync and record its result. Returns the `core/`
+/// snapshot that later scans compare with.
+fn startup_core(root: &Path, core_state: &Arc<Mutex<CoreState>>) -> core::Snapshot {
+    let mut state = core_state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match core::startup(root) {
+        None => {}
+        Some(Ok(report)) => {
+            if report.runtime_changed {
+                println!(
+                    "Core: refreshed generated files from core/app.up (revision {})",
+                    report.revision
+                );
+            }
+            state.record_synced(&report, true);
+        }
+        Some(Err(refusal)) => {
+            eprintln!("Core refused: {}", refusal.display());
+            state.record_refused(&refusal);
+        }
+    }
+    drop(state);
+    core::snapshot(root)
+}
+
+/// Record the new generation as serving when a build produced one. A failed
+/// build leaves the previous serving revision in place.
+fn mark_serving_if_built(
+    status: &hotreload_axum::LiveReload,
+    core_state: &Arc<Mutex<CoreState>>,
+    before: u64,
+) {
+    let after = status.generation();
+    if after > before {
+        core_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .mark_serving(after);
+    }
 }
 
 /// Build the app and make the new child current.

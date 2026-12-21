@@ -1,0 +1,119 @@
+//! The live core state that `iron dev` shares with the read-only MCP bridge.
+
+use serde_json::{json, Value};
+
+use super::{concepts_json, Refusal, SyncReport};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastSync {
+    pub ok: bool,
+    pub source: String,
+    pub runtime_changed: bool,
+}
+
+/// What `iron dev` knows about the core: the last good tree, the last attempt,
+/// and which revision is actually serving.
+#[derive(Debug, Clone, Default)]
+pub struct CoreState {
+    present: bool,
+    revision: Option<String>,
+    sha256: Option<String>,
+    views: Vec<Value>,
+    concepts: Option<Value>,
+    last_sync: Option<LastSync>,
+    error: Option<Refusal>,
+    serving_generation: Option<u64>,
+    serving_revision: Option<String>,
+}
+
+impl CoreState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn present(&self) -> bool {
+        self.present
+    }
+
+    /// Save a successful sync. The last good concepts stay until replaced.
+    ///
+    /// `adopt_runtime` says the running child (if any) already serves the new
+    /// revision: the sync did not change the runtime and no rebuild is
+    /// pending. Nothing is adopted unless a child is serving and it served the
+    /// previous good revision, and never when the sync changed the runtime.
+    pub fn record_synced(&mut self, report: &SyncReport, adopt_runtime: bool) {
+        let was_serving_current =
+            self.serving_generation.is_some() && self.serving_revision == self.revision;
+        self.present = true;
+        self.revision = Some(report.revision.clone());
+        self.sha256 = Some(report.sha256.clone());
+        self.views = report
+            .views
+            .iter()
+            .map(|(path, language)| json!({ "path": path, "language": language }))
+            .collect();
+        self.concepts = Some(concepts_json(&report.program));
+        self.last_sync = Some(LastSync {
+            ok: true,
+            source: report.source.clone(),
+            runtime_changed: report.runtime_changed,
+        });
+        self.error = None;
+        if adopt_runtime && !report.runtime_changed && was_serving_current {
+            self.serving_revision = self.revision.clone();
+        }
+    }
+
+    /// Save a refusal. The revision, concepts and serving state stay.
+    pub fn record_refused(&mut self, refusal: &Refusal) {
+        self.present = true;
+        self.last_sync = Some(LastSync {
+            ok: false,
+            source: refusal.file.clone(),
+            runtime_changed: false,
+        });
+        self.error = Some(refusal.clone());
+    }
+
+    /// A new child that was built from the current revision is serving.
+    pub fn mark_serving(&mut self, generation: u64) {
+        self.serving_generation = Some(generation);
+        self.serving_revision = self.revision.clone();
+    }
+
+    /// The refusal text for `get_errors`, with the file and line suffix.
+    pub fn error_display(&self) -> Option<String> {
+        self.error.as_ref().map(Refusal::display)
+    }
+
+    pub fn in_sync(&self) -> bool {
+        self.error.is_none() && self.revision.is_some() && self.serving_revision == self.revision
+    }
+
+    /// The document returned by the `get_core_state` MCP tool.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "revision": self.revision,
+            "serving": {
+                "generation": self.serving_generation,
+                "revision": self.serving_revision,
+                "in_sync": self.in_sync(),
+            },
+            "canonical": { "path": super::CANONICAL_REL, "sha256": self.sha256 },
+            "views": self.views,
+            "generated": super::GENERATED_LIST,
+            "concepts": self.concepts,
+            "last_sync": self.last_sync.as_ref().map(|sync| json!({
+                "ok": sync.ok,
+                "source": sync.source,
+                "runtime_changed": sync.runtime_changed,
+            })),
+            "error": self.error.as_ref().map(|error| json!({
+                "kind": "core",
+                "message": error.message,
+                "file": error.file,
+                "line": error.line,
+            })),
+        })
+    }
+}

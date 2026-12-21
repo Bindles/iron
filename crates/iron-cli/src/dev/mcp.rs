@@ -90,7 +90,35 @@
 //!
 //! `errors` is `[]` when the generation is healthy. A build error has
 //! `kind: "build"`, a panic or failed request from the serving generation has
-//! `kind: "runtime"`; both can be present at once.
+//! `kind: "runtime"`, and a refused core edit has `kind: "core"` with the
+//! `Rust-only: ...` refusal text; more than one can be present at once. A core
+//! refusal stays listed when a later build clears the dev build error.
+//!
+//! ### `get_core_state`
+//!
+//! Arguments: none (`{}`). Returns the core state kept by `iron dev` (see
+//! `CORE_STUDIO.md`):
+//!
+//! ```json
+//! {
+//!   "revision": "13a449ecf83c",
+//!   "serving": { "generation": 3, "revision": "13a449ecf83c", "in_sync": true },
+//!   "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
+//!   "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
+//!   "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
+//!   "concepts": { "model": "Post", "fields": [], "validation": {}, "resource": {}, "controller": "PostsController", "actions": [], "condition": null },
+//!   "last_sync": { "ok": true, "source": "core/views/blog.rb", "runtime_changed": true },
+//!   "error": null
+//! }
+//! ```
+//!
+//! `revision` is the last good canonical tree; `serving.revision` is the tree
+//! in the process that is actually serving; `in_sync` is true only when the
+//! last core attempt succeeded and the serving process matches it. After a
+//! refused edit `error` is `{ "kind": "core", "message": "Rust-only: ...",
+//! "file": "...", "line": <number or null> }` and the last good revision,
+//! concepts and serving state stay. Tool error: `core_unavailable` when the
+//! app has no `core/` folder.
 //!
 //! ### `get_request_trace`
 //!
@@ -201,6 +229,7 @@ const SUPPORTED_PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"]
 const TOOL_NAMES: &[&str] = &[
     "get_reload_status",
     "get_errors",
+    "get_core_state",
     "get_request_trace",
     "list_routes",
     "check_route",
@@ -225,6 +254,7 @@ impl McpServer {
         root: PathBuf,
         status: LiveReload,
         trace_port: Arc<AtomicU16>,
+        core: Arc<std::sync::Mutex<crate::core::CoreState>>,
         preferred_port: u16,
     ) -> Result<McpServer, String> {
         let listener = bind_loopback(preferred_port)?;
@@ -244,6 +274,7 @@ impl McpServer {
             root,
             status,
             trace_port,
+            core,
         };
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         let thread = std::thread::Builder::new()
@@ -331,6 +362,7 @@ struct McpState {
     root: PathBuf,
     status: LiveReload,
     trace_port: Arc<AtomicU16>,
+    core: Arc<std::sync::Mutex<crate::core::CoreState>>,
 }
 
 /// Bind only IPv4 loopback. A busy preferred port falls back to an ephemeral
@@ -612,7 +644,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": protocol,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Read-only Iron dev bridge. Tools return reload status, build and runtime errors, the latest request trace, the static route table, and a static route check. Use POST /mcp on this loopback URL.",
+        "instructions": "Read-only Iron dev bridge. Tools return reload status, build and runtime errors, the Iron core state (revision, serving state, concepts and refusals), the latest request trace, the static route table, and a static route check. Use POST /mcp on this loopback URL.",
     })
 }
 
@@ -637,7 +669,13 @@ fn tools_list_result() -> Value {
         }),
         json!({
             "name": "get_errors",
-            "description": "Read the current build and runtime errors from the dev server as {generation, building, errors:[{kind:'build'|'runtime', message}]}. An empty errors list means the serving generation is healthy.",
+            "description": "Read the current build, runtime and core errors from the dev server as {generation, building, errors:[{kind:'build'|'runtime'|'core', message}]}. An empty errors list means the serving generation is healthy and the last core edit was accepted.",
+            "inputSchema": no_arguments,
+            "annotations": read_only,
+        }),
+        json!({
+            "name": "get_core_state",
+            "description": "Read the Iron core state kept by iron dev: revision, serving generation and revision, in_sync, canonical sha256, views, generated files, concepts, last_sync and the last core refusal. Returns core_unavailable when the app has no core/ folder.",
             "inputSchema": no_arguments,
             "annotations": read_only,
         }),
@@ -715,6 +753,13 @@ fn call_tool(state: &McpState, params: &Value) -> Result<Value, (i32, String)> {
         "get_errors" => {
             ensure_only(&arguments, &[])?;
             Ok(tool_success(get_errors(state)))
+        }
+        "get_core_state" => {
+            ensure_only(&arguments, &[])?;
+            match get_core_state(state) {
+                Ok(value) => Ok(tool_success(value)),
+                Err(failure) => Ok(tool_failure(failure)),
+            }
         }
         "get_request_trace" => {
             ensure_only(&arguments, &["request_id"])?;
@@ -834,11 +879,39 @@ fn get_errors(state: &McpState) -> Value {
     if let Some(message) = status.get("runtime_error").and_then(Value::as_str) {
         errors.push(json!({ "kind": "runtime", "message": message }));
     }
+    // A core refusal outlives the build error it may have caused: a later
+    // successful build clears `status.error` but the last core attempt is
+    // still refused until a core edit is accepted.
+    let core_error = state
+        .core
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .error_display();
+    if let Some(message) = core_error {
+        let already_listed = status.get("error").and_then(Value::as_str) == Some(message.as_str());
+        if !already_listed {
+            errors.push(json!({ "kind": "core", "message": message }));
+        }
+    }
     json!({
         "generation": status.get("generation").cloned().unwrap_or(Value::Null),
         "building": status.get("building").cloned().unwrap_or(Value::Null),
         "errors": errors,
     })
+}
+
+fn get_core_state(state: &McpState) -> Result<Value, ToolFailure> {
+    let core = state
+        .core
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !core.present() {
+        return Err(ToolFailure::new(
+            "core_unavailable",
+            "this app has no core/ folder; core studio state is unavailable",
+        ));
+    }
+    Ok(core.to_json())
 }
 
 fn get_request_trace(state: &McpState, request_id: Option<&str>) -> Result<Value, ToolFailure> {
@@ -979,10 +1052,25 @@ mod tests {
     }
 
     fn start_server(temp: &Temp, status: LiveReload, trace_port: u16) -> McpServer {
+        start_server_with_core(
+            temp,
+            status,
+            trace_port,
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+        )
+    }
+
+    fn start_server_with_core(
+        temp: &Temp,
+        status: LiveReload,
+        trace_port: u16,
+        core: Arc<std::sync::Mutex<crate::core::CoreState>>,
+    ) -> McpServer {
         McpServer::start(
             temp.0.clone(),
             status,
             Arc::new(AtomicU16::new(trace_port)),
+            core,
             0,
         )
         .unwrap()
@@ -1145,10 +1233,9 @@ mod tests {
             document["result"]["capabilities"]["tools"]["listChanged"],
             false
         );
-        assert!(document["result"]["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("Read-only"));
+        let instructions = document["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("Read-only"));
+        assert!(instructions.contains("Iron core state"));
 
         // An unknown requested revision falls back to the latest supported.
         let latest = rpc(
@@ -1179,6 +1266,7 @@ mod tests {
             vec![
                 "get_reload_status",
                 "get_errors",
+                "get_core_state",
                 "get_request_trace",
                 "list_routes",
                 "check_route"
@@ -1637,6 +1725,7 @@ mod tests {
             temp.0.clone(),
             LiveReload::new(),
             Arc::new(AtomicU16::new(0)),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
             busy_port,
         )
         .unwrap();
@@ -1655,6 +1744,7 @@ mod tests {
             missing_root,
             LiveReload::new(),
             Arc::new(AtomicU16::new(0)),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
             0,
         )
         .unwrap();
@@ -1671,14 +1761,19 @@ mod tests {
     }
 
     #[test]
-    fn the_dev_lifecycle_helper_starts_a_loopback_bridge_and_all_five_tools_answer() {
+    fn the_dev_lifecycle_helper_starts_a_loopback_bridge_and_all_six_tools_answer() {
         let temp = Temp::new("dev-lifecycle-helper");
         let status = LiveReload::new();
         status.success(Duration::from_millis(25));
         let (trace_port, received) = trace_upstream(200, trace_json("req-dev-helper"));
-        let server =
-            crate::dev::start_dev_mcp(&temp.0, status, Arc::new(AtomicU16::new(trace_port)), 0)
-                .expect("the iron dev helper starts the bridge");
+        let server = crate::dev::start_dev_mcp(
+            &temp.0,
+            status,
+            Arc::new(AtomicU16::new(trace_port)),
+            Arc::new(std::sync::Mutex::new(crate::core::CoreState::new())),
+            0,
+        )
+        .expect("the iron dev helper starts the bridge");
         assert!(server.address().ip().is_loopback());
         assert_eq!(server.address().ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert!(server.url().starts_with("http://127.0.0.1:"));
@@ -1725,6 +1820,98 @@ mod tests {
         assert_eq!(check["isError"], false, "{check}");
         assert_eq!(structured(&check)["matched"], true);
         assert_eq!(structured(&check)["params"]["id"], "42");
+    }
+
+    #[test]
+    fn core_state_is_reported_and_core_refusals_merge_into_get_errors() {
+        let temp = Temp::new("core");
+        let status = LiveReload::new();
+        let core = Arc::new(std::sync::Mutex::new(crate::core::CoreState::new()));
+        let server = start_server_with_core(&temp, status.clone(), 0, Arc::clone(&core));
+
+        // Without a core/ folder the tool is a domain failure, not a JSON-RPC error.
+        let unavailable = call_tool(&server, "get_core_state", json!({}));
+        assert_eq!(unavailable["isError"], true, "{unavailable}");
+        assert_eq!(structured(&unavailable)["error"], "core_unavailable");
+
+        let mut state = crate::core::CoreState::new();
+        state.record_synced(
+            &crate::core::SyncReport {
+                revision: "0123456789ab".to_string(),
+                sha256: format!("{}0123", "0123456789ab".repeat(5)),
+                source: "core/views/blog.rb".to_string(),
+                views: vec![("core/views/blog.rb".to_string(), "ruby".to_string())],
+                runtime_changed: true,
+                files_written: vec!["src/generated_core.rs".to_string()],
+                program: iron_up::demo::blog_program(),
+            },
+            true,
+        );
+        state.mark_serving(4);
+        *core.lock().unwrap() = state;
+
+        let current = call_tool(&server, "get_core_state", json!({}));
+        assert_eq!(current["isError"], false, "{current}");
+        let value = structured(&current);
+        assert_eq!(value["revision"], "0123456789ab");
+        assert_eq!(value["serving"]["generation"], 4);
+        assert_eq!(value["serving"]["revision"], "0123456789ab");
+        assert_eq!(value["serving"]["in_sync"], true);
+        assert_eq!(value["views"][0]["language"], "ruby");
+        assert_eq!(value["concepts"]["model"], "Post");
+        assert_eq!(value["last_sync"]["ok"], true);
+        assert!(value["error"].is_null());
+
+        // A refused edit keeps the last good tree and adds a core error.
+        core.lock().unwrap().record_refused(&crate::core::Refusal {
+            message: "Rust-only: line 3: expected `end`".to_string(),
+            file: "core/app.up".to_string(),
+            line: Some(3),
+        });
+        let refused = call_tool(&server, "get_core_state", json!({}));
+        let value = structured(&refused);
+        assert_eq!(value["revision"], "0123456789ab");
+        assert_eq!(value["serving"]["in_sync"], false);
+        assert_eq!(value["error"]["kind"], "core");
+        assert_eq!(value["error"]["file"], "core/app.up");
+        assert_eq!(value["error"]["line"], 3);
+        assert_eq!(value["last_sync"]["ok"], false);
+
+        let errors = call_tool(&server, "get_errors", json!({}));
+        let listed = structured(&errors)["errors"].as_array().unwrap().clone();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0]["kind"], "core");
+        assert_eq!(
+            listed[0]["message"],
+            "Rust-only: line 3: expected `end` (core/app.up:3)"
+        );
+
+        // A later build error is listed next to the core refusal; when the
+        // build error clears, the refusal stays.
+        status.failure("error[E0425]: boom".to_string());
+        let errors = call_tool(&server, "get_errors", json!({}));
+        let listed = structured(&errors)["errors"].as_array().unwrap().clone();
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert_eq!(listed[0]["kind"], "build");
+        assert_eq!(listed[1]["kind"], "core");
+        status.begin();
+        status.success(Duration::from_millis(1));
+        let errors = call_tool(&server, "get_errors", json!({}));
+        let listed = structured(&errors)["errors"].as_array().unwrap().clone();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0]["kind"], "core");
+
+        // The same text in both places is listed once, as the build error.
+        core.lock().unwrap().record_refused(&crate::core::Refusal {
+            message: "Rust-only: the build could not start".to_string(),
+            file: "core/app.up".to_string(),
+            line: None,
+        });
+        status.failure("Rust-only: the build could not start (core/app.up)".to_string());
+        let errors = call_tool(&server, "get_errors", json!({}));
+        let listed = structured(&errors)["errors"].as_array().unwrap().clone();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0]["kind"], "build");
     }
 
     #[test]

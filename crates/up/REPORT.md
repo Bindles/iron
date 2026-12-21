@@ -312,5 +312,38 @@ words `Rust-only`. Rust-specific refusals are:
   checked for the demo file only. Python has no local runtime or interpreter
   syntax check here; its round trip and indentation layout are checked by this
   crate's parser only.
-- This crate is a standalone proof inside the Iron repository. It does not yet
-  wire the printed Rust into Iron's axum router, ORM, controllers or hot reload.
+- This crate prints Iron Rust for the core tree; Iron's router, ORM,
+  controllers and hot reload for non-core apps are outside this crate.
+
+## Core Studio additions (2026-12-21)
+
+After the round-trip proof, the same branch added what the Core Studio vertical
+slice needs (see `CORE_STUDIO.md`):
+
+- `ParseError` now carries an optional source line (`line()`, `at_line`,
+  `with_line_fallback`). The UP, Ruby, Python and Rust parsers attach the line
+  where they know it; `Display` and `message()` are unchanged. Refusals from
+  source parsing therefore name a line; refusals from tree validation, the
+  Rust token comparison and the emitter carry no line.
+- `src/iron.rs` adds the Iron Rust emitter. `emit_iron(&Program) ->
+  Result<String, ParseError>` validates the tree and writes one self-contained
+  `generated_core.rs`: the model struct, a `OnceLock<Mutex<Store>>` in-memory
+  store, JSON helpers, the validation function, and a `#[iron::controller]`
+  struct and impl with the five actions. `emit_routes_block(&Program)` writes
+  the two lines for the `iron:core` block in `src/routes.rs`. An invalid tree is
+  refused before any code is emitted.
+- `crates/up/tests/iron.rs` (7 tests): emitted Rust is deterministic and wired
+  for Iron, an invalid tree is refused before any code, refusals carry source
+  lines, string and integer guards use Rust escapes, a view round trip keeps
+  the emitted Rust equal, every one of 100 random programs emits its names,
+  fields and guard, and the names the emitted support code needs (`Store`,
+  `Value`, `Response`, `Status`, `Context`, `Mutex`, `MutexGuard`, `OnceLock`)
+  are refused in every form and by the emitter, so an accepted tree always
+  emits compilable Rust.
+- `examples/core-studio` is the proof app. `iron core sync` (in `iron-cli`)
+  turns `core/app.up` or a single edited view into canonical UP, the views,
+  `src/generated_core.rs` and the `iron:core` block; `iron dev` applies the same
+  rules on each core edit, rebuilds when the generated Rust changes, and shares
+the core state with the read-only MCP bridge (`get_core_state`).
+- `cargo test -p iron-up`: 31 tests passed, 0 failed (3 unit, 4 behavior, 3
+  demo, 6 refusal, 7 emitter, 8 round-trip).

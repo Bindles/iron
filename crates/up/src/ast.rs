@@ -6,9 +6,13 @@
 use std::fmt;
 
 /// A parse, validation or refusal error.
+///
+/// The source line is kept beside the message, not inside it: `Display` stays
+/// the same plain refusal text every caller already expects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
     message: String,
+    line: Option<usize>,
 }
 
 impl ParseError {
@@ -21,12 +25,38 @@ impl ParseError {
         } else {
             format!("Rust-only: {message}")
         };
-        Self { message }
+        Self {
+            message,
+            line: None,
+        }
     }
 
     /// A construct outside the declared core, with the plain refusal label.
     pub fn rust_only(detail: impl AsRef<str>) -> Self {
         Self::new(format!("{} is outside Iron core v0", detail.as_ref()))
+    }
+
+    /// Attach the source line when no line is known yet. Line 0 is ignored.
+    pub fn at_line(mut self, line: usize) -> Self {
+        if self.line.is_none() && line > 0 {
+            self.line = Some(line);
+        }
+        self
+    }
+
+    /// Attach the parser's current line when the error has none.
+    pub fn with_line_fallback(self, line: usize) -> Self {
+        self.at_line(line)
+    }
+
+    /// The one-based source line, when the parser could name it.
+    pub fn line(&self) -> Option<usize> {
+        self.line
+    }
+
+    /// The refusal text without the location.
+    pub fn message(&self) -> &str {
+        &self.message
     }
 }
 
@@ -306,9 +336,19 @@ const RESERVED: &[&str] = &[
     "raise",
     "with",
     "case",
-    // Fixed names in generated support code.
+    // Fixed names in generated support code, including the names the Iron
+    // emitter uses (`Store`, the serde JSON `Value`, the framework prelude
+    // types and the standard synchronisation types).
     "RuntimeError",
     "CoreError",
+    "Store",
+    "Value",
+    "Response",
+    "Status",
+    "Context",
+    "Mutex",
+    "MutexGuard",
+    "OnceLock",
     "Vec",
     "String",
     "Option",

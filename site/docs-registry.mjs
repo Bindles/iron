@@ -61,7 +61,47 @@ const pages = [
     kicker: "Documentation · Agent · Dev MCP",
     title: "Read-only MCP bridge in iron dev — iron",
     description:
-      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.",
+      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.",
+  },
+  {
+    source: "CORE_STUDIO.md",
+    url: "/docs/core-studio",
+    label: "Core Studio",
+    small: "UP/Ruby → Rust",
+    kicker: "Documentation · Core Studio · Vertical slice",
+    title: "Iron Core Studio — iron",
+    description:
+      "Iron Core Studio: edit a small app in UP or Ruby, print Iron Rust, hot-reload with iron dev and read core state over the read-only MCP bridge. Exact or refuse, no AI in the translation path, read-only MCP.",
+  },
+  {
+    source: "CORE_STUDIO_BLOG.md",
+    url: "/docs/core-studio-blog",
+    label: "Core Studio blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Core Studio",
+    title: "Edit in Ruby, run in Rust: the Core Studio story — iron",
+    description:
+      "Why the first core slice pairs a four-form tree with Iron Rust, iron dev and a read-only MCP bridge, the adopt-rule bug the audit caught, and what the slice refuses to claim.",
+  },
+  {
+    source: "examples/core-studio/README.md",
+    url: "/docs/core-studio-demo",
+    label: "Core Studio demo",
+    small: "The example",
+    kicker: "Documentation · Core Studio · Demo",
+    title: "Run the Core Studio example — iron",
+    description:
+      "Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.",
+  },
+  {
+    source: "CORE_STUDIO_2.md",
+    url: "/docs/core-studio-2",
+    label: "Core Studio 2",
+    small: "Phase 2 plan",
+    kicker: "Documentation · Core Studio · Phase 2",
+    title: "Core Studio Phase 2 — from a slice to a small product — iron",
+    description:
+      "The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.",
   },
   {
     source: "GO_RELOAD_SPIKE.md",
@@ -518,6 +558,7 @@ const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 const githubSources = new Set([
   "AUTH_GOOGLE_SETUP.md",
   "go/GOOGLE_SETUP.md",
+  "crates/up/REPORT.md",
   "RELEASE.md",
   "benchmarks/README.md",
   "benchmarks/reload/README.md",

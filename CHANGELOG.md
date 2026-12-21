@@ -83,17 +83,52 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   tests pass on memory and SQLite (`crates/iron/tests/orm_constraints.rs`, 10
   tests), `iron-derive` supports the two callback attributes, and
   `conformance/orm`, `ORM_NEXT.md` and `ORM_SCORECARD.md` update O-02.
+- Iron Core Studio vertical slice (2026-12-21): `crates/up` (`iron-up`)
+  holds Iron core v0 as one tree in `src/ast.rs` with exact UP, Ruby, Python
+  and Rust printings; every refusal starts with `Rust-only: `, names the file
+  and, when the parser knows it, the line, and writes no file. No AI and no
+  metaprogramming sit in the translation path. `src/iron.rs` adds
+  `emit_iron` (one self-contained `src/generated_core.rs`: model struct,
+  in-memory store, JSON body checks, presence rule, destroy guard and an Iron
+  controller with the five actions) and `emit_routes_block` (the `iron:core`
+  block for `src/routes.rs`); names needed by the generated support code
+  (`Store`, `Value`, `Response`, `Status`, `Context`, `Mutex`, `MutexGuard`,
+  `OnceLock`) are refused like keywords. `iron core sync [--from VIEW]
+  [--check]` prints canonical UP, every view, the generated Rust and the
+  routes block, and `--check` writes nothing. `iron dev` watches `core/`, runs
+  a startup core sync, applies a single-view or `core/app.up` edit on each
+  scan, refuses two changed views, a removed view, unknown files and
+  out-of-core source while keeping the last good tree and serving app,
+  rebuilds only when generated Rust or routes change, and adopts the serving
+  revision only when the build actually served it. The read-only MCP bridge
+  adds `get_core_state` (revision, serving generation and revision, `in_sync`,
+  canonical path and SHA-256, views, generated outputs, concepts, last sync
+  and standing refusal), `get_errors` adds a `kind: "core"` entry, and an app
+  without `core/` answers `core_unavailable`. `examples/core-studio/` is the
+  proof app: a blog at revision `13a449ecf83c` with `core/app.up`, three
+  checked-in views (`blog.rb`, `blog.py`, `blog.rs`), generated Rust, the
+  routes block, 3 crate tests and `smoke.sh`. Docs: `CORE_STUDIO.md`,
+  `CORE_STUDIO_BLOG.md`, `CORE_STUDIO_2.md` (Phase 2 cards CS-01..CS-07,
+  CS-01 shipped), `examples/core-studio/README.md`, updated `DEV_MCP.md` and
+  `crates/up/REPORT.md`. Checks on 2026-12-21: `cargo test -p iron-up` (31
+  pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 7 emitter, 8 round-trip),
+  `cargo test -p core-studio` (3 pass), `cargo test -p iron-cli --bin iron --
+  core mcp parses_core_sync` (30 pass), `cargo test -p iron-cli --test
+  dev_core_process` (2 pass), `cargo test -p iron-cli --test dev_mcp_process`
+  (1 pass) and `bash examples/core-studio/smoke.sh` (pass). `iron-up` stays
+  unpublished.
 - Read-only dev MCP bridge (A2-12): `iron dev` starts a loopback-only MCP
-  server with `get_reload_status`, `get_errors`, `get_request_trace`,
-  `list_routes` and `check_route`; it has no write or shell tool and guards
-  Host headers. `DEV_MCP.md` documents port selection, transport and JSON
+  server with `get_reload_status`, `get_errors`, `get_core_state`,
+  `get_request_trace`, `list_routes` and `check_route`; it has no write or
+  shell tool and guards Host headers. `DEV_MCP.md` documents port selection, transport and JSON
   shapes. `crates/iron-conformance/src/route_check.rs` is the shared Rust route
   table and matcher for the Rust fixture and the bridge, checked against fixture
-  spec v11 and the shared `http.route_check` case; 11 MCP tests, 2 route-check
-  contract tests, and a real `iron dev` process integration test pass
-  (`crates/iron-cli/tests/dev_mcp_process.rs`, 1 pass in 1.08 s); the probe app
-  serves a schema-1 trace on loopback `/_iron/trace`, so the test exercises the
-  success path of `get_request_trace` through the real dev process.
+  spec v11 and the shared `http.route_check` case; 12 MCP tests, 2 route-check
+  contract tests, and real `iron dev` process integration tests pass
+  (`crates/iron-cli/tests/dev_mcp_process.rs`, 1 pass: six-tool list,
+  `get_request_trace` success path through a probe app and `core_unavailable`;
+  `crates/iron-cli/tests/dev_core_process.rs`, 2 pass: startup sync, view edit
+  and rebuild, refusal and recovery, failed build not adopted).
 - `iron certify --json` (A2-13): runs the workspace shared suite through the
   iron host adapter (default core level; limits in README), returns the
   schema-1 report with a one-line verdict and next actions, exits 0 on a

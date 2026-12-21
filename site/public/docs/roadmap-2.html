@@ -65,6 +65,22 @@
             <span>Dev MCP bridge</span>
             <small>Read-only loopback</small>
           </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -289,6 +305,21 @@ job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>15622632810
   capture and sign-in after confirmation).
   Evidence per card is below and in <code>site/public/design/card-board/roadmap-2.0.json</code>;
   the dated log is in <code>BATTERIES.md</code>.</p>
+<p><strong>2026-12-21 Core Studio slice:</strong> the Iron Core Studio vertical slice is in this
+working tree beside 2.0: <code>crates/up</code> (<code>iron-up</code>: one tree with exact UP, Ruby,
+Python and Rust printings and <code>Rust-only: </code> refusals), <code>iron core sync</code>,
+<code>src/generated_core.rs</code> and <code>iron:core</code> routes-block emission, the <code>core/</code> loop
+in <code>iron dev</code> with startup sync, <code>get_core_state</code> and <code>get_errors</code> core entries
+over the read-only MCP bridge, and <code>examples/core-studio/</code> (blog app, revision
+<code>13a449ecf83c</code>, three checked-in views). Focused checks on 2026-12-21:
+<code>cargo test -p iron-up</code> (31 pass), <code>cargo test -p core-studio</code> (3 pass),
+<code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass),
+<code>cargo test -p iron-cli --test dev_core_process</code> (2 pass),
+<code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass) and
+<code>bash examples/core-studio/smoke.sh</code> (pass). The slice is not one of the 19 2.0
+cards; its manual is <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the story is
+<a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a> and the Phase 2 cards CS-01..CS-07
+are in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> (CS-01 shipped, the rest planned).</p>
 <h2 id="the-20-goal">The 2.0 goal</h2>
 <p><strong>By 2.0, iron is one executable contract with two certified runtimes and an
 agent-native production lifecycle.</strong> Not a promise that more features exist;
@@ -485,7 +516,7 @@ for a green CI run.</li>
 <td>A2-12 Dev MCP bridge (read-only)</td>
 <td><strong>Shipped 2026-12-20</strong></td>
 <td align="right">L</td>
-<td>Loopback-only bridge in <code>iron dev</code> with the five read-only tools, Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> documents shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v11 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (11 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass) and <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass, 1.08 s; starts a real <code>iron dev</code> process, and a loopback probe serving <code>/_iron/trace</code> lets the test call all five tools including the <code>get_request_trace</code> success path) pass.</td>
+<td>Loopback-only bridge in <code>iron dev</code> with six read-only tools (<code>get_core_state</code> and the <code>get_errors</code> core entry were added by the Core Studio slice), Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> and <code>CORE_STUDIO.md</code> document shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v11 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (12 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass; six-tool list and <code>core_unavailable</code> for an app without <code>core/</code>) and <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass; real <code>iron dev</code> core startup sync, view edit, refusal and recovery) pass.</td>
 </tr>
 <tr>
 <td>A2-13 <code>iron certify --json</code></td>
@@ -538,7 +569,7 @@ for a green CI run.</li>
 <td>A2-21 Release provenance and 2.0 docs</td>
 <td><strong>Shipped 2026-12-20</strong></td>
 <td align="right">M</td>
-<td>Docs truth-up and new docs pages/<code>/llms.txt</code> are done; <code>bun run check:docs</code> passes (39 pages). Source provenance: <code>scripts/release-provenance.mjs</code> hashes the full tracked+untracked non-ignored source snapshot with commit/dirty/toolchain metadata and verifies hashes plus HEAD. Built artifacts: <code>scripts/release-artifacts.mjs</code> regenerates the CycloneDX SBOM with <code>scripts/sbom.mjs</code> and records checksums for <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code> (473 components) in <code>release/built-artifacts.json</code> and <code>release/BUILT_ARTIFACTS.sha256</code>; <code>--check</code> verifies required fields, artifact names/kinds, size, SHA-256, the recorded commit or one records-only follow-up commit, <code>dirty: false</code> and a clean working tree outside generated records, and rustc host, and rejects <code>--check --build</code>. Generated release records are excluded from the source snapshot and do not count as dirty source files; both records are generated on a clean source commit (<code>dirty: false</code>) and committed as a records-only follow-up, and both <code>--check</code> commands pass on the branch HEAD. Both records are unsigned (<code>signed: false</code>) with no Sigstore/GPG/external claim. Crate tarballs are not covered, and reproducible-build proof and external signing stay open and are marked so in <code>release/README.md</code> and <code>RELEASE.md</code>.</td>
+<td>Docs truth-up and new docs pages/<code>/llms.txt</code> are done; <code>bun run check:docs</code> passes (43 pages). Source provenance: <code>scripts/release-provenance.mjs</code> hashes the full tracked+untracked non-ignored source snapshot with commit/dirty/toolchain metadata and verifies hashes plus HEAD. Built artifacts: <code>scripts/release-artifacts.mjs</code> regenerates the CycloneDX SBOM with <code>scripts/sbom.mjs</code> and records checksums for <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code> (473 components) in <code>release/built-artifacts.json</code> and <code>release/BUILT_ARTIFACTS.sha256</code>; <code>--check</code> verifies required fields, artifact names/kinds, size, SHA-256, the recorded commit or one records-only follow-up commit, <code>dirty: false</code> and a clean working tree outside generated records, and rustc host, and rejects <code>--check --build</code>. Generated release records are excluded from the source snapshot and do not count as dirty source files; both records are generated on a clean source commit (<code>dirty: false</code>) and committed as a records-only follow-up, and both <code>--check</code> commands pass on the branch HEAD. Both records are unsigned (<code>signed: false</code>) with no Sigstore/GPG/external claim. Crate tarballs are not covered, and reproducible-build proof and external signing stay open and are marked so in <code>release/README.md</code> and <code>RELEASE.md</code>.</td>
 </tr>
 </tbody></table></div>
 <h3 id="blocked--waiting-outside-this-workspace-1-card">Blocked — waiting outside this workspace (1 card)</h3>
@@ -640,14 +671,63 @@ for a green CI run.</li>
 <tr>
 <td>A2-12 Read-only dev MCP bridge</td>
 <td align="right">L</td>
-<td>Loopback-only bridge with five read-only tools, Host guard, shared route contract and real <code>iron dev</code> process test; <code>DEV_MCP.md</code>.</td>
+<td>Loopback-only bridge with six read-only tools (including <code>get_core_state</code>), Host guard, shared route contract, Core Studio slice and real <code>iron dev</code> process tests; <code>DEV_MCP.md</code>, <code>CORE_STUDIO.md</code>.</td>
 </tr>
 <tr>
 <td>A2-21 Release provenance and 2.0 docs</td>
 <td align="right">M</td>
-<td>39 docs pages and <code>llms.txt</code>; unsigned full-source provenance and built-artifact checksum record on a clean source commit with a records-only follow-up; both <code>--check</code> commands pass; crate tarballs, reproducible build and external signing stay open.</td>
+<td>43 docs pages and <code>llms.txt</code>; unsigned full-source provenance and built-artifact checksum record on a clean source commit with a records-only follow-up; both <code>--check</code> commands pass; crate tarballs, reproducible build and external signing stay open.</td>
 </tr>
 </tbody></table></div>
+<h3 id="core-studio-vertical-slice-shipped-2026-12-21">Core Studio vertical slice (shipped 2026-12-21)</h3>
+<p>The slice is outside the 19 cards and lives beside 2.0. It is the first core
+vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
+<code>iron dev</code>, and observe the live state over the read-only MCP bridge.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Status</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron-up</code> crate (<code>crates/up</code>)</td>
+<td>Shipped</td>
+<td>One tree in <code>src/ast.rs</code>; UP, Ruby, Python and Rust are exact printings; <code>src/iron.rs</code> emits <code>src/generated_core.rs</code> and the <code>iron:core</code> routes block; <code>ParseError</code> carries source lines; reserved support names refused. <code>cargo test -p iron-up</code>: 31 pass (3 unit, 4 behavior, 3 demo, 6 refusals, 7 Iron emitter, 8 round-trip). <code>iron-up</code> stays unpublished.</td>
+</tr>
+<tr>
+<td><code>iron core sync</code></td>
+<td>Shipped</td>
+<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, refusals start with <code>Rust-only: </code>, name the file and line, and write no file. <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code>: 30 pass (17 core sync, 1 CLI parse, 12 MCP).</td>
+</tr>
+<tr>
+<td><code>iron dev</code> core loop</td>
+<td>Shipped</td>
+<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan, two changed views or a removed view refused, rebuild only when generated Rust or routes change, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. <code>cargo test -p iron-cli --test dev_core_process</code>: 2 pass, including no adoption after a failed build.</td>
+</tr>
+<tr>
+<td>MCP <code>get_core_state</code></td>
+<td>Shipped</td>
+<td>Read-only tool returning revision, serving generation/revision/<code>in_sync</code>, canonical SHA-256, views, generated outputs, concepts, last sync and error; <code>get_errors</code> merges <code>kind: &quot;core&quot;</code>; <code>core_unavailable</code> for an app without <code>core/</code>. <code>cargo test -p iron-cli --bin iron mcp</code>: 12 pass; <code>dev_mcp_process</code>: 1 pass.</td>
+</tr>
+<tr>
+<td><code>examples/core-studio/</code></td>
+<td>Shipped</td>
+<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, 3 crate tests (checked-in views, generated-file equality, HTTP vs interpreter), <code>smoke.sh</code> live CRUD run.</td>
+</tr>
+<tr>
+<td>Docs and site</td>
+<td>Shipped</td>
+<td><code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_BLOG.md</code>, <code>CORE_STUDIO_2.md</code>, <code>examples/core-studio/README.md</code>, updated <code>DEV_MCP.md</code>, <code>README.md</code>, <code>CHANGELOG.md</code>, <code>KANBAN.md</code>, <code>RELEASE.md</code>, <code>BATTERIES.md</code>, <code>crates/up/REPORT.md</code>, docs registry, home page and the 2.0 board card.</td>
+</tr>
+</tbody></table></div>
+<p>Open limits (named, not hidden): core v0 covers one model, one presence rule,
+one resource, one controller, five actions and one destroy guard; the generated
+store is in memory; a view is an exact printing, not custom code; <code>iron core sync</code> cannot combine <code>--from</code> with <code>--check</code>. Phase 2 cards CS-02..CS-07
+(durable store, update guard, validation breadth, multiple resources, deploy
+shape, HTTP behavior replay) are planned in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>;
+CS-01 (three checked-in views) shipped with this slice.</p>
 <h3 id="outside-20-explicitly-deferred">Outside 2.0 (explicitly deferred)</h3>
 <ul>
 <li><strong>A2-18 Disk-spooled uploads (L):</strong> stream large uploads to a temporary disk

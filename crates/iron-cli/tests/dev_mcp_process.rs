@@ -313,6 +313,7 @@ fn a_running_iron_dev_process_serves_the_read_only_mcp_bridge() {
         [
             "get_reload_status",
             "get_errors",
+            "get_core_state",
             "get_request_trace",
             "list_routes",
             "check_route"
@@ -392,6 +393,22 @@ fn a_running_iron_dev_process_serves_the_read_only_mcp_bridge() {
     assert_eq!(trace["method"], "GET", "{trace}");
     assert_eq!(trace["route"], "/posts/:id", "{trace}");
     assert_eq!(trace["status"], 200, "{trace}");
+
+    // An app without core/ reports core_unavailable from get_core_state.
+    let core = mcp_rpc(
+        &url,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": { "name": "get_core_state", "arguments": {} }
+        }),
+    );
+    assert_eq!(core["result"]["isError"], true, "{core}");
+    assert_eq!(
+        core["result"]["structuredContent"]["error"],
+        "core_unavailable"
+    );
 
     drop(dev);
     let _ = std::fs::remove_dir_all(&root);

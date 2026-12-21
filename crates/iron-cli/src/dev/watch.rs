@@ -77,7 +77,7 @@ mod imp {
             if let Some(handle) = open(root, false) {
                 handles.push(handle);
             }
-            for folder in ["src", "config", "views", "public"] {
+            for folder in ["src", "config", "views", "public", "core"] {
                 let path = root.join(folder);
                 if path.is_dir() {
                     if let Some(handle) = open(&path, true) {

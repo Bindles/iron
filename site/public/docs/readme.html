@@ -65,6 +65,22 @@
             <span>Dev MCP bridge</span>
             <small>Read-only loopback</small>
           </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -231,6 +247,7 @@
               <li><a href="#static-files-and-the-server">Static files and the server</a></li>
               <li><a href="#logging-and-configuration">Logging and configuration</a></li>
               <li><a href="#the-cli">The CLI</a></li>
+              <li><a href="#iron-core-studio">Iron Core Studio</a></li>
               <li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
               <li><a href="#the-demo-application">The demo application</a></li>
               <li><a href="#testing">Testing</a></li>
@@ -256,7 +273,8 @@ framework (2014-2019). The <code>iron</code> name on crates.io belongs to that p
 so the package name here is <code>iron-framework</code>. The library name stays <code>iron</code>:
 <code>use iron::...</code> and <code>#[iron::controller]</code> do not change.</p>
 </blockquote>
-<p><strong>Iron Core</strong> · <a href="https://bindles.github.io/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://bindles.github.io/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://bindles.github.io/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
+<p><strong>Iron Core Studio (in-tree)</strong> · <a href="/docs/core-studio">Manual</a> · <a href="/docs/core-studio-blog">Story</a> · <a href="/docs/core-studio-demo">Example</a> · <a href="/docs/core-studio-2">Phase 2 plan</a> — edit a small app in UP or Ruby, translate to Iron Rust, hot reload with <code>iron dev</code> and read state over the read-only MCP bridge. Core v0, exact or refuse.</p>
+<p><strong>Iron Core lab (standalone experiment)</strong> · <a href="https://bindles.github.io/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://bindles.github.io/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://bindles.github.io/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
 <p>Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run <code>node preview.mjs</code> from <code>tools/iron-core</code> for background native checks. The <a href="https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md" target="_blank" rel="noreferrer">audit</a> describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.</p>
 <p><a href="https://github.com/Bindles/iron/actions/workflows/ci.yml" target="_blank" rel="noreferrer"><img src="https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 <p><strong>Rails&#39; conventions, in Rust, on <a href="https://tokio.rs" target="_blank" rel="noreferrer">tokio</a> and <a href="https://github.com/tokio-rs/axum" target="_blank" rel="noreferrer">axum</a>.</strong></p>
@@ -293,8 +311,8 @@ impl PostsController {
 &lt;% end %&gt;
 </code></pre>
 <ul>
-<li><strong>Status:</strong> 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, <code>iron certify --json</code>, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth). The versioning rules are in <a href="/docs/versioning"><code>VERSIONING.md</code></a>; release checks and closure evidence are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <a href="/docs/provenance"><code>release/README.md</code></a>.</li>
-<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, and the full <code>cargo test --workspace</code> plus <code>cargo clippy --workspace --all-targets</code> passed in live CI run <code>50629977150</code> at commit <code>f4d513c</code> on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit <code>ef7e5fc</code>. Live S3, the external security review and the canonical Go repo cards stay open.</li>
+<li><strong>Status:</strong> 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, <code>iron certify --json</code>, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth) and the Iron Core Studio slice (<code>crates/up</code> four-form round trip, <code>iron core sync</code>, the <code>core/</code> loop in <code>iron dev</code>, <code>get_core_state</code> over MCP and <code>examples/core-studio</code>). The versioning rules are in <a href="/docs/versioning"><code>VERSIONING.md</code></a>; release checks and closure evidence are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <a href="/docs/provenance"><code>release/README.md</code></a>.</li>
+<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, and the full <code>cargo test --workspace</code> plus <code>cargo clippy --workspace --all-targets</code> passed in live CI run <code>50629977150</code> at commit <code>f4d513c</code> on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit <code>ef7e5fc</code>. The Core Studio slice adds focused tests run on 2026-12-21: <code>cargo test -p iron-up</code> (31 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 7 Iron emitter, 8 round-trip), <code>cargo test -p core-studio</code> (3 pass), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass) and <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass); <code>bash examples/core-studio/smoke.sh</code> passes. Live S3, the external security review and the canonical Go repo cards stay open.</li>
 <li><strong>License:</strong> MIT.</li>
 </ul>
 <hr>
@@ -325,6 +343,7 @@ impl PostsController {
 <li><a href="#static-files-and-the-server">Static files and the server</a></li>
 <li><a href="#logging-and-configuration">Logging and configuration</a></li>
 <li><a href="#the-cli">The CLI</a></li>
+<li><a href="#iron-core-studio">Iron Core Studio</a></li>
 <li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
 <li><a href="#the-demo-application">The demo application</a></li>
 <li><a href="#testing">Testing</a></li>
@@ -2769,6 +2788,8 @@ describe [--json]                    version, routes, models, tables, auth scope
 console                              open the app console (`cargo run -- console`)
 dev [--refresh]                      rebuild and restart on Rust, config or manifest changes;
                                      --refresh adds browser reload; starts the loopback MCP bridge
+core sync [--from VIEW] [--check]    print core/views, src/generated_core.rs and the routes block
+                                     from core/app.up or VIEW; --check writes nothing
 deploy:init [--force]                write Dockerfile, .dockerignore and deploy.json
 smoke                                build and boot the app; check /, /health, /ready and one route
 agents sync                          refresh the managed AGENTS.md block
@@ -2798,7 +2819,7 @@ change is a typed migration: <code>iron generate migration add_body_to_posts bod
 removes a column with a reversible restore. The table comes from the
 <code>_to_</code>/<code>_from_</code> name; a name with fields that does not match either shape is
 refused rather than guessed.</p>
-<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>public/</code>, <code>config/</code>,
+<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>core/</code>, <code>public/</code>, <code>config/</code>,
 <code>.env</code> and <code>Cargo.toml</code>. It also starts the loopback-only read-only MCP bridge
 described in <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>. It loads <code>.env</code> into the child process (an
 existing environment variable wins) so a changed <code>IRON_DATABASE</code> reaches
@@ -2810,6 +2831,14 @@ and a failed build shows the compiler error in an overlay. Without the flag no
 proxy runs and the application response is unchanged; production never imports
 the refresh client. <code>iron assets:clobber</code> removes the compiled
 <code>public/assets</code> directory and never the sources.</p>
+<p>In an app with a <code>core/</code> folder, <code>iron dev</code> runs a startup core sync before the
+first build and watches <code>core/</code> beside the other inputs. An edit to <code>core/app.up</code>
+wins over a view edit in the same scan; one changed view becomes the input; two
+changed views, a removed view, unknown files and out-of-core source are refused
+while the last good tree and the serving app stay up. A sync that changes
+<code>src/generated_core.rs</code> or the <code>iron:core</code> block rebuilds and restarts the app;
+a comment-only edit changes the revision without a restart. The bridge reports
+the loop through <code>get_core_state</code>; see <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>.</p>
 <p><code>iron routes</code> is a static scan of <code>src/routes.rs</code>: it reports what it can
 see in the source, not a compiled route table.</p>
 <p><code>iron console</code> runs the generated app&#39;s <code>cargo run -- console</code>, because only
@@ -2819,6 +2848,105 @@ console loads the <code>Application</code> and accepts <code>routes</code>, <cod
 session. Rails&#39; console evaluates arbitrary Ruby; Rust has no interpreter here,
 so this is a typed command language — a documented divergence, not an
 equivalent.</p>
+<hr>
+<h2 id="iron-core-studio">Iron Core Studio</h2>
+<p>Iron Core Studio is the core vertical slice: an agent edits a small app in UP
+or Ruby, the translator prints Iron Rust, <code>iron dev</code> hot-reloads it, and the
+agent reads the live state, the request trace and errors over the read-only MCP
+bridge. Runtime truth is Rust. The manual is <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>,
+the story is <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>, the next phase is
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> and the round-trip evidence is
+<a href="https://github.com/Bindles/iron/blob/main/crates/up/REPORT.md" target="_blank" rel="noreferrer"><code>crates/up/REPORT.md</code></a>.</p>
+<p>Two different things use the &quot;Iron Core&quot; name:</p>
+<ul>
+<li><strong>Iron Core Studio</strong> (this tree): the <code>iron-up</code> crate, <code>iron core sync</code>, the
+<code>core/</code> loop in <code>iron dev</code>, <code>get_core_state</code> over MCP and the proof app in
+<code>examples/core-studio/</code> (its guide is
+<a href="/docs/core-studio-demo"><code>examples/core-studio/README.md</code></a>).</li>
+<li><strong>Iron Core lab</strong> (standalone experiment): the older UP showcase in
+<code>tools/iron-core/</code>, published at <a href="https://bindles.github.io/iron-core/" target="_blank" rel="noreferrer">https://bindles.github.io/iron-core/</a>. It is
+independent of the framework runtime and of Core Studio.</li>
+</ul>
+<p>Three rules hold for every part of the slice:</p>
+<ul>
+<li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>, names the file
+and, when the parser knows it, the line. Nothing is approximated or guessed,
+and a refusal before the write step writes no file.</li>
+<li><strong>No AI in the translation path.</strong> Parsing, printing, emitting and checking
+are plain deterministic Rust. No metaprogramming is accepted.</li>
+<li><strong>Read-only MCP.</strong> The bridge has no write tool and no shell tool.</li>
+</ul>
+<p>What core v0 covers:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>v0 support</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Model</td>
+<td>One model: <code>id: integer</code> plus <code>integer</code>, <code>string</code> or <code>boolean</code> fields</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>One <code>presence</code> rule on one string field</td>
+</tr>
+<tr>
+<td>Route</td>
+<td>One REST resource: <code>GET</code> index/show, <code>POST</code>, <code>PATCH</code>/<code>PUT</code>, <code>DELETE</code></td>
+</tr>
+<tr>
+<td>Controller</td>
+<td>One controller with <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code>, <code>destroy</code></td>
+</tr>
+<tr>
+<td>Guard</td>
+<td>One <code>destroy</code> condition: <code>if field is literal</code>, reject with a 4xx-5xx status and message</td>
+</tr>
+<tr>
+<td>Views</td>
+<td><code>core/views/*.rb</code>, <code>.py</code>, <code>.rs</code>: editable printings of the one tree</td>
+</tr>
+<tr>
+<td>Output</td>
+<td><code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code></td>
+</tr>
+</tbody></table></div>
+<p>Try the example (<code>examples/core-studio</code>, the blog app with revision
+<code>13a449ecf83c</code>):</p>
+<pre><code class="language-sh">cargo build -p iron-cli
+cd examples/core-studio
+../../target/debug/iron core sync --check    # write nothing; fail when a file is out of date
+../../target/debug/iron core sync           # regenerate views, src/generated_core.rs and the routes block
+../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron dev                 # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
+sh smoke.sh                                 # sync checks, crate tests and a live HTTP CRUD run
+</code></pre>
+<p>While <code>iron dev</code> runs, an edit to <code>core/app.up</code> wins over a view edit in the
+same scan; an edit to exactly one view becomes the input; two changed views, a
+removed view, an unknown file or out-of-core source are refused, and the last
+good tree and the serving app stay up. A sync that changes the generated Rust
+or the routes block triggers the normal rebuild and restart; a comment-only
+edit changes the revision without a restart. <code>serving.in_sync</code> is true only
+when the process that is actually serving was built from the current revision:
+a failed first build or a failed rebuild is never adopted.</p>
+<p>The MCP bridge reports the core loop through <code>get_core_state</code> (revision,
+serving generation and revision, <code>in_sync</code>, canonical path and SHA-256, views,
+generated outputs, concepts, last sync and any standing refusal), and
+<code>get_errors</code> adds a <code>kind: &quot;core&quot;</code> entry while a refusal stands. <code>list_routes</code>
+and <code>check_route</code> see the six core routes from the generated <code>resources_only</code>
+line. Tool shapes, port selection and the transport are in
+<a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>; edit rules, the runtime contract and the refusal
+list are in <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>.</p>
+<p>Checks on 2026-12-21: <code>cargo test -p iron-up</code> (31 pass: 3 unit, 4 behavior, 3
+demo, 6 refusals, 7 emitter, 8 round-trip), <code>cargo test -p core-studio</code> (3
+pass), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30
+pass), <code>cargo test -p iron-cli --test dev_core_process</code> (2 pass) and
+<code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass). The <code>iron-up</code> crate
+stays unpublished. Core v0 limits and the Phase 2 cards (CS-01 shipped:
+three checked-in views; CS-02 to CS-07 planned) are in
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
 <hr>
 <h2 id="agent-and-production-lifecycle">Agent and production lifecycle</h2>
 <p>The Iron 2.0 slice gives generated apps and their agents one discoverable
@@ -2833,10 +2961,19 @@ broken or duplicate markers. The site publishes <code>/llms.txt</code> from the 
 docs registry as its pages. <code>iron describe --json</code> returns the app&#39;s routes,
 models, tables, auth scopes and files as schema-1 JSON.</li>
 <li><strong>Read-only dev MCP bridge.</strong> <code>iron dev</code> starts a loopback-only MCP endpoint
-with <code>get_reload_status</code>, <code>get_errors</code>, <code>get_request_trace</code>, <code>list_routes</code>
-and <code>check_route</code>. It is read-only, never binds a public interface and has
+with <code>get_reload_status</code>, <code>get_errors</code>, <code>get_core_state</code>, <code>get_request_trace</code>,
+<code>list_routes</code>
+and <code>check_route</code> (six tools). It is read-only, never binds a public interface and has
 no shell tool. Tool shapes, port selection and the JSON-RPC transport are in
 <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>.</li>
+<li><strong>Iron Core Studio.</strong> <code>crates/up</code> (<code>iron-up</code>) holds Iron core v0 as one tree
+with exact UP, Ruby, Python and Rust printings; every refusal starts with
+<code>Rust-only: </code>. <code>iron core sync</code> prints canonical UP, the views,
+<code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>;
+<code>iron dev</code> applies core edits, rebuilds on runtime changes and shares the
+state with <code>get_core_state</code>. The proof app is <code>examples/core-studio/</code>. See
+<a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>
+and <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</li>
 <li><strong><code>iron certify --json</code>.</strong> Runs the shared conformance suite against the
 workspace fixture through the <code>iron</code> host adapter (default core level; <code>--host go</code>
 is not supported yet) and returns the schema-1 report with a one-line verdict

@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Core Studio Phase 2 — from a slice to a small product — iron</title>
+  <meta name="description" content="The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio-2">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Core Studio Phase 2 — from a slice to a small product — iron">
+  <meta property="og:description" content="The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio-2">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2" aria-current="page" class="is-active">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#rules-that-do-not-change">Rules that do not change</a></li>
+              <li><a href="#waves">Waves</a></li>
+              <li><a href="#outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</a></li>
+              <li><a href="#order-and-evidence">Order and evidence</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Core Studio · Phase 2</p>
+<h1 id="core-studio-phase-2--from-a-slice-to-a-small-product">Core Studio Phase 2 — from a slice to a small product</h1>
+<p>Status: plan, 2026-12-21. Phase 1 is the vertical slice in
+<a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>: one model, one presence rule, one resource,
+five actions, a destroy guard, four printed forms, Iron Rust emission, the
+<code>iron dev</code> core loop and read-only MCP observation. The story is in
+<a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>.</p>
+<p>Phase 2 grows the core from a proven loop into the smallest app that a team
+could ship as a JSON service and an agent could change without guesswork. It
+does not grow the framework around it. The goal is stated as a test that fails
+today: a Core Studio app survives a restart with its records, rejects a guard in
+<code>update</code> only because the tree cannot hold one yet, returns the first of two
+validation errors in a declared order, serves two independent resources from one
+tree, and replays one shared behavior script against a running HTTP server.</p>
+<h2 id="rules-that-do-not-change">Rules that do not change</h2>
+<ul>
+<li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>, names the file
+and the line when the parser knows it, and writes no file.</li>
+<li><strong>No AI in the translation path.</strong> Parse, print, validate, emit and check
+stay deterministic Rust. No metaprogramming. Runtime truth is Rust.</li>
+<li><strong>Read-only MCP.</strong> No write tool and no shell tool in the bridge.</li>
+<li><strong>One tree, four printings.</strong> Every new construct lands with its tree shape,
+its four printers and parsers, validation, the interpreter (where behavior is
+defined), the Iron emitter, the random program generator and tests in the
+same change. A construct without all of those is refused, not approximated.</li>
+<li><strong>One owner per file.</strong> Cards below name the files they own; no two cards in
+flight edit the same printer or parser.</li>
+</ul>
+<h2 id="waves">Waves</h2>
+<p>Wave A fits the runtime and the first language rule. Wave B adds breadth to the
+tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
+<h3 id="wave-a--runtime-and-rules-cs-01-shipped">Wave A — runtime and rules (CS-01 shipped)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>Owns</th>
+<th>What ships and how it is checked</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CS-01 Multi-form views in the shipped example</td>
+<td><strong>Shipped 2026-12-21</strong></td>
+<td align="right">S</td>
+<td><code>examples/core-studio/core/views/blog.py</code>, <code>examples/core-studio/core/views/blog.rs</code>, <code>examples/core-studio/tests/core_studio.rs</code>, <code>examples/core-studio/smoke.sh</code>, <code>CORE_STUDIO.md</code></td>
+<td><code>blog.rb</code>, <code>blog.py</code> and <code>blog.rs</code> are checked in as canonical printings of the same tree (<code>revision 13a449ecf83c</code>), the example test proves every view equals <code>iron_up::print</code> and parses back to an equal tree, and <code>smoke.sh</code> runs <code>iron core sync --from</code> for each view and ends with <code>iron core sync --check</code> clean. Evidence: <code>cargo test -p core-studio</code> (3 pass), <code>iron core sync --from core/views/blog.{rb,py,rs}</code> (three <code>ok:</code> lines), <code>iron core sync --check</code> (ok), <code>bash examples/core-studio/smoke.sh</code> (pass).</td>
+</tr>
+<tr>
+<td>CS-02 Durable JSON store selected by <code>IRON_CORE_DATA</code></td>
+<td>Planned</td>
+<td align="right">M</td>
+<td><code>crates/up/src/iron.rs</code>, <code>crates/up/tests/iron.rs</code>, <code>examples/core-studio/tests/core_studio.rs</code>, <code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_2.md</code></td>
+<td>With <code>IRON_CORE_DATA</code> unset the generated store stays in memory, so dev reloads and the existing tests do not change. When it is set to a path, the generated store loads <code>next_id</code> and records from that file at first use and saves after <code>create</code>, <code>update</code> and <code>destroy</code>. A missing file starts empty. A save writes a temporary file in the same folder and renames it over the target. A file that cannot be read or parsed answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code> and is left unchanged; a failed save restores the in-memory state so a response never reports success that is not on disk. Exit test: restart test keeps records and <code>next_id</code>; corrupt-file test answers 500 and leaves bytes untouched; unset-env parity script and smoke pass unchanged.</td>
+</tr>
+<tr>
+<td>CS-03 Guard in <code>update</code></td>
+<td>Planned</td>
+<td align="right">M</td>
+<td><code>crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs</code>, <code>crates/up/tests/*</code>, <code>crates/iron-cli/src/core/mod.rs</code> concepts, <code>CORE_STUDIO.md</code></td>
+<td><code>update</code> accepts the same <code>if field is literal</code> reject guard as <code>destroy</code>. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and <code>{&quot;error&quot;: message}</code>. The AST becomes <code>ActionKind::Update(Option&lt;Condition&gt;)</code> (shared condition type), <code>get_core_state</code> adds <code>condition.&lt;Controller&gt;.update</code> with the same id shape as <code>destroy</code>, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps <code>Rust-only: </code> and the line.</td>
+</tr>
+</tbody></table></div>
+<h3 id="wave-b--language-breadth-after-cs-03-lands">Wave B — language breadth (after CS-03 lands)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>Owns</th>
+<th>What ships and how it is checked</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CS-04 Validation breadth: a <code>length</code> rule</td>
+<td>Planned</td>
+<td align="right">L</td>
+<td><code>crates/up/src/ast.rs</code> <code>Validation</code> list, the four parsers/printers, <code>interp.rs</code>, <code>iron.rs</code>, <code>random.rs</code>, <code>crates/iron-cli/src/core/mod.rs</code> concepts</td>
+<td>A model may declare zero, one or two rules in declared order: <code>presence</code> on a string field and <code>length &lt;field&gt; min &lt;n&gt; max &lt;n&gt;</code> with inclusive bounds counted in Unicode scalar values on the untrimmed value. Parsing prints the rule in all four forms; both runtime paths return the first failing message in declared order (<code>&quot;&lt;Field&gt; is too short (minimum is &lt;n&gt; characters)&quot;</code>, <code>&quot;&lt;Field&gt; is too long (maximum is &lt;n&gt; characters)&quot;</code>). <code>get_core_state</code> lists <code>validation.&lt;Model&gt;.&lt;field&gt;.&lt;rule&gt;</code> in declared order. Exit test: 16-direction round trip with two rules, refusal of a third rule or a wrong bound, interpreter and emitted Rust agree, random programs cover zero to two rules.</td>
+</tr>
+<tr>
+<td>CS-05 Many resources without associations</td>
+<td>Planned</td>
+<td align="right">L</td>
+<td><code>crates/up/src/{ast,up,ruby,python,rust,interp,iron,random,demo}.rs</code>, <code>crates/iron-cli/src/core/*</code>, <code>examples/core-studio/</code> (after the language lands)</td>
+<td>A program holds one to three models, resources and controllers, each with its own store and <code>next_id</code>. The routes block lists one <code>resources_only</code> line per resource in declaration order, so <code>list_routes</code> and <code>check_route</code> show every route. Duplicate model names, controller names or route segments are refused. Cross-resource references, associations and foreign keys are refused with <code>Rust-only: </code>. Exit test: round trips and random programs with two resources, a two-resource behavior script compared with the interpreter, and <code>get_core_state</code> lists every model, resource and condition.</td>
+</tr>
+</tbody></table></div>
+<h3 id="wave-c--delivery-and-proof-after-wave-b-lands">Wave C — delivery and proof (after Wave B lands)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>Owns</th>
+<th>What ships and how it is checked</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CS-06 Deploy shape for a Core Studio app</td>
+<td>Planned</td>
+<td align="right">M</td>
+<td><code>examples/core-studio/</code> (Dockerfile wiring only when Docker is available), <code>DEPLOY.md</code>, <code>CORE_STUDIO.md</code>, <code>examples/core-studio/smoke.sh</code></td>
+<td><code>iron deploy:init</code> and <code>iron smoke</code> work on the Core Studio example, and the generated deploy notes name <code>IRON_CORE_DATA</code> and a writable file path for the durable store. <code>smoke</code> checks <code>/posts</code> instead of only the default routes. Exit test: real <code>iron smoke</code> run against the example on loopback with no cloud credentials; a Docker build is claimed only if Docker is present on the host and the image runs.</td>
+</tr>
+<tr>
+<td>CS-07 Behavior replay over HTTP</td>
+<td>Planned</td>
+<td align="right">M</td>
+<td><code>crates/up/src/compiled.rs</code> (script as data), <code>crates/iron-cli/src/core/</code> (<code>verify</code>), <code>CORE_STUDIO.md</code>, <code>DEV_MCP.md</code></td>
+<td>The deterministic behavior script becomes printable as JSON, and <code>iron core verify --base URL</code> replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by <code>iron dev</code> or the smoke binary; a seeded wrong answer fails with the step name.</td>
+</tr>
+</tbody></table></div>
+<h2 id="outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</h2>
+<ul>
+<li><strong>ERB/HTML templates, layouts, forms and redirects.</strong> JSON stays the only
+response shape until the durable store and multiple resources are proven.</li>
+<li><strong>SQLite, migrations and the Iron ORM in generated code.</strong> CS-02 is a file
+store with an explicit path; a database adapter is a later plan, not a flag.</li>
+<li><strong>Associations, nested resources, namespaces, scopes, member/collection
+routes, <code>new</code>/<code>edit</code>, custom actions and filters.</strong></li>
+<li><strong>Auth, sessions, CSRF, flash, mail, jobs, uploads and streaming.</strong> The
+example turns CSRF off with <code>.without_csrf()</code> and says so.</li>
+<li><strong>Python or Ruby as runtime engines.</strong> They stay views and edits; runtime
+truth is Rust and the tree interpreter is the comparison model.</li>
+<li><strong>Arbitrary handwritten source outside the canonical subsets, direct import
+of <code>examples/blog</code>, and publishing <code>iron-up</code>.</strong></li>
+</ul>
+<h2 id="order-and-evidence">Order and evidence</h2>
+<ol>
+<li>CS-01 shipped in the Phase 1 pass (2026-12-21): three views, example test,
+smoke loop and docs. Evidence is listed in the card.</li>
+<li>CS-02 next: it changes only the emitter and its tests, so it does not touch
+the parsers and can land before any language rule.</li>
+<li>CS-03 and CS-04 follow one at a time because both edit the four parsers and
+the random generator; CS-05 edits them again and must wait for both.</li>
+<li>CS-06 and CS-07 are independent of each other after CS-02 and can run in
+either order.</li>
+</ol>
+<p>A card ships only when its named check passes on the integrated tree and the
+evidence is recorded in <code>CORE_STUDIO.md</code>, <code>RELEASE.md</code>, <code>KANBAN.md</code>,
+<code>ROADMAP_2.0.md</code> and <code>BATTERIES.md</code>. Anything not run is written as open.
+Every number in this plan has a command behind it; no card claims a check that
+was not run on the host.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/core-studio-demo"><span>Previous</span>Core Studio demo</a>
+<a class="doc-pager-next" href="/docs/go-reload-spike"><span>Next</span>Go reload spike →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

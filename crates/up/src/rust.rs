@@ -512,6 +512,7 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
         ParseError::new(format!(
             "Rust-only: syntax error outside Iron core v0: {error}"
         ))
+        .at_line(error.span().start().line)
     })?;
 
     let mut structs: Vec<ItemStruct> = Vec::new();

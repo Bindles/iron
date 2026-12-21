@@ -10,8 +10,8 @@ use crate::ast::{Literal, ParseError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Blank,
-    Comment(String),
-    Code(String),
+    Comment { text: String, line: usize },
+    Code { text: String, line: usize },
 }
 
 pub fn tokenize_hash_source(source: &str, language: &str) -> Result<Vec<Event>, ParseError> {
@@ -26,15 +26,22 @@ pub fn tokenize_hash_source(source: &str, language: &str) -> Result<Vec<Event>, 
         }
         if let Some(after) = trimmed.strip_prefix('#') {
             let text = after.strip_prefix(' ').unwrap_or(after);
-            events.push(Event::Comment(text.trim_end().to_string()));
+            events.push(Event::Comment {
+                text: text.trim_end().to_string(),
+                line: line_no,
+            });
             continue;
         }
         if line_has_inline_comment(line) {
             return Err(ParseError::new(format!(
                 "{language} outside Iron core v0: line {line_no} has a trailing comment or `#` outside a string"
-            )));
+            ))
+            .at_line(line_no));
         }
-        events.push(Event::Code(trimmed.to_string()));
+        events.push(Event::Code {
+            text: trimmed.to_string(),
+            line: line_no,
+        });
     }
     Ok(events)
 }
@@ -63,11 +70,23 @@ fn line_has_inline_comment(line: &str) -> bool {
 pub struct Cursor {
     events: Vec<Event>,
     pos: usize,
+    eof_line: usize,
+    last_line: usize,
 }
 
 impl Cursor {
-    pub fn new(events: Vec<Event>) -> Self {
-        Self { events, pos: 0 }
+    pub fn new(events: Vec<Event>, eof_line: usize) -> Self {
+        Self {
+            events,
+            pos: 0,
+            eof_line,
+            last_line: 0,
+        }
+    }
+
+    /// The line of the last source line the parser read, or 0 before any.
+    pub fn last_line(&self) -> usize {
+        self.last_line
     }
 
     fn skip_blank(&mut self) {
@@ -82,7 +101,8 @@ impl Cursor {
         loop {
             self.skip_blank();
             match self.events.get(self.pos) {
-                Some(Event::Comment(text)) => {
+                Some(Event::Comment { text, line }) => {
+                    self.last_line = *line;
                     comments.push(text.clone());
                     self.pos += 1;
                 }
@@ -95,17 +115,20 @@ impl Cursor {
     pub fn next_code(&mut self, context: &str) -> Result<String, ParseError> {
         self.skip_blank();
         match self.events.get(self.pos) {
-            Some(Event::Code(line)) => {
-                let line = line.clone();
+            Some(Event::Code { text, line }) => {
+                let text = text.clone();
+                self.last_line = *line;
                 self.pos += 1;
-                Ok(line)
+                Ok(text)
             }
-            Some(Event::Comment(_)) => Err(ParseError::new(format!(
+            Some(Event::Comment { line, .. }) => Err(ParseError::new(format!(
                 "Iron core v0: comment is not attached to a supported node while reading {context}"
-            ))),
+            ))
+            .at_line(*line)),
             _ => Err(ParseError::new(format!(
                 "Iron core v0: expected {context}, found end of file"
-            ))),
+            ))
+            .at_line(self.eof_line)),
         }
     }
 
@@ -123,12 +146,20 @@ impl Cursor {
         self.skip_blank();
         match self.events.get(self.pos) {
             None | Some(Event::Blank) => Ok(()),
-            Some(Event::Comment(_)) => Err(ParseError::new(
+            Some(Event::Comment { line, .. }) => Err(ParseError::new(
                 "Iron core v0: comment is not attached to a supported node at end of file",
-            )),
-            Some(Event::Code(line)) => Err(ParseError::new(format!(
-                "Iron core v0: extra line outside the supported core: `{line}`"
-            ))),
+            )
+            .at_line(*line)),
+            Some(Event::Code {
+                text: line,
+                line: number,
+            }) => {
+                self.last_line = *number;
+                Err(ParseError::new(format!(
+                    "Iron core v0: extra line outside the supported core: `{line}`"
+                ))
+                .at_line(*number))
+            }
         }
     }
 
@@ -138,7 +169,8 @@ impl Cursor {
     pub fn take_program_comments(&mut self) -> (Vec<String>, Option<Vec<String>>) {
         self.skip_blank();
         let mut block = Vec::new();
-        while let Some(Event::Comment(text)) = self.events.get(self.pos) {
+        while let Some(Event::Comment { text, line }) = self.events.get(self.pos) {
+            self.last_line = *line;
             block.push(text.clone());
             self.pos += 1;
         }

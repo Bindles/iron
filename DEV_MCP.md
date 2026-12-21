@@ -3,8 +3,8 @@
 Every `iron dev` run starts a small Model Context Protocol (MCP) server on a
 second **loopback-only** listener (`127.0.0.1`). It gives a coding agent
 read-only access to the live development state: reload status, build and
-runtime errors, the latest request trace, the static route table and a static
-route check. It has no write tool and no shell tool.
+runtime errors, the Iron core state, the latest request trace, the static route
+table and a static route check. It has no write tool and no shell tool.
 
 The bridge is independent of the application's `HOST` setting. If the app is
 bound to `0.0.0.0`, the MCP bridge still listens on `127.0.0.1` only.
@@ -110,8 +110,42 @@ Arguments: none (`{}`).
 
 `errors` is `[]` when the serving generation is healthy. `kind: "build"` is
 the current build error, when present. `kind: "runtime"` is a panic read from
-the child's stderr or an upstream 5xx reported by the `--refresh` proxy; both
-can be present at once. A successful build clears both.
+the child's stderr or an upstream 5xx reported by the `--refresh` proxy. A
+successful build clears both. `kind: "core"` is a refused Iron core edit from
+`iron dev` (see `CORE_STUDIO.md`): the message is the `Rust-only: ...` refusal
+with ` (file:line)` appended. A core refusal stays listed after a later build
+clears the build error, and it is listed once when the build error text is
+already the same. Any of the three kinds can be present at once.
+
+### `get_core_state`
+
+Arguments: none (`{}`).
+
+Returns the Iron core state kept by `iron dev`:
+
+```json
+{
+  "revision": "13a449ecf83c",
+  "serving": { "generation": 3, "revision": "13a449ecf83c", "in_sync": true },
+  "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
+  "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
+  "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
+  "concepts": { "model": "Post", "fields": [], "validation": {}, "resource": {}, "controller": "PostsController", "actions": [], "condition": null },
+  "last_sync": { "ok": true, "source": "core/views/blog.rb", "runtime_changed": true },
+  "error": null
+}
+```
+
+`revision` is the last good canonical tree (first 12 hex digits of its
+SHA-256); `serving.revision` is the tree in the process that is serving (a
+process built from it, or adopted after a sync that left the runtime alone and
+had no rebuild pending); `serving.in_sync` is true only when the last core
+attempt succeeded and `serving.revision == revision`. A refused edit adds
+`error: { "kind": "core", "message": "Rust-only: ...", "file": "...", "line": <number or null> }`
+and keeps the last good revision, concepts and serving state. The full field
+list and the concept ids are in `CORE_STUDIO.md`.
+
+Tool error: `core_unavailable` when the app has no `core/` folder.
 
 ### `get_request_trace`
 
@@ -241,15 +275,17 @@ not expose the dev MCP bridge itself.
 
 Two test layers cover the bridge:
 
-- `cargo test -p iron-cli --bin iron mcp` runs 11 tests: tool discovery, all
-  five tools, loopback binding, the Host guard, the route contract and the dev
-  lifecycle helper.
-- `cargo test -p iron-cli --test dev_mcp_process` runs 1 test (1.08 s) that
-  starts a real `iron dev` process in a temporary std-only probe app and reads
-  the printed loopback MCP URL. The probe app serves a schema-1 trace on its
+- `cargo test -p iron-cli --bin iron mcp` runs 12 tests: tool discovery, all
+  six tools, loopback binding, the Host guard, the route contract, the core
+  state and error merge, and the dev lifecycle helper.
+- `cargo test -p iron-cli --test dev_mcp_process` runs 1 test that starts a
+  real `iron dev` process in a temporary std-only probe app and reads the
+  printed loopback MCP URL. The probe app serves a schema-1 trace on its
   loopback `/_iron/trace` endpoint, so the test calls `initialize`, `tools/list`,
-  `get_reload_status`, `get_errors`, `list_routes`, `check_route` and the
-  success path of `get_request_trace` over the real process, then stops the
-  process tree and the recorded child PID. Both hosts pass the shared suite at 100/100
+  `get_reload_status`, `get_errors`, `list_routes`, `check_route`, the success
+  path of `get_request_trace` and `get_core_state` (`core_unavailable`, because
+  the probe has no `core/`) over the real process, then stops the process tree
+  and the recorded child PID. `cargo test -p iron-cli --test dev_core_process`
+  does the same for an app with `core/`: see `CORE_STUDIO.md`. Both hosts pass the shared suite at 100/100
   (99 core) with the same `cases_hash`
   `6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb`.

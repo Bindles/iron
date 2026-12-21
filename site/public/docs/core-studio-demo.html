@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Run the Core Studio example — iron</title>
+  <meta name="description" content="Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio-demo">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Run the Core Studio example — iron">
+  <meta property="og:description" content="Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio-demo">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo" aria-current="page" class="is-active">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#run-it">Run it</a></li>
+              <li><a href="#files-you-can-edit">Files you can edit</a></li>
+              <li><a href="#run-loop-with-iron-dev">Run loop with iron dev</a></li>
+              <li><a href="#limits">Limits</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Core Studio · Demo</p>
+<h1 id="core-studio-example">Core Studio example</h1>
+<p>The proof app for <a href="/docs/core-studio">Iron Core Studio</a>. It is a small blog
+in Iron core v0: a <code>Post</code> model (<code>id: integer</code>, <code>title: string</code>,
+<code>published: boolean</code>), a presence rule on <code>title</code>, the <code>/posts</code> resource, a
+<code>PostsController</code> with <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code> and <code>destroy</code>, and
+one destroy guard: a published post cannot be deleted (<code>409</code>).</p>
+<p><code>core/app.up</code> is the canonical app. Three views of the same tree are checked
+in:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core/app.up</code></td>
+<td>Canonical UP. The tree in this file is the source of truth.</td>
+</tr>
+<tr>
+<td><code>core/views/blog.rb</code></td>
+<td>Ruby view.</td>
+</tr>
+<tr>
+<td><code>core/views/blog.py</code></td>
+<td>Python view.</td>
+</tr>
+<tr>
+<td><code>core/views/blog.rs</code></td>
+<td>Rust view (a view of the tree, not compiled).</td>
+</tr>
+<tr>
+<td><code>src/generated_core.rs</code></td>
+<td>Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and <code>PostsController</code>. Do not edit by hand.</td>
+</tr>
+<tr>
+<td><code>src/routes.rs</code></td>
+<td>Holds the generated block between <code>// iron:core begin</code> and <code>// iron:core end</code>. Keep both marker lines.</td>
+</tr>
+<tr>
+<td><code>src/lib.rs</code>, <code>src/main.rs</code></td>
+<td>The starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>, in-memory store, <code>routes::draw</code>.</td>
+</tr>
+<tr>
+<td><code>tests/core_studio.rs</code></td>
+<td>Proves the checked-in views and generated file match the tree, and the HTTP app behaves like the core interpreter.</td>
+</tr>
+<tr>
+<td><code>smoke.sh</code></td>
+<td>Sync check, view acceptance for each view, the crate tests and a live HTTP CRUD run.</td>
+</tr>
+</tbody></table></div>
+<h2 id="run-it">Run it</h2>
+<p>From the repository root:</p>
+<pre><code class="language-sh">cargo build -p iron-cli
+cd examples/core-studio
+
+../../target/debug/iron core sync --check      # write nothing; fail when a file is out of date
+../../target/debug/iron core sync             # regenerate views, src/generated_core.rs and the routes block
+../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron dev                   # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
+sh smoke.sh                                   # sync checks, crate tests and a live HTTP run
+</code></pre>
+<p>On Windows the binary is <code>target/debug/iron.exe</code>. <code>PORT</code> and <code>IRON_MCP_PORT</code>
+change the ports.</p>
+<h2 id="files-you-can-edit">Files you can edit</h2>
+<ul>
+<li><code>core/app.up</code>: the canonical input. Its tree wins over a view edit in the
+same <code>iron dev</code> scan, and its revision is the first 12 hex digits of the
+SHA-256 of the canonical UP bytes.</li>
+<li>Exactly one view under <code>core/views/</code>: a <code>blog.rb</code>, <code>blog.py</code> or <code>blog.rs</code>
+edit becomes the input when <code>core/app.up</code> is unchanged in that scan.</li>
+<li><code>src/generated_core.rs</code> and the block in <code>src/routes.rs</code> are outputs; a
+hand edit is overwritten by the next sync.</li>
+</ul>
+<p>Two changed views in one scan, a removed view, an unknown file under <code>core/</code>,
+non-UTF-8 text or any source outside Iron core v0 is refused. The refusal
+starts with <code>Rust-only: </code>, names the file and line, and leaves the last good
+tree and the serving app in place. The generated <code>resources_only</code> line makes
+<code>iron routes</code>, <code>list_routes</code> and <code>check_route</code> show the six routes.</p>
+<h2 id="run-loop-with-iron-dev">Run loop with <code>iron dev</code></h2>
+<ol>
+<li>Start <code>../../target/debug/iron dev</code> here. The startup sync repairs stale
+generated files and refuses a view that differs from <code>core/app.up</code>.</li>
+<li>Edit <code>core/app.up</code> or one view. A change to the generated Rust or routes
+block triggers the normal rebuild and restart; a comment-only edit changes
+the revision without a restart.</li>
+<li>Ask the MCP bridge (<code>get_core_state</code>, <code>get_errors</code>, <code>list_routes</code>,
+<code>check_route</code>) for the revision, serving generation, <code>in_sync</code>, concepts
+and any standing refusal.</li>
+</ol>
+<h2 id="limits">Limits</h2>
+<p>Core v0 is one model, one presence rule, one resource, one controller, five
+actions and one destroy guard. The store is in memory, so a reload starts
+empty, and CSRF is off for the example. <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>
+lists the Phase 2 cards; <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a> documents the bridge.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/core-studio-blog"><span>Previous</span>Core Studio blog</a>
+<a class="doc-pager-next" href="/docs/core-studio-2"><span>Next</span>Core Studio 2 →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

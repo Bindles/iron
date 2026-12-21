@@ -10,9 +10,17 @@ use crate::line::{
 };
 
 pub fn parse(source: &str) -> Result<Program, ParseError> {
-    let mut cursor = Cursor::new(tokenize_hash_source(source, "UP")?);
+    let eof_line = source.lines().count();
+    let mut cursor = Cursor::new(tokenize_hash_source(source, "UP")?, eof_line);
+    let program =
+        parse_program(&mut cursor).map_err(|error| error.with_line_fallback(cursor.last_line()))?;
+    program.validate()?;
+    Ok(program)
+}
+
+fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
     let (program_comments, forced) = cursor.take_program_comments();
-    let model_comments = Cursor::model_comments(forced, &mut cursor);
+    let model_comments = Cursor::model_comments(forced, cursor);
 
     let header = cursor.next_code("model declaration")?;
     let model_name = expect_prefix(&header, "model ", "`model <Name>`")?
@@ -196,7 +204,6 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
             actions,
         },
     };
-    program.validate()?;
     Ok(program)
 }
 

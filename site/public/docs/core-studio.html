@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iron Core Studio — iron</title>
+  <meta name="description" content="Iron Core Studio: edit a small app in UP or Ruby, print Iron Rust, hot-reload with iron dev and read core state over the read-only MCP bridge. Exact or refuse, no AI in the translation path, read-only MCP.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Iron Core Studio — iron">
+  <meta property="og:description" content="Iron Core Studio: edit a small app in UP or Ruby, print Iron Rust, hot-reload with iron dev and read core state over the read-only MCP bridge. Exact or refuse, no AI in the translation path, read-only MCP.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio" aria-current="page" class="is-active">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-example-app">The example app</a></li>
+              <li><a href="#iron-core-sync">iron core sync</a></li>
+              <li><a href="#edit-rules-while-iron-dev-runs">Edit rules while iron dev runs</a></li>
+              <li><a href="#runtime-contract">Runtime contract</a></li>
+              <li><a href="#mcp-get_core_state-and-get_errors">MCP: get_core_state and get_errors</a></li>
+              <li><a href="#tests">Tests</a></li>
+              <li><a href="#limits">Limits</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Core Studio · Vertical slice</p>
+<h1 id="iron-core-studio">Iron Core Studio</h1>
+<p>Core Studio is the Iron core vertical slice. An agent edits a small app in UP
+or Ruby, the translator prints Iron Rust, <code>iron dev</code> hot-reloads it, and the
+agent reads the live state, the request trace and errors over the read-only
+MCP bridge. Runtime truth is Rust.</p>
+<p>Three rules hold for every part of the slice:</p>
+<ul>
+<li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>. Nothing is
+approximated or guessed. A refusal writes no file.</li>
+<li><strong>No AI in the translation path.</strong> Parsing, printing, emitting and checking
+are plain deterministic Rust code. No metaprogramming is accepted.</li>
+<li><strong>Read-only MCP.</strong> The bridge has no write tool and no shell tool.</li>
+</ul>
+<h2 id="the-example-app">The example app</h2>
+<p><code>examples/core-studio/</code> is the slice:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core/app.up</code></td>
+<td>The canonical app. The tree in this file is the source of truth.</td>
+</tr>
+<tr>
+<td><code>core/views/blog.rb</code>, <code>core/views/blog.py</code>, <code>core/views/blog.rs</code></td>
+<td>Editable views of the same tree in Ruby, Python and Rust (a <code>.rs</code> view is a view, not compiled code).</td>
+</tr>
+<tr>
+<td><code>core/views/*.py</code>, <code>core/views/*.rs</code></td>
+<td>Optional extra views. Files directly under <code>core/views/</code> with a <code>.rb</code>, <code>.py</code> or <code>.rs</code> extension are views.</td>
+</tr>
+<tr>
+<td><code>src/generated_core.rs</code></td>
+<td>Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and <code>PostsController</code> with the five actions. Do not edit it by hand.</td>
+</tr>
+<tr>
+<td><code>src/routes.rs</code></td>
+<td>Holds the generated block between <code>// iron:core begin</code> and <code>// iron:core end</code>: the controller import and <code>app.resources_only::&lt;PostsController&gt;(&quot;posts&quot;, &amp;[&quot;index&quot;, &quot;show&quot;, &quot;create&quot;, &quot;update&quot;, &quot;destroy&quot;]);</code>. Keep both marker lines.</td>
+</tr>
+<tr>
+<td><code>src/lib.rs</code>, <code>src/main.rs</code></td>
+<td>A small starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>, in-memory store, <code>routes::draw</code>.</td>
+</tr>
+<tr>
+<td><code>tests/core_studio.rs</code></td>
+<td>Proves the checked-in generated file equals <code>emit_iron</code> and the HTTP app behaves like the core interpreter.</td>
+</tr>
+<tr>
+<td><code>smoke.sh</code></td>
+<td>Runs <code>iron core sync --check</code>, the crate tests and a live HTTP CRUD run.</td>
+</tr>
+</tbody></table></div>
+<p>The app in <code>core/app.up</code> is a blog: a <code>Post</code> model (<code>id: integer</code>,
+<code>title: string</code>, <code>published: boolean</code>), a presence rule on <code>title</code>, the <code>/posts</code>
+resource, <code>PostsController</code> with <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code> and
+<code>destroy</code>, and a guard in <code>destroy</code>: if <code>published</code> is <code>true</code>, reject with
+<code>409 &quot;Published posts cannot be deleted&quot;</code>; otherwise delete.</p>
+<h3 id="run-it">Run it</h3>
+<p>From the repository root:</p>
+<pre><code class="language-sh">cargo build -p iron-cli
+cd examples/core-studio
+
+../../target/debug/iron core sync           # regenerate views, generated Rust and the routes block
+../../target/debug/iron core sync --check   # write nothing; fail when a file is out of date
+../../target/debug/iron core sync --from core/views/blog.rb   # accept the Ruby view as the input
+../../target/debug/iron dev                 # build and serve; the MCP URL is printed on startup
+sh smoke.sh                                 # sync check, crate tests, live HTTP run
+</code></pre>
+<p>On Windows the binary is <code>target/debug/iron.exe</code>. <code>iron dev</code> serves the app on
+<code>127.0.0.1:3000</code> and the read-only MCP bridge on <code>127.0.0.1:3001</code> by default
+(<code>PORT</code> and <code>IRON_MCP_PORT</code> change the ports).</p>
+<p>The <code>iron:core</code> block is written verbatim. <code>src/routes.rs</code> puts
+<code>#[rustfmt::skip]</code> on <code>draw</code> so <code>cargo fmt</code> cannot split the long
+<code>resources_only</code> line. Without that attribute, run <code>iron core sync</code> after
+<code>cargo fmt</code>; <code>iron core sync --check</code> reports the block as out of date until
+then.</p>
+<h2 id="iron-core-sync"><code>iron core sync</code></h2>
+<pre><code class="language-text">iron core sync [--from VIEW] [--check]
+</code></pre>
+<ul>
+<li><code>iron core sync</code> uses <code>core/app.up</code> as the input. It prints every view from
+the tree, writes a view only when its bytes differ, then writes
+<code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code> when they
+differ. <code>core/app.up</code> is rewritten in canonical form when needed.</li>
+<li><code>iron core sync --from VIEW</code> uses the view (<code>.rb</code>, <code>.py</code> or <code>.rs</code> directly
+under <code>core/views/</code>) as the input. It reprints <code>core/app.up</code>, every view and
+the generated files. <code>./</code> and backslash spellings are accepted.</li>
+<li><code>iron core sync --check</code> compares <code>core/app.up</code>, every view,
+<code>src/generated_core.rs</code> and the <code>iron:core</code> block with the tree in
+<code>core/app.up</code>. It writes nothing and exits non-zero when any of them is out of
+date. It cannot be combined with <code>--from</code>.</li>
+<li>A success prints one line:
+<code>ok: model Post, resource /posts, 5 actions; revision &lt;12 hex&gt;</code>.</li>
+<li>A refusal prints <code>Rust-only: ...</code> with the file and, when the parser knows
+it, the line: <code>Rust-only: ... (core/app.up:23)</code>.</li>
+</ul>
+<p>The revision is the first 12 hex digits of the SHA-256 of the canonical UP
+bytes. <code>get_core_state</code> also returns the full 64-digit <code>sha256</code>. The revision is
+stable for a given canonical tree and changes with any canonical edit,
+including a comment-only edit.</p>
+<h3 id="what-is-refused">What is refused</h3>
+<ul>
+<li>A file under <code>core/</code> that is not <code>core/app.up</code> and not a view directly under
+<code>core/views/</code> with a <code>.rb</code>, <code>.py</code> or <code>.rs</code> extension (unknown extension,
+subfolder, notes or other files).</li>
+<li>A file under <code>core/</code> that is not UTF-8 text.</li>
+<li>A missing <code>core/</code> folder, a missing <code>core/app.up</code> for canonical sync, or a
+missing <code>VIEW</code> for <code>--from</code>.</li>
+<li>Any source outside Iron core v0 in any form (see <code>crates/up/REPORT.md</code>).</li>
+<li>A <code>src/routes.rs</code> without exactly one <code>// iron:core begin</code> line followed by
+exactly one <code>// iron:core end</code> line, or a missing <code>src/routes.rs</code>.</li>
+</ul>
+<h2 id="edit-rules-while-iron-dev-runs">Edit rules while <code>iron dev</code> runs</h2>
+<p><code>iron dev</code> watches <code>core/</code> beside <code>src/</code>, <code>views/</code>, <code>public/</code>, <code>config/</code> and
+<code>.env</code>. On each scan it reads a snapshot of <code>core/</code> and applies the change with
+these rules:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Change under <code>core/</code> in one scan</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core/app.up</code> changed (with or without a view edit or view removal)</td>
+<td><code>core/app.up</code> wins. Views and generated files are regenerated from it; a view removed in the same scan is not recreated.</td>
+</tr>
+<tr>
+<td>Exactly one view changed and <code>core/app.up</code> is unchanged</td>
+<td>The view is the input. <code>core/app.up</code> and all views are reprinted, generated files are updated.</td>
+</tr>
+<tr>
+<td>More than one view changed in one scan</td>
+<td>Refused: <code>more than one core view changed in one scan (...)</code>. Edit one file at a time.</td>
+</tr>
+<tr>
+<td>A view was removed and <code>core/app.up</code> is unchanged</td>
+<td>Refused: the missing view is named. Restore the view, or edit <code>core/app.up</code> to carry on without it.</td>
+</tr>
+<tr>
+<td>A file added under <code>core/</code> that is not a core file, or a file that is not UTF-8</td>
+<td>Refused with the file named.</td>
+</tr>
+<tr>
+<td>Nothing changed</td>
+<td>No-op.</td>
+</tr>
+</tbody></table></div>
+<p>After a refused edit the dev loop keeps the last good tree, the last good
+concepts and the serving app. The refusal is recorded in <code>get_core_state</code> and
+<code>get_errors</code> until a later edit is accepted. A refusal from parsing, validation
+or the route markers writes nothing. If the disk itself fails part-way through
+the write step (for example a read-only file), files written earlier in that
+sync stay changed and the refusal names the file that failed.</p>
+<p>A sync that changes <code>src/generated_core.rs</code> or the <code>iron:core</code> block sets
+<code>runtime_changed: true</code>; the normal Rust watcher then rebuilds and restarts the
+app, and the new generation becomes the serving revision when it starts. A sync
+whose generated Rust and routes block are unchanged (for example a comment-only
+edit, or adding a view with the same tree) sets <code>runtime_changed: false</code>; no
+restart happens. The running child is adopted as serving the new revision only
+when it was already serving the previous good revision and no rebuild is
+pending. A failed first build (no child serving) or a failed rebuild (the child
+serves an older revision) is never adopted, so <code>serving.in_sync</code> stays <code>false</code>
+until a build serves the current revision.</p>
+<h3 id="startup">Startup</h3>
+<p>When <code>iron dev</code> starts in an app with a <code>core/</code> folder, it runs a startup sync
+from <code>core/app.up</code> before the first build:</p>
+<ul>
+<li>Generated files that are stale are rewritten from <code>core/app.up</code>.</li>
+<li>A view whose bytes differ from the tree in <code>core/app.up</code> is refused with the
+two ways to resolve it:
+<code>iron core sync --from &lt;view&gt;</code> accepts the view, <code>iron core sync</code> restores it
+from <code>core/app.up</code>. Nothing is overwritten and the refusal is visible in
+<code>get_core_state</code> and <code>get_errors</code>.</li>
+<li>An app without <code>core/</code> is unaffected; <code>get_core_state</code> returns the tool error
+<code>core_unavailable</code>.</li>
+</ul>
+<h2 id="runtime-contract">Runtime contract</h2>
+<p><code>src/generated_core.rs</code> is plain Iron Rust built only on the framework prelude
+(<code>iron::prelude::*</code>) and <code>serde_json</code>. It holds:</p>
+<ul>
+<li><code>pub struct &lt;Model&gt;</code> with one public field per model field (<code>id: i64</code>, plus
+<code>String</code> or <code>bool</code> fields).</li>
+<li>A private <code>Store { records: Vec&lt;Model&gt;, next_id: i64 }</code> in
+<code>static STORE: OnceLock&lt;Mutex&lt;Store&gt;&gt;</code>. The store is in memory and starts
+empty in each process, so it resets on every reload.</li>
+<li>Free helpers: <code>&lt;model&gt;_to_json</code>, <code>&lt;model&gt;_from_json</code>, <code>&lt;model&gt;_validate</code>,
+<code>core_json(status, &amp;Value)</code> and <code>core_error(status, message)</code>.</li>
+<li><code>pub struct &lt;Controller&gt; { pub ctx: Context }</code> with <code>#[iron::controller]</code> and
+the five <code>async fn</code> actions <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code>, <code>destroy</code>.</li>
+</ul>
+<p>The routes block registers the five actions with <code>resources_only</code>, which maps
+<code>GET /&lt;segment&gt;</code>, <code>GET /&lt;segment&gt;/:id</code>, <code>POST /&lt;segment&gt;</code>, <code>PATCH|PUT /&lt;segment&gt;/:id</code> and <code>DELETE /&lt;segment&gt;/:id</code>. CSRF is off in the example app
+(<code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>).</p>
+<p>For the blog app (<code>/posts</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Success</th>
+<th>Errors</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET /posts</code></td>
+<td><code>200</code> JSON array of posts</td>
+<td></td>
+</tr>
+<tr>
+<td><code>GET /posts/:id</code></td>
+<td><code>200</code> post JSON</td>
+<td><code>400 {&quot;error&quot;:&quot;invalid id&quot;}</code>, <code>404 {&quot;error&quot;:&quot;Post not found&quot;}</code></td>
+</tr>
+<tr>
+<td><code>POST /posts</code></td>
+<td><code>201</code> created post JSON</td>
+<td><code>400</code>, <code>422</code></td>
+</tr>
+<tr>
+<td><code>PATCH</code> or <code>PUT /posts/:id</code></td>
+<td><code>200</code> updated post JSON</td>
+<td><code>400</code>, <code>404</code>, <code>422</code></td>
+</tr>
+<tr>
+<td><code>DELETE /posts/:id</code></td>
+<td><code>204</code> empty body</td>
+<td><code>400</code>, <code>404</code>, <code>409 {&quot;error&quot;:&quot;Published posts cannot be deleted&quot;}</code></td>
+</tr>
+</tbody></table></div>
+<p>Every response body is JSON except the <code>204</code>. Error bodies are
+<code>{&quot;error&quot;: &quot;&lt;message&gt;&quot;}</code>.</p>
+<p>Body rules for <code>create</code> and <code>update</code>:</p>
+<ul>
+<li>The body must be a JSON object with exactly the non-<code>id</code> fields of the model.
+A missing field, an unknown field, an <code>id</code> field or a wrong value type is
+<code>400 {&quot;error&quot;:&quot;invalid body: &lt;detail&gt;&quot;}</code>. <code>[]</code> and other non-object JSON
+values are <code>400 {&quot;error&quot;:&quot;invalid body: body must be a JSON object&quot;}</code>.</li>
+<li>With a JSON content type (<code>application/json</code>), a body that is not valid JSON
+never reaches the controller: Iron&#39;s JSON parameter parser answers <code>400</code> with
+<code>{&quot;error&quot;:&quot;bad_request&quot;, &quot;message&quot;: ..., &quot;status&quot;: 400}</code> before dispatch.
+With any other content type the body reaches the controller and fails the
+JSON parse there: <code>400 {&quot;error&quot;:&quot;invalid body: ...&quot;}</code>. The record is not
+touched in either case.</li>
+<li>Validation runs after the body is parsed and, for <code>update</code>, after the record
+is found: a blank title is <code>422 {&quot;error&quot;:&quot;Title can&#39;t be blank&quot;}</code>.</li>
+<li>A non-integer <code>:id</code> is <code>400 {&quot;error&quot;:&quot;invalid id&quot;}</code> and is checked before the
+store is read. A missing record is <code>404 {&quot;error&quot;:&quot;Post not found&quot;}</code>. For
+<code>update</code>, the body is checked before the record lookup; validation runs after.</li>
+<li>In <code>destroy</code>, the guard condition is checked after the record is found and
+before deletion.</li>
+</ul>
+<h2 id="mcp-get_core_state-and-get_errors">MCP: <code>get_core_state</code> and <code>get_errors</code></h2>
+<p><code>iron dev</code> keeps one <code>CoreState</code> and shares it with the read-only MCP bridge
+(see <code>DEV_MCP.md</code> for the transport and every tool).</p>
+<p><code>get_core_state</code> takes <code>{}</code> and returns:</p>
+<pre><code class="language-json">{
+  &quot;revision&quot;: &quot;13a449ecf83c&quot;,
+  &quot;serving&quot;: { &quot;generation&quot;: 3, &quot;revision&quot;: &quot;13a449ecf83c&quot;, &quot;in_sync&quot;: true },
+  &quot;canonical&quot;: { &quot;path&quot;: &quot;core/app.up&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot; },
+  &quot;views&quot;: [ { &quot;path&quot;: &quot;core/views/blog.rb&quot;, &quot;language&quot;: &quot;ruby&quot; } ],
+  &quot;generated&quot;: [ &quot;src/generated_core.rs&quot;, &quot;src/routes.rs#iron:core&quot; ],
+  &quot;concepts&quot;: {
+    &quot;model&quot;: &quot;Post&quot;,
+    &quot;fields&quot;: [ { &quot;id&quot;: &quot;field.Post.id&quot;, &quot;name&quot;: &quot;id&quot;, &quot;type&quot;: &quot;integer&quot; } ],
+    &quot;validation&quot;: { &quot;id&quot;: &quot;validation.Post.title.presence&quot;, &quot;field&quot;: &quot;title&quot;, &quot;rule&quot;: &quot;presence&quot; },
+    &quot;resource&quot;: { &quot;id&quot;: &quot;route.posts&quot;, &quot;segment&quot;: &quot;posts&quot;, &quot;path&quot;: &quot;/posts&quot; },
+    &quot;controller&quot;: &quot;PostsController&quot;,
+    &quot;actions&quot;: [&quot;index&quot;, &quot;show&quot;, &quot;create&quot;, &quot;update&quot;, &quot;destroy&quot;],
+    &quot;condition&quot;: {
+      &quot;id&quot;: &quot;condition.PostsController.destroy&quot;,
+      &quot;field&quot;: &quot;published&quot;,
+      &quot;op&quot;: &quot;==&quot;,
+      &quot;value&quot;: true,
+      &quot;reject&quot;: { &quot;status&quot;: 409, &quot;message&quot;: &quot;Published posts cannot be deleted&quot; }
+    }
+  },
+  &quot;last_sync&quot;: { &quot;ok&quot;: true, &quot;source&quot;: &quot;core/app.up&quot;, &quot;runtime_changed&quot;: false },
+  &quot;error&quot;: null
+}
+</code></pre>
+<ul>
+<li><code>revision</code>, <code>sha256</code>, <code>views</code> and <code>concepts</code> are the last good tree. A refusal
+does not change them.</li>
+<li><code>serving.generation</code> is the <code>iron dev</code> build generation of the process that
+is actually serving; <code>serving.revision</code> is the tree that process was built
+from, or adopted after a sync that left the runtime alone (<code>null</code> before the
+first successful build). <code>serving.in_sync</code> is <code>true</code> only when the last core
+attempt succeeded and <code>serving.revision == revision</code>.</li>
+<li><code>last_sync</code> describes the last attempt: <code>ok</code>; <code>source</code> is the input file on
+success (<code>core/app.up</code> or the view path) and the refused file on a refusal
+(<code>core/app.up</code>, a view, <code>src/routes.rs</code>, or another file named in the
+refusal); <code>runtime_changed</code> is always <code>false</code> on a refusal.</li>
+<li><code>error</code> is <code>null</code>, or
+<code>{ &quot;kind&quot;: &quot;core&quot;, &quot;message&quot;: &quot;Rust-only: ...&quot;, &quot;file&quot;: &quot;core/app.up&quot;, &quot;line&quot;: 23 }</code>
+(<code>line</code> is <code>null</code> when the parser does not know it).</li>
+<li>Before any state is recorded, <code>revision</code>, <code>sha256</code>, <code>concepts</code>, <code>last_sync</code>,
+<code>error</code> and <code>serving.generation</code> are <code>null</code>, <code>views</code> is <code>[]</code>.</li>
+<li>An app without a <code>core/</code> folder returns the tool error <code>core_unavailable</code>.</li>
+</ul>
+<p><code>get_errors</code> keeps its <code>kind: &quot;build&quot;</code> and <code>kind: &quot;runtime&quot;</code> entries and adds a
+<code>kind: &quot;core&quot;</code> entry with the refusal text (<code>message (file:line)</code>) while a core
+refusal stands. The core entry stays after a later build clears the dev build
+error, and it is not repeated when the build error text is already the same.</p>
+<p><code>list_routes</code> and <code>check_route</code> scan <code>src/routes.rs</code> statically, so the generated
+<code>resources_only</code> line makes the core routes visible: <code>GET /posts</code>,
+<code>POST /posts</code>, <code>GET /posts/:id</code>, <code>PATCH /posts/:id</code>, <code>PUT /posts/:id</code> and
+<code>DELETE /posts/:id</code>.</p>
+<h2 id="tests">Tests</h2>
+<ul>
+<li><code>cargo test -p iron-up</code>: core round trips, refusals with line numbers, the
+Iron Rust emitter and routes block (<code>tests/iron.rs</code>).</li>
+<li><code>cargo test -p core-studio</code>: 3 tests. Every checked-in view
+(<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>) equals <code>iron_up::print</code> for its language
+and parses back to an equal tree. The checked-in
+<code>src/generated_core.rs</code> equals <code>emit_iron</code> byte for byte and <code>src/routes.rs</code>
+contains the emitted block; the real HTTP app, called through
+<code>Application::call</code>, matches the core interpreter on every step of
+<code>behavior_script</code> (status and JSON body), and refuses bad bodies, blank
+titles, bad ids and missing records with the documented status and JSON.</li>
+<li><code>cargo test -p iron-cli --bin iron core</code>: core sync unit tests: sync writes
+all files, view edit, <code>core/app.up</code> wins, refusal writes nothing and names the
+line, two views refused, removed view refused, unknown and non-UTF-8 files
+refused, comment-only edit changes the revision but not the runtime, rename
+rewrites controller/segment/routes/views, startup mismatch refusal and
+<code>--from</code> accept, startup repairs stale generated files, <code>--check</code> writes
+nothing, missing or duplicated markers, bad <code>--from</code> inputs, no <code>core/</code>
+folder, and the <code>CoreState</code> JSON shape.</li>
+<li><code>cargo test -p iron-cli --bin iron mcp</code>: the MCP unit tests, including
+<code>get_core_state</code>, <code>core_unavailable</code>, and the <code>get_errors</code> merge.</li>
+<li><code>cargo test -p iron-cli --test dev_core_process</code>: starts a real <code>iron dev</code>
+in a temporary app with <code>core/</code>. Startup repairs the missing generated file;
+a Ruby view edit syncs, regenerates and restarts on a new serving generation;
+a broken <code>core/app.up</code> is refused with file and line in <code>get_core_state</code> and
+<code>get_errors</code>; restoring the canonical bytes clears the error.</li>
+<li><code>cargo test -p iron-cli --test dev_mcp_process</code>: a real <code>iron dev</code> with the
+six-tool list, and <code>core_unavailable</code> for an app without <code>core/</code>.</li>
+</ul>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Core v0 covers one model, one validation rule, one resource, one controller
+and the five actions (see <code>crates/up/REPORT.md</code> for the full list). Anything
+else is refused with <code>Rust-only: </code>. Model names that the generated Rust needs
+for its support code (<code>Store</code>, <code>Value</code>, <code>Response</code>, <code>Status</code>, <code>Context</code>,
+<code>Mutex</code>, <code>MutexGuard</code>, <code>OnceLock</code>) are refused in every form, like keywords.</li>
+<li>Views are exact printings of the one tree. A view is not an independent
+source of custom code.</li>
+<li>The store is in memory. A restart or reload starts with no records.</li>
+<li><code>iron dev</code> does not accept a removed view as a change; restore the file or
+edit <code>core/app.up</code>. <code>iron core sync</code> in a folder with no views succeeds and
+keeps <code>core/app.up</code> as the only input.</li>
+<li>Phase 2 cards for the next set of limits are in
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>. CS-01 (three checked-in views,
+example test and smoke loop) shipped on 2026-12-21; the remaining cards are
+planned.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/dev-mcp"><span>Previous</span>Dev MCP bridge</a>
+<a class="doc-pager-next" href="/docs/core-studio-blog"><span>Next</span>Core Studio blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

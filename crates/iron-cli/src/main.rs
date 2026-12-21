@@ -24,6 +24,7 @@ mod auth_generator;
 mod auth_views;
 mod certify;
 mod cli;
+mod core;
 mod deploy;
 mod describe;
 mod destroy;
@@ -233,6 +234,9 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
         }
         cli::Command::Smoke => smoke::run(Path::new(".")),
         cli::Command::Dev { refresh } => dev::run(refresh),
+        cli::Command::CoreSync { from, check } => {
+            core::run_cli(Path::new("."), from.as_deref(), check)
+        }
         cli::Command::Trace {
             json: trace_json,
             request_id,

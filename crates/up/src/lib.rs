@@ -15,6 +15,7 @@ pub mod ast;
 pub mod compiled;
 pub mod demo;
 pub mod interp;
+pub mod iron;
 pub mod line;
 pub mod python;
 pub mod random;
@@ -27,6 +28,7 @@ pub use ast::{
     Program, Resource, Validation, ValidationRule, Value,
 };
 pub use interp::{Interpreter, Record, Request, Response, ResponseBody};
+pub use iron::{emit_iron, emit_routes_block, ROUTES_BEGIN_MARKER, ROUTES_END_MARKER};
 
 /// The four printed forms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

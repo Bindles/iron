@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Read-only MCP bridge in iron dev — iron</title>
-  <meta name="description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.">
+  <meta name="description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://iron.freebuff.site/docs/dev-mcp">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Read-only MCP bridge in iron dev — iron">
-  <meta property="og:description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard and tool shapes.">
+  <meta property="og:description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
   <meta property="og:url" content="https://iron.freebuff.site/docs/dev-mcp">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -64,6 +64,22 @@
           <a href="/docs/dev-mcp" aria-current="page" class="is-active">
             <span>Dev MCP bridge</span>
             <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
           </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
@@ -220,8 +236,8 @@
 <p>Every <code>iron dev</code> run starts a small Model Context Protocol (MCP) server on a
 second <strong>loopback-only</strong> listener (<code>127.0.0.1</code>). It gives a coding agent
 read-only access to the live development state: reload status, build and
-runtime errors, the latest request trace, the static route table and a static
-route check. It has no write tool and no shell tool.</p>
+runtime errors, the Iron core state, the latest request trace, the static route
+table and a static route check. It has no write tool and no shell tool.</p>
 <p>The bridge is independent of the application&#39;s <code>HOST</code> setting. If the app is
 bound to <code>0.0.0.0</code>, the MCP bridge still listens on <code>127.0.0.1</code> only.</p>
 <h2 id="startup-port-and-discovery">Startup, port and discovery</h2>
@@ -319,8 +335,35 @@ template/style refreshes and runtime panics update it in both modes. With
 </code></pre>
 <p><code>errors</code> is <code>[]</code> when the serving generation is healthy. <code>kind: &quot;build&quot;</code> is
 the current build error, when present. <code>kind: &quot;runtime&quot;</code> is a panic read from
-the child&#39;s stderr or an upstream 5xx reported by the <code>--refresh</code> proxy; both
-can be present at once. A successful build clears both.</p>
+the child&#39;s stderr or an upstream 5xx reported by the <code>--refresh</code> proxy. A
+successful build clears both. <code>kind: &quot;core&quot;</code> is a refused Iron core edit from
+<code>iron dev</code> (see <code>CORE_STUDIO.md</code>): the message is the <code>Rust-only: ...</code> refusal
+with <code> (file:line)</code> appended. A core refusal stays listed after a later build
+clears the build error, and it is listed once when the build error text is
+already the same. Any of the three kinds can be present at once.</p>
+<h3 id="get_core_state"><code>get_core_state</code></h3>
+<p>Arguments: none (<code>{}</code>).</p>
+<p>Returns the Iron core state kept by <code>iron dev</code>:</p>
+<pre><code class="language-json">{
+  &quot;revision&quot;: &quot;13a449ecf83c&quot;,
+  &quot;serving&quot;: { &quot;generation&quot;: 3, &quot;revision&quot;: &quot;13a449ecf83c&quot;, &quot;in_sync&quot;: true },
+  &quot;canonical&quot;: { &quot;path&quot;: &quot;core/app.up&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot; },
+  &quot;views&quot;: [ { &quot;path&quot;: &quot;core/views/blog.rb&quot;, &quot;language&quot;: &quot;ruby&quot; } ],
+  &quot;generated&quot;: [ &quot;src/generated_core.rs&quot;, &quot;src/routes.rs#iron:core&quot; ],
+  &quot;concepts&quot;: { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: {}, &quot;resource&quot;: {}, &quot;controller&quot;: &quot;PostsController&quot;, &quot;actions&quot;: [], &quot;condition&quot;: null },
+  &quot;last_sync&quot;: { &quot;ok&quot;: true, &quot;source&quot;: &quot;core/views/blog.rb&quot;, &quot;runtime_changed&quot;: true },
+  &quot;error&quot;: null
+}
+</code></pre>
+<p><code>revision</code> is the last good canonical tree (first 12 hex digits of its
+SHA-256); <code>serving.revision</code> is the tree in the process that is serving (a
+process built from it, or adopted after a sync that left the runtime alone and
+had no rebuild pending); <code>serving.in_sync</code> is true only when the last core
+attempt succeeded and <code>serving.revision == revision</code>. A refused edit adds
+<code>error: { &quot;kind&quot;: &quot;core&quot;, &quot;message&quot;: &quot;Rust-only: ...&quot;, &quot;file&quot;: &quot;...&quot;, &quot;line&quot;: &lt;number or null&gt; }</code>
+and keeps the last good revision, concepts and serving state. The full field
+list and the concept ids are in <code>CORE_STUDIO.md</code>.</p>
+<p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder.</p>
 <h3 id="get_request_trace"><code>get_request_trace</code></h3>
 <p>Arguments: optional <code>{ &quot;request_id&quot;: &quot;&lt;id&gt;&quot; }</code>. Without it, the latest trace is
 returned.</p>
@@ -421,23 +464,25 @@ keeps a Go matcher and passes the same HTTP case. The conformance fixture does
 not expose the dev MCP bridge itself.</p>
 <p>Two test layers cover the bridge:</p>
 <ul>
-<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 11 tests: tool discovery, all
-five tools, loopback binding, the Host guard, the route contract and the dev
-lifecycle helper.</li>
-<li><code>cargo test -p iron-cli --test dev_mcp_process</code> runs 1 test (1.08 s) that
-starts a real <code>iron dev</code> process in a temporary std-only probe app and reads
-the printed loopback MCP URL. The probe app serves a schema-1 trace on its
+<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 12 tests: tool discovery, all
+six tools, loopback binding, the Host guard, the route contract, the core
+state and error merge, and the dev lifecycle helper.</li>
+<li><code>cargo test -p iron-cli --test dev_mcp_process</code> runs 1 test that starts a
+real <code>iron dev</code> process in a temporary std-only probe app and reads the
+printed loopback MCP URL. The probe app serves a schema-1 trace on its
 loopback <code>/_iron/trace</code> endpoint, so the test calls <code>initialize</code>, <code>tools/list</code>,
-<code>get_reload_status</code>, <code>get_errors</code>, <code>list_routes</code>, <code>check_route</code> and the
-success path of <code>get_request_trace</code> over the real process, then stops the
-process tree and the recorded child PID. Both hosts pass the shared suite at 100/100
+<code>get_reload_status</code>, <code>get_errors</code>, <code>list_routes</code>, <code>check_route</code>, the success
+path of <code>get_request_trace</code> and <code>get_core_state</code> (<code>core_unavailable</code>, because
+the probe has no <code>core/</code>) over the real process, then stops the process tree
+and the recorded child PID. <code>cargo test -p iron-cli --test dev_core_process</code>
+does the same for an app with <code>core/</code>: see <code>CORE_STUDIO.md</code>. Both hosts pass the shared suite at 100/100
 (99 core) with the same <code>cases_hash</code>
 <code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code>.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/deploy"><span>Previous</span>Deploy and smoke</a>
-<a class="doc-pager-next" href="/docs/go-reload-spike"><span>Next</span>Go reload spike →</a>
+<a class="doc-pager-next" href="/docs/core-studio"><span>Next</span>Core Studio →</a>
         </nav>
       </article>
     </div>

@@ -227,6 +227,10 @@ pub enum Command {
     Dev {
         refresh: bool,
     },
+    CoreSync {
+        from: Option<String>,
+        check: bool,
+    },
     Trace {
         json: bool,
         request_id: Option<String>,
@@ -283,6 +287,10 @@ COMMANDS:
                                          config, .env or Cargo.toml changes;
                                          templates reload live. --refresh adds
                                          browser reload through a loopback proxy
+    core sync [--from VIEW] [--check]    Print core/views and src/generated_core.rs from
+                                         core/app.up; --from VIEW accepts a .rb, .py
+                                         or .rs view as the source; --check writes
+                                         nothing and fails when a file is out of date
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
     deploy:init [--force]                Write Dockerfile, .dockerignore and
@@ -378,6 +386,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "smoke" if args.len() == 1 => Ok(Command::Smoke),
         "smoke" => Err("`smoke` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
+        "core" => parse_core(&args[1..]),
         "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
         "agents" => parse_agents(&args[1..]),
@@ -523,6 +532,55 @@ fn parse_deploy_init(args: &[String]) -> Result<Command, String> {
         }
     }
     Ok(Command::DeployInit { force })
+}
+
+/// `core sync` accepts `--from <view>` or `--check`, never both.
+fn parse_core(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        Some("sync") => {
+            let mut from: Option<String> = None;
+            let mut check = false;
+            let mut index = 1;
+            while index < args.len() {
+                let arg = &args[index];
+                if arg == "--check" {
+                    check = true;
+                } else if arg == "--from" {
+                    index += 1;
+                    let value = args.get(index).ok_or_else(|| {
+                        "`--from` needs a view path such as core/views/blog.rb".to_string()
+                    })?;
+                    if value.is_empty() {
+                        return Err(
+                            "`--from` needs a view path such as core/views/blog.rb".to_string()
+                        );
+                    }
+                    from = Some(value.clone());
+                } else if let Some(value) = arg.strip_prefix("--from=") {
+                    if value.is_empty() {
+                        return Err(
+                            "`--from` needs a view path such as core/views/blog.rb".to_string()
+                        );
+                    }
+                    from = Some(value.to_string());
+                } else {
+                    return Err(format!(
+                        "unknown core sync argument `{arg}`; expected --from <view> or --check"
+                    ));
+                }
+                index += 1;
+            }
+            if check && from.is_some() {
+                return Err(
+                    "`--check` compares with core/app.up and cannot be combined with `--from`"
+                        .to_string(),
+                );
+            }
+            Ok(Command::CoreSync { from, check })
+        }
+        Some(other) => Err(format!("unknown core command `{other}`; expected sync")),
+        None => Err("`core` needs a command: sync".to_string()),
+    }
 }
 
 /// `dev` accepts one optional browser-refresh switch.
@@ -1355,6 +1413,53 @@ mod tests {
         assert!(parse(&args(&["dev", "--refresh", "extra"])).is_err());
         assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
         assert!(HELP.contains("--refresh"));
+    }
+
+    #[test]
+    fn parses_core_sync() {
+        assert_eq!(
+            parse(&args(&["core", "sync"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--check"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: true,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--from", "core/views/blog.rb"])).unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--from=core/views/blog.rb"])).unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+            }
+        );
+        assert!(parse(&args(&["core"])).is_err());
+        assert!(parse(&args(&["core", "unknown"])).is_err());
+        assert!(parse(&args(&["core", "sync", "extra"])).is_err());
+        assert!(parse(&args(&["core", "sync", "--from"])).is_err());
+        assert!(parse(&args(&["core", "sync", "--from="])).is_err());
+        assert!(parse(&args(&[
+            "core",
+            "sync",
+            "--check",
+            "--from",
+            "core/views/blog.rb"
+        ]))
+        .is_err());
+        assert!(HELP.contains("core sync [--from VIEW] [--check]"));
+        assert!(HELP.contains("--from"));
     }
 
     #[test]

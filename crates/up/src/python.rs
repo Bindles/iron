@@ -30,6 +30,7 @@ fn check_python_indentation(source: &str, canonical: &str) -> Result<(), ParseEr
                 "Python line {} is an extra line outside the canonical core layout",
                 index + 1
             ))
+            .at_line(index + 1)
         })?;
         let actual = line.trim_end();
         if actual != expected_line {
@@ -39,7 +40,8 @@ fn check_python_indentation(source: &str, canonical: &str) -> Result<(), ParseEr
             return Err(ParseError::new(format!(
                 "Python line {} has indentation `{actual_indent}` but the canonical block layout needs `{expected_indent}`",
                 index + 1
-            )));
+            ))
+            .at_line(index + 1));
         }
     }
     if expected.next().is_some() {
@@ -80,9 +82,19 @@ fn parse_status_and_message(rest: &str, context: &str) -> Result<(u16, String), 
 }
 
 pub fn parse(source: &str) -> Result<Program, ParseError> {
-    let mut cursor = Cursor::new(tokenize_hash_source(source, "Python")?);
+    let eof_line = source.lines().count();
+    let mut cursor = Cursor::new(tokenize_hash_source(source, "Python")?, eof_line);
+    let program =
+        parse_program(&mut cursor).map_err(|error| error.with_line_fallback(cursor.last_line()))?;
+    program.validate()?;
+    let canonical = print(&program)?;
+    check_python_indentation(source, &canonical)?;
+    Ok(program)
+}
+
+fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
     let (program_comments, forced) = cursor.take_program_comments();
-    let model_comments = Cursor::model_comments(forced, &mut cursor);
+    let model_comments = Cursor::model_comments(forced, cursor);
 
     let header = cursor.next_code("model class")?;
     let model_name = expect_suffix(
@@ -330,9 +342,6 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
             actions,
         },
     };
-    program.validate()?;
-    let canonical = print(&program)?;
-    check_python_indentation(source, &canonical)?;
     Ok(program)
 }
 

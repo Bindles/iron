@@ -1,0 +1,74 @@
+# Core Studio example
+
+The proof app for [Iron Core Studio](../../CORE_STUDIO.md). It is a small blog
+in Iron core v0: a `Post` model (`id: integer`, `title: string`,
+`published: boolean`), a presence rule on `title`, the `/posts` resource, a
+`PostsController` with `index`, `show`, `create`, `update` and `destroy`, and
+one destroy guard: a published post cannot be deleted (`409`).
+
+`core/app.up` is the canonical app. Three views of the same tree are checked
+in:
+
+| Path | Role |
+|---|---|
+| `core/app.up` | Canonical UP. The tree in this file is the source of truth. |
+| `core/views/blog.rb` | Ruby view. |
+| `core/views/blog.py` | Python view. |
+| `core/views/blog.rs` | Rust view (a view of the tree, not compiled). |
+| `src/generated_core.rs` | Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and `PostsController`. Do not edit by hand. |
+| `src/routes.rs` | Holds the generated block between `// iron:core begin` and `// iron:core end`. Keep both marker lines. |
+| `src/lib.rs`, `src/main.rs` | The starter app: `Config::from_env("core-studio").without_csrf()`, in-memory store, `routes::draw`. |
+| `tests/core_studio.rs` | Proves the checked-in views and generated file match the tree, and the HTTP app behaves like the core interpreter. |
+| `smoke.sh` | Sync check, view acceptance for each view, the crate tests and a live HTTP CRUD run. |
+
+## Run it
+
+From the repository root:
+
+```sh
+cargo build -p iron-cli
+cd examples/core-studio
+
+../../target/debug/iron core sync --check      # write nothing; fail when a file is out of date
+../../target/debug/iron core sync             # regenerate views, src/generated_core.rs and the routes block
+../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron dev                   # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
+sh smoke.sh                                   # sync checks, crate tests and a live HTTP run
+```
+
+On Windows the binary is `target/debug/iron.exe`. `PORT` and `IRON_MCP_PORT`
+change the ports.
+
+## Files you can edit
+
+- `core/app.up`: the canonical input. Its tree wins over a view edit in the
+  same `iron dev` scan, and its revision is the first 12 hex digits of the
+  SHA-256 of the canonical UP bytes.
+- Exactly one view under `core/views/`: a `blog.rb`, `blog.py` or `blog.rs`
+  edit becomes the input when `core/app.up` is unchanged in that scan.
+- `src/generated_core.rs` and the block in `src/routes.rs` are outputs; a
+  hand edit is overwritten by the next sync.
+
+Two changed views in one scan, a removed view, an unknown file under `core/`,
+non-UTF-8 text or any source outside Iron core v0 is refused. The refusal
+starts with `Rust-only: `, names the file and line, and leaves the last good
+tree and the serving app in place. The generated `resources_only` line makes
+`iron routes`, `list_routes` and `check_route` show the six routes.
+
+## Run loop with `iron dev`
+
+1. Start `../../target/debug/iron dev` here. The startup sync repairs stale
+   generated files and refuses a view that differs from `core/app.up`.
+2. Edit `core/app.up` or one view. A change to the generated Rust or routes
+   block triggers the normal rebuild and restart; a comment-only edit changes
+   the revision without a restart.
+3. Ask the MCP bridge (`get_core_state`, `get_errors`, `list_routes`,
+   `check_route`) for the revision, serving generation, `in_sync`, concepts
+   and any standing refusal.
+
+## Limits
+
+Core v0 is one model, one presence rule, one resource, one controller, five
+actions and one destroy guard. The store is in memory, so a reload starts
+empty, and CSRF is off for the example. [`CORE_STUDIO_2.md`](../../CORE_STUDIO_2.md)
+lists the Phase 2 cards; [`DEV_MCP.md`](../../DEV_MCP.md) documents the bridge.
