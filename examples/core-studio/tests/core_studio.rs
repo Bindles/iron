@@ -1,5 +1,13 @@
-//! Core Studio tests: the checked-in Iron file matches the emitter, and the
-//! real HTTP app behaves like the core interpreter.
+//! Core Studio tests: the checked-in Iron file matches the emitter, the real
+//! HTTP app behaves like the core interpreter, and the optional durable store
+//! behind `IRON_CORE_DATA` survives restarts, refuses corrupt files and rolls
+//! back a failed save.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use core_studio::build_with;
 use iron::prelude::*;
@@ -115,6 +123,11 @@ fn actual_body(response: &Response) -> Option<Json> {
 
 #[tokio::test]
 async fn http_app_matches_the_interpreter_and_refuses_bad_requests() {
+    // This app runs in process, so it must use the default in-memory store.
+    assert!(
+        std::env::var_os("IRON_CORE_DATA").is_none(),
+        "unset IRON_CORE_DATA before running the in-memory parity test"
+    );
     let program = program();
     let app = app();
     let script =
@@ -208,4 +221,396 @@ async fn http_app_matches_the_interpreter_and_refuses_bad_requests() {
         assert_eq!(response.status.code(), status, "{}", response.body_string());
         assert_eq!(actual_body(&response), Some(json!({ "error": error })));
     }
+}
+
+fn temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "core-studio-it-{label}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Pick one free loopback port for a child `core-studio` server.
+fn free_port() -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind a free loopback port");
+    listener.local_addr().unwrap().port()
+}
+
+/// A real `core-studio` HTTP server process on loopback.
+struct ServerProcess {
+    child: Child,
+}
+
+impl ServerProcess {
+    fn start(port: u16, data: Option<&Path>) -> ServerProcess {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_core-studio"));
+        command
+            .env("HOST", "127.0.0.1")
+            .env("PORT", port.to_string())
+            .env_remove("IRON_CORE_DATA")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(data) = data {
+            command.env("IRON_CORE_DATA", data);
+        }
+        let mut server = ServerProcess {
+            child: command.spawn().expect("spawn core-studio"),
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Ok(Some(status)) = server.child.try_wait() {
+                panic!("core-studio exited early with {status}");
+            }
+            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                return server;
+            }
+            if Instant::now() >= deadline {
+                panic!("core-studio did not listen on port {port}");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+impl Drop for ServerProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct HttpResponse {
+    status: u16,
+    body: String,
+    json: Option<Json>,
+}
+
+fn body_json(response: &HttpResponse) -> Json {
+    response
+        .json
+        .clone()
+        .unwrap_or_else(|| panic!("expected a JSON body, got: {:?}", response.body))
+}
+
+/// One HTTP/1.1 request over loopback. Reads the body by `Content-Length`.
+fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> HttpResponse {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to core-studio");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let payload = body.unwrap_or("");
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
+    if body.is_some() {
+        request.push_str("Content-Type: application/json\r\n");
+    }
+    if !payload.is_empty() {
+        request.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+    }
+    request.push_str("\r\n");
+    request.push_str(payload);
+    stream
+        .write_all(request.as_bytes())
+        .expect("write the HTTP request");
+
+    let mut data = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut head_end: Option<usize> = None;
+    let mut content_length: Option<usize> = None;
+    let mut status = 0u16;
+    loop {
+        if head_end.is_none() {
+            if let Some(position) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                let end = position + 4;
+                head_end = Some(end);
+                let head = String::from_utf8_lossy(&data[..position]);
+                let mut lines = head.lines();
+                let status_line = lines.next().expect("an HTTP status line");
+                status = status_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|code| code.parse().ok())
+                    .unwrap_or_else(|| panic!("bad HTTP status line: {status_line}"));
+                content_length = lines.find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if name.eq_ignore_ascii_case("content-length") {
+                        value.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                });
+            }
+        }
+        if let Some(end) = head_end {
+            match content_length {
+                Some(length) if data.len() >= end + length => break,
+                None if status == 204 || status == 304 || (100..200).contains(&status) => break,
+                _ => {}
+            }
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => data.extend_from_slice(&buffer[..read]),
+            Err(error) => panic!("read the HTTP response: {error}"),
+        }
+    }
+    let end = head_end.expect("an HTTP response has a header block");
+    let body = String::from_utf8_lossy(&data[end..]).into_owned();
+    let json = if body.trim().is_empty() {
+        None
+    } else {
+        Some(
+            serde_json::from_str(&body)
+                .unwrap_or_else(|error| panic!("invalid JSON body: {error}\n{body}")),
+        )
+    };
+    HttpResponse { status, body, json }
+}
+
+#[test]
+fn durable_store_survives_a_restart_and_keeps_next_id() {
+    let dir = temp_dir("restart");
+    let data = dir.join("data.json");
+
+    let first_port = free_port();
+    let first = ServerProcess::start(first_port, Some(&data));
+    let created = http_request(
+        first_port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"First post","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(
+        body_json(&created),
+        json!({"id": 1, "title": "First post", "published": false})
+    );
+    let created = http_request(
+        first_port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Second post","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 2);
+    let updated = http_request(
+        first_port,
+        "PATCH",
+        "/posts/1",
+        Some(r#"{"title":"First post edited","published":false}"#),
+    );
+    assert_eq!(updated.status, 200, "{}", updated.body);
+    let deleted = http_request(first_port, "DELETE", "/posts/2", None);
+    assert_eq!(deleted.status, 204, "{}", deleted.body);
+
+    // Every write saved the whole store: next_id and records are on disk.
+    let saved: Json = serde_json::from_str(
+        &std::fs::read_to_string(&data).expect("the store file is written after a write"),
+    )
+    .expect("the store file is JSON");
+    assert_eq!(saved["next_id"], 3, "{saved}");
+    assert_eq!(
+        saved["records"],
+        json!([{"id": 1, "title": "First post edited", "published": false}]),
+        "{saved}"
+    );
+    // The rename leaves no temporary file beside the target.
+    let leftovers: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "data.json")
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "temporary files left behind: {leftovers:?}"
+    );
+    drop(first);
+
+    // A new process on the same file keeps the records and next_id.
+    let second_port = free_port();
+    let second = ServerProcess::start(second_port, Some(&data));
+    let list = http_request(second_port, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(
+        body_json(&list),
+        json!([{"id": 1, "title": "First post edited", "published": false}])
+    );
+    let created = http_request(
+        second_port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Third post","published":true}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(
+        body_json(&created),
+        json!({"id": 3, "title": "Third post", "published": true})
+    );
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).expect("JSON");
+    assert_eq!(saved["next_id"], 4, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 2, "{saved}");
+    let shown = http_request(second_port, "GET", "/posts/1", None);
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert_eq!(body_json(&shown)["title"], "First post edited");
+    drop(second);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
+    let dir = temp_dir("corrupt");
+    let cases: [(&str, &[u8]); 5] = [
+        ("syntax.json", b"{not json\n"),
+        ("empty.json", b""),
+        ("shape.json", br#"{"next_id": 1}"#),
+        (
+            "next-id.json",
+            br#"{"next_id": 1, "records": [{"id": 1, "title": "Old", "published": false}]}"#,
+        ),
+        (
+            "zero-id.json",
+            br#"{"next_id": 2, "records": [{"id": 0, "title": "Old", "published": false}]}"#,
+        ),
+    ];
+    for (name, bytes) in cases {
+        let data = dir.join(name);
+        std::fs::write(&data, bytes).unwrap();
+        let port = free_port();
+        let server = ServerProcess::start(port, Some(&data));
+
+        for (method, path, body) in [
+            ("GET", "/posts", None),
+            (
+                "POST",
+                "/posts",
+                Some(r#"{"title":"Valid","published":false}"#),
+            ),
+            ("GET", "/posts/1", None),
+            ("DELETE", "/posts/1", None),
+        ] {
+            let response = http_request(port, method, path, body);
+            assert_eq!(
+                response.status, 500,
+                "{name}: {method} {path}: {}",
+                response.body
+            );
+            let error = body_json(&response)["error"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{name}: no error string: {}", response.body))
+                .to_string();
+            assert!(
+                error.starts_with("core store: "),
+                "{name}: unexpected error text: {error}"
+            );
+            assert!(
+                error.contains(&data.display().to_string()),
+                "{name}: the error must name the file: {error}"
+            );
+        }
+
+        // The corrupt file is never rewritten or replaced, and no temp file is left.
+        assert_eq!(std::fs::read(&data).unwrap(), bytes, "{name}");
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|file| file != name)
+            .collect();
+        assert!(leftovers.is_empty(), "{name}: extra files: {leftovers:?}");
+        drop(server);
+        std::fs::remove_file(&data).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn failed_save_restores_the_in_memory_state() {
+    let dir = temp_dir("save-failure");
+    let folder = dir.join("store");
+    let data = folder.join("data.json");
+    let port = free_port();
+    let server = ServerProcess::start(port, Some(&data));
+
+    // A missing file (and folder) starts empty.
+    let list = http_request(port, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(body_json(&list), json!([]));
+
+    // The first create cannot save because the folder is missing.
+    let failed = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Not saved","published":false}"#),
+    );
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    let error = body_json(&failed)["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with("core store: "), "{error}");
+    assert!(!data.exists());
+
+    // After the folder exists the store is still empty and next_id is 1.
+    std::fs::create_dir_all(&folder).unwrap();
+    let list = http_request(port, "GET", "/posts", None);
+    assert_eq!(body_json(&list), json!([]));
+    let created = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Saved","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(
+        body_json(&created),
+        json!({"id": 1, "title": "Saved", "published": false})
+    );
+
+    // A failed update restores the record and a failed destroy keeps it.
+    std::fs::remove_dir_all(&folder).unwrap();
+    let failed = http_request(
+        port,
+        "PATCH",
+        "/posts/1",
+        Some(r#"{"title":"Updated but not saved","published":true}"#),
+    );
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    std::fs::create_dir_all(&folder).unwrap();
+    let shown = http_request(port, "GET", "/posts/1", None);
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert_eq!(
+        body_json(&shown),
+        json!({"id": 1, "title": "Saved", "published": false})
+    );
+
+    std::fs::remove_dir_all(&folder).unwrap();
+    let failed = http_request(port, "DELETE", "/posts/1", None);
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    std::fs::create_dir_all(&folder).unwrap();
+    let shown = http_request(port, "GET", "/posts/1", None);
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert_eq!(body_json(&shown)["title"], "Saved");
+
+    // next_id was restored too: the next create is id 2.
+    let created = http_request(
+        port,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"Second","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 2);
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"], 3, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 2, "{saved}");
+
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
 }

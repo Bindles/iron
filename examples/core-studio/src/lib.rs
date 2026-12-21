@@ -9,7 +9,8 @@ pub mod routes;
 
 use iron::prelude::*;
 
-/// Build the JSON API: an in-memory store, no sessions and no CSRF.
+/// Build the JSON API: the generated store (in memory unless `IRON_CORE_DATA`
+/// is set), no sessions and no CSRF.
 pub fn build() -> Result<Application> {
     build_with(Config::from_env("core-studio").without_csrf())
 }

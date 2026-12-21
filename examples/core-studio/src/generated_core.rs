@@ -15,20 +15,171 @@ pub struct Post {
 struct Store {
     records: Vec<Post>,
     next_id: i64,
+    path: Option<std::path::PathBuf>,
+    load_error: Option<String>,
 }
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 
-fn store() -> MutexGuard<'static, Store> {
-    STORE
-        .get_or_init(|| {
-            Mutex::new(Store {
+fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, String> {
+    let Some(path) = path else {
+        return Ok(Store {
+            records: Vec::new(),
+            next_id: 1,
+            path: None,
+            load_error: None,
+        });
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Store {
                 records: Vec::new(),
                 next_id: 1,
+                path: Some(path),
+                load_error: None,
+            });
+        }
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let value: Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| format!("{}: the store file must be a JSON object", path.display()))?;
+    for key in object.keys() {
+        match key.as_str() {
+            "next_id" | "records" => {}
+            other => return Err(format!("{}: unknown field `{other}`", path.display())),
+        }
+    }
+    let next_id = match object.get("next_id") {
+        Some(Value::Number(number)) => match number.as_i64() {
+            Some(value) if value >= 1 => value,
+            _ => {
+                return Err(format!(
+                    "{}: `next_id` must be an integer of at least 1",
+                    path.display()
+                ))
+            }
+        },
+        Some(_) => return Err(format!("{}: `next_id` must be an integer", path.display())),
+        None => return Err(format!("{}: missing field `next_id`", path.display())),
+    };
+    let items = match object.get("records") {
+        Some(Value::Array(items)) => items,
+        Some(_) => {
+            return Err(format!(
+                "{}: `records` must be a JSON array",
+                path.display()
+            ))
+        }
+        None => return Err(format!("{}: missing field `records`", path.display())),
+    };
+    let mut records = Vec::with_capacity(items.len());
+    let mut ids: Vec<i64> = Vec::new();
+    for item in items {
+        let record =
+            post_from_store_json(item).map_err(|detail| format!("{}: {detail}", path.display()))?;
+        if record.id < 1 {
+            return Err(format!(
+                "{}: record id {} must be at least 1",
+                path.display(),
+                record.id
+            ));
+        }
+        if ids.contains(&record.id) {
+            return Err(format!(
+                "{}: duplicate record id {}",
+                path.display(),
+                record.id
+            ));
+        }
+        if record.id >= next_id {
+            return Err(format!(
+                "{}: `next_id` {next_id} must be greater than record id {}",
+                path.display(),
+                record.id
+            ));
+        }
+        ids.push(record.id);
+        records.push(record);
+    }
+    Ok(Store {
+        records,
+        next_id,
+        path: Some(path),
+        load_error: None,
+    })
+}
+
+fn core_path() -> Option<std::path::PathBuf> {
+    std::env::var("IRON_CORE_DATA")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+fn store() -> std::result::Result<MutexGuard<'static, Store>, String> {
+    let guard = STORE
+        .get_or_init(|| {
+            Mutex::new(match core_load(core_path()) {
+                Ok(store) => store,
+                Err(message) => Store {
+                    records: Vec::new(),
+                    next_id: 1,
+                    path: None,
+                    load_error: Some(message),
+                },
             })
         })
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(message) = &guard.load_error {
+        return Err(message.clone());
+    }
+    Ok(guard)
+}
+
+fn core_save(store: &Store) -> std::result::Result<(), String> {
+    let Some(path) = &store.path else {
+        return Ok(());
+    };
+    let records: Vec<Value> = store.records.iter().map(post_to_json).collect();
+    let document = json!({
+        "next_id": store.next_id,
+        "records": records,
+    });
+    let mut text = serde_json::to_string_pretty(&document)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    text.push('\n');
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "core-store".to_string());
+    let temp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    if let Err(error) = std::fs::write(&temp, text.as_bytes()) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("{}: {error}", path.display()));
+    }
+    if let Err(error) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("{}: {error}", path.display()));
+    }
+    Ok(())
+}
+
+fn core_save_or_restore(
+    store: &mut Store,
+    records: Vec<Post>,
+    next_id: i64,
+) -> std::result::Result<(), String> {
+    if let Err(message) = core_save(store) {
+        store.records = records;
+        store.next_id = next_id;
+        return Err(message);
+    }
+    Ok(())
 }
 
 fn core_json(status: u16, body: &Value) -> Result<Response> {
@@ -38,6 +189,10 @@ fn core_json(status: u16, body: &Value) -> Result<Response> {
 
 fn core_error(status: u16, message: &str) -> Result<Response> {
     core_json(status, &json!({ "error": message }))
+}
+
+fn core_store_error(message: &str) -> Result<Response> {
+    core_error(500, &format!("core store: {message}"))
 }
 
 fn post_to_json(record: &Post) -> Value {
@@ -74,6 +229,38 @@ fn post_from_json(value: &Value) -> std::result::Result<Post, String> {
     })
 }
 
+fn post_from_store_json(value: &Value) -> std::result::Result<Post, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "a stored record must be a JSON object".to_string())?;
+    for key in object.keys() {
+        match key.as_str() {
+            "id" | "title" | "published" => {}
+            other => return Err(format!("unknown field `{other}`")),
+        }
+    }
+    Ok(Post {
+        id: match object.get("id") {
+            Some(Value::Number(number)) => match number.as_i64() {
+                Some(value) => value,
+                None => return Err("field `id` needs an integer value".to_string()),
+            },
+            Some(_) => return Err("field `id` needs an integer value".to_string()),
+            None => return Err("missing field `id`".to_string()),
+        },
+        title: match object.get("title") {
+            Some(Value::String(text)) => text.clone(),
+            Some(_) => return Err("field `title` needs a string value".to_string()),
+            None => return Err("missing field `title`".to_string()),
+        },
+        published: match object.get("published") {
+            Some(Value::Bool(flag)) => *flag,
+            Some(_) => return Err("field `published` needs a boolean value".to_string()),
+            None => return Err("missing field `published`".to_string()),
+        },
+    })
+}
+
 fn post_validate(record: &Post) -> std::result::Result<(), String> {
     if record.title.trim().is_empty() {
         return Err("Title can't be blank".to_string());
@@ -88,7 +275,10 @@ pub struct PostsController {
 #[iron::controller]
 impl PostsController {
     async fn index(&mut self) -> Result<Response> {
-        let store = store();
+        let store = match store() {
+            Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
         let records: Vec<Value> = store.records.iter().map(post_to_json).collect();
         core_json(200, &Value::Array(records))
     }
@@ -98,7 +288,10 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
-        let store = store();
+        let store = match store() {
+            Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
         match store.records.iter().find(|record| record.id == id) {
             Some(record) => core_json(200, &post_to_json(record)),
             None => core_error(404, "Post not found"),
@@ -118,11 +311,19 @@ impl PostsController {
         if let Err(message) = post_validate(&record) {
             return core_error(422, &message);
         }
-        let mut store = store();
+        let mut store = match store() {
+            Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
+        let previous_records = store.records.clone();
+        let previous_next_id = store.next_id;
         record.id = store.next_id;
         store.next_id += 1;
         let stored = record.clone();
         store.records.push(record);
+        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+            return core_store_error(&message);
+        }
         core_json(201, &post_to_json(&stored))
     }
 
@@ -140,7 +341,10 @@ impl PostsController {
             Ok(record) => record,
             Err(message) => return core_error(400, &format!("invalid body: {message}")),
         };
-        let mut store = store();
+        let mut store = match store() {
+            Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
         let position = match store.records.iter().position(|item| item.id == id) {
             Some(position) => position,
             None => return core_error(404, "Post not found"),
@@ -149,7 +353,12 @@ impl PostsController {
         if let Err(message) = post_validate(&record) {
             return core_error(422, &message);
         }
+        let previous_records = store.records.clone();
+        let previous_next_id = store.next_id;
         store.records[position] = record.clone();
+        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+            return core_store_error(&message);
+        }
         core_json(200, &post_to_json(&record))
     }
 
@@ -158,7 +367,10 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
-        let mut store = store();
+        let mut store = match store() {
+            Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
         let position = match store.records.iter().position(|item| item.id == id) {
             Some(position) => position,
             None => return core_error(404, "Post not found"),
@@ -166,7 +378,12 @@ impl PostsController {
         if store.records[position].published {
             return core_error(409, "Published posts cannot be deleted");
         }
+        let previous_records = store.records.clone();
+        let previous_next_id = store.next_id;
         store.records.remove(position);
+        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+            return core_store_error(&message);
+        }
         Ok(Response::new(Status::NO_CONTENT))
     }
 }

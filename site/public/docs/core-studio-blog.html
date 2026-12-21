@@ -340,12 +340,13 @@ comparison over the full behavior script; <code>cargo test -p iron-cli --bin iro
 live HTTP CRUD run. None of these numbers is a full workspace claim.</p>
 <h2 id="what-comes-next">What comes next</h2>
 <p><a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> is the Phase 2 plan: lift the smallest
-limits first. First a durable JSON store selected by <code>IRON_CORE_DATA</code> (when it
-is unset, dev and tests keep the in-memory store), then a guard in <code>update</code>,
-validation breadth, and multiple resources without associations. Later cards
-add a deploy shape and a behavior replay command so the tree interpreter
-becomes a portable check against a running HTTP app. The three rules do not
-change: exact or refuse, no AI in the translation path, read-only MCP.</p>
+limits first. The durable JSON store selected by <code>IRON_CORE_DATA</code> shipped as
+CS-02 on 2026-12-21 (when the variable is unset, dev and tests keep the
+in-memory store). Next come a guard in <code>update</code>, validation breadth, and
+multiple resources without associations. Later cards add a deploy shape and a
+behavior replay command so the tree interpreter becomes a portable check
+against a running HTTP app. The three rules do not change: exact or refuse, no
+AI in the translation path, read-only MCP.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/core-studio"><span>Previous</span>Core Studio</a>

@@ -221,13 +221,13 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
           <span class="num">01</span>
           <h3>Four forms, one tree</h3>
           <p><code>core/app.up</code> is canonical; <code>blog.rb</code>, <code>blog.py</code> and <code>blog.rs</code> are editable views of the same tree. Any edit outside core v0 is refused with <code>Rust-only:</code>, the file and, when the parser knows it, the line; a refusal writes no file.</p>
-          <p class="tagline">cargo test -p iron-up · 31 pass</p>
+          <p class="tagline">cargo test -p iron-up · 32 pass</p>
         </article>
         <article class="card">
           <span class="num">02</span>
           <h3>Sync, rebuild, serve</h3>
           <p><code>iron core sync</code> prints the views, <code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>. <code>iron dev</code> applies a core edit, rebuilds when the generated Rust changes and keeps the last good build when an edit is refused.</p>
-          <p class="tagline">cargo test -p core-studio · 3 pass</p>
+          <p class="tagline">cargo test -p core-studio · 6 pass</p>
         </article>
         <article class="card">
           <span class="num">03</span>
@@ -238,7 +238,7 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       </div>
 
       <p class="hero-note">
-        Core v0: one model, one presence rule, one resource, five actions and one destroy guard. The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>).
+        Core v0: one model, one presence rule, one resource, five actions and one destroy guard. The generated store is in memory by default, or a JSON file when <code>IRON_CORE_DATA</code> is set (CS-02: atomic temp-file save, 500 on a bad file, rollback on a failed save). The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>).
         <a href="/docs/core-studio">Read the Core Studio manual</a>
         · <a href="/docs/core-studio-demo">Run the example</a>
         · <a href="/docs/core-studio-blog">Read the story</a>

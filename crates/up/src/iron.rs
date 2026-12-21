@@ -60,9 +60,11 @@ fn condition_guard(condition: &DestroyCondition, ty: FieldType) -> Option<String
 
 /// Emit `src/generated_core.rs` for a core tree.
 ///
-/// The output holds one model struct, one in-memory store, JSON body checks,
-/// the presence rule and one Iron controller with the five actions. The
-/// controller returns the same status codes and messages as the interpreter.
+/// The output holds one model struct, one store (in memory by default, or a
+/// JSON file selected by `IRON_CORE_DATA`), JSON body checks, the presence
+/// rule and one Iron controller with the five actions. The controller returns
+/// the same status codes and messages as the interpreter; a store read or
+/// write failure answers `500 {"error":"core store: <detail>"}`.
 pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     program.validate()?;
     let model = &program.model;
@@ -104,21 +106,184 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     }
     out.push_str("}\n\n");
 
-    // The in-memory store. A process restart (a reload) starts it empty.
+    // The store. With `IRON_CORE_DATA` unset it starts empty in each process
+    // (so a reload resets it). When the variable names a file, the store loads
+    // `next_id` and records at first use and saves after every write.
     out.push_str(&format!(
-        "struct Store {{\n    records: Vec<{model_name}>,\n    next_id: i64,\n}}\n\n"
+        "struct Store {{\n    records: Vec<{model_name}>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}}\n\n"
     ));
     out.push_str("static STORE: OnceLock<Mutex<Store>> = OnceLock::new();\n\n");
-    out.push_str("fn store() -> MutexGuard<'static, Store> {\n");
-    out.push_str("    STORE\n");
-    out.push_str("        .get_or_init(|| {\n");
-    out.push_str("            Mutex::new(Store {\n");
+    out.push_str(
+        "fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, String> {\n",
+    );
+    out.push_str("    let Some(path) = path else {\n");
+    out.push_str("        return Ok(Store {\n");
+    out.push_str("            records: Vec::new(),\n");
+    out.push_str("            next_id: 1,\n");
+    out.push_str("            path: None,\n");
+    out.push_str("            load_error: None,\n");
+    out.push_str("        });\n");
+    out.push_str("    };\n");
+    out.push_str("    let text = match std::fs::read_to_string(&path) {\n");
+    out.push_str("        Ok(text) => text,\n");
+    out.push_str("        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {\n");
+    out.push_str("            return Ok(Store {\n");
     out.push_str("                records: Vec::new(),\n");
     out.push_str("                next_id: 1,\n");
+    out.push_str("                path: Some(path),\n");
+    out.push_str("                load_error: None,\n");
+    out.push_str("            });\n");
+    out.push_str("        }\n");
+    out.push_str("        Err(error) => return Err(format!(\"{}: {error}\", path.display())),\n");
+    out.push_str("    };\n");
+    out.push_str("    let value: Value =\n");
+    out.push_str("        serde_json::from_str(&text).map_err(|error| format!(\"{}: {error}\", path.display()))?;\n");
+    out.push_str("    let object = value\n");
+    out.push_str("        .as_object()\n");
+    out.push_str("        .ok_or_else(|| format!(\"{}: the store file must be a JSON object\", path.display()))?;\n");
+    out.push_str("    for key in object.keys() {\n");
+    out.push_str("        match key.as_str() {\n");
+    out.push_str("            \"next_id\" | \"records\" => {}\n");
+    out.push_str("            other => return Err(format!(\"{}: unknown field `{other}`\", path.display())),\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+    out.push_str("    let next_id = match object.get(\"next_id\") {\n");
+    out.push_str("        Some(Value::Number(number)) => match number.as_i64() {\n");
+    out.push_str("            Some(value) if value >= 1 => value,\n");
+    out.push_str("            _ => {\n");
+    out.push_str("                return Err(format!(\n");
+    out.push_str("                    \"{}: `next_id` must be an integer of at least 1\",\n");
+    out.push_str("                    path.display()\n");
+    out.push_str("                ))\n");
+    out.push_str("            }\n");
+    out.push_str("        },\n");
+    out.push_str("        Some(_) => return Err(format!(\"{}: `next_id` must be an integer\", path.display())),\n");
+    out.push_str(
+        "        None => return Err(format!(\"{}: missing field `next_id`\", path.display())),\n",
+    );
+    out.push_str("    };\n");
+    out.push_str("    let items = match object.get(\"records\") {\n");
+    out.push_str("        Some(Value::Array(items)) => items,\n");
+    out.push_str("        Some(_) => {\n");
+    out.push_str("            return Err(format!(\n");
+    out.push_str("                \"{}: `records` must be a JSON array\",\n");
+    out.push_str("                path.display()\n");
+    out.push_str("            ))\n");
+    out.push_str("        }\n");
+    out.push_str(
+        "        None => return Err(format!(\"{}: missing field `records`\", path.display())),\n",
+    );
+    out.push_str("    };\n");
+    out.push_str("    let mut records = Vec::with_capacity(items.len());\n");
+    out.push_str("    let mut ids: Vec<i64> = Vec::new();\n");
+    out.push_str("    for item in items {\n");
+    out.push_str("        let record =\n");
+    out.push_str("            ");
+    out.push_str(&helper);
+    out.push_str(
+        "_from_store_json(item).map_err(|detail| format!(\"{}: {detail}\", path.display()))?;\n",
+    );
+    out.push_str("        if record.id < 1 {\n");
+    out.push_str("            return Err(format!(\n");
+    out.push_str("                \"{}: record id {} must be at least 1\",\n");
+    out.push_str("                path.display(),\n");
+    out.push_str("                record.id\n");
+    out.push_str("            ));\n");
+    out.push_str("        }\n");
+    out.push_str("        if ids.contains(&record.id) {\n");
+    out.push_str("            return Err(format!(\n");
+    out.push_str("                \"{}: duplicate record id {}\",\n");
+    out.push_str("                path.display(),\n");
+    out.push_str("                record.id\n");
+    out.push_str("            ));\n");
+    out.push_str("        }\n");
+    out.push_str("        if record.id >= next_id {\n");
+    out.push_str("            return Err(format!(\n");
+    out.push_str(
+        "                \"{}: `next_id` {next_id} must be greater than record id {}\",\n",
+    );
+    out.push_str("                path.display(),\n");
+    out.push_str("                record.id\n");
+    out.push_str("            ));\n");
+    out.push_str("        }\n");
+    out.push_str("        ids.push(record.id);\n");
+    out.push_str("        records.push(record);\n");
+    out.push_str("    }\n");
+    out.push_str("    Ok(Store {\n");
+    out.push_str("        records,\n");
+    out.push_str("        next_id,\n");
+    out.push_str("        path: Some(path),\n");
+    out.push_str("        load_error: None,\n");
+    out.push_str("    })\n");
+    out.push_str("}\n\n");
+    out.push_str("fn core_path() -> Option<std::path::PathBuf> {\n");
+    out.push_str("    std::env::var(\"IRON_CORE_DATA\")\n");
+    out.push_str("        .ok()\n");
+    out.push_str("        .filter(|value| !value.is_empty())\n");
+    out.push_str("        .map(std::path::PathBuf::from)\n");
+    out.push_str("}\n\n");
+    out.push_str("fn store() -> std::result::Result<MutexGuard<'static, Store>, String> {\n");
+    out.push_str("    let guard = STORE\n");
+    out.push_str("        .get_or_init(|| {\n");
+    out.push_str("            Mutex::new(match core_load(core_path()) {\n");
+    out.push_str("                Ok(store) => store,\n");
+    out.push_str("                Err(message) => Store {\n");
+    out.push_str("                    records: Vec::new(),\n");
+    out.push_str("                    next_id: 1,\n");
+    out.push_str("                    path: None,\n");
+    out.push_str("                    load_error: Some(message),\n");
+    out.push_str("                },\n");
     out.push_str("            })\n");
     out.push_str("        })\n");
     out.push_str("        .lock()\n");
-    out.push_str("        .unwrap_or_else(|poisoned| poisoned.into_inner())\n");
+    out.push_str("        .unwrap_or_else(|poisoned| poisoned.into_inner());\n");
+    out.push_str("    if let Some(message) = &guard.load_error {\n");
+    out.push_str("        return Err(message.clone());\n");
+    out.push_str("    }\n");
+    out.push_str("    Ok(guard)\n");
+    out.push_str("}\n\n");
+    out.push_str("fn core_save(store: &Store) -> std::result::Result<(), String> {\n");
+    out.push_str("    let Some(path) = &store.path else {\n");
+    out.push_str("        return Ok(());\n");
+    out.push_str("    };\n");
+    out.push_str(&format!(
+        "    let records: Vec<Value> = store.records.iter().map({helper}_to_json).collect();\n"
+    ));
+    out.push_str("    let document = json!({\n");
+    out.push_str("        \"next_id\": store.next_id,\n");
+    out.push_str("        \"records\": records,\n");
+    out.push_str("    });\n");
+    out.push_str("    let mut text = serde_json::to_string_pretty(&document)\n");
+    out.push_str("        .map_err(|error| format!(\"{}: {error}\", path.display()))?;\n");
+    out.push_str("    text.push('\\n');\n");
+    out.push_str("    let name = path\n");
+    out.push_str("        .file_name()\n");
+    out.push_str("        .map(|name| name.to_string_lossy().into_owned())\n");
+    out.push_str("        .unwrap_or_else(|| \"core-store\".to_string());\n");
+    out.push_str(
+        "    let temp = path.with_file_name(format!(\".{name}.{}.tmp\", std::process::id()));\n",
+    );
+    out.push_str("    if let Err(error) = std::fs::write(&temp, text.as_bytes()) {\n");
+    out.push_str("        let _ = std::fs::remove_file(&temp);\n");
+    out.push_str("        return Err(format!(\"{}: {error}\", path.display()));\n");
+    out.push_str("    }\n");
+    out.push_str("    if let Err(error) = std::fs::rename(&temp, path) {\n");
+    out.push_str("        let _ = std::fs::remove_file(&temp);\n");
+    out.push_str("        return Err(format!(\"{}: {error}\", path.display()));\n");
+    out.push_str("    }\n");
+    out.push_str("    Ok(())\n");
+    out.push_str("}\n\n");
+    out.push_str("fn core_save_or_restore(\n");
+    out.push_str("    store: &mut Store,\n");
+    out.push_str(&format!("    records: Vec<{model_name}>,\n"));
+    out.push_str("    next_id: i64,\n");
+    out.push_str(") -> std::result::Result<(), String> {\n");
+    out.push_str("    if let Err(message) = core_save(store) {\n");
+    out.push_str("        store.records = records;\n");
+    out.push_str("        store.next_id = next_id;\n");
+    out.push_str("        return Err(message);\n");
+    out.push_str("    }\n");
+    out.push_str("    Ok(())\n");
     out.push_str("}\n\n");
 
     // JSON responses carry the status and the message the core declares.
@@ -130,6 +295,9 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     out.push_str("}\n\n");
     out.push_str("fn core_error(status: u16, message: &str) -> Result<Response> {\n");
     out.push_str("    core_json(status, &json!({ \"error\": message }))\n");
+    out.push_str("}\n\n");
+    out.push_str("fn core_store_error(message: &str) -> Result<Response> {\n");
+    out.push_str("    core_error(500, &format!(\"core store: {message}\"))\n");
     out.push_str("}\n\n");
 
     // Model to JSON.
@@ -215,6 +383,67 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     }
     out.push_str("    })\n}\n\n");
 
+    // Stored record JSON to model. Unlike a request body, a stored record
+    // carries its `id`.
+    out.push_str(&format!(
+        "fn {helper}_from_store_json(value: &Value) -> std::result::Result<{model_name}, String> {{\n"
+    ));
+    out.push_str("    let object = value\n");
+    out.push_str("        .as_object()\n");
+    out.push_str(
+        "        .ok_or_else(|| \"a stored record must be a JSON object\".to_string())?;\n",
+    );
+    out.push_str("    for key in object.keys() {\n");
+    out.push_str("        match key.as_str() {\n");
+    let all_fields: Vec<String> = model
+        .fields
+        .iter()
+        .map(|field| format!("\"{}\"", field.name))
+        .collect();
+    out.push_str(&format!("            {} => {{}}\n", all_fields.join(" | ")));
+    out.push_str("            other => return Err(format!(\"unknown field `{other}`\")),\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+    out.push_str(&format!("    Ok({model_name} {{\n"));
+    for field in &model.fields {
+        let name = &field.name;
+        out.push_str(&format!(
+            "        {name}: match object.get(\"{name}\") {{\n"
+        ));
+        match field.ty {
+            FieldType::Integer => {
+                out.push_str(
+                    "            Some(Value::Number(number)) => match number.as_i64() {\n",
+                );
+                out.push_str("                Some(value) => value,\n");
+                out.push_str(&format!(
+                    "                None => return Err(\"field `{name}` needs an integer value\".to_string()),\n"
+                ));
+                out.push_str("            },\n");
+                out.push_str(&format!(
+                    "            Some(_) => return Err(\"field `{name}` needs an integer value\".to_string()),\n"
+                ));
+            }
+            FieldType::String => {
+                out.push_str("            Some(Value::String(text)) => text.clone(),\n");
+                out.push_str(&format!(
+                    "            Some(_) => return Err(\"field `{name}` needs a string value\".to_string()),\n"
+                ));
+            }
+            FieldType::Boolean => {
+                out.push_str("            Some(Value::Bool(flag)) => *flag,\n");
+                out.push_str(&format!(
+                    "            Some(_) => return Err(\"field `{name}` needs a boolean value\".to_string()),\n"
+                ));
+            }
+        }
+        out.push_str(&format!(
+            "            None => return Err(\"missing field `{name}`\".to_string()),\n"
+        ));
+        out.push_str("        },\n");
+    }
+    out.push_str("    })\n}\n\n");
+
     // The presence rule.
     out.push_str(&format!(
         "fn {helper}_validate(record: &{model_name}) -> std::result::Result<(), String> {{\n"
@@ -239,10 +468,17 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     let body_parse = format!(
         "        let body = self.ctx.request().body_string();\n        let value: Value = match serde_json::from_str(&body) {{\n            Ok(value) => value,\n            Err(error) => return core_error(400, &format!(\"invalid body: {{error}}\")),\n        }};\n        let mut record = match {helper}_from_json(&value) {{\n            Ok(record) => record,\n            Err(message) => return core_error(400, &format!(\"invalid body: {{message}}\")),\n        }};\n"
     );
+    // A store that cannot load answers 500 with the core store prefix and
+    // leaves the file alone. Every write snapshots the store first; a failed
+    // save puts the snapshot back before the error answer.
+    let store_read = "        let store = match store() {\n            Ok(store) => store,\n            Err(message) => return core_store_error(&message),\n        };\n";
+    let store_write = "        let mut store = match store() {\n            Ok(store) => store,\n            Err(message) => return core_store_error(&message),\n        };\n";
+    let snapshot = "        let previous_records = store.records.clone();\n        let previous_next_id = store.next_id;\n";
+    let save = "        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {\n            return core_store_error(&message);\n        }\n";
 
     // index
     out.push_str("    async fn index(&mut self) -> Result<Response> {\n");
-    out.push_str("        let store = store();\n");
+    out.push_str(store_read);
     out.push_str(&format!(
         "        let records: Vec<Value> = store.records.iter().map({helper}_to_json).collect();\n"
     ));
@@ -252,7 +488,7 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     // show
     out.push_str("    async fn show(&mut self) -> Result<Response> {\n");
     out.push_str(id_parse);
-    out.push_str("        let store = store();\n");
+    out.push_str(store_read);
     out.push_str("        match store.records.iter().find(|record| record.id == id) {\n");
     out.push_str(&format!(
         "            Some(record) => core_json(200, &{helper}_to_json(record)),\n"
@@ -269,11 +505,13 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     out.push_str(&format!(
         "        if let Err(message) = {helper}_validate(&record) {{\n            return core_error(422, &message);\n        }}\n"
     ));
-    out.push_str("        let mut store = store();\n");
+    out.push_str(store_write);
+    out.push_str(snapshot);
     out.push_str("        record.id = store.next_id;\n");
     out.push_str("        store.next_id += 1;\n");
     out.push_str("        let stored = record.clone();\n");
     out.push_str("        store.records.push(record);\n");
+    out.push_str(save);
     out.push_str(&format!(
         "        core_json(201, &{helper}_to_json(&stored))\n"
     ));
@@ -283,7 +521,7 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     out.push_str("    async fn update(&mut self) -> Result<Response> {\n");
     out.push_str(id_parse);
     out.push_str(&body_parse);
-    out.push_str("        let mut store = store();\n");
+    out.push_str(store_write);
     out.push_str(
         "        let position = match store.records.iter().position(|item| item.id == id) {\n",
     );
@@ -296,7 +534,9 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     out.push_str(&format!(
         "        if let Err(message) = {helper}_validate(&record) {{\n            return core_error(422, &message);\n        }}\n"
     ));
+    out.push_str(snapshot);
     out.push_str("        store.records[position] = record.clone();\n");
+    out.push_str(save);
     out.push_str(&format!(
         "        core_json(200, &{helper}_to_json(&record))\n"
     ));
@@ -305,7 +545,7 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
     // destroy
     out.push_str("    async fn destroy(&mut self) -> Result<Response> {\n");
     out.push_str(id_parse);
-    out.push_str("        let mut store = store();\n");
+    out.push_str(store_write);
     out.push_str(
         "        let position = match store.records.iter().position(|item| item.id == id) {\n",
     );
@@ -321,7 +561,9 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
         rust_string(&destroy.reject_message)
     ));
     out.push_str("        }\n");
+    out.push_str(snapshot);
     out.push_str("        store.records.remove(position);\n");
+    out.push_str(save);
     out.push_str("        Ok(Response::new(Status::NO_CONTENT))\n");
     out.push_str("    }\n");
     out.push_str("}\n");

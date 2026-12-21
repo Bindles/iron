@@ -63,6 +63,64 @@ fn string_and_integer_guards_use_rust_escapes() {
 }
 
 #[test]
+fn emitted_store_uses_iron_core_data_for_a_durable_json_file() {
+    let program = blog_program();
+    let source = emit_iron(&program).expect("the blog tree emits");
+    assert!(source.contains("std::env::var(\"IRON_CORE_DATA\")"));
+    assert!(source.contains(
+        "struct Store {\n    records: Vec<Post>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}"
+    ));
+    // Loading: a missing file starts empty; a bad file keeps the detail.
+    assert!(source.contains(
+        "fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, String>"
+    ));
+    assert!(source.contains("Err(error) if error.kind() == std::io::ErrorKind::NotFound => {"));
+    assert!(
+        source.contains("fn store() -> std::result::Result<MutexGuard<'static, Store>, String>")
+    );
+    // Saving: a temporary file in the same folder is renamed over the target.
+    assert!(source.contains(
+        "let temp = path.with_file_name(format!(\".{name}.{}.tmp\", std::process::id()));"
+    ));
+    assert!(source.contains("if let Err(error) = std::fs::rename(&temp, path) {"));
+    assert!(source.contains("let _ = std::fs::remove_file(&temp);"));
+    // Store failures answer 500 with the core store prefix.
+    assert!(source.contains(
+        "fn core_store_error(message: &str) -> Result<Response> {\n    core_error(500, &format!(\"core store: {message}\"))\n}"
+    ));
+    // A failed save restores the snapshot before the error answer.
+    assert!(source.contains(
+        "fn core_save_or_restore(\n    store: &mut Store,\n    records: Vec<Post>,\n    next_id: i64,\n)"
+    ));
+    assert!(source.contains("store.records = records;\n        store.next_id = next_id;"));
+    assert_eq!(
+        source
+            .matches("core_save_or_restore(&mut store, previous_records, previous_next_id)")
+            .count(),
+        3,
+        "create, update and destroy save the store"
+    );
+    assert_eq!(
+        source
+            .matches("Err(message) => return core_store_error(&message)")
+            .count(),
+        5,
+        "every action maps a store error to 500"
+    );
+    // With the variable unset the in-memory store never touches the disk.
+    assert!(source.contains("let Some(path) = &store.path else {\n        return Ok(());\n    };"));
+    for program in generate_programs(20) {
+        let source = emit_iron(&program).expect("a valid core tree emits");
+        assert!(source.contains("IRON_CORE_DATA"));
+        assert!(source.contains(&format!(
+            "fn {}_from_store_json(",
+            iron_up::ast::to_snake_case(&program.model.name)
+        )));
+        assert!(source.contains(&format!("records: Vec<{}>,", program.model.name)));
+    }
+}
+
+#[test]
 fn every_random_program_emits_its_names_fields_and_guard() {
     for program in generate_programs(100) {
         let source = emit_iron(&program).expect("a valid core tree emits");

@@ -122,9 +122,10 @@ live HTTP CRUD run. None of these numbers is a full workspace claim.
 ## What comes next
 
 [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md) is the Phase 2 plan: lift the smallest
-limits first. First a durable JSON store selected by `IRON_CORE_DATA` (when it
-is unset, dev and tests keep the in-memory store), then a guard in `update`,
-validation breadth, and multiple resources without associations. Later cards
-add a deploy shape and a behavior replay command so the tree interpreter
-becomes a portable check against a running HTTP app. The three rules do not
-change: exact or refuse, no AI in the translation path, read-only MCP.
+limits first. The durable JSON store selected by `IRON_CORE_DATA` shipped as
+CS-02 on 2026-12-21 (when the variable is unset, dev and tests keep the
+in-memory store). Next come a guard in `update`, validation breadth, and
+multiple resources without associations. Later cards add a deploy shape and a
+behavior replay command so the tree interpreter becomes a portable check
+against a running HTTP app. The three rules do not change: exact or refuse, no
+AI in the translation path, read-only MCP.

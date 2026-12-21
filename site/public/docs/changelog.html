@@ -237,6 +237,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio Phase 2 CS-02 — durable JSON store (2026-12-21): <code>emit_iron</code>
+now generates a store that reads <code>IRON_CORE_DATA</code> at first use. Unset or
+empty keeps the in-memory store, so reloads, the interpreter parity test and
+<code>smoke.sh</code> do not change. Set to a path, the store loads <code>next_id</code> and the
+records from that JSON file (a missing file starts empty), validates the
+whole file on load (exact keys, integer <code>next_id</code> &gt;= 1, complete typed
+records, unique ids, <code>next_id</code> above every id), saves after <code>create</code>,
+<code>update</code> and <code>destroy</code> by writing <code>.&lt;name&gt;.&lt;pid&gt;.tmp</code> in the same folder and
+renaming it over the target, and answers
+<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code> for a load error (file unchanged) or
+a failed save (temporary file removed, previous records and <code>next_id</code>
+restored in memory). <code>examples/core-studio/tests/core_studio.rs</code> adds three
+real-binary process tests: a restart keeps records and <code>next_id</code>; corrupt,
+empty and inconsistent files answer 500 on every store action and keep their
+bytes; and a failed save restores in-memory state on create, update and
+destroy. <code>CORE_STUDIO.md</code> documents file shape, load/save rules and limits
+(one process, no cross-process lock, folder must exist). Checks on
+2026-12-21: <code>cargo test -p iron-up</code> (32 pass: 3 unit, 4 behavior, 3 demo, 6
+refusals, 8 emitter, 8 round-trip), <code>cargo test -p core-studio</code> (6 pass),
+<code>iron core sync --check</code> (ok), <code>bash examples/core-studio/smoke.sh</code> (pass).</li>
 <li>Iron 2.0 shared conformance cases: six trace cases, the host HTTP semantics
 case under <code>conformance/cases/http/</code>, the <code>devise_for :admins</code> admin-scope
 case under <code>conformance/cases/auth/devise_for_admins_scopes.json</code>, three

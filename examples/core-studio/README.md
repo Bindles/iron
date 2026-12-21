@@ -15,10 +15,10 @@ in:
 | `core/views/blog.rb` | Ruby view. |
 | `core/views/blog.py` | Python view. |
 | `core/views/blog.rs` | Rust view (a view of the tree, not compiled). |
-| `src/generated_core.rs` | Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and `PostsController`. Do not edit by hand. |
+| `src/generated_core.rs` | Generated Iron Rust: model struct, store (in memory by default, or a JSON file selected by `IRON_CORE_DATA`), JSON helpers, validation and `PostsController`. Do not edit by hand. |
 | `src/routes.rs` | Holds the generated block between `// iron:core begin` and `// iron:core end`. Keep both marker lines. |
-| `src/lib.rs`, `src/main.rs` | The starter app: `Config::from_env("core-studio").without_csrf()`, in-memory store, `routes::draw`. |
-| `tests/core_studio.rs` | Proves the checked-in views and generated file match the tree, and the HTTP app behaves like the core interpreter. |
+| `src/lib.rs`, `src/main.rs` | The starter app: `Config::from_env("core-studio").without_csrf()` and `routes::draw`. |
+| `tests/core_studio.rs` | Proves the checked-in views and generated file match the tree, the HTTP app behaves like the core interpreter, and the durable store survives restarts, refuses corrupt files and rolls back failed saves. |
 | `smoke.sh` | Sync check, view acceptance for each view, the crate tests and a live HTTP CRUD run. |
 
 ## Run it
@@ -34,10 +34,28 @@ cd examples/core-studio
 ../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
 ../../target/debug/iron dev                   # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
 sh smoke.sh                                   # sync checks, crate tests and a live HTTP run
+
+mkdir -p data
+IRON_CORE_DATA=./data/core.json ../../target/debug/iron dev   # keep records in a JSON file
 ```
 
 On Windows the binary is `target/debug/iron.exe`. `PORT` and `IRON_MCP_PORT`
 change the ports.
+
+## Durable store (`IRON_CORE_DATA`)
+
+The generated store is in memory by default. Set `IRON_CORE_DATA` to a JSON
+file path to keep records and `next_id` across restarts. The folder must
+exist.
+
+The store loads the file at first use and saves after create, update and
+destroy. A save writes a temporary file in the same folder and renames it over
+the target; a failed save restores the in-memory state and answers
+`500 {"error":"core store: <detail>"}`. A missing file starts empty. A file
+that cannot be read or parsed answers `500 {"error":"core store: <detail>"}`
+on every store action and is left unchanged; fix it and restart. One process
+owns the file; there is no cross-process lock. File shape and all load rules
+are in [`CORE_STUDIO.md`](../../CORE_STUDIO.md#durable-json-store).
 
 ## Files you can edit
 
@@ -70,6 +88,8 @@ tree and the serving app in place. The generated `resources_only` line makes
 ## Limits
 
 Core v0 is one model, one presence rule, one resource, one controller, five
-actions and one destroy guard. The store is in memory, so a reload starts
-empty, and CSRF is off for the example. [`CORE_STUDIO_2.md`](../../CORE_STUDIO_2.md)
-lists the Phase 2 cards; [`DEV_MCP.md`](../../DEV_MCP.md) documents the bridge.
+actions and one destroy guard. By default the store is in memory, so a reload
+starts empty; set `IRON_CORE_DATA` for a durable JSON file (one process, folder
+must exist). CSRF is off for the example. [`CORE_STUDIO_2.md`](../../CORE_STUDIO_2.md)
+lists the Phase 2 cards (CS-01 and CS-02 shipped, CS-03 to CS-07 planned);
+[`DEV_MCP.md`](../../DEV_MCP.md) documents the bridge.

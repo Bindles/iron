@@ -266,7 +266,7 @@ are plain deterministic Rust code. No metaprogramming is accepted.</li>
 </tr>
 <tr>
 <td><code>src/generated_core.rs</code></td>
-<td>Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and <code>PostsController</code> with the five actions. Do not edit it by hand.</td>
+<td>Generated Iron Rust: model struct, store (in memory by default, or a JSON file selected by <code>IRON_CORE_DATA</code>), JSON helpers, validation and <code>PostsController</code> with the five actions. Do not edit it by hand.</td>
 </tr>
 <tr>
 <td><code>src/routes.rs</code></td>
@@ -274,11 +274,11 @@ are plain deterministic Rust code. No metaprogramming is accepted.</li>
 </tr>
 <tr>
 <td><code>src/lib.rs</code>, <code>src/main.rs</code></td>
-<td>A small starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>, in-memory store, <code>routes::draw</code>.</td>
+<td>A small starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code> and <code>routes::draw</code>.</td>
 </tr>
 <tr>
 <td><code>tests/core_studio.rs</code></td>
-<td>Proves each checked-in view is a canonical printing of the tree, the checked-in generated file equals <code>emit_iron</code>, and the HTTP app behaves like the core interpreter.</td>
+<td>Proves each checked-in view is a canonical printing of the tree, the checked-in generated file equals <code>emit_iron</code>, the HTTP app behaves like the core interpreter, and the durable store survives restarts, refuses corrupt files and rolls back a failed save.</td>
 </tr>
 <tr>
 <td><code>smoke.sh</code></td>
@@ -304,6 +304,12 @@ sh smoke.sh                                 # sync check, crate tests, live HTTP
 <p>On Windows the binary is <code>target/debug/iron.exe</code>. <code>iron dev</code> serves the app on
 <code>127.0.0.1:3000</code> and the read-only MCP bridge on <code>127.0.0.1:3001</code> by default
 (<code>PORT</code> and <code>IRON_MCP_PORT</code> change the ports).</p>
+<p>The store is in memory by default. To keep records in a JSON file, set
+<code>IRON_CORE_DATA</code> to the file path when you start the app or <code>iron dev</code>
+(<code>IRON_CORE_DATA=./data/core.json ../../target/debug/iron dev</code>); the folder
+must exist. <code>iron dev</code> starts the app with its own environment plus unset
+<code>.env</code> values, so the variable reaches the child app and survives its
+rebuilds. See <a href="#durable-json-store">Durable JSON store</a>.</p>
 <p>The <code>iron:core</code> block is written verbatim. <code>src/routes.rs</code> puts
 <code>#[rustfmt::skip]</code> on <code>draw</code> so <code>cargo fmt</code> cannot split the long
 <code>resources_only</code> line. Without that attribute, run <code>iron core sync</code> after
@@ -416,11 +422,14 @@ from <code>core/app.up</code>. Nothing is overwritten and the refusal is visible
 <ul>
 <li><code>pub struct &lt;Model&gt;</code> with one public field per model field (<code>id: i64</code>, plus
 <code>String</code> or <code>bool</code> fields).</li>
-<li>A private <code>Store { records: Vec&lt;Model&gt;, next_id: i64 }</code> in
-<code>static STORE: OnceLock&lt;Mutex&lt;Store&gt;&gt;</code>. The store is in memory and starts
-empty in each process, so it resets on every reload.</li>
-<li>Free helpers: <code>&lt;model&gt;_to_json</code>, <code>&lt;model&gt;_from_json</code>, <code>&lt;model&gt;_validate</code>,
-<code>core_json(status, &amp;Value)</code> and <code>core_error(status, message)</code>.</li>
+<li>A private <code>Store { records: Vec&lt;Model&gt;, next_id: i64, path: Option&lt;PathBuf&gt;, load_error: Option&lt;String&gt; }</code> in <code>static STORE: OnceLock&lt;Mutex&lt;Store&gt;&gt;</code>.
+With <code>IRON_CORE_DATA</code> unset the store is in memory and starts empty in each
+process, so it resets on every reload. With <code>IRON_CORE_DATA</code> set to a path,
+see <a href="#durable-json-store">Durable JSON store</a>.</li>
+<li>Free helpers: <code>&lt;model&gt;_to_json</code>, <code>&lt;model&gt;_from_json</code>,
+<code>&lt;model&gt;_from_store_json</code>, <code>&lt;model&gt;_validate</code>, <code>core_json(status, &amp;Value)</code>,
+<code>core_error(status, message)</code>, <code>core_store_error(message)</code>, <code>core_load</code>,
+<code>core_save</code> and <code>core_save_or_restore</code>.</li>
 <li><code>pub struct &lt;Controller&gt; { pub ctx: Context }</code> with <code>#[iron::controller]</code> and
 the five <code>async fn</code> actions <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code>, <code>destroy</code>.</li>
 </ul>
@@ -463,7 +472,9 @@ the five <code>async fn</code> actions <code>index</code>, <code>show</code>, <c
 </tr>
 </tbody></table></div>
 <p>Every response body is JSON except the <code>204</code>. Error bodies are
-<code>{&quot;error&quot;: &quot;&lt;message&gt;&quot;}</code>.</p>
+<code>{&quot;error&quot;: &quot;&lt;message&gt;&quot;}</code>. A store read or save failure answers
+<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code> as described under
+<a href="#durable-json-store">Durable JSON store</a>.</p>
 <p>Body rules for <code>create</code> and <code>update</code>:</p>
 <ul>
 <li>The body must be a JSON object with exactly the non-<code>id</code> fields of the model.
@@ -484,6 +495,62 @@ store is read. A missing record is <code>404 {&quot;error&quot;:&quot;Post not f
 <li>In <code>destroy</code>, the guard condition is checked after the record is found and
 before deletion.</li>
 </ul>
+<h3 id="durable-json-store">Durable JSON store</h3>
+<p>The generated store reads <code>IRON_CORE_DATA</code> once, at first use:</p>
+<ul>
+<li><strong>Unset or empty:</strong> the store stays in memory. It starts empty (<code>next_id: 1</code>)
+in each process and resets on every reload. This is the default, so the
+interpreter parity test and <code>smoke.sh</code> keep their behavior.</li>
+<li><strong>Set to a path:</strong> the store is that JSON file, resolved from the app&#39;s
+working directory. It loads at first use and saves after <code>create</code>, <code>update</code>
+and <code>destroy</code>. Reads (<code>index</code>, <code>show</code>) never write the file.</li>
+</ul>
+<p>The file holds <code>next_id</code> and the records in one JSON object:</p>
+<pre><code class="language-json">{
+  &quot;next_id&quot;: 3,
+  &quot;records&quot;: [
+    { &quot;id&quot;: 1, &quot;title&quot;: &quot;Hello&quot;, &quot;published&quot;: true }
+  ]
+}
+</code></pre>
+<p>Load rules:</p>
+<ul>
+<li>A missing file starts empty with <code>next_id: 1</code>; the next save creates the
+file. A missing parent folder counts as missing: the store starts empty and
+the first save fails until the folder exists. The generated code does not
+create folders.</li>
+<li>The file must be UTF-8 JSON with exactly <code>next_id</code> and <code>records</code>: <code>next_id</code>
+is an integer of at least 1, <code>records</code> is an array of complete records (all
+model fields, including <code>id</code>, with the declared types and no extra fields),
+ids are positive and unique, and <code>next_id</code> is greater than every record id.</li>
+<li>A file that cannot be read or fails any load rule is a <strong>load error</strong>. Every
+action that uses the store answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>
+(the detail names the file and the reason) and the file is never changed.
+The load error stays for the life of the process; fix the file and restart to
+load it. Body checks on <code>create</code> and <code>update</code> and the id check still run
+before the store is read, so a bad id, bad body or blank title keeps its
+<code>400</code>/<code>422</code> answer even when the file is bad.</li>
+</ul>
+<p>Save rules:</p>
+<ul>
+<li>A save happens after a successful in-memory <code>create</code>, <code>update</code> or <code>destroy</code>
+while the store lock is held. It serializes the whole store, writes a
+temporary file in the same folder (<code>.&lt;name&gt;.&lt;pid&gt;.tmp</code>), then renames it over
+the target. The target is never half written, and a successful rename
+replaces the previous file.</li>
+<li>A failed save removes the temporary file (best effort), restores the
+previous records and <code>next_id</code> in memory and answers
+<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>. A response never reports a write
+that is not on disk. Earlier successful saves stay on disk.</li>
+<li>If the process stops between the temporary write and the rename, a <code>.tmp</code>
+file stays beside the target and the target still holds the last complete
+save. Saves do not call <code>fsync</code>, so the rename is atomic for readers of the
+file but is not a power-loss durability guarantee.</li>
+</ul>
+<p>Limits: one process owns the file. There is no cross-process lock or merge, so
+two processes that point at the same file overwrite each other. Each save
+rewrites the whole file. <code>IRON_CORE_DATA</code> is read once per process; changing it
+needs a restart.</p>
 <h2 id="mcp-get_core_state-and-get_errors">MCP: <code>get_core_state</code> and <code>get_errors</code></h2>
 <p><code>iron dev</code> keeps one <code>CoreState</code> and shares it with the read-only MCP bridge
 (see <code>DEV_MCP.md</code> for the transport and every tool).</p>
@@ -542,16 +609,23 @@ error, and it is not repeated when the build error text is already the same.</p>
 <code>DELETE /posts/:id</code>.</p>
 <h2 id="tests">Tests</h2>
 <ul>
-<li><code>cargo test -p iron-up</code>: core round trips, refusals with line numbers, the
-Iron Rust emitter and routes block (<code>tests/iron.rs</code>).</li>
-<li><code>cargo test -p core-studio</code>: 3 tests. Every checked-in view
+<li><code>cargo test -p iron-up</code>: 32 tests: core round trips, refusals with line
+numbers, the Iron Rust emitter and routes block (<code>tests/iron.rs</code>, 8 tests,
+including the durable store code for <code>IRON_CORE_DATA</code>).</li>
+<li><code>cargo test -p core-studio</code>: 6 tests. Every checked-in view
 (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>) equals <code>iron_up::print</code> for its language
 and parses back to an equal tree. The checked-in
 <code>src/generated_core.rs</code> equals <code>emit_iron</code> byte for byte and <code>src/routes.rs</code>
 contains the emitted block; the real HTTP app, called through
-<code>Application::call</code>, matches the core interpreter on every step of
-<code>behavior_script</code> (status and JSON body), and refuses bad bodies, blank
-titles, bad ids and missing records with the documented status and JSON.</li>
+<code>Application::call</code> with <code>IRON_CORE_DATA</code> unset, matches the core interpreter
+on every step of <code>behavior_script</code> (status and JSON body), and refuses bad
+bodies, blank titles, bad ids and missing records with the documented status
+and JSON. Three tests start a real <code>core-studio</code> binary on loopback with
+<code>IRON_CORE_DATA</code>: a restart keeps the records and <code>next_id</code>; corrupt, empty or
+inconsistent store files answer <code>500 {&quot;error&quot;:&quot;core store: ...&quot;}</code> on every
+store action and leave the bytes untouched with no temp file; and a failed
+save on create, update and destroy restores the in-memory records and
+<code>next_id</code>.</li>
 <li><code>cargo test -p iron-cli --bin iron core</code>: core sync unit tests: sync writes
 all files, view edit, <code>core/app.up</code> wins, refusal writes nothing and names the
 line, two views refused, removed view refused, unknown and non-UTF-8 files
@@ -579,14 +653,18 @@ for its support code (<code>Store</code>, <code>Value</code>, <code>Response</co
 <code>Mutex</code>, <code>MutexGuard</code>, <code>OnceLock</code>) are refused in every form, like keywords.</li>
 <li>Views are exact printings of the one tree. A view is not an independent
 source of custom code.</li>
-<li>The store is in memory. A restart or reload starts with no records.</li>
+<li>By default the store is in memory: a restart or reload starts with no
+records. With <code>IRON_CORE_DATA</code> set, the store is one JSON file owned by one
+process: no cross-process lock, whole-file saves, the folder must exist and
+be writable, and a load error answers 500 until the file is fixed and the
+process restarts (see <a href="#durable-json-store">Durable JSON store</a>).</li>
 <li><code>iron dev</code> does not accept a removed view as a change; restore the file or
 edit <code>core/app.up</code>. <code>iron core sync</code> in a folder with no views succeeds and
 keeps <code>core/app.up</code> as the only input.</li>
 <li>Phase 2 cards for the next set of limits are in
 <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>. CS-01 (three checked-in views,
-example test and smoke loop) shipped on 2026-12-21; the remaining cards are
-planned.</li>
+example test and smoke loop) and CS-02 (durable JSON store selected by
+<code>IRON_CORE_DATA</code>) shipped on 2026-12-21; the remaining cards are planned.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">

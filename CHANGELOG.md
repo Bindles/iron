@@ -9,6 +9,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio Phase 2 CS-02 — durable JSON store (2026-12-21): `emit_iron`
+  now generates a store that reads `IRON_CORE_DATA` at first use. Unset or
+  empty keeps the in-memory store, so reloads, the interpreter parity test and
+  `smoke.sh` do not change. Set to a path, the store loads `next_id` and the
+  records from that JSON file (a missing file starts empty), validates the
+  whole file on load (exact keys, integer `next_id` >= 1, complete typed
+  records, unique ids, `next_id` above every id), saves after `create`,
+  `update` and `destroy` by writing `.<name>.<pid>.tmp` in the same folder and
+  renaming it over the target, and answers
+  `500 {"error":"core store: <detail>"}` for a load error (file unchanged) or
+  a failed save (temporary file removed, previous records and `next_id`
+  restored in memory). `examples/core-studio/tests/core_studio.rs` adds three
+  real-binary process tests: a restart keeps records and `next_id`; corrupt,
+  empty and inconsistent files answer 500 on every store action and keep their
+  bytes; and a failed save restores in-memory state on create, update and
+  destroy. `CORE_STUDIO.md` documents file shape, load/save rules and limits
+  (one process, no cross-process lock, folder must exist). Checks on
+  2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3 demo, 6
+  refusals, 8 emitter, 8 round-trip), `cargo test -p core-studio` (6 pass),
+  `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass).
 - Iron 2.0 shared conformance cases: six trace cases, the host HTTP semantics
   case under `conformance/cases/http/`, the `devise_for :admins` admin-scope
   case under `conformance/cases/auth/devise_for_admins_scopes.json`, three

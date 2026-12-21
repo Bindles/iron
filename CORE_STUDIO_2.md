@@ -1,18 +1,19 @@
 # Core Studio Phase 2 — from a slice to a small product
 
-Status: plan, 2026-12-21. Phase 1 is the vertical slice in
-[`CORE_STUDIO.md`](CORE_STUDIO.md): one model, one presence rule, one resource,
-five actions, a destroy guard, four printed forms, Iron Rust emission, the
-`iron dev` core loop and read-only MCP observation. The story is in
+Status: plan, 2026-12-21; CS-01 and CS-02 shipped. Phase 1 is the vertical
+slice in [`CORE_STUDIO.md`](CORE_STUDIO.md): one model, one presence rule, one
+resource, five actions, a destroy guard, four printed forms, Iron Rust emission,
+the `iron dev` core loop and read-only MCP observation. The story is in
 [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md).
 
 Phase 2 grows the core from a proven loop into the smallest app that a team
 could ship as a JSON service and an agent could change without guesswork. It
-does not grow the framework around it. The goal is stated as a test that fails
-today: a Core Studio app survives a restart with its records, rejects a guard in
-`update` only because the tree cannot hold one yet, returns the first of two
-validation errors in a declared order, serves two independent resources from one
-tree, and replays one shared behavior script against a running HTTP server.
+does not grow the framework around it. The goal is stated as tests: a Core
+Studio app survives a restart with its records (CS-02, shipped), rejects a
+guard in `update` only because the tree cannot hold one yet, returns the first
+of two validation errors in a declared order, serves two independent resources
+from one tree, and replays one shared behavior script against a running HTTP
+server.
 
 ## Rules that do not change
 
@@ -34,12 +35,12 @@ tree, and replays one shared behavior script against a running HTTP server.
 Wave A fits the runtime and the first language rule. Wave B adds breadth to the
 tree. Wave C closes the delivery loop. At most three active cards per wave.
 
-### Wave A — runtime and rules (CS-01 shipped)
+### Wave A — runtime and rules (CS-01 and CS-02 shipped)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|
 | CS-01 Multi-form views in the shipped example | **Shipped 2026-12-21** | S | `examples/core-studio/core/views/blog.py`, `examples/core-studio/core/views/blog.rs`, `examples/core-studio/tests/core_studio.rs`, `examples/core-studio/smoke.sh`, `CORE_STUDIO.md` | `blog.rb`, `blog.py` and `blog.rs` are checked in as canonical printings of the same tree (`revision 13a449ecf83c`), the example test proves every view equals `iron_up::print` and parses back to an equal tree, and `smoke.sh` runs `iron core sync --from` for each view and ends with `iron core sync --check` clean. Evidence: `cargo test -p core-studio` (3 pass), `iron core sync --from core/views/blog.{rb,py,rs}` (three `ok:` lines), `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass). |
-| CS-02 Durable JSON store selected by `IRON_CORE_DATA` | Planned | M | `crates/up/src/iron.rs`, `crates/up/tests/iron.rs`, `examples/core-studio/tests/core_studio.rs`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | With `IRON_CORE_DATA` unset the generated store stays in memory, so dev reloads and the existing tests do not change. When it is set to a path, the generated store loads `next_id` and records from that file at first use and saves after `create`, `update` and `destroy`. A missing file starts empty. A save writes a temporary file in the same folder and renames it over the target. A file that cannot be read or parsed answers `500 {"error":"core store: <detail>"}` and is left unchanged; a failed save restores the in-memory state so a response never reports success that is not on disk. Exit test: restart test keeps records and `next_id`; corrupt-file test answers 500 and leaves bytes untouched; unset-env parity script and smoke pass unchanged. |
+| CS-02 Durable JSON store selected by `IRON_CORE_DATA` | **Shipped 2026-12-21** | M | `crates/up/src/iron.rs`, `crates/up/tests/iron.rs`, `examples/core-studio/tests/core_studio.rs`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | With `IRON_CORE_DATA` unset the generated store stays in memory, so dev reloads and the existing tests do not change. When it is set to a path, the generated store loads `next_id` and records from that file at first use and saves after `create`, `update` and `destroy`. A missing file starts empty. A save writes a temporary file in the same folder and renames it over the target. A file that cannot be read or parsed answers `500 {"error":"core store: <detail>"}` and is left unchanged; a failed save restores the in-memory state so a response never reports success that is not on disk. Exit test: restart test keeps records and `next_id`; corrupt-file test answers 500 and leaves bytes untouched; unset-env parity script and smoke pass unchanged. Evidence: `cargo test -p iron-up` (32 pass; `emitted_store_uses_iron_core_data_for_a_durable_json_file` among 8 emitter tests), `cargo test -p core-studio` (6 pass: restart keeps records and `next_id`, corrupt files answer 500 and leave bytes untouched, a failed save restores the in-memory state on create, update and destroy, unset-env interpreter parity unchanged), `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass). |
 | CS-03 Guard in `update` | Planned | M | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs`, `crates/up/tests/*`, `crates/iron-cli/src/core/mod.rs` concepts, `CORE_STUDIO.md` | `update` accepts the same `if field is literal` reject guard as `destroy`. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and `{"error": message}`. The AST becomes `ActionKind::Update(Option<Condition>)` (shared condition type), `get_core_state` adds `condition.<Controller>.update` with the same id shape as `destroy`, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps `Rust-only: ` and the line. |
 
 ### Wave B — language breadth (CS-04 starts after CS-03; CS-05 starts after CS-04)
@@ -75,12 +76,14 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.
 
 1. CS-01 shipped in the Phase 1 pass (2026-12-21): three views, example test,
    smoke loop and docs. Evidence is listed in the card.
-2. CS-02 next: it changes only the emitter and its tests, so it does not touch
-   the parsers and can land before any language rule.
-3. CS-03 and CS-04 follow one at a time because both edit the four parsers and
-   the random generator; CS-05 edits them again and must wait for both.
-4. CS-06 and CS-07 are independent of each other after CS-02 and can run in
-   either order.
+2. CS-02 shipped in the Phase 2 start pass (2026-12-21): durable JSON store
+   behind `IRON_CORE_DATA`, atomic save, corrupt-file and failed-save answers,
+   process tests and docs. Evidence is listed in the card.
+3. CS-03 next: the guard in `update`; CS-03 and CS-04 follow one at a time
+   because both edit the four parsers and the random generator; CS-05 edits
+   them again and must wait for both.
+4. CS-06 and CS-07 are independent of each other now that CS-02 has landed
+   and can run in either order.
 
 A card ships only when its named check passes on the integrated tree and the
 evidence is recorded in `CORE_STUDIO.md`, `RELEASE.md`, `KANBAN.md`,

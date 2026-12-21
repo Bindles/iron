@@ -59,7 +59,7 @@ impl PostsController {
 ```
 
 - **Status:** 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, `iron certify --json`, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth) and the Iron Core Studio slice (`crates/up` four-form round trip, `iron core sync`, the `core/` loop in `iron dev`, `get_core_state` over MCP and `examples/core-studio`). The versioning rules are in [`VERSIONING.md`](VERSIONING.md); release checks and closure evidence are in [`RELEASE.md`](RELEASE.md) and [`release/README.md`](release/README.md).
-- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit `ef7e5fc`. The Core Studio slice adds focused tests run on 2026-12-21: `cargo test -p iron-up` (31 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 7 Iron emitter, 8 round-trip), `cargo test -p core-studio` (3 pass), `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync` (30 pass), `cargo test -p iron-cli --test dev_core_process` (2 pass) and `cargo test -p iron-cli --test dev_mcp_process` (1 pass); `bash examples/core-studio/smoke.sh` passes. Live S3, the external security review and the canonical Go repo cards stay open.
+- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit `ef7e5fc`. The Core Studio slice adds focused tests run on 2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 8 Iron emitter, 8 round-trip), `cargo test -p core-studio` (6 pass: 3 app checks and 3 durable-store process tests), `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync` (30 pass), `cargo test -p iron-cli --test dev_core_process` (2 pass) and `cargo test -p iron-cli --test dev_mcp_process` (1 pass); `bash examples/core-studio/smoke.sh` passes. Live S3, the external security review and the canonical Go repo cards stay open.
 - **License:** MIT.
 
 ---
@@ -2654,6 +2654,7 @@ What core v0 covers:
 | Controller | One controller with `index`, `show`, `create`, `update`, `destroy` |
 | Guard | One `destroy` condition: `if field is literal`, reject with a 4xx-5xx status and message |
 | Views | `core/views/*.rb`, `.py`, `.rs`: editable printings of the one tree |
+| Store | In memory by default, or a JSON file with `next_id` and records when `IRON_CORE_DATA` is set (atomic temp-file rename; 500 on a bad file or failed save) |
 | Output | `src/generated_core.rs` and the `iron:core` block in `src/routes.rs` |
 
 Try the example (`examples/core-studio`, the blog app with revision
@@ -2687,13 +2688,23 @@ line. Tool shapes, port selection and the transport are in
 [`DEV_MCP.md`](DEV_MCP.md); edit rules, the runtime contract and the refusal
 list are in [`CORE_STUDIO.md`](CORE_STUDIO.md).
 
-Checks on 2026-12-21: `cargo test -p iron-up` (31 pass: 3 unit, 4 behavior, 3
-demo, 6 refusals, 7 emitter, 8 round-trip), `cargo test -p core-studio` (3
-pass), `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync` (30
-pass), `cargo test -p iron-cli --test dev_core_process` (2 pass) and
-`cargo test -p iron-cli --test dev_mcp_process` (1 pass). The `iron-up` crate
-stays unpublished. Core v0 limits and the Phase 2 cards (CS-01 shipped:
-three checked-in views; CS-02 to CS-07 planned) are in
+By default the generated store is in memory. With `IRON_CORE_DATA` set to a
+JSON path, it loads `next_id` and the records at first use and saves after
+create, update and destroy through a temporary file renamed over the target. A
+missing file starts empty; a corrupt or unreadable file answers
+`500 {"error":"core store: <detail>"}` and is left alone; a failed save
+restores the in-memory state. The folder must exist and one process owns the
+file. Details and limits are in
+[`CORE_STUDIO.md`](CORE_STUDIO.md#durable-json-store).
+
+Checks on 2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3
+demo, 6 refusals, 8 emitter, 8 round-trip), `cargo test -p core-studio` (6
+pass: views, generated file, HTTP parity, restart persistence, corrupt-file
+500 and failed-save rollback), `cargo test -p iron-cli --bin iron -- core mcp
+parses_core_sync` (30 pass), `cargo test -p iron-cli --test dev_core_process`
+(2 pass) and `cargo test -p iron-cli --test dev_mcp_process` (1 pass). The
+`iron-up` crate stays unpublished. Core v0 limits and the Phase 2 cards
+(CS-01 and CS-02 shipped; CS-03 to CS-07 planned) are in
 [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 
 ---

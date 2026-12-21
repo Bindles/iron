@@ -222,6 +222,7 @@
             <summary>On this page</summary>
             <ol>
               <li><a href="#run-it">Run it</a></li>
+              <li><a href="#durable-store-iron_core_data">Durable store (IRON_CORE_DATA)</a></li>
               <li><a href="#files-you-can-edit">Files you can edit</a></li>
               <li><a href="#run-loop-with-iron-dev">Run loop with iron dev</a></li>
               <li><a href="#limits">Limits</a></li>
@@ -264,7 +265,7 @@ in:</p>
 </tr>
 <tr>
 <td><code>src/generated_core.rs</code></td>
-<td>Generated Iron Rust: model struct, in-memory store, JSON helpers, validation and <code>PostsController</code>. Do not edit by hand.</td>
+<td>Generated Iron Rust: model struct, store (in memory by default, or a JSON file selected by <code>IRON_CORE_DATA</code>), JSON helpers, validation and <code>PostsController</code>. Do not edit by hand.</td>
 </tr>
 <tr>
 <td><code>src/routes.rs</code></td>
@@ -272,11 +273,11 @@ in:</p>
 </tr>
 <tr>
 <td><code>src/lib.rs</code>, <code>src/main.rs</code></td>
-<td>The starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>, in-memory store, <code>routes::draw</code>.</td>
+<td>The starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code> and <code>routes::draw</code>.</td>
 </tr>
 <tr>
 <td><code>tests/core_studio.rs</code></td>
-<td>Proves the checked-in views and generated file match the tree, and the HTTP app behaves like the core interpreter.</td>
+<td>Proves the checked-in views and generated file match the tree, the HTTP app behaves like the core interpreter, and the durable store survives restarts, refuses corrupt files and rolls back failed saves.</td>
 </tr>
 <tr>
 <td><code>smoke.sh</code></td>
@@ -293,9 +294,24 @@ cd examples/core-studio
 ../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
 ../../target/debug/iron dev                   # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
 sh smoke.sh                                   # sync checks, crate tests and a live HTTP run
+
+mkdir -p data
+IRON_CORE_DATA=./data/core.json ../../target/debug/iron dev   # keep records in a JSON file
 </code></pre>
 <p>On Windows the binary is <code>target/debug/iron.exe</code>. <code>PORT</code> and <code>IRON_MCP_PORT</code>
 change the ports.</p>
+<h2 id="durable-store-iron_core_data">Durable store (<code>IRON_CORE_DATA</code>)</h2>
+<p>The generated store is in memory by default. Set <code>IRON_CORE_DATA</code> to a JSON
+file path to keep records and <code>next_id</code> across restarts. The folder must
+exist.</p>
+<p>The store loads the file at first use and saves after create, update and
+destroy. A save writes a temporary file in the same folder and renames it over
+the target; a failed save restores the in-memory state and answers
+<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>. A missing file starts empty. A file
+that cannot be read or parsed answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>
+on every store action and is left unchanged; fix it and restart. One process
+owns the file; there is no cross-process lock. File shape and all load rules
+are in <a href="/docs/core-studio#durable-json-store"><code>CORE_STUDIO.md</code></a>.</p>
 <h2 id="files-you-can-edit">Files you can edit</h2>
 <ul>
 <li><code>core/app.up</code>: the canonical input. Its tree wins over a view edit in the
@@ -325,9 +341,11 @@ and any standing refusal.</li>
 </ol>
 <h2 id="limits">Limits</h2>
 <p>Core v0 is one model, one presence rule, one resource, one controller, five
-actions and one destroy guard. The store is in memory, so a reload starts
-empty, and CSRF is off for the example. <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>
-lists the Phase 2 cards; <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a> documents the bridge.</p>
+actions and one destroy guard. By default the store is in memory, so a reload
+starts empty; set <code>IRON_CORE_DATA</code> for a durable JSON file (one process, folder
+must exist). CSRF is off for the example. <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>
+lists the Phase 2 cards (CS-01 and CS-02 shipped, CS-03 to CS-07 planned);
+<a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a> documents the bridge.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/core-studio-blog"><span>Previous</span>Core Studio blog</a>
