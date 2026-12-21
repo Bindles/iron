@@ -678,22 +678,59 @@ fn manifest_path(path: &Path) -> String {
     text.replace(separator, "/")
 }
 
-/// Copy the real `examples/core-studio` sources and `core/` folder into
-/// `root` with a manifest that points at this workspace's `crates/iron`.
-/// `src/generated_core.rs` is not copied so `iron dev` startup must create
-/// it, as it does for a freshly synced app.
+/// Rewrite the `path = "..."` values of a manifest line. Relative paths are
+/// resolved against the example folder so the temporary app, which lives
+/// outside the workspace, points at the same crates.
+fn adapt_manifest_line(line: &str, example: &Path) -> String {
+    let Some(start) = line.find("path = \"") else {
+        return line.to_string();
+    };
+    let value_start = start + "path = \"".len();
+    let Some(offset) = line[value_start..].find('"') else {
+        return line.to_string();
+    };
+    let value = &line[value_start..value_start + offset];
+    let resolved = if Path::new(value).is_relative() {
+        manifest_path(&example.join(value))
+    } else {
+        value.replace(std::path::MAIN_SEPARATOR, "/")
+    };
+    format!(
+        "{}{resolved}{}",
+        &line[..value_start],
+        &line[value_start + offset..]
+    )
+}
+
+/// Copy the real `examples/core-studio` app into `root`: everything under
+/// `src/` except the generated `src/generated_core.rs` (so `iron dev` startup
+/// must write it) and the `core/` folder. The example's own `Cargo.toml` is
+/// adapted, not rewritten: a standalone workspace with the license it
+/// inherits, the crate name `core-studio-dev-smoke`, the library name
+/// `core_studio` that `src/main.rs` calls, and absolute paths for the local
+/// path dependencies.
 fn write_core_studio_app(repo: &Path, root: &Path) {
     let example = repo.join("examples/core-studio");
-    for file in ["src/main.rs", "src/lib.rs", "src/routes.rs"] {
-        std::fs::copy(example.join(file), root.join(file))
-            .unwrap_or_else(|error| panic!("copy {file} from examples/core-studio: {error}"));
+    copy_dir(&example.join("src"), &root.join("src"));
+    let generated = root.join("src/generated_core.rs");
+    if generated.exists() {
+        std::fs::remove_file(&generated).expect("remove the copied generated_core.rs");
     }
     copy_dir(&example.join("core"), &root.join("core"));
-    let iron = manifest_path(&repo.join("crates/iron"));
-    let manifest = format!(
-        "[package]\nname = \"core-studio-dev-smoke\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[lib]\nname = \"core_studio\"\npath = \"src/lib.rs\"\n\n[dependencies]\niron = {{ package = \"iron-framework\", path = \"{iron}\" }}\nserde_json = \"1\"\ntokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }}\n"
+    let manifest = std::fs::read_to_string(example.join("Cargo.toml"))
+        .expect("read examples/core-studio/Cargo.toml");
+    let mut adapted = String::from(
+        "[workspace]\n\n[workspace.package]\nlicense = \"MIT\"\n\n[lib]\nname = \"core_studio\"\npath = \"src/lib.rs\"\n\n",
     );
-    std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
+    for line in manifest.lines() {
+        if line.trim() == "name = \"core-studio\"" {
+            adapted.push_str("name = \"core-studio-dev-smoke\"\n");
+        } else {
+            adapted.push_str(&adapt_manifest_line(line, &example));
+            adapted.push('\n');
+        }
+    }
+    std::fs::write(root.join("Cargo.toml"), adapted).unwrap();
     // Reuse the workspace lockfile so offline resolution picks the exact
     // crate versions that are already compiled in the shared target folder.
     let lock = repo.join("Cargo.lock");
@@ -704,12 +741,68 @@ fn write_core_studio_app(repo: &Path, root: &Path) {
 
 /// The target folder where the workspace dependencies are compiled. The
 /// real-app test builds there so it reuses the framework artifacts instead of
-/// compiling the dependency graph again in a private folder.
-fn workspace_target_dir() -> PathBuf {
+/// compiling the dependency graph again in a private folder. A relative
+/// `CARGO_TARGET_DIR` is resolved against the workspace root, where cargo is
+/// normally started.
+fn workspace_target_dir(repo: &Path) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+        .map(|dir| {
+            if dir.is_absolute() {
+                dir
+            } else {
+                repo.join(dir)
+            }
+        })
+        .unwrap_or_else(|| repo.join("target"))
+}
+
+/// Remove the real-app test's build outputs from the shared target folder:
+/// the debug binary, its dependency and fingerprint files, and any staged
+/// `.iron-dev-` link left behind when the dev process tree was killed.
+fn clean_shared_target(target: &Path) {
+    let debug = target.join("debug");
+    let Ok(entries) = std::fs::read_dir(&debug) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with("core-studio-dev-smoke")
+            || name.starts_with(".iron-dev-core-studio-dev-smoke-")
+            || name.starts_with(".iron-dev-replay-core-studio-dev-smoke")
+            || name.starts_with(".iron-dev-thin-core-studio-dev-smoke")
+        {
+            remove_entry(&entry);
+        }
+    }
+    for folder in ["deps", "incremental", ".fingerprint", "build"] {
+        let Ok(entries) = std::fs::read_dir(debug.join(folder)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("core_studio_dev_smoke-")
+                || name.starts_with("core-studio-dev-smoke-")
+            {
+                remove_entry(&entry);
+            }
+        }
+    }
+}
+
+fn remove_entry(entry: &std::fs::DirEntry) {
+    let path = entry.path();
+    if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+        let _ = std::fs::remove_dir_all(path);
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// One HTTP/1.1 request to the app under test, retried while the app is
@@ -783,7 +876,7 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
     let root = temp_dir("core-studio-app");
     let port = free_port();
     write_core_studio_app(&repo, &root);
-    let target = workspace_target_dir();
+    let target = workspace_target_dir(&repo);
 
     let mut dev = DevProcess::start_with(&root, port, |command| {
         // Build into the shared workspace target folder and keep the system
@@ -858,8 +951,15 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
         .expect("a revision")
         .to_string();
     let first_generation = initial["serving"]["generation"].as_u64().unwrap();
-    assert!(root.join("src/generated_core.rs").is_file());
-    assert!(root.join("src/routes.rs").is_file());
+    let generated = root.join("src/generated_core.rs");
+    let generated_text = std::fs::read_to_string(&generated).expect("startup generated core Rust");
+    assert!(
+        generated_text.contains("core_error(409, \"Published posts cannot be deleted\")"),
+        "{generated_text}"
+    );
+    assert!(std::fs::read_to_string(root.join("src/routes.rs"))
+        .unwrap()
+        .contains("resources_only::<PostsController>(\"posts\""));
 
     // The running Iron app serves the original behavior over HTTP: create a
     // published post and the destroy guard refuses with 409.
@@ -927,6 +1027,11 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
     assert!(std::fs::read_to_string(root.join("core/app.up"))
         .unwrap()
         .contains("reject 423 \"Published posts are locked\""));
+    let generated_text = std::fs::read_to_string(&generated).unwrap();
+    assert!(
+        generated_text.contains("core_error(423, \"Published posts are locked\")"),
+        "{generated_text}"
+    );
 
     // The rebuilt real app serves the changed behavior. The restart reset the
     // in-memory store, so create a fresh published post and check the guard.
@@ -964,4 +1069,5 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
 
     drop(dev);
     let _ = std::fs::remove_dir_all(&root);
+    clean_shared_target(&target);
 }
