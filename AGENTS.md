@@ -207,6 +207,13 @@ Rebuild `site/public/iron-core/up.tgz` with `node publish-site.mjs` when `up/`
 changes. Run `bash scripts/check-up-archive.sh` or let the Astra workflow
 compare the archive with the source.
 
+## Handoff board
+
+If the user tells you to check this repo and start work from the handoff
+board, read [`agent2agent/AGENTS.md`](agent2agent/AGENTS.md). It uses the
+mailbox format from `github.com/bindles/agent2agent` and is separate from the
+Rust project. Run `bun agent2agent/check.mjs` before you stop.
+
 ## Before you push
 
 - `bun scripts/agents.mjs claim` holds a live claim on main.

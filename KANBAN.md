@@ -1,5 +1,12 @@
 # The iron board
 
+**Agent handoff board (2026-12-21):** the follow-up slices after Core Studio
+relations are split into a separate Kanban for another agent in
+[`agent2agent/BOARD.md`](agent2agent/BOARD.md). It uses the
+`github.com/bindles/agent2agent` mailbox format; read
+[`agent2agent/AGENTS.md`](agent2agent/AGENTS.md) first and check it with
+`bun agent2agent/check.mjs`.
+
 **Snapshot:** 2026-12-14. `origin/main` was `9327bee` ("Check the full UP archive
 against its source", 2026-12-13). The clone used for this board is
 `work/batteries-doctrine`, cut from that commit. Reconciled 2026-12-15 with the
