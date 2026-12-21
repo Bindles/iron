@@ -14,14 +14,18 @@ translation path.
 
 The core covers:
 
-- One model with an `id: integer` field and more fields of type `integer`,
-  `string` or `boolean`.
-- One validation rule: `presence` on one string field.
-- One REST resource route: a segment (for example `posts`) and its controller.
-- One controller with exactly five simple actions: `index`, `show`, `create`,
+- One to three units per program. Each unit has one model with an
+  `id: integer` field and more fields of type `integer`, `string` or
+  `boolean`, one REST resource route (a segment such as `posts`) and one
+  controller with exactly five simple actions: `index`, `show`, `create`,
   `update` and `destroy`.
-- One simple condition in `destroy`: if a field equals a literal, reject with an
-  HTTP status (400–599) and a message; otherwise delete.
+- Zero to two validation rules per model, in declared order: at most one
+  `presence` on a string field and one `length min N max M` on a string field
+  (`min >= 1`, `max >= min`, inclusive, counted on the untrimmed value).
+- A `destroy` guard always (`if field is literal`, reject with a 4xx-5xx status
+  and message; else delete) and an optional `update` guard with the same shape,
+  checked after the record is found and the body is parsed and before
+  validation.
 - Names and comments on the program, model, fields, resource, controller and
   actions. Comments and names are stored in the tree.
 
@@ -168,15 +172,18 @@ Core v0 is deliberately small. It does not include:
 
 - ERB/HTML templates, layouts, helpers or forms; migrations, schema or tables;
   ORM queries, associations, adapters, transactions or callbacks.
-- More than one model, resource or controller; nested resources, namespaces,
-  scopes, member/collection routes, custom routes, `new`/`edit` actions or
-  custom action names.
-- Filters, strong parameters, flash, redirects, sessions, CSRF, auth,
-  pagination, uploads, mail, jobs, WebSockets, admin screens or streaming.
-- Validation rules other than presence; multiple rules; validation on non-string
-  fields; error message customization for validation or not-found responses.
-- Conditions other than one `field == literal` guard in `destroy`; compound
-  conditions; conditions in other actions; other control flow or expressions.
+- More than three units; relations between units; nested resources,
+  namespaces, scopes, member/collection routes, custom routes, `new`/`edit`
+  actions or custom action names.
+- Filters, strong parameters, flash, redirects, sessions, CSRF, auth, uploads,
+  mail, jobs, WebSockets, admin screens or streaming. List queries cover only
+  `limit` (1..=100) and `offset` (0 or more) on `index`.
+- Validation rules other than presence and length; more than two rules; two
+  rules on one field; validation on non-string fields; error message
+  customization for validation or not-found responses.
+- Conditions other than one `field == literal` guard in `destroy` and one in
+  `update`; compound conditions; conditions in other actions; other control
+  flow or expressions.
 - Python or Ruby as runtime engines. Both are views and edits only; runtime
   truth is Rust and fast preview is the tree interpreter.
 - Arbitrary handwritten Rust, Ruby, Python or UP outside the declared canonical
@@ -203,16 +210,20 @@ exact supported template or it is refused.
 
 ### Core-level refusals (all four forms)
 
-- **More than one model, resource, controller or validation rule; missing
-  model/resource/controller/validation.** The tree holds exactly one of each.
+- **Zero units or more than three units; duplicate model, controller or
+  resource segment names; cross-resource constructs; missing model, resource,
+  controller or validation.** Every unit owns its model, resource and
+  controller.
 - **Missing `id: integer`; duplicate, unknown or reserved names; wrong name
   case; model/controller/resource links that do not match; model name equal to
   controller name.** These break the fixed convention or collide in at least
   one target language.
-- **Any field type other than `integer`, `string` or `boolean`; presence
-  validation on a non-string field; condition value type different from the
-  field; condition on `id`; reject status outside 400–599; empty or control
-  reject message.** These are outside the declared core types and semantics.
+- **Any field type other than `integer`, `string` or `boolean`; validation on
+  a non-string field; more than two rules, two `presence` or two `length`
+  rules, two rules on one field, `min` below 1 or `max` below `min`; condition
+  value type different from the field; condition on `id`; reject status outside
+  400–599; empty or control reject message.** These are outside the declared
+  core types and semantics.
 - **Any controller action outside `index`, `show`, `create`, `update`,
   `destroy`; missing or duplicate actions.** The five simple CRUD actions are
   the whole controller contract.
@@ -305,9 +316,10 @@ words `Rust-only`. Rust-specific refusals are:
 - Round-trip tests prove exact preservation of the tree for generated random
   programs and the sample programs inside the declared domain. They do not
   prove semantic equivalence for arbitrary programs.
-- The compiled-Rust comparison runs deterministic request scripts on three
-  sample programs and one random program. It is a behavior check for those
-  scripts, not a formal proof for all inputs.
+- The compiled-Rust comparison runs deterministic request scripts on the
+  sample programs, multi-unit programs, random programs and a JSON behavior
+  script. It is a behavior check for those programs and scripts, not a formal
+  proof for all inputs.
 - Ruby and Python are not compiled or run by this crate. Ruby syntax was
   checked for the demo file only. Python has no local runtime or interpreter
   syntax check here; its round trip and indentation layout are checked by this
@@ -352,3 +364,47 @@ slice needs (see `CORE_STUDIO.md`):
 the core state with the read-only MCP bridge (`get_core_state`).
 - `cargo test -p iron-up`: 32 tests passed, 0 failed (3 unit, 4 behavior, 3
   demo, 6 refusal, 8 emitter, 8 round-trip).
+
+## Phase 2 additions (2026-12-21)
+
+CS-03 to CS-07 completed the core v0 surface (see `CORE_STUDIO_2.md`):
+
+- **Update guard (CS-03).** `ActionKind::Update(Option<Condition>)` shares
+  `Condition` with `destroy`. UP, Ruby, Python and Rust print and parse
+  `if <field> is <literal>` / `reject <status> "<message>"` / `else` / `validate` /
+  `update` inside the update action. The guard runs after the record is found
+  and the body is parsed and before validation; `concepts.controllers[].conditions`
+  names it `condition.<Controller>.update`.
+- **Length rule (CS-04).** `Model.validation` is an ordered list of zero to two
+  rules (`presence`, `length min N max M`); both runtimes return the first
+  failing message (`<Field> is too short (minimum is N characters)` or
+  `... is too long (maximum is M characters)`) with `422`.
+- **One to three units (CS-05).** A program holds one to three independent
+  units, each with its own model, segment, controller and store. Duplicate
+  model, controller or segment names and cross-resource constructs are refused.
+  `emit_iron` writes one model, store, validation function and controller per
+  unit; `emit_routes_block` writes one `resources_only` line per unit.
+- **Generated store breadth.** Per-unit stores read `IRON_CORE_DATA` (a file
+  for one unit, a folder of `<segment>.json` files for several). Every write
+  takes an OS lock on `.<name>.lock` beside the store and reloads the file
+  fresh under the lock; reads use the in-memory snapshot; a failed load is
+  retried on the next store use so a fixed file recovers without a restart.
+  `index` accepts `?limit=&offset=` (1..=100, default 100; 0 or more, default
+  0) and refuses bad, repeated or unknown parameters with
+  `400 {"error":"invalid query: <detail>"}`. Every JSON answer and the `204`
+  carries `x-iron-core-revision: <revision>`.
+- **Contract output (CS-07).** `src/openapi.rs` prints the OpenAPI 3.1 document
+  (per-resource paths, `limit`/`offset` parameters, schemas with
+  `x-iron-presence`, `minLength`, `maxLength`, `x-iron-id-assigned`, guard
+  notes, `Error` schema and rejection responses); `behavior_json` (in
+  `src/behavior.rs`) serializes the behavior script as JSON steps for
+  `iron core script` and `iron core verify --base URL`.
+- **Random generator and demos.** `random.rs` covers one to three units, zero
+  to two validation rules with length bounds, and guarded or unguarded updates;
+  the `article` demo has both rules and an update guard, and the `catalog` demo
+  has two units (`Post`, `Comment`) with a Comment update guard.
+- `cargo test -p iron-up`: 42 tests passed, 0 failed (4 unit, 9 behavior, 3
+  demo, 6 refusal, 12 emitter, 8 round-trip). The nine behavior tests compare
+  the tree interpreter and compiled Rust on the sample programs, multi-unit
+  programs, random programs (including guards, length rules and several units)
+  and a JSON script.

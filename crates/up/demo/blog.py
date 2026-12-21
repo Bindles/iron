@@ -16,7 +16,7 @@ class Post:
         return None
 
 # One REST resource: /posts.
-RESOURCE = {"segment": "posts", "controller": "PostsController"}
+RESOURCE_POSTS = {"segment": "posts", "controller": "PostsController"}
 
 # CRUD controller for Post.
 class PostsController:
@@ -25,8 +25,8 @@ class PostsController:
         self.next_id = 1
 
     # GET /posts
-    def index(self):
-        return {"status": 200, "body": self.records}
+    def index(self, limit=100, offset=0):
+        return {"status": 200, "body": self.records[offset:offset + limit]}
 
     # GET /posts/:id
     def show(self, id):

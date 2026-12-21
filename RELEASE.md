@@ -54,12 +54,27 @@ This section records the Iron Core Studio vertical slice, which sits beside the
 | Docs and site | Pass locally | `cd site && bun run docs && bun run check:docs` regenerates and checks the committed HTML (page count below); `bun run check:links` checks the published site; the home page, docs registry and 2.0 board card list Core Studio, the story and the Phase 2 plan. README, CHANGELOG, KANBAN, ROADMAP_2.0, BATTERIES and `crates/up/REPORT.md` are updated. |
 | Release provenance | Refreshed on a clean source commit | After the source and docs commits, `bun scripts/release-provenance.mjs` and `bun scripts/release-artifacts.mjs --build` are run on the clean tree, committed as a records-only follow-up, and both `--check` commands are run on the branch HEAD. Open items are unchanged: unsigned records, no crate tarballs, no reproducible-build proof and no external signing. |
 
-Open after this pass: core v0 limits (one model, one presence rule, one
-resource, one controller, five actions, one destroy guard; in-memory store by
-default, or one JSON file owned by one process when `IRON_CORE_DATA` is set;
-views are exact printings; `--from` and `--check` cannot be combined) and the
-Phase 2 cards CS-03..CS-07 in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md). CS-01
-(three checked-in views) and CS-02 (durable JSON store) shipped on 2026-12-21.
+## Core Studio Phase 2 evidence (2026-12-21 pass)
+
+CS-03 to CS-07 shipped on the integrated tree; the closure record is in
+[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md#phase-2-closure-2026-12-21).
+
+| Card | Result | Command or report |
+|---|---|---|
+| CS-03 guard in `update` | Pass locally | `ActionKind::Update(Option<Condition>)` shares `Condition` with `destroy`; the guard prints and parses in all four forms, runs in the interpreter and emitted Rust after the record lookup and body parse and before validation, appears as `condition.<Controller>.update` in concepts, and is covered by the random generator and the `article`/`catalog` demos. `cargo test -p iron-up`: 42 pass (4 unit, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). |
+| CS-04 `length` rule | Pass locally | `Model.validation` holds zero to two rules in declared order (at most one `presence` and one `length min N max M` on string fields, `min >= 1`, `max >= min`, untrimmed Unicode scalar count); both runtimes return the first failing message (`is too short (minimum is N characters)` / `is too long (maximum is M characters)`); a third rule, two rules on one field and wrong bounds are refused in every form. |
+| CS-05 many resources | Pass locally | One to three units per program, each with its own model, segment, controller, store, `next_id` and `resources_only` line; duplicate names or segments and cross-resource constructs are refused; the `catalog` demo has two units and the generator emits one, two and three units. `iron core sync --check` passes on the example and on the starter. |
+| CS-06 deploy shape | Pass locally; Docker build not run | `iron deploy:init` detects `core/app.up` and sets `IRON_CORE_DATA=/app/db/core.json` (single) or `/app/db/core` (multi) in `deploy.json` and the Dockerfile; `iron new NAME --core` writes a synced starter; `iron smoke` sets a temporary store, checks `/health`, `/ready` and one route and checks `GET /<segment>` (200, JSON array, `x-iron-core-revision`) per resource. `cargo test -p iron-cli --test deploy_smoke`: 3 pass, including a core starter from `iron new --core`; `iron smoke` in `examples/core-studio` passes 4 checks. Docker is not installed on this host, so the generated image is not built. |
+| CS-07 behavior replay and tools | Pass locally | `iron core script` prints the script as JSON; `iron core verify --base URL` replays it over HTTP against the example and prints `ok: 22 steps match core/app.up (revision 13a449ecf83c)`; `iron core openapi` and MCP `get_core_openapi` return the OpenAPI 3.1 document; `preview_core_edit` validates a candidate in memory and writes nothing; `--dry-run` lists files a sync would change; refusals carry `hint`; superseded views are reported. `cargo test -p iron-cli --bin iron`: 307 pass (13 MCP tests); `cargo test -p iron-cli --test dev_core_process`: 3 pass; `cargo test -p iron-cli --test dev_mcp_process`: 1 pass (eight-tool list and `core_unavailable` for `get_core_state`, `get_core_openapi` and `preview_core_edit`). |
+| `examples/core-studio` | Pass locally | Same blog app and revision `13a449ecf83c`; `cargo test -p core-studio`: 9 pass (views, generated file, HTTP parity with the revision header, restart persistence, corrupt-file 500s and recovery after the file is fixed, failed write, two-process lock, exhausted id space, `limit`/`offset` pagination and bad queries); `sh examples/core-studio/smoke.sh`: pass (sync checks, `--dry-run`, crate tests, live CRUD, `iron core verify`, revision header). |
+| Docs and site | Pass locally | `CORE_STUDIO.md`, `CORE_STUDIO_2.md`, `DEV_MCP.md`, `examples/core-studio/README.md`, `README.md`, `CHANGELOG.md`, `KANBAN.md`, `ROADMAP_2.0.md`, `BATTERIES.md`, `crates/up/REPORT.md`, docs registry and generated site docs are updated; `cd site && bun run docs && bun run check:docs` passes. |
+
+Open after this pass: core v0 limits (one to three units, zero to two rules per
+model, one optional update guard and one destroy guard per unit; stores are in
+memory by default or JSON files when `IRON_CORE_DATA` is set; reads use the
+in-memory snapshot and reload on the next write; views are exact printings;
+`--check` cannot be combined with `--from` or `--dry-run`; Docker image builds
+not run).
 
 ### Open items after the 2.0 pass
 

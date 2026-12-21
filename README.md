@@ -2544,8 +2544,13 @@ describe [--json]                    version, routes, models, tables, auth scope
 console                              open the app console (`cargo run -- console`)
 dev [--refresh]                      rebuild and restart on Rust, config or manifest changes;
                                      --refresh adds browser reload; starts the loopback MCP bridge
-core sync [--from VIEW] [--check]    print core/views, src/generated_core.rs and the routes block
-                                     from core/app.up or VIEW; --check writes nothing
+core sync [--from VIEW] [--check] [--dry-run]
+                                     print core/views, src/generated_core.rs and the routes block
+                                     from core/app.up or VIEW; --check writes nothing;
+                                     --dry-run lists the files a sync would change
+core verify --base URL               replay the core/app.up behavior script against a running app
+core openapi                         print the OpenAPI 3.1 document for core/app.up
+core script                          print the behavior script as JSON steps
 deploy:init [--force]                write Dockerfile, .dockerignore and deploy.json
 smoke                                build and boot the app; check /, /health, /ready and one route
 agents sync                          refresh the managed AGENTS.md block
@@ -2648,14 +2653,15 @@ What core v0 covers:
 
 | Piece | v0 support |
 |---|---|
-| Model | One model: `id: integer` plus `integer`, `string` or `boolean` fields |
-| Validation | One `presence` rule on one string field |
-| Route | One REST resource: `GET` index/show, `POST`, `PATCH`/`PUT`, `DELETE` |
-| Controller | One controller with `index`, `show`, `create`, `update`, `destroy` |
-| Guard | One `destroy` condition: `if field is literal`, reject with a 4xx-5xx status and message |
+| Model | One to three units, each one model: `id: integer` plus `integer`, `string` or `boolean` fields |
+| Validation | Zero to two rules per model in declared order: `presence` and/or `length min N max M` on a string field |
+| Route | One REST resource per unit: `GET` list (`?limit=&offset=`) and show, `POST`, `PATCH`/`PUT`, `DELETE` |
+| Controller | One controller per unit with `index`, `show`, `create`, `update`, `destroy` |
+| Guard | A `destroy` guard always, and an optional `update` guard: `if field is literal`, reject with a 4xx-5xx status and message; the update guard runs before validation |
 | Views | `core/views/*.rb`, `.py`, `.rs`: editable printings of the one tree |
-| Store | In memory by default, or a JSON file with `next_id` and records when `IRON_CORE_DATA` is set (atomic temp-file rename; 500 on a bad file or failed save) |
-| Output | `src/generated_core.rs` and the `iron:core` block in `src/routes.rs` |
+| Store | In memory by default, or a JSON file per resource when `IRON_CORE_DATA` is set (folder for several resources; lock file, fresh reload on write, atomic temp-file rename; 500 on a bad file or failed save, retried after the file is fixed) |
+| Header | Every JSON answer and the `204` carries `x-iron-core-revision: <canonical revision>` |
+| Output | `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`, one `resources_only` line per unit |
 
 Try the example (`examples/core-studio`, the blog app with revision
 `13a449ecf83c`):
@@ -2664,50 +2670,69 @@ Try the example (`examples/core-studio`, the blog app with revision
 cargo build -p iron-cli
 cd examples/core-studio
 ../../target/debug/iron core sync --check    # write nothing; fail when a file is out of date
+../../target/debug/iron core sync --dry-run  # list the files a sync would change
 ../../target/debug/iron core sync           # regenerate views, src/generated_core.rs and the routes block
 ../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron core openapi        # print the OpenAPI 3.1 document
+../../target/debug/iron core script         # print the behavior script as JSON steps
+../../target/debug/iron core verify --base http://127.0.0.1:3000   # replay the script (fresh store)
 ../../target/debug/iron dev                 # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
-sh smoke.sh                                 # sync checks, crate tests and a live HTTP CRUD run
+sh smoke.sh                                 # sync checks, crate tests, live HTTP run and verify
 ```
 
+A new core app is `iron new NAME --core [DIR]`: it writes the starter files,
+`core/app.up` and `core/views/blog.rb` and runs the first sync.
+
 While `iron dev` runs, an edit to `core/app.up` wins over a view edit in the
-same scan; an edit to exactly one view becomes the input; two changed views, a
-removed view, an unknown file or out-of-core source are refused, and the last
-good tree and the serving app stay up. A sync that changes the generated Rust
-or the routes block triggers the normal rebuild and restart; a comment-only
-edit changes the revision without a restart. `serving.in_sync` is true only
-when the process that is actually serving was built from the current revision:
-a failed first build or a failed rebuild is never adopted.
+same scan (the losing views are named in `last_sync.superseded_views`); an edit
+to exactly one view becomes the input; two changed views, a removed view, an
+unknown file or out-of-core source are refused, and the last good tree and the
+serving app stay up. The revision is embedded in `src/generated_core.rs` as
+`CORE_REVISION`, so any canonical edit triggers the normal rebuild and restart;
+`serving.in_sync` is true only when the process that is actually serving was
+built from the current revision: a failed first build or a failed rebuild is
+never adopted.
 
 The MCP bridge reports the core loop through `get_core_state` (revision,
 serving generation and revision, `in_sync`, canonical path and SHA-256, views,
-generated outputs, concepts, last sync and any standing refusal), and
-`get_errors` adds a `kind: "core"` entry while a refusal stands. `list_routes`
-and `check_route` see the six core routes from the generated `resources_only`
-line. Tool shapes, port selection and the transport are in
-[`DEV_MCP.md`](DEV_MCP.md); edit rules, the runtime contract and the refusal
-list are in [`CORE_STUDIO.md`](CORE_STUDIO.md).
+generated outputs, concepts for every unit, last sync including
+`superseded_views`, and any standing refusal with a `hint`), and `get_errors`
+adds a `kind: "core"` entry while a refusal stands. `get_core_openapi` returns
+the OpenAPI 3.1 document and `preview_core_edit` validates a candidate edit in
+memory without writing. `list_routes` and `check_route` see every unit's six
+routes from the generated `resources_only` lines. Tool shapes, port selection
+and the transport are in [`DEV_MCP.md`](DEV_MCP.md); edit rules, the runtime
+contract and the refusal list are in [`CORE_STUDIO.md`](CORE_STUDIO.md).
 
-By default the generated store is in memory. With `IRON_CORE_DATA` set to a
-JSON path, it loads `next_id` and the records at first use and saves after
-create, update and destroy through a temporary file renamed over the target. A
-missing file starts empty; a corrupt or unreadable file answers
-`500 {"error":"core store: <detail>"}` and is left alone; a failed save
-restores the in-memory state; when `next_id` is already `i64::MAX`, `create`
-answers `500 {"error":"core store: record id space is exhausted"}`. The folder
-must exist and one process owns the file. Details and limits are in
+By default the generated stores are in memory. With `IRON_CORE_DATA` set to a
+a JSON path (a folder for several resources), each store loads `next_id` and
+the records at first use and saves after create, update and destroy. Every
+write locks `.<name>.lock` beside the store and reloads the file fresh under the
+lock; a save writes a temporary file renamed over the target. A missing file
+starts empty; a corrupt or unreadable file answers
+`500 {"error":"core store: <detail>"}` and is left alone until fixed (the next
+request reloads it); a failed save restores the in-memory state; when `next_id`
+is already `i64::MAX`, `create` answers
+`500 {"error":"core store: record id space is exhausted"}`. The folder must
+exist. Details and limits are in
 [`CORE_STUDIO.md`](CORE_STUDIO.md#durable-json-store).
 
-Checks on 2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3
-demo, 6 refusals, 8 emitter, 8 round-trip), `cargo test -p core-studio` (7
-pass: views, generated file, HTTP parity, restart persistence, corrupt-file
-and directory 500s, failed-save rollback and exhausted-id refusal), `cargo test -p iron-cli --bin iron -- core mcp
-parses_core_sync` (30 pass), `cargo test -p iron-cli --test dev_core_process`
-(3 pass: two probe-app tests and a copy of the real `examples/core-studio`
-app serving a changed destroy guard after a `core/views/blog.rb` edit) and
-`cargo test -p iron-cli --test dev_mcp_process` (1 pass). The
-`iron-up` crate stays unpublished. Core v0 limits and the Phase 2 cards
-(CS-01 and CS-02 shipped; CS-03 to CS-07 planned) are in
+`iron deploy:init` detects `core/app.up` and sets `IRON_CORE_DATA` to
+`/app/db/core.json` (single resource) or `/app/db/core` (several) in
+`deploy.json` and the Dockerfile; `iron smoke` gives a core app a temporary
+store and checks `GET /<segment>` (`200`, JSON array, `x-iron-core-revision`)
+for every resource beside `/health` and `/ready`.
+
+Checks on 2026-12-21: `cargo test -p iron-up` (42 pass: 4 unit, 9 behavior, 3
+demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p core-studio` (9
+pass: views, generated file, HTTP parity with the revision header, restart
+persistence, corrupt-file 500s and recovery when the file is fixed, failed
+write, two-process lock, exhausted id space, pagination and bad queries),
+`cargo test -p iron-cli --bin iron` (307 pass), `cargo test -p iron-cli --test
+dev_core_process` (3 pass), `cargo test -p iron-cli --test dev_mcp_process` (1
+pass) and `cargo test -p iron-cli --test deploy_smoke` (3 pass, including a
+core starter from `iron new --core`). The `iron-up` crate stays unpublished.
+Core v0 limits and the Phase 2 cards (CS-01 to CS-07 all shipped) are in
 [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 
 ---
@@ -2727,18 +2752,22 @@ live service or external review stay open there.
   models, tables, auth scopes and files as schema-1 JSON.
 - **Read-only dev MCP bridge.** `iron dev` starts a loopback-only MCP endpoint
   with `get_reload_status`, `get_errors`, `get_core_state`, `get_request_trace`,
-  `list_routes`
-  and `check_route` (six tools). It is read-only, never binds a public interface and has
-  no shell tool. Tool shapes, port selection and the JSON-RPC transport are in
-  [`DEV_MCP.md`](DEV_MCP.md).
+  `list_routes`, `check_route`, `get_core_openapi` and `preview_core_edit`
+  (eight tools). It is read-only, never binds a public interface and has no
+  shell tool; `preview_core_edit` writes no file. Tool shapes, port selection
+  and the JSON-RPC transport are in [`DEV_MCP.md`](DEV_MCP.md).
 - **Iron Core Studio.** `crates/up` (`iron-up`) holds Iron core v0 as one tree
   with exact UP, Ruby, Python and Rust printings; every refusal starts with
-  `Rust-only: `. `iron core sync` prints canonical UP, the views,
-  `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`;
+  `Rust-only: `. A tree holds one to three units, zero to two validation rules
+  (presence, length), an optional update guard and a destroy guard per unit.
+  `iron core sync` prints canonical UP, the views, `src/generated_core.rs` and
+  the `iron:core` block in `src/routes.rs`; `iron core openapi`, `iron core
+  script` and `iron core verify --base URL` expose and replay the contract;
   `iron dev` applies core edits, rebuilds on runtime changes and shares the
-  state with `get_core_state`. The proof app is `examples/core-studio/`. See
-  [`CORE_STUDIO.md`](CORE_STUDIO.md), [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md)
-  and [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+  state with `get_core_state`. `iron new --core` starts a core app. The proof
+  app is `examples/core-studio/`. See [`CORE_STUDIO.md`](CORE_STUDIO.md),
+  [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md) and
+  [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 - **`iron certify --json`.** Runs the shared conformance suite against the
   workspace fixture through the `iron` host adapter (default core level; `--host go`
   is not supported yet) and returns the schema-1 report with a one-line verdict

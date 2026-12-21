@@ -234,6 +234,12 @@ pub fn run(refresh: bool) -> Result<u8, String> {
                         "Core synced from {} (revision {})",
                         report.source, report.revision
                     );
+                    if !report.superseded_views.is_empty() {
+                        println!(
+                            "Core: core/app.up won over view edits ({}); views rebuilt from core/app.up",
+                            report.superseded_views.join(", ")
+                        );
+                    }
                     synced = Some(*report);
                 }
             }

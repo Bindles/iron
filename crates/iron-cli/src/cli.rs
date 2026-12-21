@@ -143,6 +143,7 @@ pub enum Command {
         directory: String,
         iron_path: String,
         force: bool,
+        core: bool,
     },
     GenerateModel {
         name: String,
@@ -230,7 +231,13 @@ pub enum Command {
     CoreSync {
         from: Option<String>,
         check: bool,
+        dry_run: bool,
     },
+    CoreVerify {
+        base: String,
+    },
+    CoreOpenapi,
+    CoreScript,
     Trace {
         json: bool,
         request_id: Option<String>,
@@ -258,6 +265,8 @@ COMMANDS:
     new NAME [DIR]                       Create a new application in DIR (default: NAME)
         --iron-path PATH            Path to the iron crate (default: ../iron,
                                          or $IRON_PATH)
+        --core                           Create an Iron core starter with core/app.up,
+                                         generated views and a first sync
         --force                          Write into a non-empty directory
 
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
@@ -287,10 +296,16 @@ COMMANDS:
                                          config, .env or Cargo.toml changes;
                                          templates reload live. --refresh adds
                                          browser reload through a loopback proxy
-    core sync [--from VIEW] [--check]    Print core/views and src/generated_core.rs from
+    core sync [--from VIEW] [--check] [--dry-run]
+                                         Print core/views and src/generated_core.rs from
                                          core/app.up; --from VIEW accepts a .rb, .py
                                          or .rs view as the source; --check writes
-                                         nothing and fails when a file is out of date
+                                         nothing and fails when a file is out of date;
+                                         --dry-run lists the files a sync would change
+    core verify --base URL               Replay the core/app.up behavior script against
+                                         a running app and compare every answer
+    core openapi                         Print the OpenAPI 3.1 document for core/app.up
+    core script                          Print the behavior script as JSON steps
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
     deploy:init [--force]                Write Dockerfile, .dockerignore and
@@ -534,17 +549,21 @@ fn parse_deploy_init(args: &[String]) -> Result<Command, String> {
     Ok(Command::DeployInit { force })
 }
 
-/// `core sync` accepts `--from <view>` or `--check`, never both.
+/// `core sync` accepts `--from <view>`, `--check` or `--dry-run`; `--check`
+/// cannot be combined with either of the others.
 fn parse_core(args: &[String]) -> Result<Command, String> {
     match args.first().map(String::as_str) {
         Some("sync") => {
             let mut from: Option<String> = None;
             let mut check = false;
+            let mut dry_run = false;
             let mut index = 1;
             while index < args.len() {
                 let arg = &args[index];
                 if arg == "--check" {
                     check = true;
+                } else if arg == "--dry-run" {
+                    dry_run = true;
                 } else if arg == "--from" {
                     index += 1;
                     let value = args.get(index).ok_or_else(|| {
@@ -565,7 +584,7 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
                     from = Some(value.to_string());
                 } else {
                     return Err(format!(
-                        "unknown core sync argument `{arg}`; expected --from <view> or --check"
+                        "unknown core sync argument `{arg}`; expected --from <view>, --check or --dry-run"
                     ));
                 }
                 index += 1;
@@ -576,10 +595,68 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
                         .to_string(),
                 );
             }
-            Ok(Command::CoreSync { from, check })
+            if check && dry_run {
+                return Err(
+                    "`--dry-run` previews a sync and cannot be combined with `--check`".to_string(),
+                );
+            }
+            Ok(Command::CoreSync {
+                from,
+                check,
+                dry_run,
+            })
         }
-        Some(other) => Err(format!("unknown core command `{other}`; expected sync")),
-        None => Err("`core` needs a command: sync".to_string()),
+        Some("verify") => {
+            let mut base: Option<String> = None;
+            let mut index = 1;
+            while index < args.len() {
+                let arg = &args[index];
+                if arg == "--base" {
+                    index += 1;
+                    let value = args.get(index).ok_or_else(|| {
+                        "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                    })?;
+                    if value.is_empty() {
+                        return Err(
+                            "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                        );
+                    }
+                    base = Some(value.clone());
+                } else if let Some(value) = arg.strip_prefix("--base=") {
+                    if value.is_empty() {
+                        return Err(
+                            "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                        );
+                    }
+                    base = Some(value.to_string());
+                } else {
+                    return Err(format!(
+                        "unknown core verify argument `{arg}`; expected --base URL"
+                    ));
+                }
+                index += 1;
+            }
+            let base = base.ok_or_else(|| {
+                "`core verify` needs --base URL such as http://127.0.0.1:3000".to_string()
+            })?;
+            Ok(Command::CoreVerify { base })
+        }
+        Some("openapi") => {
+            if args.len() != 1 {
+                return Err("`core openapi` takes no arguments".to_string());
+            }
+            Ok(Command::CoreOpenapi)
+        }
+        Some("script") => {
+            if args.len() != 1 {
+                return Err("`core script` takes no arguments".to_string());
+            }
+            Ok(Command::CoreScript)
+        }
+        Some(other) => Err(format!(
+            "unknown core command `{other}`; expected sync, verify, openapi or script"
+        )),
+        None => Err("`core` needs a command: sync, verify, openapi or script".to_string()),
     }
 }
 
@@ -710,12 +787,15 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
     let mut directory: Option<String> = None;
     let mut iron_path: Option<String> = None;
     let mut force = false;
+    let mut core = false;
     let mut index = 0;
 
     while index < args.len() {
         let arg = &args[index];
         if arg == "--force" {
             force = true;
+        } else if arg == "--core" {
+            core = true;
         } else if arg == "--iron-path" {
             index += 1;
             let value = args
@@ -747,6 +827,7 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
         directory,
         iron_path: iron_path.unwrap_or_else(default_iron_path),
         force,
+        core,
     })
 }
 
@@ -1119,6 +1200,7 @@ mod tests {
                 directory: "blog".to_string(),
                 iron_path: default_iron_path(),
                 force: false,
+                core: false,
             }
         );
     }
@@ -1141,6 +1223,7 @@ mod tests {
                 directory: "apps/blog".to_string(),
                 iron_path: "../../crates/iron".to_string(),
                 force: true,
+                core: false,
             }
         );
     }
@@ -1422,6 +1505,7 @@ mod tests {
             Command::CoreSync {
                 from: None,
                 check: false,
+                dry_run: false,
             }
         );
         assert_eq!(
@@ -1429,6 +1513,7 @@ mod tests {
             Command::CoreSync {
                 from: None,
                 check: true,
+                dry_run: false,
             }
         );
         assert_eq!(
@@ -1436,6 +1521,7 @@ mod tests {
             Command::CoreSync {
                 from: Some("core/views/blog.rb".to_string()),
                 check: false,
+                dry_run: false,
             }
         );
         assert_eq!(
@@ -1443,13 +1529,69 @@ mod tests {
             Command::CoreSync {
                 from: Some("core/views/blog.rb".to_string()),
                 check: false,
+                dry_run: false,
             }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--dry-run"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: false,
+                dry_run: true,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "core",
+                "sync",
+                "--dry-run",
+                "--from",
+                "core/views/blog.rb"
+            ]))
+            .unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+                dry_run: true,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "core",
+                "verify",
+                "--base",
+                "http://127.0.0.1:3000"
+            ]))
+            .unwrap(),
+            Command::CoreVerify {
+                base: "http://127.0.0.1:3000".to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "verify", "--base=http://127.0.0.1:4000"])).unwrap(),
+            Command::CoreVerify {
+                base: "http://127.0.0.1:4000".to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "openapi"])).unwrap(),
+            Command::CoreOpenapi
+        );
+        assert_eq!(
+            parse(&args(&["core", "script"])).unwrap(),
+            Command::CoreScript
         );
         assert!(parse(&args(&["core"])).is_err());
         assert!(parse(&args(&["core", "unknown"])).is_err());
         assert!(parse(&args(&["core", "sync", "extra"])).is_err());
         assert!(parse(&args(&["core", "sync", "--from"])).is_err());
         assert!(parse(&args(&["core", "sync", "--from="])).is_err());
+        assert!(parse(&args(&["core", "sync", "--check", "--dry-run"])).is_err());
+        assert!(parse(&args(&["core", "verify"])).is_err());
+        assert!(parse(&args(&["core", "verify", "--base"])).is_err());
+        assert!(parse(&args(&["core", "verify", "extra"])).is_err());
+        assert!(parse(&args(&["core", "openapi", "extra"])).is_err());
+        assert!(parse(&args(&["core", "script", "extra"])).is_err());
         assert!(parse(&args(&[
             "core",
             "sync",
@@ -1458,8 +1600,22 @@ mod tests {
             "core/views/blog.rb"
         ]))
         .is_err());
-        assert!(HELP.contains("core sync [--from VIEW] [--check]"));
+        assert!(HELP.contains("core sync [--from VIEW] [--check] [--dry-run]"));
+        assert!(HELP.contains("core verify --base URL"));
+        assert!(HELP.contains("core openapi"));
+        assert!(HELP.contains("core script"));
         assert!(HELP.contains("--from"));
+        assert!(HELP.contains("--core"));
+        assert_eq!(
+            parse(&args(&["new", "blog", "--core"])).unwrap(),
+            Command::New {
+                name: "blog".to_string(),
+                directory: "blog".to_string(),
+                iron_path: default_iron_path(),
+                force: false,
+                core: true,
+            }
+        );
     }
 
     #[test]

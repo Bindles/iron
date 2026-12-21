@@ -65,11 +65,20 @@ fn run(args: &[String]) -> Result<(), String> {
                     return Err(format!("round trip changed the tree in {}", target.name()));
                 }
             }
+            let models: Vec<String> = program
+                .units
+                .iter()
+                .map(|unit| unit.model.name.clone())
+                .collect();
+            let resources: Vec<String> = program
+                .units
+                .iter()
+                .map(|unit| format!("/{}", unit.resource.segment))
+                .collect();
             println!(
-                "ok: model {}, resource /{}, {} actions; all four forms round-trip",
-                program.model.name,
-                program.resource.segment,
-                program.controller.actions.len()
+                "ok: models {}; resources {}; five actions each; all four forms round-trip",
+                models.join(", "),
+                resources.join(", ")
             );
             Ok(())
         }

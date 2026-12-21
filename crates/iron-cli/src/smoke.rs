@@ -3,6 +3,9 @@
 //! The command is local-only. It runs `cargo build`, starts the built binary
 //! on a free loopback port with a temporary `IRON_DATABASE` file, and checks
 //! `GET /`, `GET /health`, `GET /ready` and one concrete application route.
+//! A core app (one with `core/app.up`) has no root page: smoke gives it a
+//! temporary `IRON_CORE_DATA` store and checks `GET /<segment>` for every
+//! resource, the JSON array body and the `x-iron-core-revision` header.
 //! A failure returns a plain error so `--json` uses the stable CLI envelope.
 
 use std::io::{Read, Write};
@@ -27,8 +30,12 @@ pub fn run(root: &Path) -> Result<u8, String> {
     let name = crate::deploy::package_name(&root)?;
     let executable = build(&root)?;
     let route = discover_route(&root);
+    let core = discover_core(&root)?;
     let port = free_port()?;
     let database = temp_database_path(&name);
+    // A core store lives in its own temporary folder so the smoke run never
+    // touches a real store and cleanup also removes lock and temp files.
+    let core_store = core.as_ref().map(|_| temp_core_dir(&name));
 
     println!("Smoke: starting {name} on http://127.0.0.1:{port}");
     let mut command = Command::new(&executable);
@@ -41,6 +48,16 @@ pub fn run(root: &Path) -> Result<u8, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let (Some(core), Some(dir)) = (&core, &core_store) {
+        std::fs::create_dir_all(dir)
+            .map_err(|error| format!("could not create the smoke core store folder: {error}"))?;
+        let data = if core.multi {
+            dir.clone()
+        } else {
+            dir.join("core.json")
+        };
+        command.env("IRON_CORE_DATA", data);
+    }
     let child = command
         .spawn()
         .map_err(|error| format!("could not start {}: {error}", executable.display()))?;
@@ -49,10 +66,13 @@ pub fn run(root: &Path) -> Result<u8, String> {
         exited: false,
     };
 
-    let result = run_checks(&mut app, port, &route);
+    let result = run_checks(&mut app, port, &route, core.as_ref());
     let logs = app.stop_and_logs();
     let _ = std::fs::remove_file(&database);
     let _ = std::fs::remove_file(format!("{}.tmp", database.display()));
+    if let Some(dir) = &core_store {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     match result {
         Ok(lines) => {
@@ -114,22 +134,63 @@ impl Drop for AppProcess {
     }
 }
 
+/// What a core app must answer in `iron smoke`.
+#[derive(Debug)]
+struct CoreApp {
+    /// The `x-iron-core-revision` value every JSON answer must carry.
+    revision: String,
+    /// One resource segment per unit, for example `posts`.
+    segments: Vec<String>,
+    /// True when the store is a folder of `<segment>.json` files.
+    multi: bool,
+}
+
+fn discover_core(root: &Path) -> Result<Option<CoreApp>, String> {
+    let path = root.join("core/app.up");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| format!("could not read core/app.up: {error}"))?;
+    let program = iron_up::parse(iron_up::Language::Up, &source)
+        .map_err(|error| format!("core/app.up is not a valid core app: {}", error.message()))?;
+    program
+        .validate()
+        .map_err(|error| format!("core/app.up is not a valid core app: {}", error.message()))?;
+    let revision = iron_up::revision(&program)
+        .map_err(|error| format!("core/app.up is not a valid core app: {}", error.message()))?;
+    Ok(Some(CoreApp {
+        revision,
+        segments: program
+            .units
+            .iter()
+            .map(|unit| unit.resource.segment.clone())
+            .collect(),
+        multi: program.units.len() > 1,
+    }))
+}
+
 fn run_checks(
     app: &mut AppProcess,
     port: u16,
     route: &(String, String),
+    core: Option<&CoreApp>,
 ) -> Result<Vec<String>, String> {
     wait_for_startup(app, port)?;
     let mut lines = Vec::new();
 
-    let root = http_get(port, "/", REQUEST_TIMEOUT)?;
-    if !(200..=399).contains(&root.status) {
-        return Err(format!(
-            "GET / returned {} (expected 2xx or 3xx)",
-            root.status
-        ));
+    // A core app is a JSON API with no root page; its resource routes are
+    // checked below instead.
+    if core.is_none() {
+        let root = http_get(port, "/", REQUEST_TIMEOUT)?;
+        if !(200..=399).contains(&root.status) {
+            return Err(format!(
+                "GET / returned {} (expected 2xx or 3xx)",
+                root.status
+            ));
+        }
+        lines.push(format!("GET /  {}", root.status));
     }
-    lines.push(format!("GET /  {}", root.status));
 
     for path in ["/health", "/ready"] {
         let response = http_get(port, path, REQUEST_TIMEOUT)?;
@@ -158,6 +219,52 @@ fn run_checks(
         ));
     }
     lines.push(format!("route {method} {path}  {}", response.status));
+
+    if let Some(core) = core {
+        for segment in &core.segments {
+            let path = format!("/{segment}");
+            let response = http_get(port, &path, REQUEST_TIMEOUT)?;
+            if response.status != 200 {
+                return Err(format!(
+                    "GET {path} returned {} (expected 200): {}",
+                    response.status,
+                    snippet(&response.body)
+                ));
+            }
+            let body: serde_json::Value =
+                serde_json::from_str(&response.body).map_err(|error| {
+                    format!(
+                        "GET {path} did not return JSON: {error}: {}",
+                        snippet(&response.body)
+                    )
+                })?;
+            if !body.is_array() {
+                return Err(format!(
+                    "GET {path} did not return a JSON array: {}",
+                    snippet(&response.body)
+                ));
+            }
+            match response.header("x-iron-core-revision") {
+                Some(value) if value == core.revision => {}
+                Some(value) => {
+                    return Err(format!(
+                        "GET {path} returned x-iron-core-revision {value}, expected {}",
+                        core.revision
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "GET {path} has no x-iron-core-revision header (expected {})",
+                        core.revision
+                    ));
+                }
+            }
+            lines.push(format!(
+                "GET {path}  {} json, revision {}",
+                response.status, core.revision
+            ));
+        }
+    }
     Ok(lines)
 }
 
@@ -185,7 +292,17 @@ fn wait_for_startup(app: &mut AppProcess, port: u16) -> Result<(), String> {
 
 struct HttpResponse {
     status: u16,
+    headers: Vec<(String, String)>,
     body: String,
+}
+
+impl HttpResponse {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 fn http_get(port: u16, path: &str, timeout: Duration) -> Result<HttpResponse, String> {
@@ -219,8 +336,15 @@ fn http_get(port: u16, path: &str, timeout: Duration) -> Result<HttpResponse, St
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|value| value.parse::<u16>().ok())
         .ok_or_else(|| format!("GET {path} returned an invalid HTTP response"))?;
+    let mut headers = Vec::new();
+    for line in head.lines().skip(1) {
+        if let Some((key, value)) = line.split_once(':') {
+            headers.push((key.trim().to_string(), value.trim().to_string()));
+        }
+    }
     Ok(HttpResponse {
         status,
+        headers,
         body: body.to_string(),
     })
 }
@@ -318,6 +442,19 @@ fn free_port() -> Result<u16, String> {
     Ok(port)
 }
 
+/// A fresh temporary folder for the smoke core store. It sits at a unique
+/// path so parallel smoke runs and earlier leftovers never collide.
+fn temp_core_dir(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "iron-smoke-{name}-{}-{}-core",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    ))
+}
+
 fn temp_database_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "iron-smoke-{name}-{}-{}.json",
@@ -398,5 +535,47 @@ mod tests {
     fn tails_long_build_output() {
         assert_eq!(tail("abcdef", 4), "cdef");
         assert_eq!(tail("abc", 10), "abc");
+    }
+
+    #[test]
+    fn discovers_a_core_app_revision_and_resources() {
+        let root = std::env::temp_dir().join(format!(
+            "iron-smoke-core-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(root.join("core")).unwrap();
+        assert!(discover_core(&root).unwrap().is_none());
+
+        let program = iron_up::demo::catalog_program();
+        let canonical = iron_up::up::print(&program).unwrap();
+        std::fs::write(root.join("core/app.up"), &canonical).unwrap();
+        let core = discover_core(&root).unwrap().expect("a core app");
+        assert_eq!(core.revision, iron_up::revision_of(&canonical));
+        assert_eq!(
+            core.segments,
+            vec!["posts".to_string(), "comments".to_string()]
+        );
+        assert!(core.multi);
+
+        std::fs::write(
+            root.join("core/app.up"),
+            iron_up::up::print(&iron_up::demo::blog_program()).unwrap(),
+        )
+        .unwrap();
+        let core = discover_core(&root).unwrap().expect("a core app");
+        assert_eq!(core.segments, vec!["posts".to_string()]);
+        assert!(!core.multi);
+
+        std::fs::write(root.join("core/app.up"), "model Post\n  bogus\n").unwrap();
+        let error = discover_core(&root).unwrap_err();
+        assert!(
+            error.contains("core/app.up is not a valid core app"),
+            "{error}"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -9,6 +9,34 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio Phase 2 CS-03 to CS-07 (2026-12-21): one tree now holds one to
+  three independent units (model, resource, controller, store each), zero to
+  two validation rules per model (`presence` and `length min N max M` on string
+  fields in declared order with `too short` / `too long` messages), an optional
+  `update` guard (checked after the record is found and the body is parsed,
+  before validation) and a required `destroy` guard. All four forms print and
+  parse the new constructs; the random generator covers one to three units,
+  rule counts zero to two, guarded updates and length bounds. The emitted Iron
+  Rust adds per-unit stores with `IRON_CORE_DATA` (file for one resource, folder
+  of `<segment>.json` files for several), an OS lock file `.<name>.lock` and a
+  fresh reload under the lock on every write, retry of a failed load on every
+  store use so a fixed file recovers without a restart, `limit`/`offset` list
+  queries (1..=100, default 100 / 0, 400 `invalid query: ...`), and
+  `x-iron-core-revision` on every JSON answer and the `204`. `iron core sync`
+  gains `--dry-run`; new `iron core verify --base URL` replays the JSON
+  behavior script over HTTP and checks status, JSON body and the revision
+  header, `iron core openapi` prints an OpenAPI 3.1 document and `iron core
+  script` prints the script as JSON steps. `iron new NAME --core` writes a
+  synced core starter. `iron deploy:init` detects `core/app.up` and sets
+  `IRON_CORE_DATA` (`/app/db/core.json` or `/app/db/core`) in `deploy.json` and
+  the Dockerfile; `iron smoke` sets a temporary store and checks
+  `GET /<segment>` (200, JSON array, revision header) per resource. The MCP
+  bridge now has eight tools (`get_core_openapi`, `preview_core_edit`);
+  `get_core_state` returns list-shaped concepts, `last_sync.superseded_views`
+  and `error.hint` for sync and layout refusals. Docs: `CORE_STUDIO.md`,
+  `CORE_STUDIO_2.md` (CS-01 to CS-07 shipped), `DEV_MCP.md`,
+  `examples/core-studio/README.md`, README, KANBAN, ROADMAP_2.0, RELEASE,
+  BATTERIES, `crates/up/REPORT.md` and the site pages.
 - Core Studio dev smoke test on the real example app (2026-12-21):
   `crates/iron-cli/tests/dev_core_process.rs` adds a third real-process test
   that copies the `examples/core-studio` sources and `core/` folder into a

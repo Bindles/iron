@@ -155,3 +155,142 @@ fn a_generated_app_passes_deploy_init_and_smoke() {
     assert!(stdout.contains("Smoke passed: 4 checks."), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_core_starter_syncs_deploys_and_passes_smoke() {
+    let root = temp_dir("core-starter");
+    let app = root.join("notes");
+    let iron_path = repo_root().join("crates/iron");
+    let created = iron()
+        .args([
+            "new",
+            "notes",
+            app.to_str().unwrap(),
+            "--core",
+            "--iron-path",
+            iron_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&created.stdout);
+    assert!(
+        created.status.success(),
+        "iron new --core failed: {stdout}{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    assert!(stdout.contains("Iron core starter"), "{stdout}");
+    assert!(app.join("core/app.up").is_file());
+    assert!(app.join("core/views/blog.rb").is_file());
+    assert!(app.join("src/generated_core.rs").is_file());
+    let routes = std::fs::read_to_string(app.join("src/routes.rs")).unwrap();
+    assert!(routes.contains("// iron:core begin"), "{routes}");
+    assert!(
+        routes.contains("resources_only::<PostsController>(\"posts\""),
+        "{routes}"
+    );
+    assert!(routes.contains("// iron:core end"), "{routes}");
+
+    // The first sync already ran; check, dry run and openapi agree.
+    let check = iron()
+        .args(["core", "sync", "--check"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "core sync --check failed: {}{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let dry = iron()
+        .args(["core", "sync", "--dry-run"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    let dry_out = String::from_utf8_lossy(&dry.stdout).into_owned();
+    assert!(dry.status.success(), "{dry_out}");
+    assert!(
+        dry_out.contains("ok: dry run, up to date; revision "),
+        "{dry_out}"
+    );
+    let openapi = iron()
+        .args(["core", "openapi"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    assert!(openapi.status.success());
+    let document: Value = serde_json::from_slice(&openapi.stdout).unwrap();
+    assert_eq!(document["openapi"], "3.1.0");
+    assert!(document["paths"]["/posts"]["post"].is_object());
+    let script = iron()
+        .args(["core", "script"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    assert!(script.status.success());
+    let steps: Value = serde_json::from_slice(&script.stdout).unwrap();
+    assert!(steps.as_array().unwrap().len() >= 10, "{steps}");
+    assert_eq!(steps[0]["method"], "GET");
+    assert_eq!(steps[0]["path"], "/posts?limit=100&offset=0");
+
+    // deploy:init knows the core store and puts it in the manifest and image.
+    let deploy = iron()
+        .args(["deploy:init"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    let deploy_out = String::from_utf8_lossy(&deploy.stdout).into_owned();
+    assert!(
+        deploy.status.success(),
+        "deploy:init failed: {deploy_out}{}",
+        String::from_utf8_lossy(&deploy.stderr)
+    );
+    assert!(
+        deploy_out.contains("Core store: file /app/db/core.json"),
+        "{deploy_out}"
+    );
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(app.join("deploy.json")).unwrap()).unwrap();
+    assert_eq!(
+        manifest["environment"]["IRON_CORE_DATA"],
+        "/app/db/core.json"
+    );
+    let dockerfile = std::fs::read_to_string(app.join("Dockerfile")).unwrap();
+    assert!(
+        dockerfile.contains("IRON_CORE_DATA=/app/db/core.json"),
+        "{dockerfile}"
+    );
+
+    // Smoke sets a temporary store and checks the resource route and header.
+    let mut target = repo_root().join("target");
+    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let dir = PathBuf::from(dir);
+        target = if dir.is_absolute() {
+            dir
+        } else {
+            repo_root().join(dir)
+        };
+    }
+    let output = iron()
+        .arg("smoke")
+        .current_dir(&app)
+        .env("CARGO_TARGET_DIR", &target)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "iron smoke failed with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status.code()
+    );
+    assert!(stdout.contains("ok  GET /health  200 healthy"), "{stdout}");
+    assert!(stdout.contains("ok  GET /ready  200 healthy"), "{stdout}");
+    assert!(stdout.contains("ok  route GET /posts"), "{stdout}");
+    assert!(
+        stdout.contains("ok  GET /posts  200 json, revision "),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Smoke passed: 4 checks."), "{stdout}");
+    let _ = std::fs::remove_dir_all(&root);
+}

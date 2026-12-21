@@ -9,16 +9,19 @@
 //! Rules:
 //!
 //! * Exact or refuse. Every failure starts with `Rust-only: `, names the file,
-//!   and names the line when the parser knows it. A refusal before the write
-//!   step writes nothing; if the disk fails part-way through writing, files
-//!   written earlier in that sync stay changed and the refusal names the file
-//!   that failed.
+//!   names the line when the parser knows it, and carries a hint that names
+//!   the next step. A refusal before the write step writes nothing; if the
+//!   disk fails part-way through writing, files written earlier in that sync
+//!   stay changed and the refusal names the file that failed.
 //! * While `iron dev` runs, an edit to `core/app.up` wins over a view edit in
-//!   the same scan. An edit to one view is used as the input. Two changed
-//!   views are refused. Unknown files under `core/` are refused.
+//!   the same scan; the report lists the views that were superseded. An edit
+//!   to one view is used as the input. Two changed views are refused. Unknown
+//!   files under `core/` are refused.
 //! * At startup, a view that differs from the tree in `core/app.up` is refused
 //!   with the two ways to resolve it: `iron core sync --from <view>` accepts
 //!   the view, `iron core sync` restores it from `core/app.up`.
+//! * `iron core sync --dry-run [--from VIEW]` and `preview_core_edit` report
+//!   the files a sync would write and the revision, and write nothing.
 //! * A view is regenerated only when its bytes differ, and the runtime is
 //!   rebuilt only when `src/generated_core.rs` or the `src/routes.rs` block
 //!   changes.
@@ -26,6 +29,7 @@
 pub mod state;
 #[cfg(test)]
 mod tests;
+pub mod verify;
 
 pub use state::CoreState;
 
@@ -33,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use iron_up::iron::{emit_iron, emit_routes_block, ROUTES_BEGIN_MARKER, ROUTES_END_MARKER};
-use iron_up::{ActionKind, Language, Literal, ParseError, Program};
+use iron_up::{ActionKind, Condition, Language, Literal, ParseError, Program};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -48,12 +52,22 @@ pub const ROUTES_REL: &str = "src/routes.rs";
 /// What `get_core_state` lists as generated outputs.
 pub const GENERATED_LIST: [&str; 2] = [GENERATED_REL, "src/routes.rs#iron:core"];
 
+const HINT_CREATE: &str =
+    "Run this inside an app that has core/app.up, or create a core app with `iron new --core <name>`.";
+const HINT_SYNC: &str = "Run `iron core sync` to regenerate the files from core/app.up.";
+const HINT_VIEW_EDIT: &str =
+    "Edit core/app.up or one view under core/views/, then run `iron core sync`.";
+const HINT_ROUTES: &str = "Add `// iron:core begin` and `// iron:core end` lines to src/routes.rs.";
+
 /// A refused core edit. `message` starts with `Rust-only: `.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub message: String,
     pub file: String,
     pub line: Option<usize>,
+    /// The next step the user can take. Present for sync and layout refusals;
+    /// a parse error names the line instead.
+    pub hint: Option<String>,
 }
 
 impl Refusal {
@@ -66,7 +80,13 @@ impl Refusal {
             message,
             file: file.into(),
             line,
+            hint: None,
         }
+    }
+
+    fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     fn from_parse(error: &ParseError, file: &str) -> Self {
@@ -74,6 +94,7 @@ impl Refusal {
             message: error.message().to_string(),
             file: file.to_string(),
             line: error.line(),
+            hint: None,
         }
     }
 
@@ -83,6 +104,17 @@ impl Refusal {
             Some(line) => format!("{} ({}:{line})", self.message, self.file),
             None => format!("{} ({})", self.message, self.file),
         }
+    }
+
+    /// The refusal as a JSON object with `message`, `file`, `line` and `hint`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "kind": "core",
+            "message": self.message,
+            "file": self.file,
+            "line": self.line,
+            "hint": self.hint,
+        })
     }
 }
 
@@ -101,6 +133,9 @@ pub struct SyncReport {
     pub runtime_changed: bool,
     /// Files whose bytes changed on disk during this sync.
     pub files_written: Vec<String>,
+    /// Changed view files whose edits lost to a `core/app.up` edit in the
+    /// same scan. They were rebuilt from `core/app.up`.
+    pub superseded_views: Vec<String>,
     pub program: Program,
 }
 
@@ -222,20 +257,22 @@ pub fn changed_views(old: &Snapshot, new: &Snapshot) -> Vec<String> {
 
 fn other_problem(snapshot: &Snapshot) -> Option<Refusal> {
     if let Some(path) = snapshot.other.keys().next() {
-        return Some(Refusal::new(
-            format!(
-                "{path} is not a core file; core/ holds core/app.up and views directly under core/views/ (.rb, .py or .rs)"
-            ),
-            path.clone(),
-            None,
-        ));
+        return Some(
+            Refusal::new(
+                format!(
+                    "{path} is not a core file; core/ holds core/app.up and views directly under core/views/ (.rb, .py or .rs)"
+                ),
+                path.clone(),
+                None,
+            )
+            .with_hint("Keep only core/app.up and views directly under core/views/ (.rb, .py or .rs)."),
+        );
     }
     if let Some(path) = snapshot.unreadable.first() {
-        return Some(Refusal::new(
-            format!("{path} is not UTF-8 text"),
-            path.clone(),
-            None,
-        ));
+        return Some(
+            Refusal::new(format!("{path} is not UTF-8 text"), path.clone(), None)
+                .with_hint("Save the file as UTF-8 text."),
+        );
     }
     None
 }
@@ -307,19 +344,42 @@ fn replace_routes_block(routes: &str, block: &str) -> Result<String, String> {
     Ok(out)
 }
 
+fn missing_core_refusal() -> Refusal {
+    Refusal::new(
+        "no core/ folder here; run this inside an app that uses Iron core",
+        "core",
+        None,
+    )
+    .with_hint(HINT_CREATE)
+}
+
+fn missing_app_up_refusal() -> Refusal {
+    Refusal::new(
+        "core/app.up is missing; write the canonical app or run `iron core sync --from <view>`",
+        CANONICAL_REL,
+        None,
+    )
+    .with_hint(
+        "Write core/app.up, or run `iron core sync --from core/views/<name>.rb` to adopt a view.",
+    )
+}
+
+fn missing_routes_refusal() -> Refusal {
+    Refusal::new(
+        "src/routes.rs is missing; add a `// iron:core begin` / `// iron:core end` block and run `iron core sync`",
+        ROUTES_REL,
+        None,
+    )
+    .with_hint(HINT_ROUTES)
+}
+
 fn build_plan(root: &Path, snapshot: &Snapshot, input: &InputKind) -> Result<Plan, Refusal> {
     if let Some(problem) = other_problem(snapshot) {
         return Err(problem);
     }
     let (source, language, text) = match input {
         InputKind::AppUp => {
-            let text = snapshot.app_up.clone().ok_or_else(|| {
-                Refusal::new(
-                    "core/app.up is missing; write the canonical app or run `iron core sync --from <view>`",
-                    CANONICAL_REL,
-                    None,
-                )
-            })?;
+            let text = snapshot.app_up.clone().ok_or_else(missing_app_up_refusal)?;
             (CANONICAL_REL.to_string(), Language::Up, text)
         }
         InputKind::View(path) => {
@@ -331,6 +391,7 @@ fn build_plan(root: &Path, snapshot: &Snapshot, input: &InputKind) -> Result<Pla
                     path.clone(),
                     None,
                 )
+                .with_hint("Move the file directly under core/views/ with a .rb, .py or .rs extension.")
             })?;
             let text = snapshot.views.get(path).cloned().ok_or_else(|| {
                 Refusal::new(
@@ -339,6 +400,9 @@ fn build_plan(root: &Path, snapshot: &Snapshot, input: &InputKind) -> Result<Pla
                     ),
                     path.clone(),
                     None,
+                )
+                .with_hint(
+                    "Restore the view, or run `iron core sync` to regenerate it from core/app.up.",
                 )
             })?;
             (path.clone(), language, text)
@@ -364,15 +428,10 @@ fn build_plan(root: &Path, snapshot: &Snapshot, input: &InputKind) -> Result<Pla
         emit_iron(&program).map_err(|error| Refusal::from_parse(&error, &source))?;
     let block =
         emit_routes_block(&program).map_err(|error| Refusal::from_parse(&error, &source))?;
-    let routes_current = std::fs::read_to_string(root.join(ROUTES_REL)).map_err(|_| {
-        Refusal::new(
-            "src/routes.rs is missing; add a `// iron:core begin` / `// iron:core end` block and run `iron core sync`",
-            ROUTES_REL,
-            None,
-        )
-    })?;
+    let routes_current =
+        std::fs::read_to_string(root.join(ROUTES_REL)).map_err(|_| missing_routes_refusal())?;
     let routes_text = replace_routes_block(&routes_current, &block)
-        .map_err(|detail| Refusal::new(detail, ROUTES_REL, None))?;
+        .map_err(|detail| Refusal::new(detail, ROUTES_REL, None).with_hint(HINT_ROUTES))?;
     Ok(Plan {
         program,
         source,
@@ -398,7 +457,12 @@ fn plan_views(snapshot: &Snapshot) -> Vec<(String, String)> {
 }
 
 /// Write the plan's files when their bytes differ and build the report.
-fn write_plan(root: &Path, snapshot: &Snapshot, plan: Plan) -> Result<SyncReport, Refusal> {
+fn write_plan(
+    root: &Path,
+    snapshot: &Snapshot,
+    plan: Plan,
+    superseded_views: Vec<String>,
+) -> Result<SyncReport, Refusal> {
     let mut files_written = Vec::new();
     write_if_changed(root, CANONICAL_REL, &plan.app_up_text, &mut files_written)?;
     for (relative, text) in &plan.view_texts {
@@ -419,6 +483,7 @@ fn write_plan(root: &Path, snapshot: &Snapshot, plan: Plan) -> Result<SyncReport
         views: plan_views(snapshot),
         runtime_changed: generated_written || routes_written,
         files_written,
+        superseded_views,
         program: plan.program,
     })
 }
@@ -453,6 +518,30 @@ fn write_if_changed(
     Ok(true)
 }
 
+/// The files a sync of `plan` would change on disk, and whether the runtime
+/// would change.
+fn plan_changes(root: &Path, plan: &Plan) -> (Vec<String>, bool) {
+    let disk = |relative: &str| std::fs::read_to_string(root.join(relative)).ok();
+    let mut files_changed = Vec::new();
+    if disk(CANONICAL_REL).as_deref() != Some(plan.app_up_text.as_str()) {
+        files_changed.push(CANONICAL_REL.to_string());
+    }
+    for (relative, text) in &plan.view_texts {
+        if disk(relative).as_deref() != Some(text.as_str()) {
+            files_changed.push(relative.clone());
+        }
+    }
+    let generated_changed = disk(GENERATED_REL).as_deref() != Some(plan.generated_text.as_str());
+    if generated_changed {
+        files_changed.push(GENERATED_REL.to_string());
+    }
+    let routes_changed = disk(ROUTES_REL).as_deref() != Some(plan.routes_text.as_str());
+    if routes_changed {
+        files_changed.push(ROUTES_REL.to_string());
+    }
+    (files_changed, generated_changed || routes_changed)
+}
+
 /// Check a plan against the files on disk without writing anything.
 fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncReport, Refusal> {
     let disk = |relative: &str| std::fs::read_to_string(root.join(relative)).ok();
@@ -461,7 +550,8 @@ fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncRepor
             "core/app.up is out of date with the core tree; run `iron core sync`",
             CANONICAL_REL,
             None,
-        ));
+        )
+        .with_hint(HINT_SYNC));
     }
     for (relative, text) in &plan.view_texts {
         if disk(relative).as_deref() != Some(text.as_str()) {
@@ -471,7 +561,10 @@ fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncRepor
                 ),
                 relative,
                 None,
-            ));
+            )
+            .with_hint(format!(
+                "Run `iron core sync --from {relative}` to accept the view, or `iron core sync` to restore it."
+            )));
         }
     }
     if disk(GENERATED_REL).as_deref() != Some(plan.generated_text.as_str()) {
@@ -479,14 +572,18 @@ fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncRepor
             "src/generated_core.rs is out of date with core/app.up; run `iron core sync`",
             GENERATED_REL,
             None,
-        ));
+        )
+        .with_hint(HINT_SYNC));
     }
     if disk(ROUTES_REL).as_deref() != Some(plan.routes_text.as_str()) {
-        return Err(Refusal::new(
-            "the `iron:core` block in src/routes.rs is out of date with core/app.up; run `iron core sync`",
-            ROUTES_REL,
-            None,
-        ));
+        return Err(
+            Refusal::new(
+                "the `iron:core` block in src/routes.rs is out of date with core/app.up; run `iron core sync`",
+                ROUTES_REL,
+                None,
+            )
+            .with_hint(HINT_SYNC),
+        );
     }
     let sha256 = sha256_hex(&plan.app_up_text);
     Ok(SyncReport {
@@ -496,6 +593,7 @@ fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncRepor
         views: plan_views(snapshot),
         runtime_changed: false,
         files_written: Vec::new(),
+        superseded_views: Vec::new(),
         program: plan.program.clone(),
     })
 }
@@ -505,23 +603,29 @@ pub fn sync(root: &Path) -> Result<SyncReport, Refusal> {
     sync_with(root, InputKind::AppUp, true)
 }
 
-/// Accept one input (`core/app.up` or a view path relative to the app root)
-/// as the source and write canonical UP, views and generated files.
-pub fn sync_from(root: &Path, input: &str) -> Result<SyncReport, Refusal> {
+/// The input kind for a `--from` path, refused when it is outside the app.
+fn input_kind(input: &str) -> Result<InputKind, Refusal> {
     let relative = normalize_input(input)?;
-    let kind = if relative == CANONICAL_REL {
-        InputKind::AppUp
+    if relative == CANONICAL_REL {
+        Ok(InputKind::AppUp)
     } else if view_language(&relative).is_some() {
-        InputKind::View(relative)
+        Ok(InputKind::View(relative))
     } else {
-        return Err(Refusal::new(
+        Err(Refusal::new(
             format!(
                 "{relative} is not a core input; use core/app.up or a .rb/.py/.rs view under core/views/"
             ),
             relative,
             None,
-        ));
-    };
+        )
+        .with_hint("Use core/app.up or a .rb/.py/.rs view directly under core/views/."))
+    }
+}
+
+/// Accept one input (`core/app.up` or a view path relative to the app root)
+/// as the source and write canonical UP, views and generated files.
+pub fn sync_from(root: &Path, input: &str) -> Result<SyncReport, Refusal> {
+    let kind = input_kind(input)?;
     sync_with(root, kind, true)
 }
 
@@ -530,6 +634,109 @@ pub fn sync_from(root: &Path, input: &str) -> Result<SyncReport, Refusal> {
 /// nothing.
 pub fn check(root: &Path) -> Result<SyncReport, Refusal> {
     sync_with(root, InputKind::AppUp, false)
+}
+
+/// What a dry run would change. Writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunReport {
+    pub revision: String,
+    pub sha256: String,
+    pub source: String,
+    pub runtime_changed: bool,
+    /// Files whose bytes a sync would change, in sync write order.
+    pub files_changed: Vec<String>,
+    pub program: Program,
+}
+
+/// Report the files a sync would write and the revision, without writing.
+pub fn dry_run(root: &Path, from: Option<&str>) -> Result<DryRunReport, Refusal> {
+    let kind = match from {
+        Some(input) => input_kind(input)?,
+        None => InputKind::AppUp,
+    };
+    let snapshot = snapshot(root);
+    if !snapshot.present {
+        return Err(missing_core_refusal());
+    }
+    let plan = build_plan(root, &snapshot, &kind)?;
+    let (files_changed, runtime_changed) = plan_changes(root, &plan);
+    Ok(DryRunReport {
+        revision: revision_of(&plan.app_up_text),
+        sha256: sha256_hex(&plan.app_up_text),
+        source: plan.source,
+        runtime_changed,
+        files_changed,
+        program: plan.program,
+    })
+}
+
+/// The result of previewing one candidate source. Writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewReport {
+    pub program: Program,
+    pub revision: String,
+    pub sha256: String,
+    pub runtime_changed: bool,
+    pub files_changed: Vec<String>,
+}
+
+/// Preview a candidate edit in any of the four forms against the app under
+/// `root`, without writing anything. Parse and validation errors come back as
+/// refusals with the candidate file label (`candidate.<ext>`).
+pub fn preview_source(
+    root: &Path,
+    language: Language,
+    source: &str,
+) -> Result<PreviewReport, Refusal> {
+    let label = format!("candidate.{}", language.extension());
+    let snapshot = snapshot(root);
+    if !snapshot.present {
+        return Err(missing_core_refusal());
+    }
+    let program =
+        iron_up::parse(language, source).map_err(|error| Refusal::from_parse(&error, &label))?;
+    program
+        .validate()
+        .map_err(|error| Refusal::from_parse(&error, &label))?;
+    let app_up_text =
+        iron_up::up::print(&program).map_err(|error| Refusal::from_parse(&error, &label))?;
+    let generated_text =
+        emit_iron(&program).map_err(|error| Refusal::from_parse(&error, &label))?;
+    let block = emit_routes_block(&program).map_err(|error| Refusal::from_parse(&error, &label))?;
+    let routes_current =
+        std::fs::read_to_string(root.join(ROUTES_REL)).map_err(|_| missing_routes_refusal())?;
+    let routes_text = replace_routes_block(&routes_current, &block)
+        .map_err(|detail| Refusal::new(detail, ROUTES_REL, None).with_hint(HINT_ROUTES))?;
+    let disk = |relative: &str| std::fs::read_to_string(root.join(relative)).ok();
+    let mut files_changed = Vec::new();
+    if disk(CANONICAL_REL).as_deref() != Some(app_up_text.as_str()) {
+        files_changed.push(CANONICAL_REL.to_string());
+    }
+    for path in snapshot.views.keys() {
+        let Some(view_lang) = view_language(path) else {
+            continue;
+        };
+        let printed = iron_up::print(&program, view_lang)
+            .map_err(|error| Refusal::from_parse(&error, path))?;
+        if disk(path).as_deref() != Some(printed.as_str()) {
+            files_changed.push(path.clone());
+        }
+    }
+    let generated_changed = disk(GENERATED_REL).as_deref() != Some(generated_text.as_str());
+    if generated_changed {
+        files_changed.push(GENERATED_REL.to_string());
+    }
+    let routes_changed = disk(ROUTES_REL).as_deref() != Some(routes_text.as_str());
+    if routes_changed {
+        files_changed.push(ROUTES_REL.to_string());
+    }
+    Ok(PreviewReport {
+        revision: revision_of(&app_up_text),
+        sha256: sha256_hex(&app_up_text),
+        runtime_changed: generated_changed || routes_changed,
+        files_changed,
+        program,
+    })
 }
 
 fn normalize_input(input: &str) -> Result<String, Refusal> {
@@ -545,22 +752,19 @@ fn normalize_input(input: &str) -> Result<String, Refusal> {
             ),
             input,
             None,
-        ))
+        )
+        .with_hint("Use core/app.up or a view path like core/views/blog.rb."))
     }
 }
 
 fn sync_with(root: &Path, input: InputKind, write: bool) -> Result<SyncReport, Refusal> {
     let snapshot = snapshot(root);
     if !snapshot.present {
-        return Err(Refusal::new(
-            "no core/ folder here; run this inside an app that uses Iron core",
-            "core",
-            None,
-        ));
+        return Err(missing_core_refusal());
     }
     let plan = build_plan(root, &snapshot, &input)?;
     if write {
-        write_plan(root, &snapshot, plan)
+        write_plan(root, &snapshot, plan, Vec::new())
     } else {
         check_plan(root, &snapshot, &plan)
     }
@@ -581,11 +785,7 @@ pub fn startup(root: &Path) -> Option<Result<SyncReport, Refusal>> {
             return Err(problem);
         }
         let Some(app_up) = snapshot.app_up.as_deref() else {
-            return Err(Refusal::new(
-                "core/app.up is missing; write the canonical app or run `iron core sync --from <view>`",
-                CANONICAL_REL,
-                None,
-            ));
+            return Err(missing_app_up_refusal());
         };
         let program = iron_up::parse(Language::Up, app_up)
             .map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))?;
@@ -602,11 +802,14 @@ pub fn startup(root: &Path) -> Option<Result<SyncReport, Refusal>> {
                     ),
                     path.clone(),
                     None,
-                ));
+                )
+                .with_hint(format!(
+                    "Run `iron core sync --from {path}` to accept the view, or `iron core sync` to restore it."
+                )));
             }
         }
         let plan = build_plan(root, &snapshot, &InputKind::AppUp)?;
-        write_plan(root, &snapshot, plan)
+        write_plan(root, &snapshot, plan, Vec::new())
     })();
     Some(result)
 }
@@ -617,11 +820,14 @@ pub fn startup(root: &Path) -> Option<Result<SyncReport, Refusal>> {
 /// returned by [`snapshot`] after this call.
 pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
     if !new.present {
-        return CoreChange::Refused(Refusal::new(
-            "the core/ folder is missing; restore it to keep the app serving",
-            "core",
-            None,
-        ));
+        return CoreChange::Refused(
+            Refusal::new(
+                "the core/ folder is missing; restore it to keep the app serving",
+                "core",
+                None,
+            )
+            .with_hint("Restore core/, or run `iron new --core <name>` in a new folder for a fresh core app."),
+        );
     }
     if let Some(problem) = other_problem(new) {
         return CoreChange::Refused(problem);
@@ -632,7 +838,11 @@ pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
     if !app_up_changed && views_changed.is_empty() && !unreadable_changed {
         return CoreChange::Noop;
     }
+    let mut superseded_views = Vec::new();
     let input = if app_up_changed {
+        // core/app.up wins over view edits in the same scan; the changed
+        // views are rebuilt from it and named in the report.
+        superseded_views = views_changed.clone();
         InputKind::AppUp
     } else {
         let removed: Vec<&String> = views_changed
@@ -640,21 +850,27 @@ pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
             .filter(|path| !new.views.contains_key(*path))
             .collect();
         if let Some(path) = removed.first() {
-            return CoreChange::Refused(Refusal::new(
-                format!("{path} is missing; restore the view, or edit core/app.up to carry on without it"),
-                (*path).clone(),
-                None,
-            ));
+            return CoreChange::Refused(
+                Refusal::new(
+                    format!("{path} is missing; restore the view, or edit core/app.up to carry on without it"),
+                    (*path).clone(),
+                    None,
+                )
+                .with_hint("Restore the view, or edit core/app.up to carry on without it."),
+            );
         }
         if views_changed.len() > 1 {
-            return CoreChange::Refused(Refusal::new(
-                format!(
-                    "more than one core view changed in one scan ({}); edit one file at a time",
-                    views_changed.join(", ")
-                ),
-                views_changed[0].clone(),
-                None,
-            ));
+            return CoreChange::Refused(
+                Refusal::new(
+                    format!(
+                        "more than one core view changed in one scan ({}); edit one file at a time",
+                        views_changed.join(", ")
+                    ),
+                    views_changed[0].clone(),
+                    None,
+                )
+                .with_hint(format!("Edit one file at a time. {HINT_VIEW_EDIT}")),
+            );
         }
         match views_changed.first() {
             Some(path) => InputKind::View(path.clone()),
@@ -662,7 +878,7 @@ pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
         }
     };
     match build_plan(root, new, &input) {
-        Ok(plan) => match write_plan(root, new, plan) {
+        Ok(plan) => match write_plan(root, new, plan, superseded_views) {
             Ok(report) => CoreChange::Synced(Box::new(report)),
             Err(refusal) => CoreChange::Refused(refusal),
         },
@@ -670,70 +886,143 @@ pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
     }
 }
 
-/// The concept tree that `get_core_state` returns. The ids are stable:
-/// `field.<Model>.<field>`, `validation.<Model>.<field>.presence`,
-/// `route.<segment>`, and `condition.<Controller>.destroy`.
-pub fn concepts_json(program: &Program) -> Value {
-    let model = &program.model;
-    let fields: Vec<Value> = model
-        .fields
-        .iter()
-        .map(|field| {
-            json!({
-                "id": format!("field.{}.{}", model.name, field.name),
-                "name": field.name,
-                "type": field.ty.up_name(),
-            })
-        })
-        .collect();
-    let validation = json!({
-        "id": format!("validation.{}.{}.presence", model.name, model.validation.field),
-        "field": model.validation.field,
-        "rule": "presence",
-    });
-    let resource = json!({
-        "id": format!("route.{}", program.resource.segment),
-        "segment": program.resource.segment,
-        "path": format!("/{}", program.resource.segment),
-    });
-    let condition = program
-        .controller
-        .actions
-        .iter()
-        .find_map(|action| match &action.kind {
-            ActionKind::Destroy(condition) => Some(condition),
-            _ => None,
-        })
-        .map(|condition| {
-            let value = match &condition.value {
-                Literal::Integer(number) => json!(number),
-                Literal::String(text) => json!(text),
-                Literal::Bool(flag) => json!(flag),
-            };
-            json!({
-                "id": format!("condition.{}.destroy", program.controller.name),
-                "field": condition.field,
-                "op": "==",
-                "value": value,
-                "reject": {
-                    "status": condition.reject_status,
-                    "message": condition.reject_message,
-                },
-            })
-        });
+fn condition_json(controller: &str, action: &str, condition: &Condition) -> Value {
+    let value = match &condition.value {
+        Literal::Integer(number) => json!(number),
+        Literal::String(text) => json!(text),
+        Literal::Bool(flag) => json!(flag),
+    };
     json!({
-        "model": model.name,
-        "fields": fields,
-        "validation": validation,
-        "resource": resource,
-        "controller": program.controller.name,
-        "actions": ["index", "show", "create", "update", "destroy"],
-        "condition": condition,
+        "id": format!("condition.{controller}.{action}"),
+        "field": condition.field,
+        "op": "==",
+        "value": value,
+        "reject": {
+            "status": condition.reject_status,
+            "message": condition.reject_message,
+        },
     })
 }
 
-/// `iron core sync [--from VIEW] [--check]` in `root`.
-pub fn run_cli(root: &Path, from: Option<&str>, check_only: bool) -> Result<u8, String> {
+/// The concept tree that `get_core_state` returns. The ids are stable:
+/// `field.<Model>.<field>`, `validation.<Model>.<field>.<rule>` in declared
+/// order, `route.<segment>`, `condition.<Controller>.destroy` and
+/// `condition.<Controller>.update`.
+pub fn concepts_json(program: &Program) -> Value {
+    let mut models = Vec::new();
+    let mut resources = Vec::new();
+    let mut controllers = Vec::new();
+    for unit in &program.units {
+        let model = &unit.model;
+        let fields: Vec<Value> = model
+            .fields
+            .iter()
+            .map(|field| {
+                json!({
+                    "id": format!("field.{}.{}", model.name, field.name),
+                    "name": field.name,
+                    "type": field.ty.up_name(),
+                })
+            })
+            .collect();
+        let validation: Vec<Value> = model
+            .validation
+            .iter()
+            .map(|validation| match &validation.rule {
+                iron_up::ValidationRule::Presence => json!({
+                    "id": format!("validation.{}.{}.presence", model.name, validation.field),
+                    "field": validation.field,
+                    "rule": "presence",
+                }),
+                iron_up::ValidationRule::Length { min, max } => json!({
+                    "id": format!("validation.{}.{}.length", model.name, validation.field),
+                    "field": validation.field,
+                    "rule": "length",
+                    "min": min,
+                    "max": max,
+                }),
+            })
+            .collect();
+        models.push(json!({
+            "model": model.name,
+            "fields": fields,
+            "validation": validation,
+        }));
+        resources.push(json!({
+            "id": format!("route.{}", unit.resource.segment),
+            "segment": unit.resource.segment,
+            "path": format!("/{}", unit.resource.segment),
+            "controller": unit.controller.name,
+            "model": model.name,
+            "actions": ["index", "show", "create", "update", "destroy"],
+        }));
+        let mut conditions = Vec::new();
+        for action in &unit.controller.actions {
+            match &action.kind {
+                ActionKind::Update(Some(condition)) => {
+                    conditions.push(condition_json(&unit.controller.name, "update", condition));
+                }
+                ActionKind::Destroy(condition) => {
+                    conditions.push(condition_json(&unit.controller.name, "destroy", condition));
+                }
+                _ => {}
+            }
+        }
+        controllers.push(json!({
+            "controller": unit.controller.name,
+            "model": model.name,
+            "actions": ["index", "show", "create", "update", "destroy"],
+            "conditions": conditions,
+        }));
+    }
+    json!({
+        "models": models,
+        "resources": resources,
+        "controllers": controllers,
+    })
+}
+
+fn sync_line(report: &SyncReport) -> String {
+    let models: Vec<&str> = report
+        .program
+        .units
+        .iter()
+        .map(|unit| unit.model.name.as_str())
+        .collect();
+    let resources: Vec<String> = report
+        .program
+        .units
+        .iter()
+        .map(|unit| format!("/{}", unit.resource.segment))
+        .collect();
+    format!(
+        "ok: models {}; resources {}; five actions each; revision {}",
+        models.join(", "),
+        resources.join(", "),
+        report.revision
+    )
+}
+
+/// `iron core sync [--from VIEW] [--check] [--dry-run]` in `root`.
+pub fn run_cli(root: &Path, from: Option<&str>, check_only: bool, dry: bool) -> Result<u8, String> {
+    if dry {
+        return match dry_run(root, from) {
+            Ok(report) => {
+                if report.files_changed.is_empty() {
+                    println!("ok: dry run, up to date; revision {}", report.revision);
+                } else {
+                    println!(
+                        "ok: dry run, {} file(s) would change: {}; revision {}",
+                        report.files_changed.len(),
+                        report.files_changed.join(", "),
+                        report.revision
+                    );
+                }
+                Ok(0)
+            }
+            Err(refusal) => Err(refusal.display()),
+        };
+    }
     let result = if check_only {
         check(root)
     } else if let Some(view) = from {
@@ -743,12 +1032,38 @@ pub fn run_cli(root: &Path, from: Option<&str>, check_only: bool) -> Result<u8, 
     };
     match result {
         Ok(report) => {
-            println!(
-                "ok: model {}, resource /{}, 5 actions; revision {}",
-                report.program.model.name, report.program.resource.segment, report.revision
-            );
+            println!("{}", sync_line(&report));
             Ok(0)
         }
         Err(refusal) => Err(refusal.display()),
     }
+}
+
+/// Read and validate `core/app.up` for read-only commands.
+pub fn load_canonical(root: &Path) -> Result<Program, Refusal> {
+    let snapshot = snapshot(root);
+    if !snapshot.present {
+        return Err(missing_core_refusal());
+    }
+    if let Some(problem) = other_problem(&snapshot) {
+        return Err(problem);
+    }
+    let text = snapshot.app_up.ok_or_else(missing_app_up_refusal)?;
+    iron_up::parse(Language::Up, &text).map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))
+}
+
+/// `iron core openapi` in `root`: print the OpenAPI 3.1 document.
+pub fn run_openapi_cli(root: &Path) -> Result<u8, String> {
+    let program = load_canonical(root).map_err(|refusal| refusal.display())?;
+    let text = iron_up::openapi::to_string_pretty(&program).map_err(|error| error.to_string())?;
+    print!("{text}");
+    Ok(0)
+}
+
+/// `iron core script` in `root`: print the behavior script as JSON steps.
+pub fn run_script_cli(root: &Path) -> Result<u8, String> {
+    let program = load_canonical(root).map_err(|refusal| refusal.display())?;
+    let text = iron_up::compiled::behavior_json(&program).map_err(|error| error.to_string())?;
+    println!("{text}");
+    Ok(0)
 }

@@ -86,7 +86,8 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
         },
         &dev,
     );
-    assert_eq!(initial["concepts"]["model"], "Post");
+    assert_eq!(initial["concepts"]["models"][0]["model"], "Post");
+    assert_eq!(initial["concepts"]["resources"][0]["segment"], "posts");
     assert_eq!(initial["canonical"]["path"], "core/app.up");
     assert_eq!(
         initial["views"],
@@ -98,6 +99,7 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
     );
     assert_eq!(initial["last_sync"]["ok"], true);
     assert_eq!(initial["last_sync"]["source"], "core/app.up");
+    assert_eq!(initial["last_sync"]["superseded_views"], json!([]));
     assert!(initial["error"].is_null(), "{initial}");
     let first_revision = initial["revision"]
         .as_str()
@@ -109,7 +111,18 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
         "{first_revision}"
     );
     assert_eq!(initial["serving"]["revision"], first_revision.as_str());
-    assert_eq!(initial["concepts"]["condition"]["reject"]["status"], 409);
+    assert_eq!(
+        initial["concepts"]["controllers"][0]["conditions"][0]["id"],
+        "condition.PostsController.destroy"
+    );
+    assert_eq!(
+        initial["concepts"]["controllers"][0]["conditions"][0]["reject"]["status"],
+        409
+    );
+    assert_eq!(
+        initial["concepts"]["models"][0]["validation"][0]["id"],
+        "validation.Post.title.presence"
+    );
     let first_generation = initial["serving"]["generation"].as_u64().unwrap();
     let generated = root.join("src/generated_core.rs");
     let generated_text = std::fs::read_to_string(&generated).unwrap();
@@ -151,11 +164,9 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
         "{edited}"
     );
     assert_eq!(edited["last_sync"]["runtime_changed"], true);
-    assert_eq!(edited["concepts"]["condition"]["reject"]["status"], 423);
-    assert_eq!(
-        edited["concepts"]["condition"]["reject"]["message"],
-        "Published posts are locked"
-    );
+    let condition = &edited["concepts"]["controllers"][0]["conditions"][0];
+    assert_eq!(condition["reject"]["status"], 423);
+    assert_eq!(condition["reject"]["message"], "Published posts are locked");
     assert!(std::fs::read_to_string(root.join("core/app.up"))
         .unwrap()
         .contains("reject 423 \"Published posts are locked\""));
@@ -185,7 +196,11 @@ fn core_edits_are_synced_refused_and_repaired_in_a_running_iron_dev_process() {
     assert_eq!(refused["serving"]["revision"], second_revision.as_str());
     assert_eq!(refused["serving"]["generation"], second_generation);
     assert_eq!(refused["serving"]["in_sync"], false);
-    assert_eq!(refused["concepts"]["condition"]["reject"]["status"], 423);
+    assert_eq!(
+        refused["concepts"]["controllers"][0]["conditions"][0]["reject"]["status"],
+        423
+    );
+    assert!(refused["error"]["hint"].is_null());
     assert_eq!(refused["error"]["kind"], "core");
     assert_eq!(refused["error"]["file"], "core/app.up");
     assert_eq!(refused["error"]["line"], expected_line);
@@ -296,8 +311,9 @@ fn a_failed_build_does_not_adopt_the_runtime_on_a_comment_only_core_edit() {
         .expect("a revision")
         .to_string();
 
-    // A comment-only edit leaves the runtime alone, but with no child serving
-    // there is nothing to adopt: in_sync must stay false.
+    // A comment-only edit changes the revision and the generated CORE_REVISION
+    // header, but with no child serving there is nothing to adopt: in_sync
+    // must stay false until a build succeeds.
     let canonical = std::fs::read_to_string(root.join("core/app.up")).unwrap();
     let edited = canonical.replace("# A blog post.", "# A blog post (comment-only edit).");
     assert_ne!(edited, canonical);
@@ -307,27 +323,40 @@ fn a_failed_build_does_not_adopt_the_runtime_on_a_comment_only_core_edit() {
         |state| {
             state["last_sync"]["ok"] == true
                 && state["last_sync"]["source"] == "core/app.up"
-                && state["last_sync"]["runtime_changed"] == false
+                && state["last_sync"]["runtime_changed"] == true
                 && state["revision"].as_str() != Some(first_revision.as_str())
         },
         &dev,
     );
+    assert_eq!(comment_only["last_sync"]["runtime_changed"], true);
     assert_eq!(comment_only["serving"]["generation"], Value::Null);
     assert_eq!(comment_only["serving"]["revision"], Value::Null);
     assert_eq!(comment_only["serving"]["in_sync"], false, "{comment_only}");
     let comment_revision = comment_only["revision"].as_str().unwrap().to_string();
-    let errors = call_tool_ok(&url, 13, "get_errors", json!({}));
-    assert!(
-        errors["errors"]
+    // The sync triggered a rebuild of the broken probe. Wait for that build to
+    // fail; get_errors then lists the build error next to the good core state.
+    let error_deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let errors = call_tool_ok(&url, 13, "get_errors", json!({}));
+        let has_build_error = errors["errors"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|error| error["kind"] == "build"),
-        "{errors}"
-    );
+            .any(|error| error["kind"] == "build");
+        if errors["building"] == false && has_build_error {
+            break;
+        }
+        if Instant::now() >= error_deadline {
+            panic!(
+                "the broken probe never reported a build error: {errors}\n{}",
+                dev.log_text()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     // Fixing the probe lets the build succeed; the new generation serves the
-    // comment-only revision and in_sync becomes true.
+    // edited revision and in_sync becomes true.
     let fixed = std::fs::read_to_string(root.join("src/main.rs"))
         .unwrap()
         .replace(
@@ -603,11 +632,11 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
         },
         &dev,
     );
-    assert_eq!(initial["concepts"]["model"], "Post");
+    assert_eq!(initial["concepts"]["models"][0]["model"], "Post");
     assert_eq!(initial["last_sync"]["source"], "core/app.up");
     assert_eq!(initial["last_sync"]["ok"], true);
     assert_eq!(
-        initial["concepts"]["condition"]["reject"],
+        initial["concepts"]["controllers"][0]["conditions"][0]["reject"],
         json!({ "status": 409, "message": "Published posts cannot be deleted" })
     );
     let first_revision = initial["revision"]
@@ -685,7 +714,7 @@ fn a_real_core_studio_app_serves_changed_behavior_after_a_core_edit() {
         "{edited}"
     );
     assert_eq!(
-        edited["concepts"]["condition"]["reject"],
+        edited["concepts"]["controllers"][0]["conditions"][0]["reject"],
         json!({ "status": 423, "message": "Published posts are locked" })
     );
     assert!(std::fs::read_to_string(root.join("core/app.up"))

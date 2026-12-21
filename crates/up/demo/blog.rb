@@ -21,7 +21,7 @@ class Post
 end
 
 # One REST resource: /posts.
-RESOURCE = { segment: "posts", controller: "PostsController" }.freeze
+RESOURCE_POSTS = { segment: "posts", controller: "PostsController" }.freeze
 
 # CRUD controller for Post.
 class PostsController
@@ -31,8 +31,8 @@ class PostsController
   end
 
   # GET /posts
-  def index
-    { status: 200, body: @records }
+  def index(limit = 100, offset = 0)
+    { status: 200, body: @records.drop(offset).first(limit) }
   end
 
   # GET /posts/:id

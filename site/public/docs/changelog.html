@@ -237,6 +237,33 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio Phase 2 CS-03 to CS-07 (2026-12-21): one tree now holds one to
+three independent units (model, resource, controller, store each), zero to
+two validation rules per model (<code>presence</code> and <code>length min N max M</code> on string
+fields in declared order with <code>too short</code> / <code>too long</code> messages), an optional
+<code>update</code> guard (checked after the record is found and the body is parsed,
+before validation) and a required <code>destroy</code> guard. All four forms print and
+parse the new constructs; the random generator covers one to three units,
+rule counts zero to two, guarded updates and length bounds. The emitted Iron
+Rust adds per-unit stores with <code>IRON_CORE_DATA</code> (file for one resource, folder
+of <code>&lt;segment&gt;.json</code> files for several), an OS lock file <code>.&lt;name&gt;.lock</code> and a
+fresh reload under the lock on every write, retry of a failed load on every
+store use so a fixed file recovers without a restart, <code>limit</code>/<code>offset</code> list
+queries (1..=100, default 100 / 0, 400 <code>invalid query: ...</code>), and
+<code>x-iron-core-revision</code> on every JSON answer and the <code>204</code>. <code>iron core sync</code>
+gains <code>--dry-run</code>; new <code>iron core verify --base URL</code> replays the JSON
+behavior script over HTTP and checks status, JSON body and the revision
+header, <code>iron core openapi</code> prints an OpenAPI 3.1 document and <code>iron core script</code> prints the script as JSON steps. <code>iron new NAME --core</code> writes a
+synced core starter. <code>iron deploy:init</code> detects <code>core/app.up</code> and sets
+<code>IRON_CORE_DATA</code> (<code>/app/db/core.json</code> or <code>/app/db/core</code>) in <code>deploy.json</code> and
+the Dockerfile; <code>iron smoke</code> sets a temporary store and checks
+<code>GET /&lt;segment&gt;</code> (200, JSON array, revision header) per resource. The MCP
+bridge now has eight tools (<code>get_core_openapi</code>, <code>preview_core_edit</code>);
+<code>get_core_state</code> returns list-shaped concepts, <code>last_sync.superseded_views</code>
+and <code>error.hint</code> for sync and layout refusals. Docs: <code>CORE_STUDIO.md</code>,
+<code>CORE_STUDIO_2.md</code> (CS-01 to CS-07 shipped), <code>DEV_MCP.md</code>,
+<code>examples/core-studio/README.md</code>, README, KANBAN, ROADMAP_2.0, RELEASE,
+BATTERIES, <code>crates/up/REPORT.md</code> and the site pages.</li>
 <li>Core Studio dev smoke test on the real example app (2026-12-21):
 <code>crates/iron-cli/tests/dev_core_process.rs</code> adds a third real-process test
 that copies the <code>examples/core-studio</code> sources and <code>core/</code> folder into a

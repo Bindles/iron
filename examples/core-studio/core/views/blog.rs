@@ -20,8 +20,8 @@ pub fn validate_post(post: &Post) -> Result<(), String> {
 }
 
 // One REST resource: /posts.
-pub const RESOURCE_SEGMENT: &str = "posts";
-pub const RESOURCE_CONTROLLER: &str = "PostsController";
+pub const POST_RESOURCE_SEGMENT: &str = "posts";
+pub const POST_RESOURCE_CONTROLLER: &str = "PostsController";
 
 // CRUD controller for Post.
 pub struct PostsController {
@@ -38,8 +38,8 @@ impl PostsController {
     }
 
     // GET /posts
-    pub fn index(&self) -> Vec<Post> {
-        self.records.clone()
+    pub fn index(&self, limit: u32, offset: u64) -> Vec<Post> {
+        self.records.iter().skip(offset as usize).take(limit as usize).cloned().collect()
     }
 
     // GET /posts/:id

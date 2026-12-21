@@ -1,5 +1,6 @@
 //! The live core state that `iron dev` shares with the read-only MCP bridge.
 
+use iron_up::Program;
 use serde_json::{json, Value};
 
 use super::{concepts_json, Refusal, SyncReport};
@@ -9,6 +10,7 @@ pub struct LastSync {
     pub ok: bool,
     pub source: String,
     pub runtime_changed: bool,
+    pub superseded_views: Vec<String>,
 }
 
 /// What `iron dev` knows about the core: the last good tree, the last attempt,
@@ -20,6 +22,7 @@ pub struct CoreState {
     sha256: Option<String>,
     views: Vec<Value>,
     concepts: Option<Value>,
+    program: Option<Program>,
     last_sync: Option<LastSync>,
     error: Option<Refusal>,
     serving_generation: Option<u64>,
@@ -33,6 +36,11 @@ impl CoreState {
 
     pub fn present(&self) -> bool {
         self.present
+    }
+
+    /// The last good tree, used by the read-only OpenAPI tool.
+    pub fn program(&self) -> Option<&Program> {
+        self.program.as_ref()
     }
 
     /// Save a successful sync. The last good concepts stay until replaced.
@@ -53,10 +61,12 @@ impl CoreState {
             .map(|(path, language)| json!({ "path": path, "language": language }))
             .collect();
         self.concepts = Some(concepts_json(&report.program));
+        self.program = Some(report.program.clone());
         self.last_sync = Some(LastSync {
             ok: true,
             source: report.source.clone(),
             runtime_changed: report.runtime_changed,
+            superseded_views: report.superseded_views.clone(),
         });
         self.error = None;
         if adopt_runtime && !report.runtime_changed && was_serving_current {
@@ -71,6 +81,7 @@ impl CoreState {
             ok: false,
             source: refusal.file.clone(),
             runtime_changed: false,
+            superseded_views: Vec::new(),
         });
         self.error = Some(refusal.clone());
     }
@@ -107,13 +118,9 @@ impl CoreState {
                 "ok": sync.ok,
                 "source": sync.source,
                 "runtime_changed": sync.runtime_changed,
+                "superseded_views": sync.superseded_views,
             })),
-            "error": self.error.as_ref().map(|error| json!({
-                "kind": "core",
-                "message": error.message,
-                "file": error.file,
-                "line": error.line,
-            })),
+            "error": self.error.as_ref().map(Refusal::to_json),
         })
     }
 }

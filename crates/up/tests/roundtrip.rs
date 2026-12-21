@@ -1,5 +1,7 @@
 use iron_up::ast::ActionKind;
-use iron_up::demo::{self, blog_program, booking_program, order_program};
+use iron_up::demo::{
+    self, article_program, blog_program, booking_program, catalog_program, order_program,
+};
 use iron_up::random::{generate_program, generate_programs};
 use iron_up::{parse, print, Language, Program};
 
@@ -45,6 +47,8 @@ fn demo_and_samples_roundtrip_in_every_direction() {
     assert_all_directions(&blog_program(), "blog");
     assert_all_directions(&order_program(), "order");
     assert_all_directions(&booking_program(), "booking");
+    assert_all_directions(&article_program(), "article");
+    assert_all_directions(&catalog_program(), "catalog");
 }
 
 #[test]
@@ -98,8 +102,8 @@ fn random_programs_survive_a_four_form_cycle() {
     }
 }
 
-fn destroy_condition_mut(program: &mut Program) -> &mut iron_up::DestroyCondition {
-    program
+fn destroy_condition_mut(program: &mut Program) -> &mut iron_up::Condition {
+    program.units[0]
         .controller
         .actions
         .iter_mut()
@@ -174,7 +178,7 @@ fn editing_the_condition_status_and_literal_in_each_form_roundtrips() {
 fn renaming_a_field_in_each_form_roundtrips() {
     let original = blog_program();
     let mut expected = original.clone();
-    expected
+    expected.units[0]
         .model
         .fields
         .iter_mut()

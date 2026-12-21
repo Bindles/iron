@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Core Studio Phase 2 — from a slice to a small product — iron</title>
-  <meta name="description" content="The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.">
+  <meta name="description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), with exit tests, waves, non-goals and open limits.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio-2">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Core Studio Phase 2 — from a slice to a small product — iron">
-  <meta property="og:description" content="The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.">
+  <meta property="og:description" content="The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), with exit tests, waves, non-goals and open limits.">
   <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio-2">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -225,6 +225,7 @@
               <li><a href="#waves">Waves</a></li>
               <li><a href="#outside-phase-2-explicitly-deferred">Outside Phase 2 (explicitly deferred)</a></li>
               <li><a href="#order-and-evidence">Order and evidence</a></li>
+              <li><a href="#phase-2-closure-2026-12-21">Phase 2 closure (2026-12-21)</a></li>
             </ol>
           </details>
       </aside>
@@ -232,19 +233,20 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Core Studio · Phase 2</p>
 <h1 id="core-studio-phase-2--from-a-slice-to-a-small-product">Core Studio Phase 2 — from a slice to a small product</h1>
-<p>Status: plan, 2026-12-21; CS-01 and CS-02 shipped. Phase 1 is the vertical
+<p>Status: shipped, 2026-12-21; CS-01 to CS-07 shipped. Phase 1 is the vertical
 slice in <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>: one model, one presence rule, one
 resource, five actions, a destroy guard, four printed forms, Iron Rust emission,
 the <code>iron dev</code> core loop and read-only MCP observation. The story is in
 <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>.</p>
-<p>Phase 2 grows the core from a proven loop into the smallest app that a team
+<p>Phase 2 grew the core from a proven loop into the smallest app that a team
 could ship as a JSON service and an agent could change without guesswork. It
-does not grow the framework around it. The goal is stated as tests: a Core
-Studio app survives a restart with its records (CS-02, shipped), rejects a
-guard in <code>update</code> only because the tree cannot hold one yet, returns the first
-of two validation errors in a declared order, serves two independent resources
-from one tree, and replays one shared behavior script against a running HTTP
-server.</p>
+does not grow the framework around it. The goal was stated as tests, and all
+of them pass: a Core Studio app survives a restart with its records (CS-02), a
+guard in <code>update</code> is part of the tree and runs before validation (CS-03),
+validation returns the first of two errors in declared order (CS-04), one tree
+serves one to three independent resources (CS-05), deploy and smoke know the
+core store (CS06), and one behavior script replays against a running HTTP
+server (CS-07).</p>
 <h2 id="rules-that-do-not-change">Rules that do not change</h2>
 <ul>
 <li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>, names the file
@@ -263,7 +265,7 @@ the same time: CS-03, CS-04 and CS-05 are strictly sequential.</li>
 <h2 id="waves">Waves</h2>
 <p>Wave A fits the runtime and the first language rule. Wave B adds breadth to the
 tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
-<h3 id="wave-a--runtime-and-rules-cs-01-and-cs-02-shipped">Wave A — runtime and rules (CS-01 and CS-02 shipped)</h3>
+<h3 id="wave-a--runtime-and-rules-cs-01-to-cs-03-shipped">Wave A — runtime and rules (CS-01 to CS-03 shipped)</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -290,7 +292,7 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 </tr>
 <tr>
 <td>CS-03 Guard in <code>update</code></td>
-<td>Planned</td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">M</td>
 <td><code>crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs</code>, <code>crates/up/tests/*</code>, <code>crates/iron-cli/src/core/mod.rs</code> concepts, <code>CORE_STUDIO.md</code></td>
 <td><code>update</code> accepts the same <code>if field is literal</code> reject guard as <code>destroy</code>. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and <code>{&quot;error&quot;: message}</code>. The AST becomes <code>ActionKind::Update(Option&lt;Condition&gt;)</code> (shared condition type), <code>get_core_state</code> adds <code>condition.&lt;Controller&gt;.update</code> with the same id shape as <code>destroy</code>, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps <code>Rust-only: </code> and the line.</td>
@@ -309,14 +311,14 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 </thead>
 <tbody><tr>
 <td>CS-04 Validation breadth: a <code>length</code> rule</td>
-<td>Planned</td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">L</td>
 <td><code>crates/up/src/ast.rs</code> <code>Validation</code> list, the four parsers/printers, <code>interp.rs</code>, <code>iron.rs</code>, <code>random.rs</code>, <code>crates/iron-cli/src/core/mod.rs</code> concepts</td>
 <td>A model may declare zero, one or two rules in declared order: <code>presence</code> on a string field and <code>length &lt;field&gt; min &lt;n&gt; max &lt;n&gt;</code> with inclusive bounds counted in Unicode scalar values on the untrimmed value. Parsing prints the rule in all four forms; both runtime paths return the first failing message in declared order (<code>&quot;&lt;Field&gt; is too short (minimum is &lt;n&gt; characters)&quot;</code>, <code>&quot;&lt;Field&gt; is too long (maximum is &lt;n&gt; characters)&quot;</code>). <code>get_core_state</code> lists <code>validation.&lt;Model&gt;.&lt;field&gt;.&lt;rule&gt;</code> in declared order. Exit test: 16-direction round trip with two rules, refusal of a third rule or a wrong bound, interpreter and emitted Rust agree, random programs cover zero to two rules.</td>
 </tr>
 <tr>
 <td>CS-05 Many resources without associations</td>
-<td>Planned</td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">L</td>
 <td><code>crates/up/src/{ast,up,ruby,python,rust,interp,iron,random,demo}.rs</code>, <code>crates/iron-cli/src/core/*</code>, <code>examples/core-studio/</code> (after the language lands)</td>
 <td>A program holds one to three models, resources and controllers, each with its own store and <code>next_id</code>. The routes block lists one <code>resources_only</code> line per resource in declaration order, so <code>list_routes</code> and <code>check_route</code> show every route. Duplicate model names, controller names or route segments are refused. Cross-resource references, associations and foreign keys are refused with <code>Rust-only: </code>. Exit test: round trips and random programs with two resources, a two-resource behavior script compared with the interpreter, and <code>get_core_state</code> lists every model, resource and condition.</td>
@@ -335,14 +337,14 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.</p>
 </thead>
 <tbody><tr>
 <td>CS-06 Deploy shape for a Core Studio app</td>
-<td>Planned</td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">M</td>
 <td><code>examples/core-studio/</code> (Dockerfile wiring only when Docker is available), <code>DEPLOY.md</code>, <code>CORE_STUDIO.md</code>, <code>examples/core-studio/smoke.sh</code></td>
 <td><code>iron deploy:init</code> and <code>iron smoke</code> work on the Core Studio example, and the generated deploy notes name <code>IRON_CORE_DATA</code> and a writable file path for the durable store. <code>smoke</code> checks <code>/posts</code> instead of only the default routes. Exit test: real <code>iron smoke</code> run against the example on loopback with no cloud credentials; a Docker build is claimed only if Docker is present on the host and the image runs.</td>
 </tr>
 <tr>
 <td>CS-07 Behavior replay over HTTP</td>
-<td>Planned</td>
+<td><strong>Shipped 2026-12-21</strong></td>
 <td align="right">M</td>
 <td><code>crates/up/src/compiled.rs</code> (script as data), <code>crates/iron-cli/src/core/</code> (<code>verify</code>), <code>CORE_STUDIO.md</code>, <code>DEV_MCP.md</code></td>
 <td>The deterministic behavior script becomes printable as JSON, and <code>iron core verify --base URL</code> replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by <code>iron dev</code> or the smoke binary; a seeded wrong answer fails with the step name.</td>
@@ -370,17 +372,63 @@ smoke loop and docs. Evidence is listed in the card.</li>
 <li>CS-02 shipped in the Phase 2 start pass (2026-12-21): durable JSON store
 behind <code>IRON_CORE_DATA</code>, atomic save, corrupt-file and failed-save answers,
 process tests and docs. Evidence is listed in the card.</li>
-<li>CS-03 next: the guard in <code>update</code>; CS-03 and CS-04 follow one at a time
-because both edit the four parsers and the random generator; CS-05 edits
-them again and must wait for both.</li>
-<li>CS-06 and CS-07 are independent of each other now that CS-02 has landed
-and can run in either order.</li>
+<li>CS-03 (guard in <code>update</code>), CS-04 (<code>length</code> rule), CS-05 (one to three
+units) and CS-06/CS-07 (deploy shape, <code>iron core verify --base URL</code>, OpenAPI
+and behavior script) shipped in one follow-up pass on 2026-12-21. The Phase
+2 closure section below lists the evidence for each card.</li>
 </ol>
 <p>A card ships only when its named check passes on the integrated tree and the
 evidence is recorded in <code>CORE_STUDIO.md</code>, <code>RELEASE.md</code>, <code>KANBAN.md</code>,
 <code>ROADMAP_2.0.md</code> and <code>BATTERIES.md</code>. Anything not run is written as open.
 Every number in this plan has a command behind it; no card claims a check that
 was not run on the host.</p>
+<h2 id="phase-2-closure-2026-12-21">Phase 2 closure (2026-12-21)</h2>
+<p>CS-03 to CS-07 shipped in one pass on the integrated tree; every card below
+has its named checks passing.</p>
+<ul>
+<li><strong>CS-03 Guard in <code>update</code>.</strong> <code>ActionKind::Update(Option&lt;Condition&gt;)</code> shares
+the <code>Condition</code> type with <code>destroy</code>; the guard prints and parses in UP, Ruby,
+Python and Rust (<code>find</code>, <code>if &lt;field&gt; is &lt;lit&gt;</code>, <code>reject &lt;status&gt; &quot;&lt;msg&gt;&quot;</code>,
+<code>else</code>, <code>validate</code>, <code>update</code>), runs in the interpreter and the emitted Rust
+after the record is found and the body is parsed and before validation, and
+appears in <code>concepts.controllers[].conditions</code> as
+<code>condition.&lt;Controller&gt;.update</code>. The random generator emits guarded and
+unguarded updates; the <code>article</code> and <code>catalog</code> demos carry update guards
+(<code>423</code>).</li>
+<li><strong>CS-04 <code>length</code> rule.</strong> <code>Model.validation</code> is a list of zero to two rules in
+declared order: at most one <code>presence</code> and one <code>length min &lt;n&gt; max &lt;n&gt;</code> on
+string fields (<code>min &gt;= 1</code>, <code>max &gt;= min</code>, inclusive, Unicode scalar values on
+the untrimmed value). Messages are <code>&quot;&lt;Field&gt; is too short (minimum is &lt;n&gt; characters)&quot;</code> and <code>&quot;&lt;Field&gt; is too long (maximum is &lt;n&gt; characters)&quot;</code>; the
+first failing rule in declared order answers <code>422</code>. Concepts list
+<code>validation.&lt;Model&gt;.&lt;field&gt;.&lt;presence|length&gt;</code> in declared order. A third
+rule, two rules on one field and wrong bounds are refused in every form.</li>
+<li><strong>CS-05 Many resources.</strong> One to three units per program, each with its own
+model, segment, controller, store, <code>next_id</code> and route line (<code>resources_only</code>
+in declaration order); duplicate model names, controller names or segments
+and cross-resource constructs are refused. The <code>catalog</code> demo (Post + Comment)
+is checked in and the random generator covers one, two and three units.</li>
+<li><strong>CS-06 Deploy shape.</strong> <code>iron deploy:init</code> detects <code>core/app.up</code> and sets
+<code>IRON_CORE_DATA=/app/db/core.json</code> (single) or <code>/app/db/core</code> (multi) in
+<code>deploy.json</code> and the Dockerfile; <code>iron new NAME --core</code> writes a synced core
+starter; <code>iron smoke</code> sets a temporary store and checks <code>GET /&lt;segment&gt;</code>
+(<code>200</code>, JSON array, <code>x-iron-core-revision</code>) for every resource. A Docker
+build is not claimed: Docker was not exercised on this host.</li>
+<li><strong>CS-07 Behavior replay.</strong> <code>iron core script</code> prints the script as JSON,
+<code>iron core verify --base URL</code> replays it over HTTP and compares status, JSON
+body and the revision header (mismatch names the step and both answers; a
+connection failure is a setup error). <code>iron core openapi</code> and the MCP tool
+<code>get_core_openapi</code> print the OpenAPI 3.1 document; <code>preview_core_edit</code>
+validates a candidate in memory and writes nothing; <code>iron core sync --dry-run</code> lists the files a sync would change. Refusals carry a <code>hint</code>, and a
+view edit that loses to a <code>core/app.up</code> edit in the same scan is named in
+<code>superseded_views</code>.</li>
+</ul>
+<p>Evidence on 2026-12-21: <code>cargo test -p iron-up</code> 42 pass (4 unit, 9 behavior, 3
+demo files, 12 emitter, 6 refusals, 8 round-trip); <code>cargo test -p core-studio</code>
+9 pass; <code>cargo test -p iron-cli --bin iron</code> 307 pass (including 13 MCP tests);
+<code>cargo test -p iron-cli --test dev_core_process</code> 3 pass; <code>cargo test -p iron-cli --test dev_mcp_process</code> 1 pass; <code>cargo test -p iron-cli --test deploy_smoke</code> 3 pass; <code>iron core verify --base URL</code> against the example prints
+<code>ok: 22 steps match core/app.up (revision 13a449ecf83c)</code>; <code>iron smoke</code> in
+<code>examples/core-studio</code> passes 4 checks; <code>bash examples/core-studio/smoke.sh</code>
+passes; <code>cd site &amp;&amp; bun run docs &amp;&amp; bun run check:docs</code> passes.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/core-studio-demo"><span>Previous</span>Core Studio demo</a>

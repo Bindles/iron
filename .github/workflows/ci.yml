@@ -59,6 +59,11 @@ jobs:
         run: cargo build --workspace --all-targets
       - name: cargo test --workspace
         run: cargo test --workspace
+      - name: Check the Core Studio example is in sync
+        working-directory: examples/core-studio
+        run: ../../target/debug/iron core sync --check
+      - name: Core Studio smoke
+        run: sh examples/core-studio/smoke.sh
 
   hotreload:
     name: Hot-reload swap (${{ matrix.os }})

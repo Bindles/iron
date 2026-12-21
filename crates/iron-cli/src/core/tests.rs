@@ -133,7 +133,7 @@ fn editing_the_ruby_view_uses_it_as_input_and_updates_the_tree() {
                 .iter()
                 .any(|path| path == GENERATED_REL));
             assert_eq!(report.views.len(), 1);
-            assert_eq!(report.program.model.validation.field, "title");
+            assert_eq!(report.program.units[0].model.validation[0].field, "title");
         }
         other => panic!("expected a sync, got {other:?}"),
     }
@@ -235,7 +235,7 @@ fn a_refused_edit_writes_nothing_and_names_the_line() {
         assert_eq!(&app.read(relative), text, "{relative} changed on a refusal");
     }
     // The CLI surface reports the same refusal and writes nothing.
-    let message = run_cli(&app.root, None, false).unwrap_err();
+    let message = run_cli(&app.root, None, false, false).unwrap_err();
     assert_eq!(message, refusal.display());
     for (relative, text) in &before {
         assert_eq!(&app.read(relative), text, "{relative} changed on a refusal");
@@ -445,7 +445,7 @@ fn unknown_files_under_core_are_refused() {
 }
 
 #[test]
-fn a_comment_only_edit_changes_the_revision_but_not_the_runtime() {
+fn a_comment_only_edit_changes_the_revision_and_the_generated_revision_header() {
     let app = synced("comment");
     let old_report = check(&app.root).unwrap();
     let old = snapshot(&app.root);
@@ -460,29 +460,45 @@ fn a_comment_only_edit_changes_the_revision_but_not_the_runtime() {
         other => panic!("expected a sync, got {other:?}"),
     };
     assert_ne!(report.revision, old_report.revision);
-    assert!(!report.runtime_changed);
-    assert!(!report
-        .files_written
-        .iter()
-        .any(|path| path == GENERATED_REL));
+    // The revision is embedded in src/generated_core.rs as CORE_REVISION, so
+    // the generated Rust changes while the routes block stays the same.
+    assert!(report.runtime_changed);
     assert!(!report.files_written.iter().any(|path| path == ROUTES_REL));
-    // The canonical edit was already in canonical form; only the view is
-    // reprinted (the model comment is part of the view too).
-    assert_eq!(report.files_written, vec!["core/views/blog.rb".to_string()]);
-    assert_eq!(app.read(GENERATED_REL), emit_iron(&blog_program()).unwrap());
+    // The canonical edit was already in canonical form; the view is reprinted
+    // (the model comment is part of the view too) and the generated Rust gets
+    // the new revision.
+    assert_eq!(
+        report.files_written,
+        vec!["core/views/blog.rb".to_string(), GENERATED_REL.to_string()]
+    );
+    let generated = app.read(GENERATED_REL);
+    assert!(generated.contains(&format!(
+        "const CORE_REVISION: &str = \"{}\";",
+        report.revision
+    )));
+    assert!(!generated.contains(&format!(
+        "const CORE_REVISION: &str = \"{}\";",
+        old_report.revision
+    )));
     let steady = snapshot(&app.root);
     assert_eq!(apply_change(&app.root, &steady, &steady), CoreChange::Noop);
 
-    // The state stays in sync after adoption without a new serving generation:
-    // the child that served the previous good revision now serves the new one.
+    // A sync that changes the runtime is never adopted by the running child:
+    // the state needs a new serving generation before it is in sync again.
     let mut state = CoreState::new();
     state.record_synced(&old_report, true);
     assert!(!state.in_sync(), "no child is serving yet");
     state.mark_serving(3);
     assert!(state.in_sync());
     state.record_synced(&report, true);
-    assert!(state.in_sync());
+    assert!(!state.in_sync());
     assert_eq!(state.to_json()["serving"]["generation"], 3);
+    assert_eq!(
+        state.to_json()["serving"]["revision"],
+        old_report.revision.as_str()
+    );
+    state.mark_serving(4);
+    assert!(state.in_sync());
     assert_eq!(state.to_json()["revision"], report.revision.as_str());
     assert_eq!(
         state.to_json()["serving"]["revision"],
@@ -506,8 +522,8 @@ fn a_rename_rewrites_the_controller_segment_routes_and_views() {
         other => panic!("expected a sync, got {other:?}"),
     };
     assert_eq!(report.source, CANONICAL_REL);
-    assert_eq!(report.program.model.name, "Article");
-    assert_eq!(report.program.resource.segment, "articles");
+    assert_eq!(report.program.model().name, "Article");
+    assert_eq!(report.program.resource().segment, "articles");
     let generated = app.read(GENERATED_REL);
     assert!(generated.contains("pub struct Article {"), "{generated}");
     assert!(
@@ -755,14 +771,18 @@ fn from_missing_unknown_or_outside_inputs_are_refused() {
     assert_eq!(report.source, CANONICAL_REL);
     assert!(!report.runtime_changed);
 
-    // The CLI wrapper reports success for sync, --from and --check.
-    assert_eq!(run_cli(&app.root, None, false).unwrap(), 0);
-    assert_eq!(run_cli(&app.root, None, true).unwrap(), 0);
+    // The CLI wrapper reports success for sync, --from, --check and --dry-run.
+    assert_eq!(run_cli(&app.root, None, false, false).unwrap(), 0);
+    assert_eq!(run_cli(&app.root, None, true, false).unwrap(), 0);
     assert_eq!(
-        run_cli(&app.root, Some("core/views/blog.rb"), false).unwrap(),
+        run_cli(&app.root, Some("core/views/blog.rb"), false, false).unwrap(),
         0
     );
-    let message = run_cli(&app.root, Some("core/views/missing.rb"), false).unwrap_err();
+    assert_eq!(
+        run_cli(&app.root, Some("core/views/blog.rb"), false, true).unwrap(),
+        0
+    );
+    let message = run_cli(&app.root, Some("core/views/missing.rb"), false, false).unwrap_err();
     assert!(message.starts_with("Rust-only: "));
     assert!(message.contains("core/views/missing.rb"));
 }
@@ -788,11 +808,152 @@ fn no_core_folder_is_refused_and_startup_returns_none() {
         sync_from(&root, "core/views/blog.rb").unwrap_err().file,
         "core"
     );
-    let message = run_cli(&root, None, false).unwrap_err();
+    let message = run_cli(&root, None, false, false).unwrap_err();
     assert!(message.starts_with("Rust-only: "));
     assert!(message.contains("no core/ folder"));
+    assert!(run_cli(&root, None, false, true)
+        .unwrap_err()
+        .contains("no core/ folder"));
     assert!(!root.join(GENERATED_REL).exists());
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn dry_run_and_preview_source_write_nothing_and_show_changes() {
+    let app = App::new("dry-run");
+    let before = snapshot(&app.root);
+    // Nothing is generated yet, so a dry run lists the files a sync would write.
+    let dry = dry_run(&app.root, None).unwrap();
+    assert_eq!(dry.source, CANONICAL_REL);
+    assert!(dry.runtime_changed);
+    assert_eq!(
+        dry.files_changed,
+        vec![GENERATED_REL.to_string(), ROUTES_REL.to_string()]
+    );
+    assert_eq!(snapshot(&app.root), before);
+    assert_eq!(run_cli(&app.root, None, false, true).unwrap(), 0);
+    assert_eq!(snapshot(&app.root), before, "dry run wrote something");
+
+    // After a sync an up-to-date dry run changes nothing and reports the revision.
+    let report = sync(&app.root).unwrap();
+    let dry = dry_run(&app.root, None).unwrap();
+    assert_eq!(dry.revision, report.revision);
+    assert_eq!(dry.sha256, report.sha256);
+    assert!(!dry.runtime_changed);
+    assert!(dry.files_changed.is_empty());
+    let from_view = dry_run(&app.root, Some("core/views/blog.rb")).unwrap();
+    assert_eq!(from_view.source, "core/views/blog.rb");
+    assert!(from_view.files_changed.is_empty());
+
+    // A length rule candidate previews in memory: the canonical file, the
+    // view and the generated Rust would change, but the disk stays as it was.
+    let before = snapshot(&app.root);
+    let candidate = app.read(CANONICAL_REL).replace(
+        "  validate title present\n",
+        "  validate title present\n  validate title length min 3 max 40\n",
+    );
+    let preview = preview_source(&app.root, Language::Up, &candidate).unwrap();
+    assert!(preview.runtime_changed);
+    assert_eq!(
+        preview.files_changed,
+        vec![
+            CANONICAL_REL.to_string(),
+            "core/views/blog.rb".to_string(),
+            GENERATED_REL.to_string()
+        ]
+    );
+    assert_ne!(preview.revision, report.revision);
+    assert_eq!(preview.program.model().validation.len(), 2);
+    assert_eq!(snapshot(&app.root), before, "preview wrote something");
+    let emitted = emit_iron(&preview.program).unwrap();
+    assert!(emitted.contains("(minimum is 3 characters)"));
+    assert!(emitted.contains("(maximum is 40 characters)"));
+
+    // A rejected candidate names the candidate file. Parse errors carry the
+    // line, not a hint.
+    let broken = preview_source(
+        &app.root,
+        Language::Ruby,
+        "class PostsController < ApplicationController\n  def index\nend\n",
+    )
+    .unwrap_err();
+    assert!(broken.message.starts_with("Rust-only: "), "{broken:?}");
+    assert_eq!(broken.file, "candidate.rb");
+    assert!(broken.line.is_some());
+    assert!(broken.hint.is_none());
+    assert_eq!(snapshot(&app.root), before);
+}
+
+#[test]
+fn refusals_carry_hints_and_a_canonical_win_reports_superseded_views() {
+    let app = synced("hints");
+    app.write(ROUTES_REL, "pub fn draw(_app: &mut Application) {}\n");
+    let refusal = sync(&app.root).unwrap_err();
+    assert!(refusal.message.contains("iron:core begin"), "{refusal:?}");
+    let hint = refusal
+        .hint
+        .as_deref()
+        .expect("a layout refusal has a hint");
+    assert!(hint.contains("// iron:core begin"), "{hint}");
+    assert_eq!(refusal.to_json()["hint"], json!(hint));
+    assert_eq!(refusal.to_json()["kind"], "core");
+    let out_of_date = check(&app.root).unwrap_err();
+    assert!(out_of_date.hint.is_some());
+
+    // A missing input file also hints at the valid spellings.
+    let missing = sync_from(&app.root, "core/views/missing.rb").unwrap_err();
+    assert!(
+        missing.hint.as_deref().unwrap().contains("core/app.up"),
+        "{missing:?}"
+    );
+    let missing_view = preview_source(&app.root, Language::Up, "").unwrap_err();
+    assert!(missing_view.message.starts_with("Rust-only: "));
+    assert_eq!(missing_view.file, "candidate.up");
+}
+
+#[test]
+fn a_core_app_up_edit_wins_over_a_view_edit_and_reports_it() {
+    let app = synced("superseded");
+    let old = snapshot(&app.root);
+    let up = app.read(CANONICAL_REL).replace(
+        "Published posts cannot be deleted",
+        "Published posts are locked",
+    );
+    app.write(CANONICAL_REL, &up);
+    let view = app
+        .read("core/views/blog.rb")
+        .replace("cannot be deleted", "are never removed");
+    app.write("core/views/blog.rb", &view);
+    let new = snapshot(&app.root);
+    let report = match apply_change(&app.root, &old, &new) {
+        CoreChange::Synced(report) => report,
+        other => panic!("expected a sync, got {other:?}"),
+    };
+    assert_eq!(report.source, CANONICAL_REL);
+    assert_eq!(
+        report.superseded_views,
+        vec!["core/views/blog.rb".to_string()]
+    );
+    let view = app.read("core/views/blog.rb");
+    assert!(view.contains("Published posts are locked"), "{view}");
+    assert!(!view.contains("are never removed"), "{view}");
+
+    // A view edit alone is never superseded.
+    let old = snapshot(&app.root);
+    let view = app
+        .read("core/views/blog.rb")
+        .replace("Published posts are locked", "Published posts are frozen");
+    app.write("core/views/blog.rb", &view);
+    let new = snapshot(&app.root);
+    let report = match apply_change(&app.root, &old, &new) {
+        CoreChange::Synced(report) => report,
+        other => panic!("expected a sync, got {other:?}"),
+    };
+    assert_eq!(report.source, "core/views/blog.rb");
+    assert!(report.superseded_views.is_empty());
+    assert!(app
+        .read(CANONICAL_REL)
+        .contains("Published posts are frozen"));
 }
 
 #[test]
@@ -837,36 +998,43 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
     assert_eq!(json["last_sync"]["source"], CANONICAL_REL);
     assert_eq!(json["last_sync"]["runtime_changed"], false);
     let concepts = &json["concepts"];
-    assert_eq!(concepts["model"], "Post");
-    assert_eq!(concepts["resource"]["id"], "route.posts");
-    assert_eq!(concepts["resource"]["path"], "/posts");
-    assert_eq!(concepts["controller"], "PostsController");
+    assert_eq!(concepts["models"][0]["model"], "Post");
+    assert_eq!(concepts["resources"][0]["id"], "route.posts");
+    assert_eq!(concepts["resources"][0]["path"], "/posts");
+    assert_eq!(concepts["resources"][0]["controller"], "PostsController");
+    assert_eq!(concepts["resources"][0]["model"], "Post");
     assert_eq!(
-        concepts["actions"],
+        concepts["resources"][0]["actions"],
         json!(["index", "show", "create", "update", "destroy"])
     );
-    assert_eq!(concepts["fields"][0]["id"], "field.Post.id");
-    assert_eq!(concepts["fields"][0]["type"], "integer");
-    assert_eq!(concepts["fields"][1]["id"], "field.Post.title");
-    assert_eq!(concepts["fields"][1]["type"], "string");
-    assert_eq!(concepts["fields"][2]["id"], "field.Post.published");
-    assert_eq!(concepts["fields"][2]["type"], "boolean");
+    assert_eq!(concepts["controllers"][0]["controller"], "PostsController");
     assert_eq!(
-        concepts["validation"]["id"],
+        concepts["controllers"][0]["actions"],
+        json!(["index", "show", "create", "update", "destroy"])
+    );
+    assert_eq!(concepts["models"][0]["fields"][0]["id"], "field.Post.id");
+    assert_eq!(concepts["models"][0]["fields"][0]["type"], "integer");
+    assert_eq!(concepts["models"][0]["fields"][1]["id"], "field.Post.title");
+    assert_eq!(concepts["models"][0]["fields"][1]["type"], "string");
+    assert_eq!(
+        concepts["models"][0]["fields"][2]["id"],
+        "field.Post.published"
+    );
+    assert_eq!(concepts["models"][0]["fields"][2]["type"], "boolean");
+    assert_eq!(
+        concepts["models"][0]["validation"][0]["id"],
         "validation.Post.title.presence"
     );
-    assert_eq!(concepts["validation"]["field"], "title");
-    assert_eq!(concepts["validation"]["rule"], "presence");
+    assert_eq!(concepts["models"][0]["validation"][0]["field"], "title");
+    assert_eq!(concepts["models"][0]["validation"][0]["rule"], "presence");
+    let condition = &concepts["controllers"][0]["conditions"][0];
+    assert_eq!(condition["id"], "condition.PostsController.destroy");
+    assert_eq!(condition["field"], "published");
+    assert_eq!(condition["op"], "==");
+    assert_eq!(condition["value"], true);
+    assert_eq!(condition["reject"]["status"], 409);
     assert_eq!(
-        concepts["condition"]["id"],
-        "condition.PostsController.destroy"
-    );
-    assert_eq!(concepts["condition"]["field"], "published");
-    assert_eq!(concepts["condition"]["op"], "==");
-    assert_eq!(concepts["condition"]["value"], true);
-    assert_eq!(concepts["condition"]["reject"]["status"], 409);
-    assert_eq!(
-        concepts["condition"]["reject"]["message"],
+        condition["reject"]["message"],
         "Published posts cannot be deleted"
     );
 
@@ -875,13 +1043,15 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
         message: "Rust-only: line 4: expected an instruction".to_string(),
         file: CANONICAL_REL.to_string(),
         line: Some(4),
+        hint: None,
     };
     state.record_refused(&refusal);
     assert!(!state.in_sync());
     let json = state.to_json();
     assert_eq!(json["revision"], report.revision.as_str());
-    assert_eq!(json["concepts"]["model"], "Post");
+    assert_eq!(json["concepts"]["models"][0]["model"], "Post");
     assert_eq!(json["views"][0]["path"], "core/views/blog.rb");
+    assert_eq!(json["last_sync"]["superseded_views"], json!([]));
     assert_eq!(json["serving"]["revision"], report.revision.as_str());
     assert_eq!(json["serving"]["generation"], 5);
     assert_eq!(json["error"]["kind"], "core");

@@ -29,11 +29,12 @@ fn rust_refuses_constructs_with_the_rust_only_label() {
     let program = blog_program();
     let rust = Language::Rust;
 
+    let index_signature = "pub fn index(&self, limit: u32, offset: u64)";
     let async_method = mutate(
         rust,
         &program,
-        "pub fn index(&self)",
-        "pub async fn index(&self)",
+        index_signature,
+        "pub async fn index(&self, limit: u32, offset: u64)",
     );
     refuse(rust, &async_method, "async fn", "Rust-only");
     refuse(rust, &async_method, "async fn names construct", "async");
@@ -41,8 +42,8 @@ fn rust_refuses_constructs_with_the_rust_only_label() {
     let generic_method = mutate(
         rust,
         &program,
-        "pub fn index(&self)",
-        "pub fn index<T>(&self)",
+        index_signature,
+        "pub fn index<T>(&self, limit: u32, offset: u64)",
     );
     refuse(rust, &generic_method, "generic fn", "Rust-only");
     refuse(
@@ -61,10 +62,12 @@ fn rust_refuses_constructs_with_the_rust_only_label() {
     refuse(rust, &vec_field, "Vec field", "Rust-only");
     refuse(rust, &vec_field, "Vec field names type", "Vec");
 
+    let index_body =
+        "self.records.iter().skip(offset as usize).take(limit as usize).cloned().collect()";
     let match_body = mutate(
         rust,
         &program,
-        "self.records.clone()",
+        index_body,
         "match true { _ => self.records.clone() }",
     );
     refuse(rust, &match_body, "match body", "Rust-only");
@@ -72,7 +75,7 @@ fn rust_refuses_constructs_with_the_rust_only_label() {
     let macro_body = mutate(
         rust,
         &program,
-        "self.records.clone()",
+        index_body,
         "{ println!(\"x\"); self.records.clone() }",
     );
     refuse(rust, &macro_body, "macro body", "Rust-only");
@@ -107,7 +110,7 @@ fn rust_refuses_constructs_with_the_rust_only_label() {
     let trailing = mutate(
         rust,
         &program,
-        "self.records.clone()",
+        index_body,
         "self.records.clone() // trailing",
     );
     refuse(rust, &trailing, "trailing comment", "Rust-only");
@@ -126,7 +129,12 @@ fn ruby_refuses_constructs_outside_the_canonical_subset() {
     let program = blog_program();
     let source = print(&program, Language::Ruby).unwrap();
 
-    let eval_line = source.replacen("  def index\n", "  eval \"1 + 1\"\n\n  def index\n", 1);
+    let ruby_index = "  def index(limit = 100, offset = 0)\n";
+    let eval_line = source.replacen(
+        ruby_index,
+        "  eval \"1 + 1\"\n\n  def index(limit = 100, offset = 0)\n",
+        1,
+    );
     refuse(
         Language::Ruby,
         &eval_line,
@@ -135,8 +143,8 @@ fn ruby_refuses_constructs_outside_the_canonical_subset() {
     );
 
     let extra_method = source.replacen(
-        "  def index\n",
-        "  def preview\n    1\n  end\n\n  def index\n",
+        ruby_index,
+        "  def preview\n    1\n  end\n\n  def index(limit = 100, offset = 0)\n",
         1,
     );
     refuse(
@@ -151,7 +159,7 @@ fn ruby_refuses_constructs_outside_the_canonical_subset() {
         Language::Ruby,
         &reopened_class,
         "reopened Ruby class",
-        "outside the supported core",
+        "`FIELDS = {`",
     );
 
     let single_quotes = source.replace("segment: \"posts\"", "segment: 'posts'");
@@ -179,9 +187,10 @@ fn python_refuses_constructs_outside_the_canonical_subset() {
     let program = blog_program();
     let source = print(&program, Language::Python).unwrap();
 
+    let index_signature = "    def index(self, limit=100, offset=0):\n";
     let decorator = source.replacen(
-        "    def index(self):\n",
-        "    @staticmethod\n    def index(self):\n",
+        index_signature,
+        "    @staticmethod\n    def index(self, limit=100, offset=0):\n",
         1,
     );
     refuse(
@@ -192,8 +201,8 @@ fn python_refuses_constructs_outside_the_canonical_subset() {
     );
 
     let eval_line = source.replacen(
-        "    def index(self):\n",
-        "    eval(\"1 + 1\")\n\n    def index(self):\n",
+        index_signature,
+        "    eval(\"1 + 1\")\n\n    def index(self, limit=100, offset=0):\n",
         1,
     );
     refuse(
@@ -204,8 +213,8 @@ fn python_refuses_constructs_outside_the_canonical_subset() {
     );
 
     let extra_method = source.replacen(
-        "    def index(self):\n",
-        "    def preview(self):\n        return 1\n\n    def index(self):\n",
+        index_signature,
+        "    def preview(self):\n        return 1\n\n    def index(self, limit=100, offset=0):\n",
         1,
     );
     refuse(
@@ -277,7 +286,7 @@ fn python_refuses_non_canonical_indentation() {
 #[test]
 fn tree_validation_refusals_use_the_rust_only_label() {
     let mut program = blog_program();
-    for action in &mut program.controller.actions {
+    for action in &mut program.units[0].controller.actions {
         if let ActionKind::Destroy(condition) = &mut action.kind {
             condition.reject_status = 200;
         }

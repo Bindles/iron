@@ -1,9 +1,9 @@
 //! Plain Python subset: annotated classes and methods, with no metaprogramming.
 
 use crate::ast::{
-    format_literal_upper_bool, validation_message, Action, ActionKind, Controller,
-    DestroyCondition, Field, FieldType, Model, ParseError, Program, Resource, Validation,
-    ValidationRule,
+    format_literal_upper_bool, length_long_message, length_short_message, validation_message,
+    Action, ActionKind, Condition, Controller, Field, FieldType, Literal, Model, ParseError,
+    Program, Resource, Unit, Validation, ValidationRule,
 };
 use crate::line::{
     expect_prefix, expect_suffix, parse_line_literal, parse_quoted_exact, push_comments,
@@ -81,21 +81,45 @@ fn parse_status_and_message(rest: &str, context: &str) -> Result<(u16, String), 
     Ok((status, message))
 }
 
-pub fn parse(source: &str) -> Result<Program, ParseError> {
-    let eof_line = source.lines().count();
-    let mut cursor = Cursor::new(tokenize_hash_source(source, "Python")?, eof_line);
-    let program =
-        parse_program(&mut cursor).map_err(|error| error.with_line_fallback(cursor.last_line()))?;
-    program.validate()?;
-    let canonical = print(&program)?;
-    check_python_indentation(source, &canonical)?;
-    Ok(program)
+fn parse_condition(line: &str) -> Result<(String, Literal), ParseError> {
+    let rest = expect_prefix(
+        line,
+        "if self.records[index].",
+        "`if self.records[index].<field> == <literal>:`",
+    )?;
+    let rest = expect_suffix(rest, ":", "`if self.records[index].<field> == <literal>:`")?;
+    let (field, literal_text) = rest.split_once(" == ").ok_or_else(|| {
+        ParseError::new(format!(
+            "Iron core v0: expected `if self.records[index].<field> == <literal>:`, found `{line}`"
+        ))
+    })?;
+    let value = parse_line_literal(literal_text, true)?;
+    Ok((field.trim().to_string(), value))
 }
 
 fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
-    let (program_comments, forced) = cursor.take_program_comments();
-    let model_comments = Cursor::model_comments(forced, cursor);
+    let (program_comments, mut forced) = cursor.take_program_comments();
+    let mut units = Vec::new();
+    loop {
+        let model_comments = if units.is_empty() {
+            Cursor::model_comments(forced.take(), cursor)
+        } else {
+            cursor.take_comments()
+        };
+        if cursor.at_end() {
+            reject_unowned(&model_comments, "end of program")?;
+            break;
+        }
+        units.push(parse_unit(cursor, model_comments)?);
+    }
+    cursor.finish()?;
+    Ok(Program {
+        comments: program_comments,
+        units,
+    })
+}
 
+fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, ParseError> {
     let header = cursor.next_code("model class")?;
     let model_name = expect_suffix(
         expect_prefix(&header, "class ", "`class <Model>:`")?,
@@ -142,42 +166,135 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
         });
     }
 
-    let condition_line = cursor.next_code("validation condition")?;
-    let field_name = expect_suffix(
-        expect_prefix(
-            &condition_line,
-            "if not self.",
-            "`if not self.<field>.strip():`",
-        )?,
-        ".strip():",
-        "`if not self.<field>.strip():`",
-    )?
-    .trim()
-    .to_string();
-    let message_line = cursor.next_code("validation message")?;
-    let message_literal = expect_prefix(&message_line, "return ", "`return \"<message>\"`")?;
-    let message = parse_quoted_exact(message_literal)?;
-    if message != validation_message(&field_name) {
+    let mut validation: Vec<Validation> = Vec::new();
+    let mut pending: Option<(String, u32)> = None;
+    loop {
+        let line = cursor.next_code("validation rule or return None")?;
+        if line == "return None" {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("if not self.") {
+            let field = rest.strip_suffix(".strip():").ok_or_else(|| {
+                ParseError::new(format!(
+                    "Python outside Iron core v0: unsupported validation condition `{line}`"
+                ))
+            })?;
+            if pending.is_some() {
+                return Err(ParseError::new(
+                    "Python outside Iron core v0: a length lower bound needs its upper bound next",
+                ));
+            }
+            let message_line = cursor.next_code("validation message")?;
+            let message = parse_quoted_exact(expect_prefix(
+                &message_line,
+                "return ",
+                "`return \"<message>\"`",
+            )?)?;
+            if message != validation_message(field.trim()) {
+                return Err(ParseError::new(format!(
+                    "Python outside Iron core v0: validation message must be `{}`",
+                    validation_message(field.trim())
+                )));
+            }
+            validation.push(Validation {
+                field: field.trim().to_string(),
+                rule: ValidationRule::Presence,
+            });
+        } else if let Some(rest) = line.strip_prefix("if len(self.") {
+            let rest = rest.strip_suffix(':').ok_or_else(|| {
+                ParseError::new(format!(
+                    "Python outside Iron core v0: unsupported validation condition `{line}`"
+                ))
+            })?;
+            let (field, bound_text, is_lower) =
+                if let Some((field, bound)) = rest.split_once(") < ") {
+                    (field, bound, true)
+                } else if let Some((field, bound)) = rest.split_once(") > ") {
+                    (field, bound, false)
+                } else {
+                    return Err(ParseError::new(format!(
+                        "Python outside Iron core v0: unsupported validation condition `{line}`"
+                    )));
+                };
+            let bound: u32 = bound_text.parse().map_err(|_| {
+                ParseError::new(format!("Iron core v0: invalid length bound `{bound_text}`"))
+            })?;
+            let message_line = cursor.next_code("validation message")?;
+            let message = parse_quoted_exact(expect_prefix(
+                &message_line,
+                "return ",
+                "`return \"<message>\"`",
+            )?)?;
+            let field = field.trim();
+            if is_lower {
+                if pending.is_some() {
+                    return Err(ParseError::new(
+                        "Python outside Iron core v0: a length lower bound needs its upper bound next",
+                    ));
+                }
+                if message != length_short_message(field, bound) {
+                    return Err(ParseError::new(format!(
+                        "Python outside Iron core v0: validation message must be `{}`",
+                        length_short_message(field, bound)
+                    )));
+                }
+                pending = Some((field.to_string(), bound));
+            } else {
+                if message != length_long_message(field, bound) {
+                    return Err(ParseError::new(format!(
+                        "Python outside Iron core v0: validation message must be `{}`",
+                        length_long_message(field, bound)
+                    )));
+                }
+                let Some((pending_field, min)) = pending.take() else {
+                    return Err(ParseError::new(
+                        "Python outside Iron core v0: a length upper bound needs its lower bound before it",
+                    ));
+                };
+                if pending_field != field {
+                    return Err(ParseError::new(format!(
+                        "Python outside Iron core v0: length lower bound names `{pending_field}` but the upper bound names `{field}`"
+                    )));
+                }
+                validation.push(Validation {
+                    field: field.to_string(),
+                    rule: ValidationRule::Length { min, max: bound },
+                });
+            }
+        } else {
+            return Err(ParseError::new(format!(
+                "Python outside Iron core v0: unsupported validation condition `{line}`"
+            )));
+        }
+    }
+    if let Some((pending_field, _)) = pending {
         return Err(ParseError::new(format!(
-            "Python outside Iron core v0: validation message must be `{}`",
-            validation_message(&field_name)
+            "Python outside Iron core v0: a length lower bound for `{pending_field}` needs its upper bound next"
         )));
     }
-    cursor.expect_code("return None", "validate method end")?;
 
     let resource_comments = cursor.take_comments();
     let line = cursor.next_code("RESOURCE declaration")?;
-    let rest = expect_prefix(
-        &line,
-        "RESOURCE = {\"segment\": ",
-        "`RESOURCE = {\"segment\": \"...\", \"controller\": \"...\"}`",
-    )?;
+    let (const_name, rest) = line
+        .strip_prefix("RESOURCE_")
+        .and_then(|rest| rest.split_once(" = {\"segment\": "))
+        .ok_or_else(|| {
+            ParseError::new(format!(
+                "Iron core v0: expected `RESOURCE_<SEGMENT> = {{\"segment\": \"...\", \"controller\": \"...\"}}`, found `{line}`"
+            ))
+        })?;
     let (segment, after) = split_leading_quoted(rest)?;
+    if const_name != segment.to_ascii_uppercase() {
+        return Err(ParseError::new(format!(
+            "Python outside Iron core v0: resource constant must be `RESOURCE_{}`, found `RESOURCE_{const_name}`",
+            segment.to_ascii_uppercase()
+        )));
+    }
     let after = expect_prefix(after, ", \"controller\": ", "RESOURCE controller")?;
     let (controller, after) = split_leading_quoted(after)?;
     if after.trim() != "}" {
         return Err(ParseError::new(format!(
-            "Iron core v0: expected `RESOURCE = {{\"segment\": \"...\", \"controller\": \"...\"}}`, found `{line}`"
+            "Iron core v0: expected `RESOURCE_<SEGMENT> = {{\"segment\": \"...\", \"controller\": \"...\"}}`, found `{line}`"
         )));
     }
     let resource = Resource {
@@ -207,11 +324,16 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
         "index = next((index for index, item in enumerate(self.records) if item.id == id), None)";
     let mut actions = Vec::new();
     loop {
-        let comments = cursor.take_comments();
-        if cursor.at_end() {
-            reject_unowned(&comments, "end of controller")?;
-            break;
+        match cursor.peek_code_past_comments() {
+            None => {
+                let comments = cursor.take_comments();
+                reject_unowned(&comments, "end of controller")?;
+                break;
+            }
+            Some(next) if next.starts_with("class ") => break,
+            _ => {}
         }
+        let comments = cursor.take_comments();
         let line = cursor.next_code("controller method")?;
         let signature = line.strip_prefix("def ").ok_or_else(|| {
             ParseError::new(format!(
@@ -219,9 +341,9 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
             ))
         })?;
         let kind = match signature {
-            "index(self):" => {
+            "index(self, limit=100, offset=0):" => {
                 cursor.expect_code(
-                    "return {\"status\": 200, \"body\": self.records}",
+                    "return {\"status\": 200, \"body\": self.records[offset:offset + limit]}",
                     "action index body",
                 )?;
                 ActionKind::Index
@@ -259,6 +381,32 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
                 cursor.expect_code(index_expression, "action update body")?;
                 cursor.expect_code("if index is None:", "action update body")?;
                 cursor.expect_code(&not_found, "action update missing record")?;
+                let condition = if cursor
+                    .peek_code()
+                    .map(|line| line.starts_with("if self.records[index]."))
+                    .unwrap_or(false)
+                {
+                    let if_line = cursor.next_code("update condition")?;
+                    let (field, value) = parse_condition(&if_line)?;
+                    let reject_line = cursor.next_code("update reject")?;
+                    let reject_rest = expect_prefix(
+                        &reject_line,
+                        "return {\"status\": ",
+                        "`return {\"status\": <status>, \"error\": \"<message>\"}`",
+                    )?;
+                    let (reject_status, reject_message) = parse_status_and_message(
+                        reject_rest,
+                        "return {\"status\": <status>, \"error\": \"<message>\"}",
+                    )?;
+                    Some(Condition {
+                        field,
+                        value,
+                        reject_status,
+                        reject_message,
+                    })
+                } else {
+                    None
+                };
                 cursor.expect_code("record.id = id", "action update body")?;
                 cursor.expect_code("error = record.validate()", "action update body")?;
                 cursor.expect_code("if error is not None:", "action update body")?;
@@ -271,29 +419,14 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
                     "return {\"status\": 200, \"body\": record}",
                     "action update body",
                 )?;
-                ActionKind::Update
+                ActionKind::Update(condition)
             }
             "destroy(self, id):" => {
                 cursor.expect_code(index_expression, "action destroy body")?;
                 cursor.expect_code("if index is None:", "action destroy body")?;
                 cursor.expect_code(&not_found, "action destroy missing record")?;
                 let if_line = cursor.next_code("destroy condition")?;
-                let condition = expect_prefix(
-                    &if_line,
-                    "if self.records[index].",
-                    "`if self.records[index].<field> == <literal>:`",
-                )?;
-                let condition = expect_suffix(
-                    condition,
-                    ":",
-                    "`if self.records[index].<field> == <literal>:`",
-                )?;
-                let (field, literal_text) = condition.split_once(" == ").ok_or_else(|| {
-                    ParseError::new(format!(
-                        "Iron core v0: expected `if self.records[index].<field> == <literal>:`, found `{if_line}`"
-                    ))
-                })?;
-                let value = parse_line_literal(literal_text, true)?;
+                let (field, value) = parse_condition(&if_line)?;
                 let reject_line = cursor.next_code("destroy reject")?;
                 let reject_rest = expect_prefix(
                     &reject_line,
@@ -306,8 +439,8 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
                 )?;
                 cursor.expect_code("self.records.pop(index)", "action destroy body")?;
                 cursor.expect_code("return {\"status\": 204}", "action destroy body")?;
-                ActionKind::Destroy(DestroyCondition {
-                    field: field.trim().to_string(),
+                ActionKind::Destroy(Condition {
+                    field,
                     value,
                     reject_status,
                     reject_message,
@@ -321,18 +454,13 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
         };
         actions.push(Action { comments, kind });
     }
-    cursor.finish()?;
 
-    let program = Program {
-        comments: program_comments,
+    Ok(Unit {
         model: Model {
             comments: model_comments,
             name: model_name.clone(),
             fields,
-            validation: Validation {
-                field: field_name,
-                rule: ValidationRule::Presence,
-            },
+            validation,
         },
         resource,
         controller: Controller {
@@ -341,7 +469,17 @@ fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
             model: model_name,
             actions,
         },
-    };
+    })
+}
+
+pub fn parse(source: &str) -> Result<Program, ParseError> {
+    let eof_line = source.lines().count();
+    let mut cursor = Cursor::new(tokenize_hash_source(source, "Python")?, eof_line);
+    let program =
+        parse_program(&mut cursor).map_err(|error| error.with_line_fallback(cursor.last_line()))?;
+    program.validate()?;
+    let canonical = print(&program)?;
+    check_python_indentation(source, &canonical)?;
     Ok(program)
 }
 
@@ -352,9 +490,23 @@ pub fn print(program: &Program) -> Result<String, ParseError> {
     if !program.comments.is_empty() {
         out.push('\n');
     }
-    push_comments(&mut out, "", &program.model.comments, "#");
-    out.push_str(&format!("class {}:\n", program.model.name));
-    for field in &program.model.fields {
+    for (index, unit) in program.units.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        out.push_str(&print_unit(unit));
+    }
+    Ok(out)
+}
+
+fn print_unit(unit: &Unit) -> String {
+    let model = &unit.model;
+    let resource = &unit.resource;
+    let controller = &unit.controller;
+    let mut out = String::new();
+    push_comments(&mut out, "", &model.comments, "#");
+    out.push_str(&format!("class {}:\n", model.name));
+    for field in &model.fields {
         push_comments(&mut out, "    ", &field.comments, "#");
         let default = match field.ty {
             FieldType::Integer => "0",
@@ -370,36 +522,48 @@ pub fn print(program: &Program) -> Result<String, ParseError> {
     }
     out.push('\n');
     out.push_str("    def validate(self):\n");
-    out.push_str(&format!(
-        "        if not self.{}.strip():\n",
-        program.model.validation.field
-    ));
-    out.push_str(&format!(
-        "            return {}\n",
-        quote_double(&validation_message(&program.model.validation.field))
-    ));
+    for validation in &model.validation {
+        match &validation.rule {
+            ValidationRule::Presence => {
+                out.push_str(&format!(
+                    "        if not self.{}.strip():\n            return {}\n",
+                    validation.field,
+                    quote_double(&validation_message(&validation.field))
+                ));
+            }
+            ValidationRule::Length { min, max } => {
+                out.push_str(&format!(
+                    "        if len(self.{field}) < {min}:\n            return {short}\n        if len(self.{field}) > {max}:\n            return {long}\n",
+                    field = validation.field,
+                    short = quote_double(&length_short_message(&validation.field, *min)),
+                    long = quote_double(&length_long_message(&validation.field, *max)),
+                ));
+            }
+        }
+    }
     out.push_str("        return None\n\n");
 
-    push_comments(&mut out, "", &program.resource.comments, "#");
+    push_comments(&mut out, "", &resource.comments, "#");
     out.push_str(&format!(
-        "RESOURCE = {{\"segment\": {}, \"controller\": {}}}\n\n",
-        quote_double(&program.resource.segment),
-        quote_double(&program.resource.controller)
+        "RESOURCE_{} = {{\"segment\": {}, \"controller\": {}}}\n\n",
+        resource.segment.to_ascii_uppercase(),
+        quote_double(&resource.segment),
+        quote_double(&resource.controller)
     ));
 
-    push_comments(&mut out, "", &program.controller.comments, "#");
-    out.push_str(&format!("class {}:\n", program.controller.name));
+    push_comments(&mut out, "", &controller.comments, "#");
+    out.push_str(&format!("class {}:\n", controller.name));
     out.push_str("    def __init__(self):\n        self.records = []\n        self.next_id = 1\n");
 
-    let not_found = quote_double(&crate::ast::not_found_message(&program.model.name));
+    let not_found = quote_double(&crate::ast::not_found_message(&model.name));
     let index_expression =
         "index = next((index for index, item in enumerate(self.records) if item.id == id), None)";
-    for action in &program.controller.actions {
+    for action in &controller.actions {
         out.push('\n');
         push_comments(&mut out, "    ", &action.comments, "#");
         match &action.kind {
             ActionKind::Index => {
-                out.push_str("    def index(self):\n        return {\"status\": 200, \"body\": self.records}\n");
+                out.push_str("    def index(self, limit=100, offset=0):\n        return {\"status\": 200, \"body\": self.records[offset:offset + limit]}\n");
             }
             ActionKind::Show => {
                 out.push_str("    def show(self, id):\n");
@@ -420,13 +584,25 @@ pub fn print(program: &Program) -> Result<String, ParseError> {
                 out.push_str("        self.records.append(record)\n");
                 out.push_str("        return {\"status\": 201, \"body\": record}\n");
             }
-            ActionKind::Update => {
+            ActionKind::Update(condition) => {
                 out.push_str("    def update(self, id, record):\n");
                 out.push_str(&format!("        {index_expression}\n"));
                 out.push_str("        if index is None:\n");
                 out.push_str(&format!(
                     "            return {{\"status\": 404, \"error\": {not_found}}}\n"
                 ));
+                if let Some(condition) = condition {
+                    out.push_str(&format!(
+                        "        if self.records[index].{} == {}:\n",
+                        condition.field,
+                        format_literal_upper_bool(&condition.value)
+                    ));
+                    out.push_str(&format!(
+                        "            return {{\"status\": {}, \"error\": {}}}\n",
+                        condition.reject_status,
+                        quote_double(&condition.reject_message)
+                    ));
+                }
                 out.push_str("        record.id = id\n");
                 out.push_str("        error = record.validate()\n");
                 out.push_str("        if error is not None:\n");
@@ -456,5 +632,5 @@ pub fn print(program: &Program) -> Result<String, ParseError> {
             }
         }
     }
-    Ok(out)
+    out
 }

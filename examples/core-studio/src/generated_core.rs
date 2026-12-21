@@ -5,6 +5,89 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use iron::prelude::*;
 
+const CORE_REVISION: &str = "13a449ecf83c";
+
+struct Store<T> {
+    records: Vec<T>,
+    next_id: i64,
+    path: Option<std::path::PathBuf>,
+    load_error: Option<String>,
+}
+
+fn core_json(status: u16, body: &Value) -> Result<Response> {
+    let status = Status::from_u16(status).unwrap_or(Status::INTERNAL_SERVER_ERROR);
+    Ok(Response::json(body)?
+        .with_status(status)
+        .with_header("x-iron-core-revision", CORE_REVISION))
+}
+
+fn core_error(status: u16, message: &str) -> Result<Response> {
+    core_json(status, &json!({ "error": message }))
+}
+
+fn core_store_error(message: &str) -> Result<Response> {
+    core_error(500, &format!("core store: {message}"))
+}
+
+fn core_query_error(message: &str) -> Result<Response> {
+    core_error(400, &format!("invalid query: {message}"))
+}
+
+fn core_query_params(query: &str) -> std::result::Result<(u32, u64), String> {
+    let mut limit: u32 = 100;
+    let mut offset: u64 = 0;
+    let mut seen_limit = false;
+    let mut seen_offset = false;
+    if !query.is_empty() {
+        for part in query.split('&') {
+            let (key, value) = part
+                .split_once('=')
+                .ok_or_else(|| format!("`{part}` is not a key=value pair"))?;
+            match key {
+                "limit" => {
+                    if seen_limit {
+                        return Err("duplicate `limit` parameter".to_string());
+                    }
+                    seen_limit = true;
+                    limit = match value.parse::<u32>() {
+                        Ok(number) if (1..=100).contains(&number) => number,
+                        _ => return Err("`limit` must be an integer from 1 to 100".to_string()),
+                    };
+                }
+                "offset" => {
+                    if seen_offset {
+                        return Err("duplicate `offset` parameter".to_string());
+                    }
+                    seen_offset = true;
+                    offset = match value.parse::<u64>() {
+                        Ok(number) => number,
+                        Err(_) => return Err("`offset` must be a non-negative integer".to_string()),
+                    };
+                }
+                other => return Err(format!("unknown parameter `{other}`")),
+            }
+        }
+    }
+    Ok((limit, offset))
+}
+
+fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, String> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "core-store".to_string());
+    let lock_path = path.with_file_name(format!(".{name}.lock"));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.lock()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(file)
+}
+
 #[derive(Debug, Clone)]
 pub struct Post {
     pub id: i64,
@@ -12,16 +95,9 @@ pub struct Post {
     pub published: bool,
 }
 
-struct Store {
-    records: Vec<Post>,
-    next_id: i64,
-    path: Option<std::path::PathBuf>,
-    load_error: Option<String>,
-}
+static STORE_POST: OnceLock<Mutex<Store<Post>>> = OnceLock::new();
 
-static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
-
-fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, String> {
+fn core_load_post(path: Option<std::path::PathBuf>) -> std::result::Result<Store<Post>, String> {
     let Some(path) = path else {
         return Ok(Store {
             records: Vec::new(),
@@ -113,35 +189,54 @@ fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, Str
     })
 }
 
-fn core_path() -> Option<std::path::PathBuf> {
+fn core_path_post() -> Option<std::path::PathBuf> {
     std::env::var("IRON_CORE_DATA")
         .ok()
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
 }
 
-fn store() -> std::result::Result<MutexGuard<'static, Store>, String> {
-    let guard = STORE
+fn store_post() -> std::result::Result<MutexGuard<'static, Store<Post>>, String> {
+    let mut guard = STORE_POST
         .get_or_init(|| {
-            Mutex::new(match core_load(core_path()) {
+            Mutex::new(match core_load_post(core_path_post()) {
                 Ok(store) => store,
                 Err(message) => Store {
                     records: Vec::new(),
                     next_id: 1,
-                    path: None,
+                    path: core_path_post(),
                     load_error: Some(message),
                 },
             })
         })
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(message) = &guard.load_error {
-        return Err(message.clone());
+    if guard.load_error.is_some() {
+        let path = guard.path.clone();
+        match core_load_post(path) {
+            Ok(store) => {
+                *guard = store;
+            }
+            Err(message) => {
+                guard.load_error = Some(message.clone());
+                return Err(message);
+            }
+        }
     }
     Ok(guard)
 }
 
-fn core_save(store: &Store) -> std::result::Result<(), String> {
+fn core_begin_post(store: &mut Store<Post>) -> std::result::Result<Option<std::fs::File>, String> {
+    let Some(path) = store.path.clone() else {
+        return Ok(None);
+    };
+    let lock = core_lock(&path)?;
+    let fresh = core_load_post(Some(path))?;
+    *store = fresh;
+    Ok(Some(lock))
+}
+
+fn core_save_post(store: &Store<Post>) -> std::result::Result<(), String> {
     let Some(path) = &store.path else {
         return Ok(());
     };
@@ -169,30 +264,17 @@ fn core_save(store: &Store) -> std::result::Result<(), String> {
     Ok(())
 }
 
-fn core_save_or_restore(
-    store: &mut Store,
+fn core_save_or_restore_post(
+    store: &mut Store<Post>,
     records: Vec<Post>,
     next_id: i64,
 ) -> std::result::Result<(), String> {
-    if let Err(message) = core_save(store) {
+    if let Err(message) = core_save_post(store) {
         store.records = records;
         store.next_id = next_id;
         return Err(message);
     }
     Ok(())
-}
-
-fn core_json(status: u16, body: &Value) -> Result<Response> {
-    let status = Status::from_u16(status).unwrap_or(Status::INTERNAL_SERVER_ERROR);
-    Ok(Response::json(body)?.with_status(status))
-}
-
-fn core_error(status: u16, message: &str) -> Result<Response> {
-    core_json(status, &json!({ "error": message }))
-}
-
-fn core_store_error(message: &str) -> Result<Response> {
-    core_error(500, &format!("core store: {message}"))
 }
 
 fn post_to_json(record: &Post) -> Value {
@@ -275,11 +357,22 @@ pub struct PostsController {
 #[iron::controller]
 impl PostsController {
     async fn index(&mut self) -> Result<Response> {
-        let store = match store() {
+        let (limit, offset) = match core_query_params(&self.ctx.request().query_string) {
+            Ok(pair) => pair,
+            Err(message) => return core_query_error(&message),
+        };
+        let store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        let records: Vec<Value> = store.records.iter().map(post_to_json).collect();
+        let mut records: Vec<&Post> = store.records.iter().collect();
+        records.sort_by_key(|record| record.id);
+        let records: Vec<Value> = records
+            .into_iter()
+            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
+            .take(limit as usize)
+            .map(post_to_json)
+            .collect();
         core_json(200, &Value::Array(records))
     }
 
@@ -288,7 +381,7 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
-        let store = match store() {
+        let store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
@@ -311,8 +404,12 @@ impl PostsController {
         if let Err(message) = post_validate(&record) {
             return core_error(422, &message);
         }
-        let mut store = match store() {
+        let mut store = match store_post() {
             Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
+        let _lock = match core_begin_post(&mut store) {
+            Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
         let next_next_id = match store.next_id.checked_add(1) {
@@ -325,7 +422,9 @@ impl PostsController {
         store.next_id = next_next_id;
         let stored = record.clone();
         store.records.push(record);
-        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+        if let Err(message) =
+            core_save_or_restore_post(&mut store, previous_records, previous_next_id)
+        {
             return core_store_error(&message);
         }
         core_json(201, &post_to_json(&stored))
@@ -345,8 +444,12 @@ impl PostsController {
             Ok(record) => record,
             Err(message) => return core_error(400, &format!("invalid body: {message}")),
         };
-        let mut store = match store() {
+        let mut store = match store_post() {
             Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
+        let _lock = match core_begin_post(&mut store) {
+            Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
         let position = match store.records.iter().position(|item| item.id == id) {
@@ -360,7 +463,9 @@ impl PostsController {
         let previous_records = store.records.clone();
         let previous_next_id = store.next_id;
         store.records[position] = record.clone();
-        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+        if let Err(message) =
+            core_save_or_restore_post(&mut store, previous_records, previous_next_id)
+        {
             return core_store_error(&message);
         }
         core_json(200, &post_to_json(&record))
@@ -371,8 +476,12 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
-        let mut store = match store() {
+        let mut store = match store_post() {
             Ok(store) => store,
+            Err(message) => return core_store_error(&message),
+        };
+        let _lock = match core_begin_post(&mut store) {
+            Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
         let position = match store.records.iter().position(|item| item.id == id) {
@@ -385,9 +494,11 @@ impl PostsController {
         let previous_records = store.records.clone();
         let previous_next_id = store.next_id;
         store.records.remove(position);
-        if let Err(message) = core_save_or_restore(&mut store, previous_records, previous_next_id) {
+        if let Err(message) =
+            core_save_or_restore_post(&mut store, previous_records, previous_next_id)
+        {
             return core_store_error(&message);
         }
-        Ok(Response::new(Status::NO_CONTENT))
+        Ok(Response::new(Status::NO_CONTENT).with_header("x-iron-core-revision", CORE_REVISION))
     }
 }

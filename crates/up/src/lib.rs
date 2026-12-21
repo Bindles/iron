@@ -3,13 +3,17 @@
 //! Iron core v0: one small tree holds an application declaration, and four
 //! forms are exact printings of that tree: UP, Ruby, Python and Rust.
 //!
-//! The core declares one model with typed fields, one presence validation,
-//! one REST resource, a controller with `index`, `show`, `create`, `update`
-//! and `destroy`, and one simple destroy condition. A parser either recovers
-//! the exact tree or refuses the source; it never approximates.
+//! A program holds one to three resource units. Each unit declares one model
+//! with typed fields, zero to two validation rules (at most one presence and
+//! one length), one REST resource, and a controller with `index`, `show`,
+//! `create`, `update` and `destroy`, with a guard on `destroy` and an
+//! optional guard on `update`. A parser either recovers the exact tree or
+//! refuses the source; it never approximates.
 //!
 //! Supported constructs that are outside the core are refused. Every refusal
 //! from every form carries the plain label `Rust-only`.
+
+use sha2::{Digest, Sha256};
 
 pub mod ast;
 pub mod compiled;
@@ -17,6 +21,7 @@ pub mod demo;
 pub mod interp;
 pub mod iron;
 pub mod line;
+pub mod openapi;
 pub mod python;
 pub mod random;
 pub mod ruby;
@@ -24,8 +29,9 @@ pub mod rust;
 pub mod up;
 
 pub use ast::{
-    Action, ActionKind, Controller, DestroyCondition, Field, FieldType, Literal, Model, ParseError,
-    Program, Resource, Validation, ValidationRule, Value,
+    length_long_message, length_short_message, validation_message, Action, ActionKind, Condition,
+    Controller, Field, FieldType, Literal, Model, ParseError, Program, Resource, Unit, Validation,
+    ValidationRule, Value,
 };
 pub use interp::{Interpreter, Record, Request, Response, ResponseBody};
 pub use iron::{emit_iron, emit_routes_block, ROUTES_BEGIN_MARKER, ROUTES_END_MARKER};
@@ -109,6 +115,28 @@ pub fn roundtrip(program: &Program, language: Language) -> Result<Program, Parse
     parse(language, &source)
 }
 
+/// The lowercase hex SHA-256 of a text.
+pub fn sha256_hex(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// The 12-hex-character revision of a canonical UP source.
+pub fn revision_of(app_up: &str) -> String {
+    sha256_hex(app_up)[..12].to_string()
+}
+
+/// The revision of a program: the first 12 hex characters of the SHA-256 of
+/// its canonical UP printing. Every form prints the same revision, so a sync
+/// from a view and a sync from `core/app.up` agree.
+pub fn revision(program: &Program) -> Result<String, ParseError> {
+    Ok(revision_of(&up::print(program)?))
+}
+
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -141,5 +169,14 @@ mod tests {
     #[test]
     fn version_is_the_package_version() {
         assert_eq!(version(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn revision_is_the_first_twelve_hex_of_the_canonical_up_sha256() {
+        let program = demo::blog_program();
+        let canonical = up::print(&program).unwrap();
+        assert_eq!(revision_of(&canonical), sha256_hex(&canonical)[..12]);
+        assert_eq!(revision(&program).unwrap(), revision_of(&canonical));
+        assert_eq!(revision_of(&canonical).len(), 12);
     }
 }

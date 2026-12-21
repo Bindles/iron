@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Run the Core Studio example — iron</title>
-  <meta name="description" content="Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.">
+  <meta name="description" content="Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://iron.freebuff.site/docs/core-studio-demo">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Run the Core Studio example — iron">
-  <meta property="og:description" content="Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.">
+  <meta property="og:description" content="Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.">
   <meta property="og:url" content="https://iron.freebuff.site/docs/core-studio-demo">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -223,6 +223,7 @@
             <ol>
               <li><a href="#run-it">Run it</a></li>
               <li><a href="#durable-store-iron_core_data">Durable store (IRON_CORE_DATA)</a></li>
+              <li><a href="#requests">Requests</a></li>
               <li><a href="#files-you-can-edit">Files you can edit</a></li>
               <li><a href="#run-loop-with-iron-dev">Run loop with iron dev</a></li>
               <li><a href="#limits">Limits</a></li>
@@ -265,7 +266,7 @@ in:</p>
 </tr>
 <tr>
 <td><code>src/generated_core.rs</code></td>
-<td>Generated Iron Rust: model struct, store (in memory by default, or a JSON file selected by <code>IRON_CORE_DATA</code>), JSON helpers, validation and <code>PostsController</code>. Do not edit by hand.</td>
+<td>Generated Iron Rust: model struct, store (in memory by default, or a JSON file selected by <code>IRON_CORE_DATA</code>), <code>CORE_REVISION</code>, JSON helpers, validation and <code>PostsController</code>. Do not edit by hand.</td>
 </tr>
 <tr>
 <td><code>src/routes.rs</code></td>
@@ -273,15 +274,15 @@ in:</p>
 </tr>
 <tr>
 <td><code>src/lib.rs</code>, <code>src/main.rs</code></td>
-<td>The starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code> and <code>routes::draw</code>.</td>
+<td>The starter app: <code>Config::from_env(&quot;core-studio&quot;).without_csrf()</code>, <code>app.mount_health()</code> and <code>routes::draw</code>.</td>
 </tr>
 <tr>
 <td><code>tests/core_studio.rs</code></td>
-<td>Proves the checked-in views and generated file match the tree, the HTTP app behaves like the core interpreter, and the durable store survives restarts, refuses corrupt files and rolls back failed saves.</td>
+<td>Proves the checked-in views and generated file match the tree, the HTTP app behaves like the core interpreter (status, body and revision header), and the durable store survives restarts, refuses corrupt files, recovers when a bad file is fixed, serialises two processes through its lock file, paginates with <code>limit</code>/<code>offset</code> and refuses bad queries.</td>
 </tr>
 <tr>
 <td><code>smoke.sh</code></td>
-<td>Sync check, view acceptance for each view, the crate tests and a live HTTP CRUD run.</td>
+<td>Sync checks, view acceptance for each view, <code>--dry-run</code>, the crate tests, a live HTTP CRUD run, <code>iron core verify</code> against a second fresh instance and the revision header check.</td>
 </tr>
 </tbody></table></div>
 <h2 id="run-it">Run it</h2>
@@ -290,36 +291,57 @@ in:</p>
 cd examples/core-studio
 
 ../../target/debug/iron core sync --check      # write nothing; fail when a file is out of date
+../../target/debug/iron core sync --dry-run    # list the files a sync would change
 ../../target/debug/iron core sync             # regenerate views, src/generated_core.rs and the routes block
 ../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron core openapi          # print the OpenAPI 3.1 document
+../../target/debug/iron core script           # print the behavior script as JSON steps
 ../../target/debug/iron dev                   # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
-sh smoke.sh                                   # sync checks, crate tests and a live HTTP run
+../../target/debug/iron core verify --base http://127.0.0.1:3000   # replay the script (fresh store)
+sh smoke.sh                                   # sync checks, crate tests, live HTTP run and verify
 
 mkdir -p data
 IRON_CORE_DATA=./data/core.json ../../target/debug/iron dev   # keep records in a JSON file
 </code></pre>
 <p>On Windows the binary is <code>target/debug/iron.exe</code>. <code>PORT</code> and <code>IRON_MCP_PORT</code>
-change the ports.</p>
+change the ports. A new core app is <code>iron new NAME --core [DIR]</code>.</p>
 <h2 id="durable-store-iron_core_data">Durable store (<code>IRON_CORE_DATA</code>)</h2>
 <p>The generated store is in memory by default. Set <code>IRON_CORE_DATA</code> to a JSON
-file path to keep records and <code>next_id</code> across restarts. The folder must
-exist.</p>
+file path to keep records and <code>next_id</code> across restarts (a multi-resource app
+takes a folder path with one <code>&lt;segment&gt;.json</code> file per resource). The folder
+must exist.</p>
 <p>The store loads the file at first use and saves after create, update and
-destroy. A save writes a temporary file in the same folder and renames it over
-the target; a failed save restores the in-memory state and answers
-<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>. A missing file starts empty. A file
-that cannot be read or parsed answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>
-on every store action and is left unchanged; fix it and restart. One process
-owns the file; there is no cross-process lock. When <code>next_id</code> is already
+destroy. Every write takes an exclusive lock on <code>.&lt;name&gt;.lock</code> beside the store
+and reloads the file fresh under that lock, so two processes sharing one file
+never reuse an id or overwrite committed records; reads are answered from the
+in-memory snapshot. A save writes a temporary file in the same folder and
+renames it over the target; a failed save restores the in-memory state and
+answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>. A missing file starts empty. A
+file that cannot be read or parsed answers <code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code>
+on every store action and is left unchanged; once the file is fixed, the
+running process loads it on its next request. When <code>next_id</code> is already
 <code>i64::MAX</code>, <code>create</code> answers
 <code>500 {&quot;error&quot;:&quot;core store: record id space is exhausted&quot;}</code> without changing
 memory or disk. File shape and all load rules are in
 <a href="/docs/core-studio#durable-json-store"><code>CORE_STUDIO.md</code></a>.</p>
+<h2 id="requests">Requests</h2>
+<ul>
+<li><code>GET /posts?limit=&lt;n&gt;&amp;offset=&lt;n&gt;</code> lists records ordered by <code>id</code>; <code>limit</code> is
+1..=100 (default 100), <code>offset</code> is 0 or more (default 0). A bad, repeated or
+unknown parameter answers <code>400 {&quot;error&quot;:&quot;invalid query: &lt;detail&gt;&quot;}</code>.</li>
+<li>Every JSON answer, and the <code>204</code> of <code>DELETE</code>, carries
+<code>x-iron-core-revision: &lt;revision&gt;</code>.</li>
+<li><code>iron smoke</code> sets a temporary <code>IRON_CORE_DATA</code> store and checks
+<code>GET /posts</code> (<code>200</code>, JSON array, revision header) beside <code>/health</code>, <code>/ready</code>
+and one route. <code>iron deploy:init</code> detects <code>core/app.up</code> and sets
+<code>IRON_CORE_DATA=/app/db/core.json</code> in <code>deploy.json</code> and the Dockerfile.</li>
+</ul>
 <h2 id="files-you-can-edit">Files you can edit</h2>
 <ul>
 <li><code>core/app.up</code>: the canonical input. Its tree wins over a view edit in the
-same <code>iron dev</code> scan, and its revision is the first 12 hex digits of the
-SHA-256 of the canonical UP bytes.</li>
+same <code>iron dev</code> scan (the losing views are named in
+<code>last_sync.superseded_views</code>), and its revision is the first 12 hex digits of
+the SHA-256 of the canonical UP bytes.</li>
 <li>Exactly one view under <code>core/views/</code>: a <code>blog.rb</code>, <code>blog.py</code> or <code>blog.rs</code>
 edit becomes the input when <code>core/app.up</code> is unchanged in that scan.</li>
 <li><code>src/generated_core.rs</code> and the block in <code>src/routes.rs</code> are outputs; a
@@ -328,30 +350,34 @@ hand edit is overwritten by the next sync.</li>
 <p>Two changed views in one scan, a removed view, an unknown file under <code>core/</code>,
 non-UTF-8 text or any source outside Iron core v0 is refused. The refusal
 starts with <code>Rust-only: </code>, names the file and, when the parser knows it, the
-line, and leaves the last good
-tree and the serving app in place. The generated <code>resources_only</code> line makes
-<code>iron routes</code>, <code>list_routes</code> and <code>check_route</code> show the six routes.</p>
+line, and leaves the last good tree and the serving app in place. The generated
+<code>resources_only</code> line makes <code>iron routes</code>, <code>list_routes</code> and <code>check_route</code> show
+the six routes.</p>
 <h2 id="run-loop-with-iron-dev">Run loop with <code>iron dev</code></h2>
 <ol>
 <li>Start <code>../../target/debug/iron dev</code> here. The startup sync repairs stale
 generated files and refuses a view that differs from <code>core/app.up</code>.</li>
-<li>Edit <code>core/app.up</code> or one view. A change to the generated Rust or routes
-block triggers the normal rebuild and restart; a comment-only edit changes
-the revision without a restart.</li>
+<li>Edit <code>core/app.up</code> or one view. Any canonical edit changes the revision,
+which is embedded in <code>src/generated_core.rs</code> as <code>CORE_REVISION</code>, so the
+normal rebuild and restart runs and the new generation serves it. <code>iron dev</code>
+prints a note when a <code>core/app.up</code> edit supersedes a view edit.</li>
 <li>Ask the MCP bridge (<code>get_core_state</code>, <code>get_errors</code>, <code>list_routes</code>,
-<code>check_route</code>) for the revision, serving generation, <code>in_sync</code>, concepts
-and any standing refusal.</li>
+<code>check_route</code>, <code>get_core_openapi</code>, <code>preview_core_edit</code>) for the revision,
+serving generation, <code>in_sync</code>, concepts, the OpenAPI document or a no-write
+preview of a candidate edit.</li>
 </ol>
 <p><code>cargo test -p iron-cli --test dev_core_process</code> builds a temporary copy of
 this app with <code>iron dev</code> and checks over HTTP that a <code>core/views/blog.rb</code> edit
 to the destroy guard (<code>409</code> to <code>423</code>) is served by the rebuilt app.</p>
 <h2 id="limits">Limits</h2>
-<p>Core v0 is one model, one presence rule, one resource, one controller, five
-actions and one destroy guard. By default the store is in memory, so a reload
-starts empty; set <code>IRON_CORE_DATA</code> for a durable JSON file (one process, folder
-must exist). CSRF is off for the example. <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>
-lists the Phase 2 cards (CS-01 and CS-02 shipped, CS-03 to CS-07 planned);
-<a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a> documents the bridge.</p>
+<p>Core v0 covers one to three models/resources/controllers, zero to two
+validation rules per model (one <code>presence</code> and one <code>length</code> on string fields),
+the five actions, one optional update guard and one destroy guard per unit. By
+default the stores are in memory, so a reload starts empty; set
+<code>IRON_CORE_DATA</code> for durable JSON files (folder must exist; writes serialised by
+a lock file). CSRF is off for the example. <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>
+lists the Phase 2 cards (CS-01 to CS-07 all shipped); <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>
+documents the eight-tool bridge.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/core-studio-blog"><span>Previous</span>Core Studio blog</a>

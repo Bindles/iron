@@ -51,7 +51,7 @@ const pages = [
     kicker: "Documentation · Production · Deploy",
     title: "Deploy an Iron app — iron",
     description:
-      "iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json; iron smoke builds and boots the app on a loopback port and checks /, /health, /ready and one route with no cloud credentials.",
+      "iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json (a core app gets IRON_CORE_DATA set); iron smoke builds and boots the app on a loopback port and checks /health, /ready, one route and, for a core app, GET /<segment> with its revision header, with no cloud credentials.",
   },
   {
     source: "DEV_MCP.md",
@@ -61,7 +61,7 @@ const pages = [
     kicker: "Documentation · Agent · Dev MCP",
     title: "Read-only MCP bridge in iron dev — iron",
     description:
-      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.",
+      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes, check_route, get_core_openapi and preview_core_edit, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.",
   },
   {
     source: "CORE_STUDIO.md",
@@ -71,7 +71,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Vertical slice",
     title: "Iron Core Studio — iron",
     description:
-      "Iron Core Studio: edit a small app in UP or Ruby, print Iron Rust, hot-reload with iron dev and read core state over the read-only MCP bridge. Exact or refuse, no AI in the translation path, read-only MCP.",
+      "Iron Core Studio: edit an app of one to three units in UP, Ruby, Python or Rust, validate with presence and length rules and update and destroy guards, sync, verify over HTTP, print OpenAPI and hot-reload with iron dev. Exact or refuse, no AI in the translation path, read-only MCP.",
   },
   {
     source: "CORE_STUDIO_BLOG.md",
@@ -91,7 +91,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Demo",
     title: "Run the Core Studio example — iron",
     description:
-      "Run the Core Studio proof app: files, iron core sync, the Ruby, Python and Rust views, the iron dev loop, MCP get_core_state and the smoke test.",
+      "Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.",
   },
   {
     source: "CORE_STUDIO_2.md",
@@ -101,7 +101,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Phase 2",
     title: "Core Studio Phase 2 — from a slice to a small product — iron",
     description:
-      "The Core Studio Phase 2 plan: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay, with exit tests, waves and non-goals.",
+      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), with exit tests, waves, non-goals and open limits.",
   },
   {
     source: "GO_RELOAD_SPIKE.md",

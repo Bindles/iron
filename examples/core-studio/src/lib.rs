@@ -18,6 +18,7 @@ pub fn build() -> Result<Application> {
 /// Build with an explicit configuration.
 pub fn build_with(config: Config) -> Result<Application> {
     let mut app = Application::with_config(config)?;
+    app.mount_health();
     routes::draw(&mut app);
     Ok(app)
 }

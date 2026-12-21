@@ -65,8 +65,8 @@ fn checked_in_generated_core_and_routes_match_the_emitter() {
         routes.contains(block.trim_end()),
         "src/routes.rs is missing the iron:core block; run `iron core sync`"
     );
-    assert_eq!(program.model.name, "Post");
-    assert_eq!(program.resource.segment, "posts");
+    assert_eq!(program.model().name, "Post");
+    assert_eq!(program.resource().segment, "posts");
 }
 
 fn value_json(value: &Value) -> Json {
@@ -79,7 +79,7 @@ fn value_json(value: &Value) -> Json {
 
 fn record_json(program: &Program, record: &Record) -> String {
     let mut object = serde_json::Map::new();
-    for (field, value) in program.model.fields.iter().zip(&record.fields) {
+    for (field, value) in program.model().fields.iter().zip(&record.fields) {
         if field.name == "id" {
             continue;
         }
@@ -90,7 +90,7 @@ fn record_json(program: &Program, record: &Record) -> String {
 
 fn record_value(program: &Program, record: &Record) -> Json {
     let mut object = serde_json::Map::new();
-    for (field, value) in program.model.fields.iter().zip(&record.fields) {
+    for (field, value) in program.model().fields.iter().zip(&record.fields) {
         object.insert(field.name.clone(), value_json(value));
     }
     Json::Object(object)
@@ -130,29 +130,55 @@ async fn http_app_matches_the_interpreter_and_refuses_bad_requests() {
     );
     let program = program();
     let app = app();
+    let revision = iron_up::revision(&program).expect("the blog tree has a revision");
     let script =
         iron_up::compiled::behavior_script(&program).expect("the blog tree has a behavior script");
     let mut interpreter = Interpreter::new(program.clone()).expect("the interpreter starts");
     for (step, request) in script.iter().enumerate() {
         let expected = interpreter.handle(request);
         let response = match request {
-            CoreRequest::Index => app.call(Request::get("/posts")).await,
-            CoreRequest::Show { id } => app.call(Request::get(format!("/posts/{id}"))).await,
-            CoreRequest::Create { record } => {
-                app.call(Request::post("/posts").json(record_json(&program, record)))
+            CoreRequest::Index {
+                resource,
+                limit,
+                offset,
+            } => {
+                app.call(Request::get(format!(
+                    "/{resource}?limit={limit}&offset={offset}"
+                )))
+                .await
+            }
+            CoreRequest::Show { resource, id } => {
+                app.call(Request::get(format!("/{resource}/{id}"))).await
+            }
+            CoreRequest::Create { resource, record } => {
+                app.call(Request::post(format!("/{resource}")).json(record_json(&program, record)))
                     .await
             }
-            CoreRequest::Update { id, record } => {
-                app.call(Request::patch(format!("/posts/{id}")).json(record_json(&program, record)))
-                    .await
+            CoreRequest::Update {
+                resource,
+                id,
+                record,
+            } => {
+                app.call(
+                    Request::patch(format!("/{resource}/{id}")).json(record_json(&program, record)),
+                )
+                .await
             }
-            CoreRequest::Destroy { id } => app.call(Request::delete(format!("/posts/{id}"))).await,
+            CoreRequest::Destroy { resource, id } => {
+                app.call(Request::delete(format!("/{resource}/{id}"))).await
+            }
         };
         assert_eq!(
             response.status.code(),
             expected.status,
             "step {step} {request:?}: {}",
             response.body_string()
+        );
+        // Every answer, including 204, carries the canonical revision header.
+        assert_eq!(
+            response.headers.get("x-iron-core-revision"),
+            Some(revision.as_str()),
+            "step {step} {request:?}"
         );
         assert_eq!(
             actual_body(&response),
@@ -287,8 +313,18 @@ impl Drop for ServerProcess {
 
 struct HttpResponse {
     status: u16,
+    headers: Vec<(String, String)>,
     body: String,
     json: Option<Json>,
+}
+
+impl HttpResponse {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 fn body_json(response: &HttpResponse) -> Json {
@@ -327,6 +363,7 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> Http
     let mut buffer = [0u8; 4096];
     let mut head_end: Option<usize> = None;
     let mut content_length: Option<usize> = None;
+    let mut headers = Vec::new();
     let mut status = 0u16;
     loop {
         if head_end.is_none() {
@@ -341,10 +378,14 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> Http
                     .nth(1)
                     .and_then(|code| code.parse().ok())
                     .unwrap_or_else(|| panic!("bad HTTP status line: {status_line}"));
-                content_length = lines.find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
+                for line in lines {
+                    if let Some((name, value)) = line.split_once(':') {
+                        headers.push((name.trim().to_string(), value.trim().to_string()));
+                    }
+                }
+                content_length = headers.iter().find_map(|(name, value)| {
                     if name.eq_ignore_ascii_case("content-length") {
-                        value.trim().parse::<usize>().ok()
+                        value.parse::<usize>().ok()
                     } else {
                         None
                     }
@@ -374,7 +415,12 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> Http
                 .unwrap_or_else(|error| panic!("invalid JSON body: {error}\n{body}")),
         )
     };
-    HttpResponse { status, body, json }
+    HttpResponse {
+        status,
+        headers,
+        body,
+        json,
+    }
 }
 
 #[test]
@@ -424,15 +470,20 @@ fn durable_store_survives_a_restart_and_keeps_next_id() {
         json!([{"id": 1, "title": "First post edited", "published": false}]),
         "{saved}"
     );
-    // The rename leaves no temporary file beside the target.
+    // The rename leaves no temporary file beside the target; only the lock
+    // file that serialises writers stays.
     let leftovers: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name != "data.json")
+        .filter(|name| name != "data.json" && !name.ends_with(".lock"))
         .collect();
     assert!(
         leftovers.is_empty(),
         "temporary files left behind: {leftovers:?}"
+    );
+    assert!(
+        dir.join(".data.json.lock").is_file(),
+        "the store lock file is made beside the store"
     );
     drop(first);
 
@@ -531,9 +582,34 @@ fn corrupt_store_file_answers_500_and_leaves_bytes_untouched() {
         let leftovers: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|file| file != name)
+            .filter(|file| file != name && !file.ends_with(".lock"))
             .collect();
         assert!(leftovers.is_empty(), "{name}: extra files: {leftovers:?}");
+
+        // Once the file is repaired, the running process recovers on its next
+        // request without a restart and serves the repaired records.
+        let repaired =
+            br#"{"next_id": 2, "records": [{"id": 1, "title": "Fixed", "published": false}]}"#;
+        std::fs::write(&data, repaired).unwrap();
+        let list = http_request(port, "GET", "/posts", None);
+        assert_eq!(list.status, 200, "{name}: {}", list.body);
+        assert_eq!(
+            body_json(&list),
+            json!([{ "id": 1, "title": "Fixed", "published": false }]),
+            "{name}"
+        );
+        let revision = iron_up::revision(&program()).unwrap();
+        assert_eq!(list.header("x-iron-core-revision"), Some(revision.as_str()));
+        assert!(
+            list.header("x-iron-core-revision").is_some(),
+            "{name}: the revision header is on JSON answers"
+        );
+        let missing = http_request(port, "GET", "/posts/2", None);
+        assert_eq!(missing.status, 404, "{name}: {}", missing.body);
+        assert_eq!(
+            missing.header("x-iron-core-revision"),
+            Some(revision.as_str())
+        );
         drop(server);
         std::fs::remove_file(&data).unwrap();
     }
@@ -600,7 +676,8 @@ fn failed_save_restores_the_in_memory_state() {
         json!({"id": 1, "title": "Saved", "published": false})
     );
 
-    // A failed update restores the record and a failed destroy keeps it.
+    // A failed update writes nothing: the write cannot start because the
+    // folder is missing, so the in-memory record keeps the saved value.
     std::fs::remove_dir_all(&folder).unwrap();
     let failed = http_request(
         port,
@@ -609,6 +686,8 @@ fn failed_save_restores_the_in_memory_state() {
         Some(r#"{"title":"Updated but not saved","published":true}"#),
     );
     assert_eq!(failed.status, 500, "{}", failed.body);
+    let error = body_json(&failed)["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with("core store: "), "{error}");
     std::fs::create_dir_all(&folder).unwrap();
     let shown = http_request(port, "GET", "/posts/1", None);
     assert_eq!(shown.status, 200, "{}", shown.body);
@@ -617,6 +696,7 @@ fn failed_save_restores_the_in_memory_state() {
         json!({"id": 1, "title": "Saved", "published": false})
     );
 
+    // A failed destroy also leaves the in-memory record in place.
     std::fs::remove_dir_all(&folder).unwrap();
     let failed = http_request(port, "DELETE", "/posts/1", None);
     assert_eq!(failed.status, 500, "{}", failed.body);
@@ -625,7 +705,10 @@ fn failed_save_restores_the_in_memory_state() {
     assert_eq!(shown.status, 200, "{}", shown.body);
     assert_eq!(body_json(&shown)["title"], "Saved");
 
-    // next_id was restored too: the next create is id 2.
+    // The store file went away with the folder. Every write reloads the file
+    // under the lock first, so the next create starts a fresh store (id 1)
+    // and the stale in-memory record is replaced.
+    assert!(!data.exists(), "the folder removal took the store file too");
     let created = http_request(
         port,
         "POST",
@@ -633,10 +716,22 @@ fn failed_save_restores_the_in_memory_state() {
         Some(r#"{"title":"Second","published":false}"#),
     );
     assert_eq!(created.status, 201, "{}", created.body);
-    assert_eq!(body_json(&created)["id"], 2);
+    assert_eq!(
+        body_json(&created),
+        json!({"id": 1, "title": "Second", "published": false})
+    );
     let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
-    assert_eq!(saved["next_id"], 3, "{saved}");
-    assert_eq!(saved["records"].as_array().unwrap().len(), 2, "{saved}");
+    assert_eq!(saved["next_id"], 2, "{saved}");
+    assert_eq!(
+        saved["records"],
+        json!([{"id": 1, "title": "Second", "published": false}]),
+        "{saved}"
+    );
+    let list = http_request(port, "GET", "/posts", None);
+    assert_eq!(
+        body_json(&list),
+        json!([{"id": 1, "title": "Second", "published": false}])
+    );
 
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
@@ -700,5 +795,191 @@ fn exhausted_record_id_space_answers_500_and_keeps_the_store() {
     assert_eq!(list.status, 200, "{}", list.body);
     assert_eq!(body_json(&list).as_array().unwrap().len(), 1);
     drop(second);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn query_parameters_paginate_and_bad_queries_are_refused() {
+    let port = free_port();
+    let server = ServerProcess::start(port, None);
+    let revision = iron_up::revision(&program()).unwrap();
+    for title in ["One", "Two", "Three"] {
+        let created = http_request(
+            port,
+            "POST",
+            "/posts",
+            Some(&format!("{{\"title\":\"{title}\",\"published\":false}}")),
+        );
+        assert_eq!(created.status, 201, "{}", created.body);
+        assert_eq!(
+            created.header("x-iron-core-revision"),
+            Some(revision.as_str())
+        );
+    }
+
+    let ids = |path: &str| -> Vec<i64> {
+        let response = http_request(port, "GET", path, None);
+        assert_eq!(response.status, 200, "{path}: {}", response.body);
+        assert_eq!(
+            response.header("x-iron-core-revision"),
+            Some(revision.as_str())
+        );
+        body_json(&response)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["id"].as_i64().unwrap())
+            .collect()
+    };
+    assert_eq!(ids("/posts"), vec![1, 2, 3]);
+    assert_eq!(ids("/posts?limit=2&offset=0"), vec![1, 2]);
+    assert_eq!(ids("/posts?limit=2&offset=2"), vec![3]);
+    assert_eq!(ids("/posts?limit=1&offset=1"), vec![2]);
+    assert_eq!(ids("/posts?offset=3"), Vec::<i64>::new());
+    assert_eq!(ids("/posts?limit=100"), vec![1, 2, 3]);
+
+    // Unknown, repeated, missing or out-of-range parameters are refused with
+    // 400 and never touch the store.
+    for query in [
+        "limit=0",
+        "limit=101",
+        "limit=abc",
+        "limit=-1",
+        "limit=",
+        "offset=-1",
+        "offset=abc",
+        "offset=",
+        "unknown=1",
+        "limit=1&limit=2",
+        "offset=0&offset=1",
+        "limit",
+        "limit=2&extra=3",
+    ] {
+        let path = format!("/posts?{query}");
+        let response = http_request(port, "GET", &path, None);
+        assert_eq!(response.status, 400, "{path}: {}", response.body);
+        let error = body_json(&response)["error"].as_str().unwrap().to_string();
+        assert!(
+            error.starts_with("invalid query: "),
+            "{path}: unexpected error: {error}"
+        );
+        assert_eq!(
+            response.header("x-iron-core-revision"),
+            Some(revision.as_str())
+        );
+    }
+    assert_eq!(ids("/posts"), vec![1, 2, 3]);
+
+    // Member routes answer 400 with the same revision header.
+    let bad_id = http_request(port, "GET", "/posts/abc", None);
+    assert_eq!(bad_id.status, 400, "{}", bad_id.body);
+    assert_eq!(body_json(&bad_id), json!({"error": "invalid id"}));
+    assert_eq!(
+        bad_id.header("x-iron-core-revision"),
+        Some(revision.as_str())
+    );
+    drop(server);
+}
+
+#[test]
+fn two_processes_share_one_store_file_and_reload_under_the_lock() {
+    let dir = temp_dir("two-process");
+    let data = dir.join("data.json");
+    let port_a = free_port();
+    let port_b = free_port();
+    let a = ServerProcess::start(port_a, Some(&data));
+    let b = ServerProcess::start(port_b, Some(&data));
+
+    // B reads first, while the file does not exist yet: its in-memory store is
+    // empty. A read does not reload the file, so B still answers [] after A
+    // creates id 1.
+    let list = http_request(port_b, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(body_json(&list), json!([]));
+    let created = http_request(
+        port_a,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"From A","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 1);
+    let list = http_request(port_b, "GET", "/posts", None);
+    assert_eq!(list.status, 200, "{}", list.body);
+    assert_eq!(body_json(&list), json!([]));
+
+    // B's write reloads the file under the lock first, so it gets id 2 and
+    // keeps the record A wrote.
+    let created = http_request(
+        port_b,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"From B","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(
+        body_json(&created),
+        json!({"id": 2, "title": "From B", "published": false})
+    );
+
+    // A's next write reloads too: id 3, never a reused id.
+    let created = http_request(
+        port_a,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"From A again","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 3);
+
+    let titles = |port: u16| -> Vec<String> {
+        let list = http_request(port, "GET", "/posts", None);
+        assert_eq!(list.status, 200, "{}", list.body);
+        body_json(&list)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // A wrote last, so its memory and the file agree on three records.
+    assert_eq!(titles(port_a), vec!["From A", "From B", "From A again"]);
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"], 4, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 3, "{saved}");
+
+    // B has not written since its own create: a read is served from memory
+    // and shows its cached two records until its next write reloads the file.
+    assert_eq!(titles(port_b), vec!["From A", "From B"]);
+    let created = http_request(
+        port_b,
+        "POST",
+        "/posts",
+        Some(r#"{"title":"From B again","published":false}"#),
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(body_json(&created)["id"], 4);
+    assert_eq!(
+        titles(port_b),
+        vec!["From A", "From B", "From A again", "From B again"]
+    );
+    // A's memory stays on its own three records until its next write.
+    assert_eq!(titles(port_a), vec!["From A", "From B", "From A again"]);
+    // The store on disk agrees and the lock file sits beside it.
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&data).unwrap()).unwrap();
+    assert_eq!(saved["next_id"], 5, "{saved}");
+    assert_eq!(saved["records"].as_array().unwrap().len(), 4, "{saved}");
+    assert!(
+        dir.join(".data.json.lock").is_file(),
+        "the store lock file is made beside the store"
+    );
+    let leftovers: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "data.json" && !name.ends_with(".lock"))
+        .collect();
+    assert!(leftovers.is_empty(), "extra files: {leftovers:?}");
+    drop(a);
+    drop(b);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -24,6 +24,7 @@ for view in blog.rb blog.py blog.rs; do
     (cd "$root/examples/core-studio" && "$iron" core sync --from "core/views/$view")
 done
 (cd "$root/examples/core-studio" && "$iron" core sync --check)
+(cd "$root/examples/core-studio" && "$iron" core sync --dry-run)
 
 echo "== cargo test -p core-studio"
 cargo test -p core-studio
@@ -42,7 +43,9 @@ else
 fi
 HOST=127.0.0.1 PORT="$port" "$binary" >"$log" 2>&1 &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$body"' EXIT
+vpid=""
+vlog="$tmp/core-studio-verify-$$.log"
+trap 'kill "$pid" 2>/dev/null || true; [ -n "$vpid" ] && kill "$vpid" 2>/dev/null || true; rm -f "$log" "$body" "$vlog"' EXIT
 
 tries=0
 until curl -fsS "$base/posts" >/dev/null 2>&1; do
@@ -103,5 +106,28 @@ grep -q 'invalid body: missing field `published`' "$body" || {
 }
 status=$(curl -s -o /dev/null -w '%{http_code}' "$base/posts/abc")
 check "bad id" 400 "$status"
+
+# The behavior script assumes a fresh store, so `iron core verify` runs
+# against a second, empty app instance on the next port.
+echo "== iron core verify"
+vbase="http://127.0.0.1:$((port + 1))"
+HOST=127.0.0.1 PORT=$((port + 1)) "$binary" >"$vlog" 2>&1 &
+vpid=$!
+tries=0
+until curl -fsS "$vbase/posts" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 100 ]; then
+        echo "FAIL verify app did not start on $vbase"
+        cat "$vlog"
+        exit 1
+    fi
+    sleep 0.1
+done
+(cd "$root/examples/core-studio" && "$iron" core verify --base "$vbase")
+
+# Every JSON answer carries the canonical revision header.
+revision=$(curl -fsS -D - -o /dev/null "$vbase/posts" | tr -d '\r' \
+    | awk 'tolower($1) == "x-iron-core-revision:" { print $2 }')
+check "revision header" "$(cd "$root/examples/core-studio" && "$iron" core sync --dry-run | sed 's/.*revision //')" "$revision"
 
 echo "core-studio smoke passed"

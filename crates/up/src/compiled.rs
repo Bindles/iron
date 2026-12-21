@@ -1,166 +1,380 @@
 //! Behavior evidence: run the interpreter and the printed Rust program on the
-//! same request script, then compare their canonical responses.
+//! same request script, then compare their canonical responses. The same
+//! script also drives `iron core verify --base URL` over HTTP and
+//! `iron core script`.
 
 use std::process::Command;
 
 use crate::ast::{
-    ActionKind, DestroyCondition, Field, FieldType, Literal, ParseError, Program, Value,
+    to_snake_case, Condition, Field, FieldType, Literal, ParseError, Program, Unit, ValidationRule,
+    Value,
 };
 use crate::interp::{Interpreter, Record, Request};
 use crate::line::quote_double;
 use crate::rust;
 
-fn destroy_condition(program: &Program) -> Result<&DestroyCondition, ParseError> {
-    program
-        .controller
-        .actions
-        .iter()
-        .find_map(|action| match &action.kind {
-            ActionKind::Destroy(condition) => Some(condition),
-            _ => None,
-        })
-        .ok_or_else(|| ParseError::new("Iron core v0: the controller needs a destroy action"))
+fn value_matches(value: &Value, literal: &Literal) -> bool {
+    match (value, literal) {
+        (Value::Integer(left), Literal::Integer(right)) => left == right,
+        (Value::String(left), Literal::String(right)) => left == right,
+        (Value::Bool(left), Literal::Bool(right)) => left == right,
+        _ => false,
+    }
 }
 
-fn validation_field(program: &Program) -> Result<&Field, ParseError> {
-    program
-        .model
-        .fields
-        .iter()
-        .find(|field| field.name == program.model.validation.field)
-        .ok_or_else(|| ParseError::new("Iron core v0: validation field is missing"))
-}
-
-fn different_value(ty: FieldType, literal: &Literal) -> Value {
-    match (ty, literal) {
-        (FieldType::Integer, Literal::Integer(value)) => {
-            let other = if *value == i64::MAX {
-                value - 1
-            } else {
-                value + 1
-            };
-            Value::Integer(other)
+fn field_value_valid(unit: &Unit, field: &Field, value: &Value) -> bool {
+    for validation in &unit.model.validation {
+        if validation.field != field.name {
+            continue;
         }
-        (FieldType::Boolean, Literal::Bool(value)) => Value::Bool(!value),
-        (FieldType::String, Literal::String(value)) => {
-            if value == "Example" {
-                Value::String("Another value".to_string())
-            } else {
-                Value::String("Example".to_string())
+        let Value::String(text) = value else {
+            return false;
+        };
+        match validation.rule {
+            ValidationRule::Presence => {
+                if text.trim().is_empty() {
+                    return false;
+                }
+            }
+            ValidationRule::Length { min, max } => {
+                let count = text.chars().count() as u32;
+                if count < min || count > max {
+                    return false;
+                }
             }
         }
-        (ty, _) => default_value(ty),
+    }
+    true
+}
+
+fn conditions(unit: &Unit) -> Vec<&Condition> {
+    let mut list = vec![unit.destroy_condition()];
+    if let Some(update) = unit.update_condition() {
+        list.push(update);
+    }
+    list
+}
+
+/// A valid value for `field` that avoids the guard literals when `avoid` is
+/// true, so an ordinary record does not trip an update or destroy guard.
+fn valid_value(unit: &Unit, field: &Field, avoid: bool) -> Value {
+    let avoided: Vec<&Literal> = if avoid {
+        conditions(unit)
+            .into_iter()
+            .filter(|condition| condition.field == field.name)
+            .map(|condition| &condition.value)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let blocked = |value: &Value| avoided.iter().any(|literal| value_matches(value, literal));
+    match field.ty {
+        FieldType::Integer => {
+            for candidate in [0i64, 1, 2, -1, 7, 42, 100] {
+                let value = Value::Integer(candidate);
+                if !blocked(&value) {
+                    return value;
+                }
+            }
+            Value::Integer(0)
+        }
+        FieldType::Boolean => {
+            for candidate in [false, true] {
+                let value = Value::Bool(candidate);
+                if !blocked(&value) {
+                    return value;
+                }
+            }
+            Value::Bool(false)
+        }
+        FieldType::String => {
+            let length = unit.model.validation.iter().find_map(|validation| {
+                if validation.field != field.name {
+                    return None;
+                }
+                match validation.rule {
+                    ValidationRule::Length { min, max } => Some((min, max)),
+                    ValidationRule::Presence => None,
+                }
+            });
+            match length {
+                Some((min, _)) => {
+                    let len = min.max(1) as usize;
+                    for letter in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'] {
+                        let value = Value::String(std::iter::repeat_n(letter, len).collect());
+                        if !blocked(&value) {
+                            return value;
+                        }
+                    }
+                    Value::String("A".repeat(len))
+                }
+                None => {
+                    for candidate in ["Example", "Different", "Sample", "Another value", "A"] {
+                        let value = Value::String(candidate.to_string());
+                        if !blocked(&value) {
+                            return value;
+                        }
+                    }
+                    Value::String("Example".to_string())
+                }
+            }
+        }
     }
 }
 
-fn default_value(ty: FieldType) -> Value {
-    match ty {
-        FieldType::Integer => Value::Integer(0),
-        FieldType::String => Value::String("Sample".to_string()),
-        FieldType::Boolean => Value::Bool(false),
-    }
-}
-
-fn record_pairs(
+fn build_record(
     program: &Program,
-    validation_text: &str,
-    condition_match: Option<bool>,
-) -> Result<Vec<(String, Value)>, ParseError> {
-    let condition = destroy_condition(program)?;
-    let validated = validation_field(program)?;
+    unit: &Unit,
+    overrides: &[(&str, Value)],
+    avoid: bool,
+) -> Result<Record, ParseError> {
     let mut pairs: Vec<(String, Value)> = Vec::new();
-    for field in &program.model.fields {
+    for field in &unit.model.fields {
         if field.name == "id" {
             continue;
         }
-        let mut value = default_value(field.ty);
-        if field.name == condition.field {
-            match condition_match {
-                Some(true) => value = condition.value.to_value(),
-                Some(false) => value = different_value(field.ty, &condition.value),
-                None => {}
-            }
-        }
-        if field.name == validated.name {
-            let condition_is_same = field.name == condition.field;
-            if validation_text.trim().is_empty() || !condition_is_same {
-                value = Value::String(validation_text.to_string());
-            } else if condition_match == Some(true) {
-                // Keep the literal value so the condition matches; the caller
-                // only chooses Some(true) when that literal is nonblank.
-            } else if !matches!(&value, Value::String(text) if !text.trim().is_empty()) {
-                value = Value::String(validation_text.to_string());
-            }
-        }
+        let value = match overrides.iter().find(|(name, _)| *name == field.name) {
+            Some((_, value)) => value.clone(),
+            None => valid_value(unit, field, avoid),
+        };
         pairs.push((field.name.clone(), value));
     }
-    Ok(pairs)
+    Record::from_pairs(program, &unit.resource.segment, &pairs).map_err(ParseError::new)
 }
 
-fn make_record(
-    program: &Program,
-    validation_text: &str,
-    condition_match: Option<bool>,
-) -> Result<Record, ParseError> {
-    let pairs = record_pairs(program, validation_text, condition_match)?;
-    Record::from_pairs(program, &pairs).map_err(ParseError::new)
+/// A record that fails the first declared validation rule and nothing else.
+fn invalid_first_rule(program: &Program, unit: &Unit) -> Result<Option<Record>, ParseError> {
+    let Some(first) = unit.model.validation.first() else {
+        return Ok(None);
+    };
+    let value = match first.rule {
+        ValidationRule::Presence => Value::String("   ".to_string()),
+        ValidationRule::Length { .. } => Value::String(String::new()),
+    };
+    Ok(Some(build_record(
+        program,
+        unit,
+        &[(&first.field, value)],
+        true,
+    )?))
 }
 
-fn condition_can_match_valid(program: &Program) -> Result<bool, ParseError> {
-    let condition = destroy_condition(program)?;
-    let validated = validation_field(program)?;
-    if condition.field != validated.name {
-        return Ok(true);
+/// A valid record that passes the first length rule's presence check and
+/// fails its upper bound, to exercise the "too long" message.
+fn too_long_record(program: &Program, unit: &Unit) -> Result<Option<Record>, ParseError> {
+    let Some((field, max)) = unit.model.validation.iter().find_map(|validation| {
+        if let ValidationRule::Length { max, .. } = validation.rule {
+            Some((validation.field.clone(), max))
+        } else {
+            None
+        }
+    }) else {
+        return Ok(None);
+    };
+    if max > 256 {
+        return Ok(None);
     }
-    Ok(matches!(&condition.value, Literal::String(text) if !text.trim().is_empty()))
+    let text = "A".repeat(max as usize + 1);
+    Ok(Some(build_record(
+        program,
+        unit,
+        &[(&field, Value::String(text))],
+        true,
+    )?))
 }
 
-/// A deterministic request sequence that covers all five actions, the
-/// validation rule, the destroy condition and missing-record paths.
+/// A valid record whose guard field equals the condition literal, when that
+/// literal can pass validation.
+fn guard_record(
+    program: &Program,
+    unit: &Unit,
+    condition: &Condition,
+) -> Result<Option<Record>, ParseError> {
+    let Some(field) = unit.model.field(&condition.field) else {
+        return Ok(None);
+    };
+    let value = condition.value.to_value();
+    if !field_value_valid(unit, field, &value) {
+        return Ok(None);
+    }
+    Ok(Some(build_record(
+        program,
+        unit,
+        &[(&condition.field, value)],
+        false,
+    )?))
+}
+
+/// A deterministic request sequence covering every action and every unit:
+/// listing with `limit`/`offset`, validation failures (first rule and too
+/// long), create/show/update/destroy, the update guard before validation, the
+/// destroy guard and missing-record paths.
 pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
     program.validate()?;
-    let can_match = condition_can_match_valid(program)?;
-    let invalid = make_record(program, "   ", None)?;
-    let record_a = if can_match {
-        make_record(program, "Example", Some(true))?
-    } else {
-        make_record(program, "Example", Some(false))?
-    };
-    let record_a_nonmatch = make_record(program, "Example", Some(false))?;
-    let record_b = make_record(program, "Example", Some(false))?;
-    let record_c = make_record(program, "Example", Some(false))?;
-    let record_invalid_update = make_record(program, "   ", None)?;
-
     let mut script = Vec::new();
-    script.push(Request::Index);
-    script.push(Request::Create { record: invalid });
-    script.push(Request::Create { record: record_a });
-    if can_match {
-        script.push(Request::Destroy { id: 1 });
-        script.push(Request::Show { id: 1 });
+    for unit in &program.units {
+        let resource = unit.resource.segment.clone();
+        let mut next_id: i64 = 1;
+
+        script.push(Request::Index {
+            resource: resource.clone(),
+            limit: 100,
+            offset: 0,
+        });
+        if let Some(invalid) = invalid_first_rule(program, unit)? {
+            script.push(Request::Create {
+                resource: resource.clone(),
+                record: invalid,
+            });
+        }
+        if let Some(too_long) = too_long_record(program, unit)? {
+            script.push(Request::Create {
+                resource: resource.clone(),
+                record: too_long,
+            });
+        }
+
+        let base = build_record(program, unit, &[], true)?;
+        script.push(Request::Create {
+            resource: resource.clone(),
+            record: base.clone(),
+        });
+        let first_id = next_id;
+        next_id += 1;
+
+        let second = build_record(program, unit, &[], true)?;
+        script.push(Request::Create {
+            resource: resource.clone(),
+            record: second.clone(),
+        });
+        let second_id = next_id;
+        next_id += 1;
+
+        script.push(Request::Index {
+            resource: resource.clone(),
+            limit: 1,
+            offset: 0,
+        });
+        script.push(Request::Index {
+            resource: resource.clone(),
+            limit: 1,
+            offset: 1,
+        });
+        script.push(Request::Update {
+            resource: resource.clone(),
+            id: second_id,
+            record: second.clone(),
+        });
+        script.push(Request::Show {
+            resource: resource.clone(),
+            id: second_id,
+        });
+        script.push(Request::Destroy {
+            resource: resource.clone(),
+            id: second_id,
+        });
+        script.push(Request::Show {
+            resource: resource.clone(),
+            id: second_id,
+        });
+        script.push(Request::Update {
+            resource: resource.clone(),
+            id: first_id,
+            record: base.clone(),
+        });
+        script.push(Request::Show {
+            resource: resource.clone(),
+            id: first_id,
+        });
+        script.push(Request::Destroy {
+            resource: resource.clone(),
+            id: first_id,
+        });
+        script.push(Request::Show {
+            resource: resource.clone(),
+            id: first_id,
+        });
+        script.push(Request::Index {
+            resource: resource.clone(),
+            limit: 100,
+            offset: 0,
+        });
+
+        // Missing-record paths.
+        script.push(Request::Show {
+            resource: resource.clone(),
+            id: 99,
+        });
+        script.push(Request::Update {
+            resource: resource.clone(),
+            id: 99,
+            record: base.clone(),
+        });
+        script.push(Request::Destroy {
+            resource: resource.clone(),
+            id: 99,
+        });
+
+        // Update guard: the stored record matches the guard; an invalid body
+        // is rejected by the guard, before validation runs.
+        if let Some(condition) = unit.update_condition() {
+            if let Some(matching) = guard_record(program, unit, condition)? {
+                let id = next_id;
+                next_id += 1;
+                script.push(Request::Create {
+                    resource: resource.clone(),
+                    record: matching,
+                });
+                let body = match invalid_first_rule(program, unit)? {
+                    Some(invalid) => invalid,
+                    None => build_record(program, unit, &[], true)?,
+                };
+                script.push(Request::Update {
+                    resource: resource.clone(),
+                    id,
+                    record: body,
+                });
+                script.push(Request::Show {
+                    resource: resource.clone(),
+                    id,
+                });
+                script.push(Request::Update {
+                    resource: resource.clone(),
+                    id,
+                    record: build_record(program, unit, &[], true)?,
+                });
+                script.push(Request::Index {
+                    resource: resource.clone(),
+                    limit: 100,
+                    offset: 0,
+                });
+            }
+        }
+
+        // Destroy guard: the stored record matches the guard, so delete is
+        // refused and the record stays.
+        let destroy = unit.destroy_condition();
+        if let Some(matching) = guard_record(program, unit, destroy)? {
+            let id = next_id;
+            script.push(Request::Create {
+                resource: resource.clone(),
+                record: matching,
+            });
+            script.push(Request::Destroy {
+                resource: resource.clone(),
+                id,
+            });
+            script.push(Request::Show {
+                resource: resource.clone(),
+                id,
+            });
+            script.push(Request::Index {
+                resource: resource.clone(),
+                limit: 100,
+                offset: 0,
+            });
+        }
     }
-    script.push(Request::Create { record: record_b });
-    script.push(Request::Update {
-        id: 2,
-        record: record_invalid_update,
-    });
-    script.push(Request::Show { id: 2 });
-    script.push(Request::Destroy { id: 2 });
-    script.push(Request::Show { id: 2 });
-    script.push(Request::Update {
-        id: 1,
-        record: record_a_nonmatch,
-    });
-    script.push(Request::Destroy { id: 1 });
-    script.push(Request::Index);
-    script.push(Request::Show { id: 99 });
-    script.push(Request::Update {
-        id: 99,
-        record: make_record(program, "Example", Some(false))?,
-    });
-    script.push(Request::Destroy { id: 99 });
-    script.push(Request::Create { record: record_c });
-    script.push(Request::Index);
     Ok(script)
 }
 
@@ -169,14 +383,82 @@ pub fn interpreter_lines(program: &Program, script: &[Request]) -> Result<Vec<St
     let mut lines = Vec::new();
     for request in script {
         let response = interpreter.handle(request);
-        lines.push(response.canonical(interpreter.program()));
+        let unit = interpreter
+            .program()
+            .unit_for(request.resource())
+            .ok_or_else(|| format!("unknown resource `{}`", request.resource()))?;
+        lines.push(response.canonical(&unit.model));
     }
     Ok(lines)
 }
 
-fn record_expression(program: &Program, record: &Record) -> String {
+pub fn request_method(request: &Request) -> &'static str {
+    match request {
+        Request::Index { .. } | Request::Show { .. } => "GET",
+        Request::Create { .. } => "POST",
+        Request::Update { .. } => "PATCH",
+        Request::Destroy { .. } => "DELETE",
+    }
+}
+
+pub fn request_path(request: &Request) -> String {
+    match request {
+        Request::Index {
+            resource,
+            limit,
+            offset,
+        } => format!("/{resource}?limit={limit}&offset={offset}"),
+        Request::Show { resource, id }
+        | Request::Update { resource, id, .. }
+        | Request::Destroy { resource, id } => format!("/{resource}/{id}"),
+        Request::Create { resource, .. } => format!("/{resource}"),
+    }
+}
+
+/// The JSON request body for a create or update step.
+pub fn request_body(program: &Program, request: &Request) -> Option<serde_json::Value> {
+    let (resource, record) = match request {
+        Request::Create { resource, record }
+        | Request::Update {
+            resource, record, ..
+        } => (resource, record),
+        _ => return None,
+    };
+    let unit = program.unit_for(resource)?;
+    let mut map = serde_json::Map::new();
+    for (field, value) in unit.model.fields.iter().zip(&record.fields) {
+        if field.name == "id" {
+            continue;
+        }
+        let json = match value {
+            Value::Integer(number) => serde_json::Value::from(*number),
+            Value::Bool(flag) => serde_json::Value::from(*flag),
+            Value::String(text) => serde_json::Value::from(text.clone()),
+        };
+        map.insert(field.name.clone(), json);
+    }
+    Some(serde_json::Value::Object(map))
+}
+
+/// The behavior script as pretty JSON steps: `step`, `method`, `path`, `body`.
+pub fn behavior_json(program: &Program) -> Result<String, ParseError> {
+    let script = behavior_script(program)?;
+    let mut steps = Vec::new();
+    for (index, request) in script.iter().enumerate() {
+        steps.push(serde_json::json!({
+            "step": index,
+            "method": request_method(request),
+            "path": request_path(request),
+            "body": request_body(program, request),
+        }));
+    }
+    serde_json::to_string_pretty(&serde_json::Value::Array(steps))
+        .map_err(|error| ParseError::new(format!("could not print the behavior script: {error}")))
+}
+
+fn record_expression(unit: &Unit, record: &Record) -> String {
     let mut pieces = Vec::new();
-    for (field, value) in program.model.fields.iter().zip(&record.fields) {
+    for (field, value) in unit.model.fields.iter().zip(&record.fields) {
         let expression = if field.name == "id" {
             "0".to_string()
         } else {
@@ -188,7 +470,7 @@ fn record_expression(program: &Program, record: &Record) -> String {
         };
         pieces.push(format!("{}: {}", field.name, expression));
     }
-    format!("{} {{ {} }}", program.model.name, pieces.join(", "))
+    format!("{} {{ {} }}", unit.model.name, pieces.join(", "))
 }
 
 /// Emit a standalone Rust harness around the printed core program.
@@ -215,53 +497,66 @@ pub fn harness_source(program: &Program, script: &[Request]) -> Result<String, P
 
 "#,
     );
-    out.push_str(&format!(
-        "fn fmt_record(record: &{}) -> String {{\n",
-        program.model.name
-    ));
-    out.push_str("    let mut parts: Vec<String> = Vec::new();\n");
-    for field in &program.model.fields {
-        let value_expression = match field.ty {
-            FieldType::String => format!("quote(&record.{})", field.name),
-            FieldType::Integer | FieldType::Boolean => format!("record.{}", field.name),
-        };
-        out.push_str("    parts.push(format!(\"");
-        out.push_str(&field.name);
-        out.push_str("={}\", ");
-        out.push_str(&value_expression);
-        out.push_str("));\n");
+    for unit in &program.units {
+        let helper = to_snake_case(&unit.model.name);
+        out.push_str(&format!(
+            "fn fmt_record_{helper}(record: &{}) -> String {{\n",
+            unit.model.name
+        ));
+        out.push_str("    let mut parts: Vec<String> = Vec::new();\n");
+        for field in &unit.model.fields {
+            let value_expression = match field.ty {
+                FieldType::String => format!("quote(&record.{})", field.name),
+                FieldType::Integer | FieldType::Boolean => format!("record.{}", field.name),
+            };
+            out.push_str(&format!(
+                "    parts.push(format!(\"{}={{}}\", {value_expression}));\n",
+                field.name
+            ));
+        }
+        out.push_str("    format!(\"{{{}}}\", parts.join(\", \"))\n}\n\n");
     }
-    out.push_str("    format!(\"{{{}}}\", parts.join(\", \"))\n}\n\n");
-
-    out.push_str(&format!(
-        "fn main() {{\n    let mut controller = {}::new();\n",
-        program.controller.name
-    ));
+    out.push_str("fn main() {\n");
+    for unit in &program.units {
+        let helper = to_snake_case(&unit.model.name);
+        out.push_str(&format!(
+            "    let mut controller_{helper} = {}::new();\n",
+            unit.controller.name
+        ));
+    }
     for request in script {
+        let unit = program
+            .unit_for(request.resource())
+            .ok_or_else(|| ParseError::new(format!("unknown resource `{}`", request.resource())))?;
+        let helper = to_snake_case(&unit.model.name);
+        let controller = format!("controller_{helper}");
+        let fmt = format!("fmt_record_{helper}");
         match request {
-            Request::Index => {
-                out.push_str("    println!(\"200 [{}]\", controller.index().iter().map(fmt_record).collect::<Vec<_>>().join(\", \"));\n");
-            }
-            Request::Show { id } => {
+            Request::Index { limit, offset, .. } => {
                 out.push_str(&format!(
-                    "    match controller.show({id}) {{\n        Ok(record) => println!(\"200 {{}}\", fmt_record(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
+                    "    println!(\"200 [{{}}]\", {controller}.index({limit}, {offset}).iter().map({fmt}).collect::<Vec<_>>().join(\", \"));\n"
                 ));
             }
-            Request::Create { record } => {
+            Request::Show { id, .. } => {
                 out.push_str(&format!(
-                    "    let record = {};\n    match controller.create(record) {{\n        Ok(record) => println!(\"201 {{}}\", fmt_record(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
-                    record_expression(program, record)
+                    "    match {controller}.show({id}) {{\n        Ok(record) => println!(\"200 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
                 ));
             }
-            Request::Update { id, record } => {
+            Request::Create { record, .. } => {
                 out.push_str(&format!(
-                    "    let record = {};\n    match controller.update({id}, record) {{\n        Ok(record) => println!(\"200 {{}}\", fmt_record(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
-                    record_expression(program, record)
+                    "    let record = {};\n    match {controller}.create(record) {{\n        Ok(record) => println!(\"201 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                    record_expression(unit, record)
                 ));
             }
-            Request::Destroy { id } => {
+            Request::Update { id, record, .. } => {
                 out.push_str(&format!(
-                    "    match controller.destroy({id}) {{\n        Ok(()) => println!(\"204\"),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
+                    "    let record = {};\n    match {controller}.update({id}, record) {{\n        Ok(record) => println!(\"200 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                    record_expression(unit, record)
+                ));
+            }
+            Request::Destroy { id, .. } => {
+                out.push_str(&format!(
+                    "    match {controller}.destroy({id}) {{\n        Ok(()) => println!(\"204\"),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
                 ));
             }
         }

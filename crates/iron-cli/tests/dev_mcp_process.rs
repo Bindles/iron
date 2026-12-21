@@ -76,7 +76,9 @@ fn a_running_iron_dev_process_serves_the_read_only_mcp_bridge() {
             "get_core_state",
             "get_request_trace",
             "list_routes",
-            "check_route"
+            "check_route",
+            "get_core_openapi",
+            "preview_core_edit"
         ]
     );
     for tool in listed["result"]["tools"].as_array().unwrap() {
@@ -167,6 +169,37 @@ fn a_running_iron_dev_process_serves_the_read_only_mcp_bridge() {
     assert_eq!(core["result"]["isError"], true, "{core}");
     assert_eq!(
         core["result"]["structuredContent"]["error"],
+        "core_unavailable"
+    );
+    let openapi = mcp_rpc(
+        &url,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": { "name": "get_core_openapi", "arguments": {} }
+        }),
+    );
+    assert_eq!(openapi["result"]["isError"], true, "{openapi}");
+    assert_eq!(
+        openapi["result"]["structuredContent"]["error"],
+        "core_unavailable"
+    );
+    let preview = mcp_rpc(
+        &url,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "preview_core_edit",
+                "arguments": { "language": "up", "source": "" }
+            }
+        }),
+    );
+    assert_eq!(preview["result"]["isError"], true, "{preview}");
+    assert_eq!(
+        preview["result"]["structuredContent"]["error"],
         "core_unavailable"
     );
 

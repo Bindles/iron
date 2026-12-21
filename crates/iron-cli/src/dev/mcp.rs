@@ -106,8 +106,12 @@
 //!   "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
 //!   "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
 //!   "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
-//!   "concepts": { "model": "Post", "fields": [], "validation": {}, "resource": {}, "controller": "PostsController", "actions": [], "condition": null },
-//!   "last_sync": { "ok": true, "source": "core/views/blog.rb", "runtime_changed": true },
+//!   "concepts": {
+//!     "models": [ { "model": "Post", "fields": [], "validation": [] } ],
+//!     "resources": [ { "id": "route.posts", "segment": "posts", "path": "/posts", "controller": "PostsController", "model": "Post", "actions": [] } ],
+//!     "controllers": [ { "controller": "PostsController", "model": "Post", "actions": [], "conditions": [] } ]
+//!   },
+//!   "last_sync": { "ok": true, "source": "core/views/blog.rb", "runtime_changed": true, "superseded_views": [] },
 //!   "error": null
 //! }
 //! ```
@@ -116,9 +120,40 @@
 //! in the process that is actually serving; `in_sync` is true only when the
 //! last core attempt succeeded and the serving process matches it. After a
 //! refused edit `error` is `{ "kind": "core", "message": "Rust-only: ...",
-//! "file": "...", "line": <number or null> }` and the last good revision,
-//! concepts and serving state stay. Tool error: `core_unavailable` when the
-//! app has no `core/` folder.
+//! "file": "...", "line": <number or null>, "hint": <string or null> }`
+//! and the last good revision, concepts and serving state stay. Tool error:
+//! `core_unavailable` when the app has no `core/` folder.
+//!
+//! ### `get_core_openapi`
+//!
+//! Arguments: none (`{}`). Returns the OpenAPI 3.1 document for the last good
+//! `core/app.up` tree, with one path item per resource (`/<segment>` and
+//! `/<segment>/{id}`), `limit` and `offset` query parameters, model schemas,
+//! an `Error` schema, guard responses and validation constraints. It writes
+//! nothing. Tool error: `core_unavailable` when the app has no `core/` folder
+//! or no good core tree is loaded.
+//!
+//! ### `preview_core_edit`
+//!
+//! Arguments: `{ "language": "up" | "ruby" | "python" | "rust", "source": "..." }`.
+//! Parses and validates the candidate source in memory without writing any
+//! file. Result:
+//!
+//! ```json
+//! {
+//!   "ok": true,
+//!   "revision": "13a449ecf83c",
+//!   "sha256": "<64 hex>",
+//!   "runtime_changed": true,
+//!   "files_changed": [ "src/generated_core.rs" ],
+//!   "concepts": { "models": [], "resources": [], "controllers": [] }
+//! }
+//! ```
+//!
+//! A candidate that is refused returns `{ "ok": false, "error": { "message":
+//! "Rust-only: ...", "file": "candidate.rb", "line": <number or null>,
+//! "hint": <string or null> } }` as a normal tool result. Tool error:
+//! `core_unavailable` when the app has no `core/` folder.
 //!
 //! ### `get_request_trace`
 //!
@@ -233,6 +268,8 @@ const TOOL_NAMES: &[&str] = &[
     "get_request_trace",
     "list_routes",
     "check_route",
+    "get_core_openapi",
+    "preview_core_edit",
 ];
 
 /// The loopback-only MCP listener owned by this `iron dev` process.
@@ -644,7 +681,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": protocol,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Read-only Iron dev bridge. Tools return reload status, build and runtime errors, the Iron core state (revision, serving state, concepts and refusals), the latest request trace, the static route table, and a static route check. Use POST /mcp on this loopback URL.",
+        "instructions": "Read-only Iron dev bridge. Tools return reload status, build and runtime errors, the Iron core state (revision, serving state, concepts and refusals), the latest request trace, the static route table, a static route check, the core OpenAPI document, and a no-write preview of a core edit. Use POST /mcp on this loopback URL.",
     })
 }
 
@@ -720,6 +757,33 @@ fn tools_list_result() -> Value {
             },
             "annotations": read_only,
         }),
+        json!({
+            "name": "get_core_openapi",
+            "description": "Print the OpenAPI 3.1 document for the last good core/app.up tree: paths and operations for every resource (/<segment>, /<segment>/{id}), limit and offset query parameters, model and Error schemas, guard responses and validation rules. Returns core_unavailable when the app has no core/ folder or no good core tree is loaded.",
+            "inputSchema": no_arguments,
+            "annotations": read_only,
+        }),
+        json!({
+            "name": "preview_core_edit",
+            "description": "Preview a candidate core edit without writing any file. Parses and validates the source in the given language and returns {ok:true, revision, sha256, runtime_changed, files_changed, concepts}, or {ok:false, error:{message, file, line, hint}}. Returns core_unavailable when the app has no core/ folder.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "language": {
+                        "type": "string",
+                        "enum": ["up", "ruby", "python", "rust"],
+                        "description": "Source language of the candidate: up, ruby, python or rust."
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "The full candidate source text."
+                    }
+                },
+                "required": ["language", "source"],
+                "additionalProperties": false,
+            },
+            "annotations": read_only,
+        }),
     ];
     json!({ "tools": tools })
 }
@@ -791,6 +855,29 @@ fn call_tool(state: &McpState, params: &Value) -> Result<Value, (i32, String)> {
             let method = normalize_method(&method)?;
             let path = normalize_path(&path)?;
             match check_route(state, &method, &path) {
+                Ok(value) => Ok(tool_success(value)),
+                Err(failure) => Ok(tool_failure(failure)),
+            }
+        }
+        "get_core_openapi" => {
+            ensure_only(&arguments, &[])?;
+            match get_core_openapi(state) {
+                Ok(value) => Ok(tool_success(value)),
+                Err(failure) => Ok(tool_failure(failure)),
+            }
+        }
+        "preview_core_edit" => {
+            ensure_only(&arguments, &["language", "source"])?;
+            let language_text = required_string(&arguments, "language")?;
+            let language = iron_up::Language::parse_name(&language_text).ok_or_else(|| {
+                invalid_params("`language` must be one of up, ruby, python or rust")
+            })?;
+            let source = match arguments.get("source") {
+                Some(Value::String(value)) => value.clone(),
+                Some(_) => return Err(invalid_params("`source` must be a string")),
+                None => return Err(invalid_params("`source` is required")),
+            };
+            match preview_core_edit(state, language, &source) {
                 Ok(value) => Ok(tool_success(value)),
                 Err(failure) => Ok(tool_failure(failure)),
             }
@@ -912,6 +999,59 @@ fn get_core_state(state: &McpState) -> Result<Value, ToolFailure> {
         ));
     }
     Ok(core.to_json())
+}
+
+fn get_core_openapi(state: &McpState) -> Result<Value, ToolFailure> {
+    let core = state
+        .core
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !core.present() {
+        return Err(ToolFailure::new(
+            "core_unavailable",
+            "this app has no core/ folder; core studio state is unavailable",
+        ));
+    }
+    let Some(program) = core.program() else {
+        return Err(ToolFailure::new(
+            "core_unavailable",
+            "no good core tree is loaded yet; run `iron core sync` after fixing the core source",
+        ));
+    };
+    iron_up::openapi::document(program)
+        .map_err(|error| ToolFailure::new("core_unavailable", error.to_string()))
+}
+
+fn preview_core_edit(
+    state: &McpState,
+    language: iron_up::Language,
+    source: &str,
+) -> Result<Value, ToolFailure> {
+    if !state.root.join("core").is_dir() {
+        return Err(ToolFailure::new(
+            "core_unavailable",
+            "this app has no core/ folder; core studio state is unavailable",
+        ));
+    }
+    match crate::core::preview_source(&state.root, language, source) {
+        Ok(report) => Ok(json!({
+            "ok": true,
+            "revision": report.revision,
+            "sha256": report.sha256,
+            "runtime_changed": report.runtime_changed,
+            "files_changed": report.files_changed,
+            "concepts": crate::core::concepts_json(&report.program),
+        })),
+        Err(refusal) => Ok(json!({
+            "ok": false,
+            "error": {
+                "message": refusal.message,
+                "file": refusal.file,
+                "line": refusal.line,
+                "hint": refusal.hint,
+            },
+        })),
+    }
 }
 
 fn get_request_trace(state: &McpState, request_id: Option<&str>) -> Result<Value, ToolFailure> {
@@ -1269,7 +1409,9 @@ mod tests {
                 "get_core_state",
                 "get_request_trace",
                 "list_routes",
-                "check_route"
+                "check_route",
+                "get_core_openapi",
+                "preview_core_edit"
             ]
         );
         for tool in tools {
@@ -1293,6 +1435,18 @@ mod tests {
             .find(|tool| tool["name"] == "check_route")
             .unwrap();
         assert_eq!(check["inputSchema"]["required"], json!(["method", "path"]));
+        let preview = tools
+            .iter()
+            .find(|tool| tool["name"] == "preview_core_edit")
+            .unwrap();
+        assert_eq!(
+            preview["inputSchema"]["required"],
+            json!(["language", "source"])
+        );
+        assert_eq!(
+            preview["inputSchema"]["properties"]["language"]["enum"],
+            json!(["up", "ruby", "python", "rust"])
+        );
 
         let health = http_request(&server, "GET", HEALTH_PATH, None, "");
         assert_eq!(health.status, 200);
@@ -1843,6 +1997,7 @@ mod tests {
                 views: vec![("core/views/blog.rb".to_string(), "ruby".to_string())],
                 runtime_changed: true,
                 files_written: vec!["src/generated_core.rs".to_string()],
+                superseded_views: vec![],
                 program: iron_up::demo::blog_program(),
             },
             true,
@@ -1858,15 +2013,44 @@ mod tests {
         assert_eq!(value["serving"]["revision"], "0123456789ab");
         assert_eq!(value["serving"]["in_sync"], true);
         assert_eq!(value["views"][0]["language"], "ruby");
-        assert_eq!(value["concepts"]["model"], "Post");
+        assert_eq!(value["concepts"]["models"][0]["model"], "Post");
+        assert_eq!(value["concepts"]["resources"][0]["segment"], "posts");
+        assert_eq!(
+            value["concepts"]["controllers"][0]["conditions"][0]["id"],
+            "condition.PostsController.destroy"
+        );
         assert_eq!(value["last_sync"]["ok"], true);
+        assert_eq!(value["last_sync"]["superseded_views"], json!([]));
         assert!(value["error"].is_null());
+
+        // The OpenAPI tool serves the last good tree without writing.
+        let openapi = call_tool(&server, "get_core_openapi", json!({}));
+        assert_eq!(openapi["isError"], false, "{openapi}");
+        let document = structured(&openapi);
+        assert_eq!(document["openapi"], "3.1.0");
+        assert!(document["paths"]["/posts"]["get"].is_object());
+        assert!(document["paths"]["/posts/{id}"]["delete"].is_object());
+
+        let unavailable_preview = call_tool(
+            &server,
+            "preview_core_edit",
+            json!({ "language": "up", "source": "" }),
+        );
+        assert_eq!(
+            unavailable_preview["isError"], true,
+            "{unavailable_preview}"
+        );
+        assert_eq!(
+            structured(&unavailable_preview)["error"],
+            "core_unavailable"
+        );
 
         // A refused edit keeps the last good tree and adds a core error.
         core.lock().unwrap().record_refused(&crate::core::Refusal {
             message: "Rust-only: line 3: expected `end`".to_string(),
             file: "core/app.up".to_string(),
             line: Some(3),
+            hint: None,
         });
         let refused = call_tool(&server, "get_core_state", json!({}));
         let value = structured(&refused);
@@ -1885,6 +2069,7 @@ mod tests {
             listed[0]["message"],
             "Rust-only: line 3: expected `end` (core/app.up:3)"
         );
+        assert!(value["error"]["hint"].is_null());
 
         // A later build error is listed next to the core refusal; when the
         // build error clears, the refusal stays.
@@ -1906,12 +2091,149 @@ mod tests {
             message: "Rust-only: the build could not start".to_string(),
             file: "core/app.up".to_string(),
             line: None,
+            hint: None,
         });
         status.failure("Rust-only: the build could not start (core/app.up)".to_string());
         let errors = call_tool(&server, "get_errors", json!({}));
         let listed = structured(&errors)["errors"].as_array().unwrap().clone();
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed[0]["kind"], "build");
+    }
+
+    #[test]
+    fn openapi_and_preview_tools_work_on_a_core_app() {
+        let temp = Temp::new("core-tools");
+        let root = &temp.0;
+        std::fs::create_dir_all(root.join("core/views")).unwrap();
+        std::fs::write(
+            root.join("src/routes.rs"),
+            "use iron::prelude::*;\n\n#[rustfmt::skip]\npub fn draw(app: &mut Application) {\n    // iron:core begin\n    // iron:core end\n}\n",
+        )
+        .unwrap();
+        let program = iron_up::demo::blog_program();
+        let app_up = iron_up::up::print(&program).unwrap();
+        std::fs::write(root.join("core/app.up"), &app_up).unwrap();
+        std::fs::write(
+            root.join("core/views/blog.rb"),
+            iron_up::print(&program, iron_up::Language::Ruby).unwrap(),
+        )
+        .unwrap();
+        let report = crate::core::sync(root).unwrap();
+        let generated_before = std::fs::read_to_string(root.join("src/generated_core.rs")).unwrap();
+        let mut state = crate::core::CoreState::new();
+        state.record_synced(&report, false);
+        let server = start_server_with_core(
+            &temp,
+            LiveReload::new(),
+            0,
+            Arc::new(std::sync::Mutex::new(state)),
+        );
+
+        let openapi = call_tool(&server, "get_core_openapi", json!({}));
+        assert_eq!(openapi["isError"], false, "{openapi}");
+        let document = structured(&openapi);
+        assert_eq!(document["openapi"], "3.1.0");
+        assert!(document["paths"]["/posts"]["get"].is_object());
+        assert!(document["paths"]["/posts/{id}"]["patch"].is_object());
+        assert_eq!(
+            document["components"]["schemas"]["Post"]["x-iron-id-assigned"],
+            true
+        );
+
+        // A good candidate previews what a sync would change and writes nothing.
+        let candidate = app_up.replace(
+            "  validate title present\n",
+            "  validate title present\n  validate title length min 3 max 40\n",
+        );
+        assert_ne!(candidate, app_up);
+        let good = call_tool(
+            &server,
+            "preview_core_edit",
+            json!({ "language": "up", "source": candidate }),
+        );
+        assert_eq!(good["isError"], false, "{good}");
+        let good = structured(&good);
+        assert_eq!(good["ok"], true, "{good}");
+        assert_eq!(good["runtime_changed"], true);
+        assert_eq!(
+            good["files_changed"],
+            json!(["core/app.up", "core/views/blog.rb", "src/generated_core.rs"])
+        );
+        let revision = good["revision"].as_str().unwrap();
+        assert_eq!(revision.len(), 12);
+        assert_ne!(revision, report.revision);
+        assert_eq!(good["sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            good["concepts"]["models"][0]["validation"][1]["rule"],
+            "length"
+        );
+        assert_eq!(good["concepts"]["models"][0]["validation"][1]["min"], 3);
+        assert_eq!(good["concepts"]["models"][0]["validation"][1]["max"], 40);
+        assert_eq!(
+            std::fs::read_to_string(root.join("core/app.up")).unwrap(),
+            app_up
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/generated_core.rs")).unwrap(),
+            generated_before
+        );
+
+        // Rubbish moves nothing either; `get_core_state` still shows the old tree.
+        let bad = call_tool(
+            &server,
+            "preview_core_edit",
+            json!({
+                "language": "ruby",
+                "source": "class PostsController < ApplicationController\n  def index\nend\n"
+            }),
+        );
+        assert_eq!(bad["isError"], false, "{bad}");
+        let bad = structured(&bad);
+        assert_eq!(bad["ok"], false, "{bad}");
+        assert_eq!(bad["error"]["file"], "candidate.rb");
+        assert!(bad["error"]["line"].is_number());
+        assert!(bad["error"]["hint"].is_null());
+        assert!(bad["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Rust-only: "));
+        let state_now = call_tool(&server, "get_core_state", json!({}));
+        assert_eq!(structured(&state_now)["revision"], json!(report.revision));
+
+        // Bad arguments are JSON-RPC invalid params, not tool results.
+        let wrong = rpc(
+            &server,
+            "tools/call",
+            json!({
+                "name": "preview_core_edit",
+                "arguments": { "language": "go", "source": "" }
+            }),
+        );
+        assert_eq!(wrong["error"]["code"], -32602, "{wrong}");
+        let missing = rpc(
+            &server,
+            "tools/call",
+            json!({
+                "name": "preview_core_edit",
+                "arguments": { "language": "up" }
+            }),
+        );
+        assert_eq!(missing["error"]["code"], -32602, "{missing}");
+        let wrong_type = rpc(
+            &server,
+            "tools/call",
+            json!({
+                "name": "preview_core_edit",
+                "arguments": { "language": "up", "source": 5 }
+            }),
+        );
+        assert_eq!(wrong_type["error"]["code"], -32602, "{wrong_type}");
+        let extra = rpc(
+            &server,
+            "tools/call",
+            json!({ "name": "get_core_openapi", "arguments": { "x": 1 } }),
+        );
+        assert_eq!(extra["error"]["code"], -32602, "{extra}");
     }
 
     #[test]

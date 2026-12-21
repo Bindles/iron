@@ -191,6 +191,27 @@ impl Cursor {
         self.skip_blank();
         self.pos >= self.events.len()
     }
+
+    /// The next code line without consuming it, when the next event is code.
+    pub fn peek_code(&mut self) -> Option<String> {
+        self.skip_blank();
+        match self.events.get(self.pos) {
+            Some(Event::Code { text, .. }) => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    /// The next code line without consuming anything, skipping blank lines
+    /// and comments.
+    pub fn peek_code_past_comments(&self) -> Option<String> {
+        for event in &self.events[self.pos..] {
+            match event {
+                Event::Blank | Event::Comment { .. } => continue,
+                Event::Code { text, .. } => return Some(text.clone()),
+            }
+        }
+        None
+    }
 }
 
 pub fn reject_unowned(comments: &[String], context: &str) -> Result<(), ParseError> {

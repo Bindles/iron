@@ -130,8 +130,13 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             directory,
             iron_path,
             force,
+            core,
         } => {
-            generators::new_project(&name, &directory, &iron_path, force)?;
+            if core {
+                generators::new_core_project(&name, &directory, &iron_path, force)?;
+            } else {
+                generators::new_project(&name, &directory, &iron_path, force)?;
+            }
             Ok(0)
         }
         cli::Command::GenerateModel {
@@ -234,9 +239,14 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
         }
         cli::Command::Smoke => smoke::run(Path::new(".")),
         cli::Command::Dev { refresh } => dev::run(refresh),
-        cli::Command::CoreSync { from, check } => {
-            core::run_cli(Path::new("."), from.as_deref(), check)
-        }
+        cli::Command::CoreSync {
+            from,
+            check,
+            dry_run,
+        } => core::run_cli(Path::new("."), from.as_deref(), check, dry_run),
+        cli::Command::CoreVerify { base } => core::verify::run_cli(Path::new("."), &base),
+        cli::Command::CoreOpenapi => core::run_openapi_cli(Path::new(".")),
+        cli::Command::CoreScript => core::run_script_cli(Path::new(".")),
         cli::Command::Trace {
             json: trace_json,
             request_id,

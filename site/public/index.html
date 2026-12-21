@@ -238,11 +238,11 @@ mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class
       </div>
 
       <p class="hero-note">
-        Core v0: one model, one presence rule, one resource, five actions and one destroy guard. The generated store is in memory by default, or a JSON file when <code>IRON_CORE_DATA</code> is set (CS-02: atomic temp-file save, 500 on a bad file, rollback on a failed save). The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>).
+        Core v0: one to three units, zero to two validation rules per model (<code>presence</code>, <code>length</code>), five actions, an optional update guard and a destroy guard. The generated stores are in memory by default, or JSON files when <code>IRON_CORE_DATA</code> is set (lock file and fresh reload on every write, atomic temp-file save, 500 on a bad file, rollback on a failed save, recovery when the file is fixed), with <code>limit</code>/<code>offset</code> list queries and the <code>x-iron-core-revision</code> header. <code>iron core verify --base URL</code> replays the behavior script, <code>iron core openapi</code> prints the contract and the MCP bridge has eight read-only tools. The shipped example is the blog in <code>examples/core-studio</code> (revision <code>13a449ecf83c</code>). CS-01 to CS-07 all shipped on 21 December 2026.
         <a href="/docs/core-studio">Read the Core Studio manual</a>
         · <a href="/docs/core-studio-demo">Run the example</a>
         · <a href="/docs/core-studio-blog">Read the story</a>
-        · <a href="/docs/core-studio-2">Phase 2 plan</a>
+        · <a href="/docs/core-studio-2">Phase 2 closure</a>
       </p>
     </section>
 

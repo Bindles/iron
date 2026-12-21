@@ -1,6 +1,8 @@
 //! Tests for the Iron emission and for source lines on refusals.
 
-use iron_up::demo::{blog_program, booking_program, order_program};
+use iron_up::demo::{
+    article_program, blog_program, booking_program, catalog_program, order_program,
+};
 use iron_up::iron::{emit_iron, emit_routes_block, ROUTES_BEGIN_MARKER, ROUTES_END_MARKER};
 use iron_up::random::generate_programs;
 use iron_up::{Language, Literal};
@@ -30,6 +32,13 @@ fn blog_emission_is_deterministic_and_wired_for_iron() {
     assert!(first.contains("\"id\": record.id,"));
     assert!(first.contains("\"title\": record.title.as_str(),"));
     assert!(first.contains("Status::NO_CONTENT"));
+    // The revision is the canonical UP hash and rides on every JSON response.
+    let revision = iron_up::revision(&program).unwrap();
+    assert!(first.contains(&format!("const CORE_REVISION: &str = \"{revision}\";")));
+    assert!(first.contains(".with_header(\"x-iron-core-revision\", CORE_REVISION)"));
+    // The list action reads limit and offset from the query string.
+    assert!(first.contains("core_query_params(&self.ctx.request().query_string)"));
+    assert!(first.contains("let (limit, offset) = match core_query_params"));
     // The destroy guard runs after the lookup, as in the interpreter.
     let guard_at = first.find("if store.records[position].published").unwrap();
     let lookup_at = first
@@ -63,21 +72,148 @@ fn string_and_integer_guards_use_rust_escapes() {
 }
 
 #[test]
+fn article_emission_prints_the_guarded_update_and_length_checks() {
+    let source = emit_iron(&article_program()).expect("the article tree emits");
+    // Guarded update: lookup, guard, then validation and write.
+    let update_at = source.find("async fn update(&mut self)").unwrap();
+    let destroy_at = source.find("async fn destroy(&mut self)").unwrap();
+    let update = &source[update_at..destroy_at];
+    let guard_at = update
+        .find("if store.records[position].published {")
+        .expect("update guard");
+    let guard_error_at = update
+        .find("return core_error(423, \"Published articles are locked\");")
+        .expect("update guard error");
+    let validate_at = update
+        .find("if let Err(message) = article_validate(&record)")
+        .expect("update validation");
+    assert!(update.find("let position =").unwrap() < guard_at);
+    assert!(guard_at < guard_error_at);
+    assert!(guard_error_at < validate_at);
+    // Length and presence rules in declared order.
+    let length_at = update
+        .find("if let Err(message) = article_validate(&record)")
+        .unwrap();
+    assert!(
+        length_at
+            < update
+                .find("store.records[position] = record.clone();")
+                .unwrap()
+    );
+    let validate_fn_at = source
+        .find("fn article_validate(record: &Article) -> std::result::Result<(), String> {")
+        .unwrap();
+    let validate_end = source[validate_fn_at..].find("\n}\n").unwrap() + validate_fn_at;
+    let validate_fn = &source[validate_fn_at..validate_end];
+    let short_at = validate_fn
+        .find("if record.title.chars().count() < 3 {")
+        .expect("length minimum");
+    let short_message = validate_fn
+        .find("return Err(\"Title is too short (minimum is 3 characters)\".to_string());")
+        .expect("short message");
+    let long_at = validate_fn
+        .find("if record.title.chars().count() > 40 {")
+        .expect("length maximum");
+    let long_message = validate_fn
+        .find("return Err(\"Title is too long (maximum is 40 characters)\".to_string());")
+        .expect("long message");
+    let presence_at = validate_fn
+        .find("if record.title.trim().is_empty() {")
+        .expect("presence");
+    assert!(short_at < short_message);
+    assert!(short_message < long_at);
+    assert!(long_at < long_message);
+    assert!(long_message < presence_at);
+}
+
+#[test]
+fn multi_resource_emission_has_one_store_per_unit() {
+    let source = emit_iron(&catalog_program()).expect("the catalog tree emits");
+    for (model, helper, prefix, segment, controller) in [
+        ("Post", "post", "POST", "posts", "PostsController"),
+        (
+            "Comment",
+            "comment",
+            "COMMENT",
+            "comments",
+            "CommentsController",
+        ),
+    ] {
+        assert!(source.contains(&format!("pub struct {model} {{")));
+        assert!(source.contains(&format!(
+            "static STORE_{prefix}: OnceLock<Mutex<Store<{model}>>> = OnceLock::new();"
+        )));
+        assert!(source.contains(&format!(
+            "fn core_load_{helper}(path: Option<std::path::PathBuf>) -> std::result::Result<Store<{model}>, String>"
+        )));
+        assert!(source.contains(&format!(
+            "fn store_{helper}() -> std::result::Result<MutexGuard<'static, Store<{model}>>, String>"
+        )));
+        assert!(source.contains(&format!(
+            "fn core_begin_{helper}(store: &mut Store<{model}>) -> std::result::Result<Option<std::fs::File>, String>"
+        )));
+        assert!(source.contains(&format!(
+            "fn core_save_{helper}(store: &Store<{model}>) -> std::result::Result<(), String>"
+        )));
+        assert!(source.contains(&format!("fn core_save_or_restore_{helper}(")));
+        assert!(source.contains(&format!(
+            "fn core_path_{helper}() -> Option<std::path::PathBuf> {{"
+        )));
+        assert!(source.contains(&format!(
+            ".map(|value| std::path::PathBuf::from(value).join(\"{segment}.json\"))"
+        )));
+        assert!(source.contains(&format!(
+            "pub struct {controller} {{\n    pub ctx: Context,\n}}"
+        )));
+    }
+    // Each store function reads its own path helper once (plus the error
+    // fallback), never another resource's.
+    assert!(source.contains("Mutex::new(match core_load_post(core_path_post()) {"));
+    assert!(source.contains("Mutex::new(match core_load_comment(core_path_comment()) {"));
+    assert!(!source.contains("core_load_post(core_path_comment())"));
+    let block = emit_routes_block(&catalog_program()).unwrap();
+    assert_eq!(block.matches("use crate::generated_core::").count(), 2);
+    assert!(block.contains("app.resources_only::<PostsController>(\"posts\", &[\"index\", \"show\", \"create\", \"update\", \"destroy\"]);"));
+    assert!(block.contains("app.resources_only::<CommentsController>(\"comments\", &[\"index\", \"show\", \"create\", \"update\", \"destroy\"]);"));
+    // The comment sample has an update guard.
+    let comment_guard = source
+        .find("if store.records[position].pinned {\n            return core_error(423, \"Pinned comments are locked\");")
+        .expect("comment update guard");
+    assert!(source.find("async fn update(&mut self)").unwrap() < comment_guard);
+}
+
+#[test]
 fn emitted_store_uses_iron_core_data_for_a_durable_json_file() {
     let program = blog_program();
     let source = emit_iron(&program).expect("the blog tree emits");
     assert!(source.contains("std::env::var(\"IRON_CORE_DATA\")"));
     assert!(source.contains(
-        "struct Store {\n    records: Vec<Post>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}"
+        "struct Store<T> {\n    records: Vec<T>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}"
     ));
     // Loading: a missing file starts empty; a bad file keeps the detail.
     assert!(source.contains(
-        "fn core_load(path: Option<std::path::PathBuf>) -> std::result::Result<Store, String>"
+        "fn core_load_post(path: Option<std::path::PathBuf>) -> std::result::Result<Store<Post>, String>"
     ));
     assert!(source.contains("Err(error) if error.kind() == std::io::ErrorKind::NotFound => {"));
-    assert!(
-        source.contains("fn store() -> std::result::Result<MutexGuard<'static, Store>, String>")
-    );
+    assert!(source.contains(
+        "fn store_post() -> std::result::Result<MutexGuard<'static, Store<Post>>, String>"
+    ));
+    // A store that failed to load retries on the next use, so a fixed file
+    // recovers without a restart.
+    assert!(source.contains("if guard.load_error.is_some() {\n        let path = guard.path.clone();\n        match core_load_post(path) {\n            Ok(store) => {\n                *guard = store;\n            }"));
+    assert!(source.contains(
+        "guard.load_error = Some(message.clone());\n                return Err(message);"
+    ));
+    // A single resource keeps the file path as given; its guard lives at
+    // `<file>.lock` beside it.
+    assert!(source.contains("fn core_path_post() -> Option<std::path::PathBuf> {\n    std::env::var(\"IRON_CORE_DATA\")\n        .ok()\n        .filter(|value| !value.is_empty())\n        .map(std::path::PathBuf::from)\n}"));
+    assert!(source.contains("let _lock = match core_begin_post(&mut store) {"));
+    assert!(source.contains(
+        "fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, String> {"
+    ));
+    assert!(source.contains("file.lock()"));
+    assert!(source.contains("let fresh = core_load_post(Some(path))?;"));
+    assert!(source.contains("*store = fresh;"));
     // Saving: a temporary file in the same folder is renamed over the target.
     assert!(source.contains(
         "let temp = path.with_file_name(format!(\".{name}.{}.tmp\", std::process::id()));"
@@ -90,33 +226,33 @@ fn emitted_store_uses_iron_core_data_for_a_durable_json_file() {
     ));
     // A failed save restores the snapshot before the error answer.
     assert!(source.contains(
-        "fn core_save_or_restore(\n    store: &mut Store,\n    records: Vec<Post>,\n    next_id: i64,\n)"
+        "fn core_save_or_restore_post(\n    store: &mut Store<Post>,\n    records: Vec<Post>,\n    next_id: i64,\n)"
     ));
     assert!(source.contains("store.records = records;\n        store.next_id = next_id;"));
     assert_eq!(
         source
-            .matches("core_save_or_restore(&mut store, previous_records, previous_next_id)")
+            .matches("core_save_or_restore_post(&mut store, previous_records, previous_next_id)")
             .count(),
         3,
         "create, update and destroy save the store"
     );
     assert_eq!(
         source
-            .matches("Err(message) => return core_store_error(&message)")
+            .matches("let _lock = match core_begin_post(&mut store) {")
             .count(),
-        5,
-        "every action maps a store error to 500"
+        3,
+        "create, update and destroy reload under the lock"
     );
     // With the variable unset the in-memory store never touches the disk.
     assert!(source.contains("let Some(path) = &store.path else {\n        return Ok(());\n    };"));
     for program in generate_programs(20) {
         let source = emit_iron(&program).expect("a valid core tree emits");
         assert!(source.contains("IRON_CORE_DATA"));
-        assert!(source.contains(&format!(
-            "fn {}_from_store_json(",
-            iron_up::ast::to_snake_case(&program.model.name)
-        )));
-        assert!(source.contains(&format!("records: Vec<{}>,", program.model.name)));
+        for unit in &program.units {
+            let helper = iron_up::ast::to_snake_case(&unit.model.name);
+            assert!(source.contains(&format!("fn {helper}_from_store_json(")));
+            assert!(source.contains(&format!("records: Vec<{}>,", unit.model.name)));
+        }
     }
 }
 
@@ -129,71 +265,93 @@ fn every_random_program_emits_its_names_fields_and_guard() {
             emit_iron(&program).unwrap(),
             "emission is deterministic"
         );
-        assert!(source.contains(&format!("pub struct {} {{\n", program.model.name)));
-        assert!(source.contains(&format!(
-            "pub struct {} {{\n    pub ctx: Context,\n}}",
-            program.controller.name
-        )));
-        assert!(source.contains(&format!(
-            "#[iron::controller]\nimpl {} {{",
-            program.controller.name
-        )));
-        assert!(source.contains("`id`; the store assigns it"));
-        for field in &program.model.fields {
-            assert!(
-                source.contains(&format!("\"{}\": ", field.name)),
-                "{} is missing from to_json",
-                field.name
-            );
-            assert!(
-                source.contains(&format!("pub {}: ", field.name)),
-                "{} is missing from the model struct",
-                field.name
-            );
-        }
-        let block = emit_routes_block(&program).unwrap();
-        assert!(block.contains(&format!(
-            "    use crate::generated_core::{};",
-            program.controller.name
-        )));
-        assert!(block.contains(&format!(
-            "    app.resources_only::<{}>(\"{}\", &[\"index\", \"show\", \"create\", \"update\", \"destroy\"]);",
-            program.controller.name, program.resource.segment
-        )));
-        let destroy = program
-            .controller
-            .actions
-            .iter()
-            .find_map(|action| match &action.kind {
-                iron_up::ActionKind::Destroy(condition) => Some(condition),
-                _ => None,
-            })
-            .unwrap();
-        match &destroy.value {
-            Literal::Bool(true) => {
-                assert!(source.contains(&format!("if store.records[position].{} {{", destroy.field)))
+        for unit in &program.units {
+            assert!(source.contains(&format!("pub struct {} {{\n", unit.model.name)));
+            assert!(source.contains(&format!(
+                "pub struct {} {{\n    pub ctx: Context,\n}}",
+                unit.controller.name
+            )));
+            assert!(source.contains(&format!(
+                "#[iron::controller]\nimpl {} {{",
+                unit.controller.name
+            )));
+            assert!(source.contains("`id`; the store assigns it"));
+            for field in &unit.model.fields {
+                assert!(
+                    source.contains(&format!("\"{}\": ", field.name)),
+                    "{} is missing from to_json",
+                    field.name
+                );
+                assert!(
+                    source.contains(&format!("pub {}: ", field.name)),
+                    "{} is missing from the model struct",
+                    field.name
+                );
             }
-            Literal::Bool(false) => assert!(
-                source.contains(&format!("if !store.records[position].{} {{", destroy.field))
-            ),
-            Literal::Integer(value) => assert!(source.contains(&format!(
-                "if store.records[position].{} == {value} {{",
-                destroy.field
-            ))),
-            Literal::String(value) => assert!(source.contains(&format!(
-                "if store.records[position].{} == {} {{",
-                destroy.field,
-                iron_up::ast::format_literal(&Literal::String(value.clone()))
-            ))),
+            let block = emit_routes_block(&program).unwrap();
+            assert!(block.contains(&format!(
+                "    use crate::generated_core::{};",
+                unit.controller.name
+            )));
+            assert!(block.contains(&format!(
+                "    app.resources_only::<{}>(\"{}\", &[\"index\", \"show\", \"create\", \"update\", \"destroy\"]);",
+                unit.controller.name, unit.resource.segment
+            )));
+            let mut conditions = vec![unit.destroy_condition()];
+            if let Some(update) = unit.update_condition() {
+                conditions.push(update);
+            }
+            for condition in conditions {
+                let guard = match &condition.value {
+                    Literal::Bool(true) => {
+                        format!("if store.records[position].{} {{", condition.field)
+                    }
+                    Literal::Bool(false) => {
+                        format!("if !store.records[position].{} {{", condition.field)
+                    }
+                    Literal::Integer(value) => {
+                        format!(
+                            "if store.records[position].{} == {value} {{",
+                            condition.field
+                        )
+                    }
+                    Literal::String(value) => format!(
+                        "if store.records[position].{} == {} {{",
+                        condition.field,
+                        iron_up::ast::format_literal(&Literal::String(value.clone()))
+                    ),
+                };
+                assert!(source.contains(&guard), "missing guard `{guard}`");
+                assert!(source.contains(&format!("core_error({}, ", condition.reject_status)));
+            }
+            for validation in &unit.model.validation {
+                match validation.rule {
+                    iron_up::ValidationRule::Presence => {
+                        assert!(source.contains(&format!(
+                            "if record.{}.trim().is_empty() {{",
+                            validation.field
+                        )));
+                    }
+                    iron_up::ValidationRule::Length { min, max } => {
+                        assert!(source.contains(&format!(
+                            "if record.{}.chars().count() < {min} {{",
+                            validation.field
+                        )));
+                        assert!(source.contains(&format!(
+                            "if record.{}.chars().count() > {max} {{",
+                            validation.field
+                        )));
+                    }
+                }
+            }
         }
-        assert!(source.contains(&format!("core_error({}, ", destroy.reject_status)));
     }
 }
 
 #[test]
 fn emitting_refuses_an_invalid_tree_before_writing_any_code() {
     let mut program = blog_program();
-    for action in &mut program.controller.actions {
+    for action in &mut program.units[0].controller.actions {
         if let iron_up::ActionKind::Destroy(condition) = &mut action.kind {
             condition.reject_status = 99;
         }
@@ -225,7 +383,10 @@ fn a_view_round_trip_keeps_the_emitted_iron() {
 fn refusals_carry_the_source_line() {
     let ruby =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.rb")).unwrap();
-    let broken = ruby.replace("  def index\n", "  def index\n    eval(\"1\")\n");
+    let broken = ruby.replace(
+        "  def index(limit = 100, offset = 0)\n",
+        "  def index(limit = 100, offset = 0)\n    eval(\"1\")\n",
+    );
     let error = iron_up::parse(Language::Ruby, &broken).unwrap_err();
     assert!(error.to_string().starts_with("Rust-only"));
     let line = broken
@@ -248,10 +409,9 @@ fn refusals_carry_the_source_line() {
 
     let python =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.py")).unwrap();
-    let broken = python.replace(
-        "        return {\"status\": 200, \"body\": self.records}",
-        "        eval(\"1\")\n        return {\"status\": 200, \"body\": self.records}",
-    );
+    let index_line =
+        "        return {\"status\": 200, \"body\": self.records[offset:offset + limit]}";
+    let broken = python.replace(index_line, &format!("        eval(\"1\")\n{index_line}"));
     let error = iron_up::parse(Language::Python, &broken).unwrap_err();
     assert!(error.to_string().starts_with("Rust-only"));
     let line = broken
@@ -274,9 +434,116 @@ fn refusals_carry_the_source_line() {
 
     // Tree validation errors carry no source line.
     let mut invalid = blog_program();
-    invalid.resource.controller = "OtherController".to_string();
+    invalid.units[0].resource.controller = "OtherController".to_string();
     let error = invalid.validate().unwrap_err();
     assert!(error.line().is_none());
+}
+
+#[test]
+fn multi_unit_refusals_name_the_duplicate() {
+    let mut program = blog_program();
+    let mut second = program.units[0].clone();
+    second.model.name = "Note".to_string();
+    second.controller.name = "NotesController".to_string();
+    second.controller.model = "Note".to_string();
+    second.resource.controller = "NotesController".to_string();
+    second.resource.segment = "notes".to_string();
+    program.units.push(second.clone());
+    assert!(program.validate().is_ok());
+
+    // A duplicate segment is refused.
+    let mut duplicate_segment = program.clone();
+    duplicate_segment.units[1].resource.segment = "posts".to_string();
+    let error = duplicate_segment.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("resource segment `posts` is declared twice"),
+        "{error}"
+    );
+
+    // A duplicate model is refused.
+    let mut duplicate_model = program.clone();
+    duplicate_model.units[1].model.name = "Post".to_string();
+    duplicate_model.units[1].controller.model = "Post".to_string();
+    let error = duplicate_model.validate().unwrap_err().to_string();
+    assert!(error.contains("model `Post` is declared twice"), "{error}");
+
+    // A shared snake_case name is refused.
+    let mut shared_helper = program.clone();
+    shared_helper.units[1].model.name = "POST".to_string();
+    shared_helper.units[1].controller.model = "POST".to_string();
+    let error = shared_helper.validate().unwrap_err().to_string();
+    assert!(error.contains("snake_case"), "{error}");
+
+    // Four units are refused.
+    let mut four = program.clone();
+    let mut third = second.clone();
+    third.model.name = "Task".to_string();
+    third.controller.name = "TasksController".to_string();
+    third.controller.model = "Task".to_string();
+    third.resource.controller = "TasksController".to_string();
+    third.resource.segment = "tasks".to_string();
+    four.units.push(third.clone());
+    third.model.name = "Book".to_string();
+    third.controller.name = "BooksController".to_string();
+    third.controller.model = "Book".to_string();
+    third.resource.controller = "BooksController".to_string();
+    third.resource.segment = "books".to_string();
+    four.units.push(third);
+    let error = four.validate().unwrap_err().to_string();
+    assert!(error.contains("at most three resource units"), "{error}");
+}
+
+#[test]
+fn length_and_guard_rule_validation_refuses_bad_trees() {
+    let mut program = article_program();
+    {
+        let unit = &mut program.units[0];
+        let mut rule = unit.model.validation[0].clone();
+        rule.rule = iron_up::ValidationRule::Length { min: 0, max: 5 };
+        unit.model.validation[0] = rule;
+    }
+    let error = program.validate().unwrap_err().to_string();
+    assert!(error.contains("minimum of at least 1"), "{error}");
+
+    let mut program = article_program();
+    {
+        let unit = &mut program.units[0];
+        let mut rule = unit.model.validation[0].clone();
+        rule.rule = iron_up::ValidationRule::Length { min: 9, max: 3 };
+        unit.model.validation[0] = rule;
+    }
+    let error = program.validate().unwrap_err().to_string();
+    assert!(error.contains("maximum of at least the minimum"), "{error}");
+
+    let mut program = article_program();
+    program.units[0].model.validation[0].rule = iron_up::ValidationRule::Presence;
+    let error = program.validate().unwrap_err().to_string();
+    assert!(error.contains("two `presence`"), "{error}");
+
+    let mut program = article_program();
+    {
+        let unit = &mut program.units[0];
+        let mut rule = unit.model.validation[0].clone();
+        rule.field = "published".to_string();
+        unit.model.validation[0] = rule;
+    }
+    let error = program.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("length validation needs a string field"),
+        "{error}"
+    );
+
+    let mut program = article_program();
+    for action in &mut program.units[0].controller.actions {
+        if let iron_up::ActionKind::Update(Some(condition)) = &mut action.kind {
+            condition.field = "id".to_string();
+        }
+    }
+    let error = program.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("update condition must test a data field"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -294,10 +561,10 @@ fn support_names_of_the_emitter_are_refused_in_every_form_and_by_the_emitter() {
     ] {
         let controller = format!("{name}sController");
         let mut program = base.clone();
-        program.model.name = name.to_string();
-        program.resource.controller = controller.clone();
-        program.controller.name = controller.clone();
-        program.controller.model = name.to_string();
+        program.units[0].model.name = name.to_string();
+        program.units[0].resource.controller = controller.clone();
+        program.units[0].controller.name = controller.clone();
+        program.units[0].controller.model = name.to_string();
         let error = program
             .validate()
             .expect_err("a support name is refused by validation");

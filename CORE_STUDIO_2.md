@@ -1,19 +1,20 @@
 # Core Studio Phase 2 — from a slice to a small product
 
-Status: plan, 2026-12-21; CS-01 and CS-02 shipped. Phase 1 is the vertical
+Status: shipped, 2026-12-21; CS-01 to CS-07 shipped. Phase 1 is the vertical
 slice in [`CORE_STUDIO.md`](CORE_STUDIO.md): one model, one presence rule, one
 resource, five actions, a destroy guard, four printed forms, Iron Rust emission,
 the `iron dev` core loop and read-only MCP observation. The story is in
 [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md).
 
-Phase 2 grows the core from a proven loop into the smallest app that a team
+Phase 2 grew the core from a proven loop into the smallest app that a team
 could ship as a JSON service and an agent could change without guesswork. It
-does not grow the framework around it. The goal is stated as tests: a Core
-Studio app survives a restart with its records (CS-02, shipped), rejects a
-guard in `update` only because the tree cannot hold one yet, returns the first
-of two validation errors in a declared order, serves two independent resources
-from one tree, and replays one shared behavior script against a running HTTP
-server.
+does not grow the framework around it. The goal was stated as tests, and all
+of them pass: a Core Studio app survives a restart with its records (CS-02), a
+guard in `update` is part of the tree and runs before validation (CS-03),
+validation returns the first of two errors in declared order (CS-04), one tree
+serves one to three independent resources (CS-05), deploy and smoke know the
+core store (CS06), and one behavior script replays against a running HTTP
+server (CS-07).
 
 ## Rules that do not change
 
@@ -35,27 +36,27 @@ server.
 Wave A fits the runtime and the first language rule. Wave B adds breadth to the
 tree. Wave C closes the delivery loop. At most three active cards per wave.
 
-### Wave A — runtime and rules (CS-01 and CS-02 shipped)
+### Wave A — runtime and rules (CS-01 to CS-03 shipped)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|
 | CS-01 Multi-form views in the shipped example | **Shipped 2026-12-21** | S | `examples/core-studio/core/views/blog.py`, `examples/core-studio/core/views/blog.rs`, `examples/core-studio/tests/core_studio.rs`, `examples/core-studio/smoke.sh`, `CORE_STUDIO.md` | `blog.rb`, `blog.py` and `blog.rs` are checked in as canonical printings of the same tree (`revision 13a449ecf83c`), the example test proves every view equals `iron_up::print` and parses back to an equal tree, and `smoke.sh` runs `iron core sync --from` for each view and ends with `iron core sync --check` clean. Evidence: `cargo test -p core-studio` (3 pass), `iron core sync --from core/views/blog.{rb,py,rs}` (three `ok:` lines), `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass). |
 | CS-02 Durable JSON store selected by `IRON_CORE_DATA` | **Shipped 2026-12-21** | M | `crates/up/src/iron.rs`, `crates/up/tests/iron.rs`, `examples/core-studio/tests/core_studio.rs`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md` | With `IRON_CORE_DATA` unset the generated store stays in memory, so dev reloads and the existing tests do not change. When it is set to a path, the generated store loads `next_id` and records from that file at first use and saves after `create`, `update` and `destroy`. A missing file starts empty. A save writes a temporary file in the same folder and renames it over the target. A file that cannot be read or parsed answers `500 {"error":"core store: <detail>"}` and is left unchanged; a failed save restores the in-memory state so a response never reports success that is not on disk. Exit test: restart test keeps records and `next_id`; corrupt-file test answers 500 and leaves bytes untouched; unset-env parity script and smoke pass unchanged. Evidence: `cargo test -p iron-up` (32 pass; `emitted_store_uses_iron_core_data_for_a_durable_json_file` among 8 emitter tests), `cargo test -p core-studio` (7 pass: restart keeps records and `next_id`, corrupt, empty, wrongly typed and inconsistent files plus a directory path answer 500 and leave the path untouched, a failed save restores the in-memory state on create, update and destroy, an exhausted id space answers 500 without a change, unset-env interpreter parity unchanged), `iron core sync --check` (ok), `bash examples/core-studio/smoke.sh` (pass). |
-| CS-03 Guard in `update` | Planned | M | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs`, `crates/up/tests/*`, `crates/iron-cli/src/core/mod.rs` concepts, `CORE_STUDIO.md` | `update` accepts the same `if field is literal` reject guard as `destroy`. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and `{"error": message}`. The AST becomes `ActionKind::Update(Option<Condition>)` (shared condition type), `get_core_state` adds `condition.<Controller>.update` with the same id shape as `destroy`, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps `Rust-only: ` and the line. |
+| CS-03 Guard in `update` | **Shipped 2026-12-21** | M | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random}.rs`, `crates/up/tests/*`, `crates/iron-cli/src/core/mod.rs` concepts, `CORE_STUDIO.md` | `update` accepts the same `if field is literal` reject guard as `destroy`. The guard runs after the record is found and the body is parsed, before validation and the write; the reject answer is the declared status and `{"error": message}`. The AST becomes `ActionKind::Update(Option<Condition>)` (shared condition type), `get_core_state` adds `condition.<Controller>.update` with the same id shape as `destroy`, and the random generator covers guarded and unguarded updates. Exit test: all 16 round-trip directions carry the guard, the interpreter and the emitted Rust agree on every step of the extended behavior script, and every refusal keeps `Rust-only: ` and the line. |
 
 ### Wave B — language breadth (CS-04 starts after CS-03; CS-05 starts after CS-04)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|
-| CS-04 Validation breadth: a `length` rule | Planned | L | `crates/up/src/ast.rs` `Validation` list, the four parsers/printers, `interp.rs`, `iron.rs`, `random.rs`, `crates/iron-cli/src/core/mod.rs` concepts | A model may declare zero, one or two rules in declared order: `presence` on a string field and `length <field> min <n> max <n>` with inclusive bounds counted in Unicode scalar values on the untrimmed value. Parsing prints the rule in all four forms; both runtime paths return the first failing message in declared order (`"<Field> is too short (minimum is <n> characters)"`, `"<Field> is too long (maximum is <n> characters)"`). `get_core_state` lists `validation.<Model>.<field>.<rule>` in declared order. Exit test: 16-direction round trip with two rules, refusal of a third rule or a wrong bound, interpreter and emitted Rust agree, random programs cover zero to two rules. |
-| CS-05 Many resources without associations | Planned | L | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random,demo}.rs`, `crates/iron-cli/src/core/*`, `examples/core-studio/` (after the language lands) | A program holds one to three models, resources and controllers, each with its own store and `next_id`. The routes block lists one `resources_only` line per resource in declaration order, so `list_routes` and `check_route` show every route. Duplicate model names, controller names or route segments are refused. Cross-resource references, associations and foreign keys are refused with `Rust-only: `. Exit test: round trips and random programs with two resources, a two-resource behavior script compared with the interpreter, and `get_core_state` lists every model, resource and condition. |
+| CS-04 Validation breadth: a `length` rule | **Shipped 2026-12-21** | L | `crates/up/src/ast.rs` `Validation` list, the four parsers/printers, `interp.rs`, `iron.rs`, `random.rs`, `crates/iron-cli/src/core/mod.rs` concepts | A model may declare zero, one or two rules in declared order: `presence` on a string field and `length <field> min <n> max <n>` with inclusive bounds counted in Unicode scalar values on the untrimmed value. Parsing prints the rule in all four forms; both runtime paths return the first failing message in declared order (`"<Field> is too short (minimum is <n> characters)"`, `"<Field> is too long (maximum is <n> characters)"`). `get_core_state` lists `validation.<Model>.<field>.<rule>` in declared order. Exit test: 16-direction round trip with two rules, refusal of a third rule or a wrong bound, interpreter and emitted Rust agree, random programs cover zero to two rules. |
+| CS-05 Many resources without associations | **Shipped 2026-12-21** | L | `crates/up/src/{ast,up,ruby,python,rust,interp,iron,random,demo}.rs`, `crates/iron-cli/src/core/*`, `examples/core-studio/` (after the language lands) | A program holds one to three models, resources and controllers, each with its own store and `next_id`. The routes block lists one `resources_only` line per resource in declaration order, so `list_routes` and `check_route` show every route. Duplicate model names, controller names or route segments are refused. Cross-resource references, associations and foreign keys are refused with `Rust-only: `. Exit test: round trips and random programs with two resources, a two-resource behavior script compared with the interpreter, and `get_core_state` lists every model, resource and condition. |
 
 ### Wave C — delivery and proof (after Wave B lands)
 
 | Card | Status | Effort | Owns | What ships and how it is checked |
 |---|---|---:|---|---|
-| CS-06 Deploy shape for a Core Studio app | Planned | M | `examples/core-studio/` (Dockerfile wiring only when Docker is available), `DEPLOY.md`, `CORE_STUDIO.md`, `examples/core-studio/smoke.sh` | `iron deploy:init` and `iron smoke` work on the Core Studio example, and the generated deploy notes name `IRON_CORE_DATA` and a writable file path for the durable store. `smoke` checks `/posts` instead of only the default routes. Exit test: real `iron smoke` run against the example on loopback with no cloud credentials; a Docker build is claimed only if Docker is present on the host and the image runs. |
-| CS-07 Behavior replay over HTTP | Planned | M | `crates/up/src/compiled.rs` (script as data), `crates/iron-cli/src/core/` (`verify`), `CORE_STUDIO.md`, `DEV_MCP.md` | The deterministic behavior script becomes printable as JSON, and `iron core verify --base URL` replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by `iron dev` or the smoke binary; a seeded wrong answer fails with the step name. |
+| CS-06 Deploy shape for a Core Studio app | **Shipped 2026-12-21** | M | `examples/core-studio/` (Dockerfile wiring only when Docker is available), `DEPLOY.md`, `CORE_STUDIO.md`, `examples/core-studio/smoke.sh` | `iron deploy:init` and `iron smoke` work on the Core Studio example, and the generated deploy notes name `IRON_CORE_DATA` and a writable file path for the durable store. `smoke` checks `/posts` instead of only the default routes. Exit test: real `iron smoke` run against the example on loopback with no cloud credentials; a Docker build is claimed only if Docker is present on the host and the image runs. |
+| CS-07 Behavior replay over HTTP | **Shipped 2026-12-21** | M | `crates/up/src/compiled.rs` (script as data), `crates/iron-cli/src/core/` (`verify`), `CORE_STUDIO.md`, `DEV_MCP.md` | The deterministic behavior script becomes printable as JSON, and `iron core verify --base URL` replays it against a running HTTP app and compares status, JSON body and empty-body steps with the tree interpreter. A mismatch names the step, the expected status or body and the actual answer; a connection failure is a setup error, not a pass. Exit test: passes against the example built by `iron dev` or the smoke binary; a seeded wrong answer fails with the step name. |
 
 ## Outside Phase 2 (explicitly deferred)
 
@@ -79,14 +80,66 @@ tree. Wave C closes the delivery loop. At most three active cards per wave.
 2. CS-02 shipped in the Phase 2 start pass (2026-12-21): durable JSON store
    behind `IRON_CORE_DATA`, atomic save, corrupt-file and failed-save answers,
    process tests and docs. Evidence is listed in the card.
-3. CS-03 next: the guard in `update`; CS-03 and CS-04 follow one at a time
-   because both edit the four parsers and the random generator; CS-05 edits
-   them again and must wait for both.
-4. CS-06 and CS-07 are independent of each other now that CS-02 has landed
-   and can run in either order.
+3. CS-03 (guard in `update`), CS-04 (`length` rule), CS-05 (one to three
+   units) and CS-06/CS-07 (deploy shape, `iron core verify --base URL`, OpenAPI
+   and behavior script) shipped in one follow-up pass on 2026-12-21. The Phase
+   2 closure section below lists the evidence for each card.
 
 A card ships only when its named check passes on the integrated tree and the
 evidence is recorded in `CORE_STUDIO.md`, `RELEASE.md`, `KANBAN.md`,
 `ROADMAP_2.0.md` and `BATTERIES.md`. Anything not run is written as open.
 Every number in this plan has a command behind it; no card claims a check that
 was not run on the host.
+
+## Phase 2 closure (2026-12-21)
+
+CS-03 to CS-07 shipped in one pass on the integrated tree; every card below
+has its named checks passing.
+
+- **CS-03 Guard in `update`.** `ActionKind::Update(Option<Condition>)` shares
+  the `Condition` type with `destroy`; the guard prints and parses in UP, Ruby,
+  Python and Rust (`find`, `if <field> is <lit>`, `reject <status> "<msg>"`,
+  `else`, `validate`, `update`), runs in the interpreter and the emitted Rust
+  after the record is found and the body is parsed and before validation, and
+  appears in `concepts.controllers[].conditions` as
+  `condition.<Controller>.update`. The random generator emits guarded and
+  unguarded updates; the `article` and `catalog` demos carry update guards
+  (`423`).
+- **CS-04 `length` rule.** `Model.validation` is a list of zero to two rules in
+  declared order: at most one `presence` and one `length min <n> max <n>` on
+  string fields (`min >= 1`, `max >= min`, inclusive, Unicode scalar values on
+  the untrimmed value). Messages are `"<Field> is too short (minimum is <n>
+  characters)"` and `"<Field> is too long (maximum is <n> characters)"`; the
+  first failing rule in declared order answers `422`. Concepts list
+  `validation.<Model>.<field>.<presence|length>` in declared order. A third
+  rule, two rules on one field and wrong bounds are refused in every form.
+- **CS-05 Many resources.** One to three units per program, each with its own
+  model, segment, controller, store, `next_id` and route line (`resources_only`
+  in declaration order); duplicate model names, controller names or segments
+  and cross-resource constructs are refused. The `catalog` demo (Post + Comment)
+  is checked in and the random generator covers one, two and three units.
+- **CS-06 Deploy shape.** `iron deploy:init` detects `core/app.up` and sets
+  `IRON_CORE_DATA=/app/db/core.json` (single) or `/app/db/core` (multi) in
+  `deploy.json` and the Dockerfile; `iron new NAME --core` writes a synced core
+  starter; `iron smoke` sets a temporary store and checks `GET /<segment>`
+  (`200`, JSON array, `x-iron-core-revision`) for every resource. A Docker
+  build is not claimed: Docker was not exercised on this host.
+- **CS-07 Behavior replay.** `iron core script` prints the script as JSON,
+  `iron core verify --base URL` replays it over HTTP and compares status, JSON
+  body and the revision header (mismatch names the step and both answers; a
+  connection failure is a setup error). `iron core openapi` and the MCP tool
+  `get_core_openapi` print the OpenAPI 3.1 document; `preview_core_edit`
+  validates a candidate in memory and writes nothing; `iron core sync
+  --dry-run` lists the files a sync would change. Refusals carry a `hint`, and a
+  view edit that loses to a `core/app.up` edit in the same scan is named in
+  `superseded_views`.
+
+Evidence on 2026-12-21: `cargo test -p iron-up` 42 pass (4 unit, 9 behavior, 3
+demo files, 12 emitter, 6 refusals, 8 round-trip); `cargo test -p core-studio`
+9 pass; `cargo test -p iron-cli --bin iron` 307 pass (including 13 MCP tests);
+`cargo test -p iron-cli --test dev_core_process` 3 pass; `cargo test -p
+iron-cli --test dev_mcp_process` 1 pass; `cargo test -p iron-cli --test
+deploy_smoke` 3 pass; `iron core verify --base URL` against the example prints
+`ok: 22 steps match core/app.up (revision 13a449ecf83c)`; `iron smoke` in
+`examples/core-studio` passes 4 checks; `bash examples/core-studio/smoke.sh`
+passes; `cd site && bun run docs && bun run check:docs` passes.

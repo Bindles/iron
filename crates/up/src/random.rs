@@ -1,8 +1,8 @@
 //! Deterministic random core programs for the round-trip property tests.
 
 use crate::ast::{
-    Action, ActionKind, Controller, DestroyCondition, Field, FieldType, Literal, Model, Program,
-    Resource, Validation, ValidationRule,
+    Action, ActionKind, Condition, Controller, Field, FieldType, Literal, Model, Program, Resource,
+    Unit, Validation, ValidationRule,
 };
 
 struct Rng {
@@ -113,6 +113,13 @@ const MESSAGES: &[&str] = &[
     "A \"final\" record cannot be deleted",
 ];
 
+const UPDATE_MESSAGES: &[&str] = &[
+    "Published records are locked",
+    "This record can't be changed",
+    "A \"final\" record cannot be updated",
+    "The record is read-only",
+];
+
 fn make_comments(rng: &mut Rng, max: usize) -> Vec<String> {
     let count = rng.below(max + 1);
     let mut comments = Vec::new();
@@ -131,20 +138,40 @@ fn make_comments(rng: &mut Rng, max: usize) -> Vec<String> {
     comments
 }
 
-/// Generate one valid random Iron core v0 program. The same seed always gives
-/// the same tree.
-pub fn generate_program(seed: u64) -> Program {
-    let mut rng = Rng::new(seed);
-    let (model_name, segment) = *rng.pick(MODELS);
-    let suffix = *rng.pick(CONTROLLER_SUFFIXES);
-    let controller_name = format!("{model_name}{suffix}");
+fn make_condition(
+    rng: &mut Rng,
+    fields: &[Field],
+    model_name: &str,
+    messages: &[&str],
+    verb: &str,
+) -> Condition {
+    let candidates: Vec<&Field> = fields.iter().filter(|field| field.name != "id").collect();
+    let field = candidates[rng.below(candidates.len())];
+    let value = match field.ty {
+        FieldType::Integer => Literal::Integer(*rng.pick(INTEGER_LITERALS)),
+        FieldType::String => Literal::String((*rng.pick(STRING_LITERALS)).to_string()),
+        FieldType::Boolean => Literal::Bool(rng.chance(2)),
+    };
+    let reject_message = if rng.chance(3) {
+        format!("{model_name} cannot be {verb}")
+    } else {
+        (*rng.pick(messages)).to_string()
+    };
+    Condition {
+        field: field.name.clone(),
+        value,
+        reject_status: *rng.pick(STATUSES),
+        reject_message,
+    }
+}
 
+fn make_unit(rng: &mut Rng, model_name: &str, segment: &str, controller_name: &str) -> Unit {
     let mut used = vec!["id".to_string()];
     let mut selected: Vec<Field> = Vec::new();
     let first_string = *rng.pick(STRING_FIELDS);
     used.push(first_string.to_string());
     selected.push(Field {
-        comments: make_comments(&mut rng, 1),
+        comments: make_comments(rng, 1),
         name: first_string.to_string(),
         ty: FieldType::String,
     });
@@ -161,93 +188,127 @@ pub fn generate_program(seed: u64) -> Program {
         }
         used.push(name.to_string());
         selected.push(Field {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             name: name.to_string(),
             ty,
         });
     }
 
     let mut fields = vec![Field {
-        comments: make_comments(&mut rng, 1),
+        comments: make_comments(rng, 1),
         name: "id".to_string(),
         ty: FieldType::Integer,
     }];
     fields.extend(selected);
     rng.shuffle(&mut fields);
 
-    let string_fields: Vec<&Field> = fields
+    let string_fields: Vec<String> = fields
         .iter()
         .filter(|field| field.ty == FieldType::String)
+        .map(|field| field.name.clone())
         .collect();
-    let validation_index = rng.below(string_fields.len());
-    let validation_field = string_fields[validation_index].name.clone();
-    let condition_candidates: Vec<&Field> =
-        fields.iter().filter(|field| field.name != "id").collect();
-    let condition_index = rng.below(condition_candidates.len());
-    let condition_field = condition_candidates[condition_index];
-    let condition_value = match condition_field.ty {
-        FieldType::Integer => Literal::Integer(*rng.pick(INTEGER_LITERALS)),
-        FieldType::String => Literal::String((*rng.pick(STRING_LITERALS)).to_string()),
-        FieldType::Boolean => Literal::Bool(rng.chance(2)),
-    };
-    let reject_message = if rng.chance(3) {
-        format!("{model_name} cannot be deleted")
+    let mode = rng.below(4);
+    let mut validation: Vec<Validation> = Vec::new();
+    if mode == 1 || mode == 3 {
+        let field = string_fields[rng.below(string_fields.len())].clone();
+        validation.push(Validation {
+            field,
+            rule: ValidationRule::Presence,
+        });
+    }
+    if mode == 2 || mode == 3 {
+        let field = string_fields[rng.below(string_fields.len())].clone();
+        let min = 1 + rng.below(6) as u32;
+        let max = min + rng.below(12) as u32;
+        validation.push(Validation {
+            field,
+            rule: ValidationRule::Length { min, max },
+        });
+    }
+    if mode == 3 && rng.chance(2) {
+        validation.swap(0, 1);
+    }
+
+    let destroy = make_condition(rng, &fields, model_name, MESSAGES, "deleted");
+    let update = if rng.chance(2) {
+        Some(make_condition(
+            rng,
+            &fields,
+            model_name,
+            UPDATE_MESSAGES,
+            "updated",
+        ))
     } else {
-        (*rng.pick(MESSAGES)).to_string()
-    };
-    let condition = DestroyCondition {
-        field: condition_field.name.clone(),
-        value: condition_value,
-        reject_status: *rng.pick(STATUSES),
-        reject_message,
+        None
     };
 
     let mut actions = vec![
         Action {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             kind: ActionKind::Index,
         },
         Action {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             kind: ActionKind::Show,
         },
         Action {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             kind: ActionKind::Create,
         },
         Action {
-            comments: make_comments(&mut rng, 1),
-            kind: ActionKind::Update,
+            comments: make_comments(rng, 1),
+            kind: ActionKind::Update(update),
         },
         Action {
-            comments: make_comments(&mut rng, 1),
-            kind: ActionKind::Destroy(condition),
+            comments: make_comments(rng, 1),
+            kind: ActionKind::Destroy(destroy),
         },
     ];
     rng.shuffle(&mut actions);
 
-    let program = Program {
-        comments: make_comments(&mut rng, 2),
+    Unit {
         model: Model {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             name: model_name.to_string(),
             fields,
-            validation: Validation {
-                field: validation_field,
-                rule: ValidationRule::Presence,
-            },
+            validation,
         },
         resource: Resource {
-            comments: make_comments(&mut rng, 1),
+            comments: make_comments(rng, 1),
             segment: segment.to_string(),
-            controller: controller_name.clone(),
+            controller: controller_name.to_string(),
         },
         controller: Controller {
-            comments: make_comments(&mut rng, 1),
-            name: controller_name,
+            comments: make_comments(rng, 1),
+            name: controller_name.to_string(),
             model: model_name.to_string(),
             actions,
         },
+    }
+}
+
+/// Generate one valid random Iron core v0 program. The same seed always gives
+/// the same tree. Roughly half the programs hold one unit, a quarter two and
+/// a quarter three.
+pub fn generate_program(seed: u64) -> Program {
+    let mut rng = Rng::new(seed);
+    let unit_count = match rng.below(4) {
+        0 => 2,
+        1 => 3,
+        _ => 1,
+    };
+    let mut indices: Vec<usize> = (0..MODELS.len()).collect();
+    rng.shuffle(&mut indices);
+    let suffix = *rng.pick(CONTROLLER_SUFFIXES);
+    let mut units = Vec::new();
+    for index in indices.into_iter().take(unit_count) {
+        let (model_name, segment) = MODELS[index];
+        let controller_name = format!("{model_name}{suffix}");
+        units.push(make_unit(&mut rng, model_name, segment, &controller_name));
+    }
+    let program = Program {
+        comments: make_comments(&mut rng, 2),
+        units,
     };
     program
         .validate()

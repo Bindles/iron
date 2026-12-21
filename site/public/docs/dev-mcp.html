@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Read-only MCP bridge in iron dev — iron</title>
-  <meta name="description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
+  <meta name="description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes, check_route, get_core_openapi and preview_core_edit, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
   <meta name="theme-color" content="#0a0b0d">
   <link rel="canonical" href="https://iron.freebuff.site/docs/dev-mcp">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Read-only MCP bridge in iron dev — iron">
-  <meta property="og:description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes and check_route, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
+  <meta property="og:description" content="The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes, check_route, get_core_openapi and preview_core_edit, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.">
   <meta property="og:url" content="https://iron.freebuff.site/docs/dev-mcp">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -237,7 +237,8 @@
 second <strong>loopback-only</strong> listener (<code>127.0.0.1</code>). It gives a coding agent
 read-only access to the live development state: reload status, build and
 runtime errors, the Iron core state, the latest request trace, the static route
-table and a static route check. It has no write tool and no shell tool.</p>
+table, a static route check, the core OpenAPI document and a no-write preview
+of a core edit. It has no write tool and no shell tool.</p>
 <p>The bridge is independent of the application&#39;s <code>HOST</code> setting. If the app is
 bound to <code>0.0.0.0</code>, the MCP bridge still listens on <code>127.0.0.1</code> only.</p>
 <h2 id="startup-port-and-discovery">Startup, port and discovery</h2>
@@ -350,8 +351,12 @@ already the same. Any of the three kinds can be present at once.</p>
   &quot;canonical&quot;: { &quot;path&quot;: &quot;core/app.up&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot; },
   &quot;views&quot;: [ { &quot;path&quot;: &quot;core/views/blog.rb&quot;, &quot;language&quot;: &quot;ruby&quot; } ],
   &quot;generated&quot;: [ &quot;src/generated_core.rs&quot;, &quot;src/routes.rs#iron:core&quot; ],
-  &quot;concepts&quot;: { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: {}, &quot;resource&quot;: {}, &quot;controller&quot;: &quot;PostsController&quot;, &quot;actions&quot;: [], &quot;condition&quot;: null },
-  &quot;last_sync&quot;: { &quot;ok&quot;: true, &quot;source&quot;: &quot;core/views/blog.rb&quot;, &quot;runtime_changed&quot;: true },
+  &quot;concepts&quot;: {
+    &quot;models&quot;: [ { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: [] } ],
+    &quot;resources&quot;: [ { &quot;id&quot;: &quot;route.posts&quot;, &quot;segment&quot;: &quot;posts&quot;, &quot;path&quot;: &quot;/posts&quot;, &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [] } ],
+    &quot;controllers&quot;: [ { &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [], &quot;conditions&quot;: [] } ]
+  },
+  &quot;last_sync&quot;: { &quot;ok&quot;: true, &quot;source&quot;: &quot;core/views/blog.rb&quot;, &quot;runtime_changed&quot;: true, &quot;superseded_views&quot;: [] },
   &quot;error&quot;: null
 }
 </code></pre>
@@ -360,9 +365,12 @@ SHA-256); <code>serving.revision</code> is the tree in the process that is servi
 process built from it, or adopted after a sync that left the runtime alone and
 had no rebuild pending); <code>serving.in_sync</code> is true only when the last core
 attempt succeeded and <code>serving.revision == revision</code>. A refused edit adds
-<code>error: { &quot;kind&quot;: &quot;core&quot;, &quot;message&quot;: &quot;Rust-only: ...&quot;, &quot;file&quot;: &quot;...&quot;, &quot;line&quot;: &lt;number or null&gt; }</code>
-and keeps the last good revision, concepts and serving state. The full field
-list and the concept ids are in <code>CORE_STUDIO.md</code>.</p>
+<code>error: { &quot;kind&quot;: &quot;core&quot;, &quot;message&quot;: &quot;Rust-only: ...&quot;, &quot;file&quot;: &quot;...&quot;, &quot;line&quot;: &lt;number or null&gt;, &quot;hint&quot;: &lt;string or null&gt; }</code>
+and keeps the last good revision, concepts and serving state. <code>concepts</code> covers
+every unit (one to three models, resources and controllers) and <code>last_sync</code>
+carries <code>superseded_views</code>, the changed views that lost to a <code>core/app.up</code> edit
+in the same scan. The full field list and the concept ids are in
+<code>CORE_STUDIO.md</code>.</p>
 <p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder.</p>
 <h3 id="get_request_trace"><code>get_request_trace</code></h3>
 <p>Arguments: optional <code>{ &quot;request_id&quot;: &quot;&lt;id&gt;&quot; }</code>. Without it, the latest trace is
@@ -436,6 +444,52 @@ first matching route in source order wins:</p>
 <code>reason</code> is <code>&quot;no route matches &lt;METHOD&gt; &lt;path&gt; in src/routes.rs&quot;</code>. This is a
 static source scan, not a compiled-router probe; a real request to the app is
 still the proof that the route serves. Tool error: <code>routes_unavailable</code>.</p>
+<h3 id="get_core_openapi"><code>get_core_openapi</code></h3>
+<p>Arguments: none (<code>{}</code>).</p>
+<p>Returns the OpenAPI 3.1 document for the last good <code>core/app.up</code> tree, byte for
+byte what <code>iron core openapi</code> prints: one path item per resource
+(<code>/&lt;segment&gt;</code> with GET and POST, <code>/&lt;segment&gt;/{id}</code> with GET, PATCH, PUT and
+DELETE), <code>limit</code> and <code>offset</code> query parameters on the list route, a schema per
+model with <code>x-iron-presence</code>, <code>minLength</code>, <code>maxLength</code> and <code>x-iron-id-assigned</code>,
+an <code>Error</code> schema, guard notes and rejection responses. It writes nothing.</p>
+<p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder or no good
+core tree has been recorded yet.</p>
+<h3 id="preview_core_edit"><code>preview_core_edit</code></h3>
+<p>Arguments: <code>{ &quot;language&quot;: &quot;up&quot; | &quot;ruby&quot; | &quot;python&quot; | &quot;rust&quot;, &quot;source&quot;: &quot;...&quot; }</code>
+(both required; <code>rb</code>, <code>py</code> and <code>rs</code> are accepted aliases). The bridge parses and
+validates the candidate source in memory against the app under the dev root. It
+writes no file and never touches the store, the generated files or the recorded
+core state.</p>
+<p>A good candidate returns:</p>
+<pre><code class="language-json">{
+  &quot;ok&quot;: true,
+  &quot;revision&quot;: &quot;13a449ecf83c&quot;,
+  &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot;,
+  &quot;runtime_changed&quot;: true,
+  &quot;files_changed&quot;: [ &quot;core/app.up&quot;, &quot;core/views/blog.rb&quot;, &quot;src/generated_core.rs&quot; ],
+  &quot;concepts&quot;: { &quot;models&quot;: [], &quot;resources&quot;: [], &quot;controllers&quot;: [] }
+}
+</code></pre>
+<p><code>files_changed</code> lists the files a sync would change, in sync write order
+(<code>core/app.up</code>, views, <code>src/generated_core.rs</code>, <code>src/routes.rs</code>), and
+<code>runtime_changed</code> is true when the generated Rust or the routes block would
+change. <code>concepts</code> has the <code>get_core_state</code> shape.</p>
+<p>A refused candidate is a normal tool result (not a tool error):</p>
+<pre><code class="language-json">{
+  &quot;ok&quot;: false,
+  &quot;error&quot;: {
+    &quot;message&quot;: &quot;Rust-only: ...&quot;,
+    &quot;file&quot;: &quot;candidate.rb&quot;,
+    &quot;line&quot;: 3,
+    &quot;hint&quot;: null
+  }
+}
+</code></pre>
+<p><code>file</code> is <code>candidate.up</code>, <code>candidate.rb</code>, <code>candidate.py</code> or <code>candidate.rs</code>; a
+parse error carries the line and <code>hint: null</code>, and a layout refusal carries a
+hint. Wrongly typed or missing arguments and an unknown language are JSON-RPC
+error <code>-32602</code>.</p>
+<p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder.</p>
 <h2 id="client-example">Client example</h2>
 <pre><code class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;name&quot;:&quot;check_route&quot;,&quot;arguments&quot;:{&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/posts/42&quot;}}}
 </code></pre>
@@ -464,16 +518,18 @@ keeps a Go matcher and passes the same HTTP case. The conformance fixture does
 not expose the dev MCP bridge itself.</p>
 <p>Two test layers cover the bridge:</p>
 <ul>
-<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 12 tests: tool discovery, all
-six tools, loopback binding, the Host guard, the route contract, the core
-state and error merge, and the dev lifecycle helper.</li>
+<li><code>cargo test -p iron-cli --bin iron mcp</code> runs 13 tests: tool discovery, all
+eight tools, loopback binding, the Host guard, the route contract, the core
+state and error merge, the OpenAPI and preview tools, and the dev lifecycle
+helper.</li>
 <li><code>cargo test -p iron-cli --test dev_mcp_process</code> runs 1 test that starts a
 real <code>iron dev</code> process in a temporary std-only probe app and reads the
 printed loopback MCP URL. The probe app serves a schema-1 trace on its
 loopback <code>/_iron/trace</code> endpoint, so the test calls <code>initialize</code>, <code>tools/list</code>,
 <code>get_reload_status</code>, <code>get_errors</code>, <code>list_routes</code>, <code>check_route</code>, the success
-path of <code>get_request_trace</code> and <code>get_core_state</code> (<code>core_unavailable</code>, because
-the probe has no <code>core/</code>) over the real process, then stops the process tree
+path of <code>get_request_trace</code> and <code>get_core_state</code>, <code>get_core_openapi</code> and
+<code>preview_core_edit</code> (<code>core_unavailable</code>, because the probe has no <code>core/</code>) over
+the real process, then stops the process tree
 and the recorded child PID. <code>cargo test -p iron-cli --test dev_core_process</code>
 does the same for an app with <code>core/</code>, and also builds the real
 <code>examples/core-studio</code> app to check changed HTTP behavior after a core view

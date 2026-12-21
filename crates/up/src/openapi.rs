@@ -1,0 +1,276 @@
+//! OpenAPI 3.1 document printed from the core tree.
+
+use serde_json::{json, Map, Value};
+
+use crate::ast::{
+    format_literal, Condition, FieldType, Model, ParseError, Program, Unit, ValidationRule,
+};
+
+fn error_response(description: &str) -> Value {
+    json!({
+        "description": description,
+        "content": {
+            "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+            }
+        }
+    })
+}
+
+fn model_ref(model: &str) -> Value {
+    json!({ "$ref": format!("#/components/schemas/{model}") })
+}
+
+fn model_schema(model: &Model) -> Value {
+    let mut properties = Map::new();
+    for field in &model.fields {
+        let mut schema = match field.ty {
+            FieldType::Integer => json!({ "type": "integer" }),
+            FieldType::String => json!({ "type": "string" }),
+            FieldType::Boolean => json!({ "type": "boolean" }),
+        };
+        for validation in &model.validation {
+            if validation.field != field.name {
+                continue;
+            }
+            match validation.rule {
+                ValidationRule::Presence => {
+                    schema["x-iron-presence"] = Value::Bool(true);
+                }
+                ValidationRule::Length { min, max } => {
+                    schema["minLength"] = json!(min);
+                    schema["maxLength"] = json!(max);
+                }
+            }
+        }
+        properties.insert(field.name.clone(), schema);
+    }
+    let required: Vec<Value> = model
+        .fields
+        .iter()
+        .map(|field| Value::String(field.name.clone()))
+        .collect();
+    json!({
+        "type": "object",
+        "required": required,
+        "properties": Value::Object(properties),
+        "additionalProperties": false,
+        "x-iron-id-assigned": true
+    })
+}
+
+fn guard_note(action: &str, condition: &Condition) -> String {
+    format!(
+        "{action} is rejected with status {} and message {} when the stored `{}` equals {} (checked before validation).",
+        condition.reject_status,
+        crate::line::quote_double(&condition.reject_message),
+        condition.field,
+        format_literal(&condition.value)
+    )
+}
+
+fn add_guard_response(responses: &mut Map<String, Value>, condition: &Condition) {
+    let key = condition.reject_status.to_string();
+    responses.entry(key).or_insert_with(|| {
+        error_response(&format!(
+            "rejected by the guard: {}",
+            condition.reject_message
+        ))
+    });
+}
+
+fn list_parameters() -> Value {
+    json!([
+        {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size from 1 to 100. Default 100.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100 }
+        },
+        {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Records to skip, in ascending id order. Default 0.",
+            "schema": { "type": "integer", "minimum": 0, "default": 0 }
+        }
+    ])
+}
+
+fn id_parameter() -> Value {
+    json!({
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "integer" }
+    })
+}
+
+fn collection_path(unit: &Unit) -> Value {
+    let model = &unit.model;
+    let controller = &unit.controller;
+    let guard = unit
+        .update_condition()
+        .map(|condition| guard_note("Update", condition));
+    let _ = guard;
+    json!({
+        "get": {
+            "operationId": format!("{}_index", controller.name),
+            "summary": format!("List {} records in ascending id order", model.name),
+            "parameters": list_parameters(),
+            "responses": {
+                "200": {
+                    "description": format!("A page of {} records", model.name),
+                    "content": { "application/json": { "schema": { "type": "array", "items": model_ref(&model.name) } } }
+                },
+                "400": error_response("invalid query: unknown or duplicate parameter, or a limit outside 1 to 100"),
+                "500": error_response("core store failure")
+            }
+        },
+        "post": {
+            "operationId": format!("{}_create", controller.name),
+            "summary": format!("Create a {}", model.name),
+            "requestBody": {
+                "required": true,
+                "content": { "application/json": { "schema": model_ref(&model.name) } }
+            },
+            "responses": {
+                "201": {
+                    "description": format!("The stored {}", model.name),
+                    "content": { "application/json": { "schema": model_ref(&model.name) } }
+                },
+                "400": error_response("invalid body: malformed JSON, an id, an unknown field, a missing field or a wrong type"),
+                "422": error_response("validation failed: the first failing rule's message"),
+                "500": error_response("core store failure")
+            }
+        }
+    })
+}
+
+fn member_path(unit: &Unit) -> Value {
+    let model = &unit.model;
+    let controller = &unit.controller;
+    let mut update_responses = Map::new();
+    update_responses.insert(
+        "200".to_string(),
+        json!({
+            "description": format!("The updated {}", model.name),
+            "content": { "application/json": { "schema": model_ref(&model.name) } }
+        }),
+    );
+    update_responses.insert(
+        "400".to_string(),
+        error_response("invalid id or invalid body"),
+    );
+    update_responses.insert(
+        "404".to_string(),
+        error_response(&crate::ast::not_found_message(&model.name)),
+    );
+    update_responses.insert(
+        "422".to_string(),
+        error_response("validation failed: the first failing rule's message"),
+    );
+    let mut update_description = format!("Update a {} (PATCH and PUT).", model.name);
+    if let Some(condition) = unit.update_condition() {
+        update_description.push(' ');
+        update_description.push_str(&guard_note("Update", condition));
+        add_guard_response(&mut update_responses, condition);
+    }
+    update_responses.insert("500".to_string(), error_response("core store failure"));
+
+    let mut delete_responses = Map::new();
+    delete_responses.insert(
+        "204".to_string(),
+        json!({ "description": "The record was deleted" }),
+    );
+    delete_responses.insert("400".to_string(), error_response("invalid id"));
+    delete_responses.insert(
+        "404".to_string(),
+        error_response(&crate::ast::not_found_message(&model.name)),
+    );
+    let destroy = unit.destroy_condition();
+    add_guard_response(&mut delete_responses, destroy);
+    delete_responses.insert("500".to_string(), error_response("core store failure"));
+    let delete_description = format!("Delete a {}. {}", model.name, guard_note("Delete", destroy));
+
+    let update_operation = json!({
+        "operationId": format!("{}_update", controller.name),
+        "summary": format!("Update a {}", model.name),
+        "description": update_description,
+        "parameters": [id_parameter()],
+        "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": model_ref(&model.name) } }
+        },
+        "responses": Value::Object(update_responses)
+    });
+
+    json!({
+        "get": {
+            "operationId": format!("{}_show", controller.name),
+            "summary": format!("Show one {}", model.name),
+            "parameters": [id_parameter()],
+            "responses": {
+                "200": {
+                    "description": format!("The {}", model.name),
+                    "content": { "application/json": { "schema": model_ref(&model.name) } }
+                },
+                "400": error_response("invalid id"),
+                "404": error_response(&crate::ast::not_found_message(&model.name)),
+                "500": error_response("core store failure")
+            }
+        },
+        "patch": update_operation.clone(),
+        "put": update_operation,
+        "delete": {
+            "operationId": format!("{}_destroy", controller.name),
+            "summary": format!("Delete a {}", model.name),
+            "description": delete_description,
+            "parameters": [id_parameter()],
+            "responses": Value::Object(delete_responses)
+        }
+    })
+}
+
+/// Build the OpenAPI 3.1 document for a validated core program.
+pub fn document(program: &Program) -> Result<Value, ParseError> {
+    program.validate()?;
+    let mut schemas = Map::new();
+    let mut paths = Map::new();
+    for unit in &program.units {
+        schemas.insert(unit.model.name.clone(), model_schema(&unit.model));
+        let segment = &unit.resource.segment;
+        paths.insert(format!("/{segment}"), collection_path(unit));
+        paths.insert(format!("/{segment}/{{id}}"), member_path(unit));
+    }
+    schemas.insert(
+        "Error".to_string(),
+        json!({
+            "type": "object",
+            "required": ["error"],
+            "properties": { "error": { "type": "string" } },
+            "additionalProperties": false
+        }),
+    );
+    Ok(json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Iron core app",
+            "version": crate::version(),
+            "description": "Printed from core/app.up by `iron core openapi`."
+        },
+        "paths": Value::Object(paths),
+        "components": { "schemas": Value::Object(schemas) }
+    }))
+}
+
+/// The pretty-printed OpenAPI document.
+pub fn to_string_pretty(program: &Program) -> Result<String, ParseError> {
+    let value = document(program)?;
+    let mut text = serde_json::to_string_pretty(&value).map_err(|error| {
+        ParseError::new(format!("could not print the OpenAPI document: {error}"))
+    })?;
+    text.push('\n');
+    Ok(text)
+}
