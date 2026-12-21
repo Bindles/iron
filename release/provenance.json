@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "f301485f1e29bc83f95eb409931a589d0766ad76",
+    "commit": "7d375124010d039d7b69791fef4be9cdbd359402",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T07:21:44.461Z",
+  "generated_at_utc": "2026-12-21T07:33:49.437Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -217,8 +217,8 @@
     },
     {
       "path": "CORE_STUDIO_2.md",
-      "bytes": 14395,
-      "sha256": "b1eba698d79d7612f36583a341397813846673f1c7ac43b480e246c1c77dfd24"
+      "bytes": 20869,
+      "sha256": "1ac8b6afcc89787e1aff9797dc769a82df4253508b2240db277780ffcad7fd7b"
     },
     {
       "path": "CORE_STUDIO_BLOG.md",
@@ -5397,8 +5397,8 @@
     },
     {
       "path": "site/docs-registry.mjs",
-      "bytes": 26051,
-      "sha256": "a290ebd9af26307d4f0c3fc483949b3a0ad8bb6783d6739ab8ab7af0af0b46b7"
+      "bytes": 26125,
+      "sha256": "a192f4e408ac6a5e6c2033f571e9fc9c4e1d5bc2322520a2a3b559c239134e39"
     },
     {
       "path": "site/package.json",
@@ -5562,8 +5562,8 @@
     },
     {
       "path": "site/public/docs/core-studio-2.html",
-      "bytes": 27602,
-      "sha256": "7132c47e173df52e491f705fbb18153aa9019ffacfa3ca351ef191e81865f178"
+      "bytes": 35655,
+      "sha256": "f94af4eea7b6ce186800f119e4108f01f795dd0e0aa2ce03abdc4e22ffde23e2"
     },
     {
       "path": "site/public/docs/core-studio-blog.html",
@@ -5777,8 +5777,8 @@
     },
     {
       "path": "site/public/llms.txt",
-      "bytes": 11072,
-      "sha256": "da3731dc03b465bd49d521cf95807738ce1b3f90a442afe5b1b1a799b68798ec"
+      "bytes": 11146,
+      "sha256": "7c1af648b8f5cae8cb9c1c43ca25fbb48a0c230a7de699f1af0d54dc0af34bbe"
     },
     {
       "path": "site/public/roadmap-2.0.html",
