@@ -318,8 +318,8 @@ the <code>core/</code> loop in <code>iron dev</code>, the eight-tool read-only M
 <code>get_core_openapi</code> and <code>preview_core_edit</code>), <code>iron new --core</code>, core detection
 in <code>iron deploy:init</code> and <code>iron smoke</code>, and <code>examples/core-studio/</code> (blog app,
 revision <code>13a449ecf83c</code>, three checked-in views). Focused checks on 2026-12-21:
-<code>cargo test -p iron-up</code> (42 pass), <code>cargo test -p core-studio</code> (9 pass),
-<code>cargo test -p iron-cli --bin iron</code> (307 pass, 13 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3
+<code>cargo test -p iron-up</code> (44 pass), <code>cargo test -p core-studio</code> (9 pass),
+<code>cargo test -p iron-cli --bin iron</code> (313 pass, 26 core tests, 13 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3
 pass), <code>iron smoke</code> in <code>examples/core-studio</code> (4 checks), <code>iron core verify --base URL</code> (22 steps match) and <code>sh examples/core-studio/smoke.sh</code> (pass). The
 slice is not one of the 19 2.0 cards; its manual is
 <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the story is
@@ -699,12 +699,12 @@ vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
 <tbody><tr>
 <td><code>iron-up</code> crate (<code>crates/up</code>)</td>
 <td>Shipped</td>
-<td>One tree in <code>src/ast.rs</code>; UP, Ruby, Python and Rust are exact printings; <code>src/iron.rs</code> emits <code>src/generated_core.rs</code> and the <code>iron:core</code> routes block; <code>ParseError</code> carries source lines; reserved support names refused. One to three units, zero to two validation rules (<code>presence</code>, <code>length</code>), an optional update guard and a destroy guard. <code>cargo test -p iron-up</code>: 42 pass (4 unit, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). <code>iron-up</code> stays unpublished.</td>
+<td>One tree in <code>src/ast.rs</code>; UP, Ruby, Python and Rust are exact printings; <code>src/iron.rs</code> emits <code>src/generated_core.rs</code> and the <code>iron:core</code> routes block; <code>ParseError</code> carries source lines; reserved support names refused. One to three units, zero to two validation rules (<code>presence</code>, <code>length</code>), an optional update guard and a destroy guard. <code>cargo test -p iron-up</code>: 44 pass (6 unit including OpenAPI schema tests, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). <code>iron-up</code> stays unpublished.</td>
 </tr>
 <tr>
 <td><code>iron core sync</code>, verify, openapi, script</td>
 <td>Shipped</td>
-<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 307 pass (20 core unit, 13 MCP).</td>
+<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 313 pass (26 core unit including verify negative tests, 13 MCP).</td>
 </tr>
 <tr>
 <td><code>iron dev</code> core loop</td>

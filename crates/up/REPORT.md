@@ -396,15 +396,18 @@ CS-03 to CS-07 completed the core v0 surface (see `CORE_STUDIO_2.md`):
 - **Contract output (CS-07).** `src/openapi.rs` prints the OpenAPI 3.1 document
   (per-resource paths, `limit`/`offset` parameters, schemas with
   `x-iron-presence`, `minLength`, `maxLength`, `x-iron-id-assigned`, guard
-  notes, `Error` schema and rejection responses); `behavior_json` (in
+  notes, `Error` schema and rejection responses; request bodies for POST, PATCH
+  and PUT use an input schema with every field except `id`); `behavior_json` (in
   `src/behavior.rs`) serializes the behavior script as JSON steps for
   `iron core script` and `iron core verify --base URL`.
 - **Random generator and demos.** `random.rs` covers one to three units, zero
   to two validation rules with length bounds, and guarded or unguarded updates;
   the `article` demo has both rules and an update guard, and the `catalog` demo
   has two units (`Post`, `Comment`) with a Comment update guard.
-- `cargo test -p iron-up`: 42 tests passed, 0 failed (4 unit, 9 behavior, 3
-  demo, 6 refusal, 12 emitter, 8 round-trip). The nine behavior tests compare
+- `cargo test -p iron-up`: 44 tests passed, 0 failed (6 unit, 9 behavior, 3
+  demo, 6 refusal, 12 emitter, 8 round-trip). Two of the unit tests check the
+  OpenAPI request bodies (no `id`, all other fields required) and the
+  multi-unit document with its guard notes; the nine behavior tests compare
   the tree interpreter and compiled Rust on the sample programs, multi-unit
   programs, random programs (including guards, length rules and several units)
   and a JSON script.

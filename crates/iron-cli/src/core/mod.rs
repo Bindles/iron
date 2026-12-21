@@ -693,6 +693,9 @@ pub fn preview_source(
     if !snapshot.present {
         return Err(missing_core_refusal());
     }
+    if let Some(problem) = other_problem(&snapshot) {
+        return Err(problem);
+    }
     let program =
         iron_up::parse(language, source).map_err(|error| Refusal::from_parse(&error, &label))?;
     program

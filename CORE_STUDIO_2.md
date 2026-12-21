@@ -129,14 +129,17 @@ has its named checks passing.
   body and the revision header (mismatch names the step and both answers; a
   connection failure is a setup error). `iron core openapi` and the MCP tool
   `get_core_openapi` print the OpenAPI 3.1 document; `preview_core_edit`
-  validates a candidate in memory and writes nothing; `iron core sync
-  --dry-run` lists the files a sync would change. Refusals carry a `hint`, and a
-  view edit that loses to a `core/app.up` edit in the same scan is named in
-  `superseded_views`.
+  validates a candidate in memory and writes nothing (and refuses an unknown
+  file under `core/` like sync does); `iron core sync
+  --dry-run` lists the files a sync would change. `iron core verify` fails a
+  step on a wrong status or body and on a wrong or missing
+  `x-iron-core-revision` header; OpenAPI request bodies use an input schema
+  without `id`. Refusals carry a `hint`, and a view edit that loses to a
+  `core/app.up` edit in the same scan is named in `superseded_views`.
 
-Evidence on 2026-12-21: `cargo test -p iron-up` 42 pass (4 unit, 9 behavior, 3
+Evidence on 2026-12-21: `cargo test -p iron-up` 44 pass (6 unit, 9 behavior, 3
 demo files, 12 emitter, 6 refusals, 8 round-trip); `cargo test -p core-studio`
-9 pass; `cargo test -p iron-cli --bin iron` 307 pass (including 13 MCP tests);
+9 pass; `cargo test -p iron-cli --bin iron` 313 pass (26 core, 13 MCP tests);
 `cargo test -p iron-cli --test dev_core_process` 3 pass; `cargo test -p
 iron-cli --test dev_mcp_process` 1 pass; `cargo test -p iron-cli --test
 deploy_smoke` 3 pass; `iron core verify --base URL` against the example prints

@@ -2978,12 +2978,13 @@ exist. Details and limits are in
 <code>deploy.json</code> and the Dockerfile; <code>iron smoke</code> gives a core app a temporary
 store and checks <code>GET /&lt;segment&gt;</code> (<code>200</code>, JSON array, <code>x-iron-core-revision</code>)
 for every resource beside <code>/health</code> and <code>/ready</code>.</p>
-<p>Checks on 2026-12-21: <code>cargo test -p iron-up</code> (42 pass: 4 unit, 9 behavior, 3
+<p>Checks on 2026-12-21: <code>cargo test -p iron-up</code> (44 pass: 6 unit, 9 behavior, 3
 demo, 12 emitter, 6 refusals, 8 round-trip), <code>cargo test -p core-studio</code> (9
 pass: views, generated file, HTTP parity with the revision header, restart
 persistence, corrupt-file 500s and recovery when the file is fixed, failed
 write, two-process lock, exhausted id space, pagination and bad queries),
-<code>cargo test -p iron-cli --bin iron</code> (307 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1
+<code>cargo test -p iron-cli --bin iron</code> (313 pass, 26 core tests including verify
+failures for a wrong status, body or header), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1
 pass) and <code>cargo test -p iron-cli --test deploy_smoke</code> (3 pass, including a
 core starter from <code>iron new --core</code>). The <code>iron-up</code> crate stays unpublished.
 Core v0 limits and the Phase 2 cards (CS-01 to CS-07 all shipped) are in

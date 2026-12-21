@@ -59,6 +59,45 @@ fn model_schema(model: &Model) -> Value {
     })
 }
 
+/// Schema for a create or update request body: every field except `id`, which
+/// the store assigns (a body that contains `id` is refused with 400).
+fn model_input_schema(model: &Model) -> Value {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    for field in &model.fields {
+        if field.name == "id" {
+            continue;
+        }
+        let mut schema = match field.ty {
+            FieldType::Integer => json!({ "type": "integer" }),
+            FieldType::String => json!({ "type": "string" }),
+            FieldType::Boolean => json!({ "type": "boolean" }),
+        };
+        for validation in &model.validation {
+            if validation.field != field.name {
+                continue;
+            }
+            match validation.rule {
+                ValidationRule::Presence => {
+                    schema["x-iron-presence"] = Value::Bool(true);
+                }
+                ValidationRule::Length { min, max } => {
+                    schema["minLength"] = json!(min);
+                    schema["maxLength"] = json!(max);
+                }
+            }
+        }
+        properties.insert(field.name.clone(), schema);
+        required.push(Value::String(field.name.clone()));
+    }
+    json!({
+        "type": "object",
+        "required": required,
+        "properties": Value::Object(properties),
+        "additionalProperties": false
+    })
+}
+
 fn guard_note(action: &str, condition: &Condition) -> String {
     format!(
         "{action} is rejected with status {} and message {} when the stored `{}` equals {} (checked before validation).",
@@ -110,10 +149,6 @@ fn id_parameter() -> Value {
 fn collection_path(unit: &Unit) -> Value {
     let model = &unit.model;
     let controller = &unit.controller;
-    let guard = unit
-        .update_condition()
-        .map(|condition| guard_note("Update", condition));
-    let _ = guard;
     json!({
         "get": {
             "operationId": format!("{}_index", controller.name),
@@ -133,7 +168,7 @@ fn collection_path(unit: &Unit) -> Value {
             "summary": format!("Create a {}", model.name),
             "requestBody": {
                 "required": true,
-                "content": { "application/json": { "schema": model_ref(&model.name) } }
+                "content": { "application/json": { "schema": model_input_schema(model) } }
             },
             "responses": {
                 "201": {
@@ -201,7 +236,7 @@ fn member_path(unit: &Unit) -> Value {
         "parameters": [id_parameter()],
         "requestBody": {
             "required": true,
-            "content": { "application/json": { "schema": model_ref(&model.name) } }
+            "content": { "application/json": { "schema": model_input_schema(model) } }
         },
         "responses": Value::Object(update_responses)
     });
@@ -273,4 +308,61 @@ pub fn to_string_pretty(program: &Program) -> Result<String, ParseError> {
     })?;
     text.push('\n');
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo::{blog_program, catalog_program};
+
+    #[test]
+    fn request_bodies_omit_the_store_assigned_id() {
+        let program = blog_program();
+        let document = document(&program).unwrap();
+        for operation in [
+            &document["paths"]["/posts"]["post"],
+            &document["paths"]["/posts/{id}"]["patch"],
+            &document["paths"]["/posts/{id}"]["put"],
+        ] {
+            let schema = &operation["requestBody"]["content"]["application/json"]["schema"];
+            assert_eq!(schema["type"], "object", "{schema}");
+            assert!(schema.get("$ref").is_none(), "{schema}");
+            assert!(schema["properties"].get("id").is_none(), "{schema}");
+            assert_eq!(schema["properties"]["title"]["type"], "string");
+            assert_eq!(schema["properties"]["title"]["x-iron-presence"], true);
+            assert_eq!(schema["required"], json!(["title", "published"]));
+            assert_eq!(schema["additionalProperties"], false);
+            assert!(schema.get("x-iron-id-assigned").is_none());
+        }
+        // Responses still use the stored-record schema with id.
+        let post = &document["components"]["schemas"]["Post"];
+        assert_eq!(post["required"], json!(["id", "title", "published"]));
+        assert_eq!(post["x-iron-id-assigned"], true);
+        assert_eq!(
+            document["paths"]["/posts"]["post"]["responses"]["201"]["content"]["application/json"]
+                ["schema"]["$ref"],
+            "#/components/schemas/Post"
+        );
+    }
+
+    #[test]
+    fn a_multi_unit_document_carries_every_path_and_the_length_bounds() {
+        let program = catalog_program();
+        let document = document(&program).unwrap();
+        assert!(document["paths"]["/posts"].is_object());
+        assert!(document["paths"]["/comments"].is_object());
+        assert!(document["components"]["schemas"]["Comment"].is_object());
+        let patch = &document["paths"]["/comments/{id}"]["patch"];
+        assert!(
+            patch["description"]
+                .as_str()
+                .unwrap()
+                .contains("rejected with status 423"),
+            "{patch}"
+        );
+        assert_eq!(
+            patch["requestBody"]["content"]["application/json"]["schema"]["required"],
+            json!(["body", "pinned"])
+        );
+    }
 }

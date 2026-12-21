@@ -2723,12 +2723,13 @@ exist. Details and limits are in
 store and checks `GET /<segment>` (`200`, JSON array, `x-iron-core-revision`)
 for every resource beside `/health` and `/ready`.
 
-Checks on 2026-12-21: `cargo test -p iron-up` (42 pass: 4 unit, 9 behavior, 3
+Checks on 2026-12-21: `cargo test -p iron-up` (44 pass: 6 unit, 9 behavior, 3
 demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p core-studio` (9
 pass: views, generated file, HTTP parity with the revision header, restart
 persistence, corrupt-file 500s and recovery when the file is fixed, failed
 write, two-process lock, exhausted id space, pagination and bad queries),
-`cargo test -p iron-cli --bin iron` (307 pass), `cargo test -p iron-cli --test
+`cargo test -p iron-cli --bin iron` (313 pass, 26 core tests including verify
+failures for a wrong status, body or header), `cargo test -p iron-cli --test
 dev_core_process` (3 pass), `cargo test -p iron-cli --test dev_mcp_process` (1
 pass) and `cargo test -p iron-cli --test deploy_smoke` (3 pass, including a
 core starter from `iron new --core`). The `iron-up` crate stays unpublished.

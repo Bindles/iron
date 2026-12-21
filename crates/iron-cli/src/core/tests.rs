@@ -1129,3 +1129,19 @@ fn core_state_starts_empty_and_tracks_sync_refusal_and_serving() {
     );
     assert_eq!(rebuild.to_json()["serving"]["generation"], 7);
 }
+
+#[test]
+fn preview_refuses_an_unknown_file_under_core_like_sync_does() {
+    let app = synced("preview-other");
+    app.write("core/notes.txt", "not a core file\n");
+    let canonical = app.read(CANONICAL_REL);
+    let refusal = preview_source(&app.root, Language::Up, &canonical).unwrap_err();
+    assert!(refusal.message.starts_with("Rust-only: "), "{refusal:?}");
+    assert!(refusal.message.contains("core/notes.txt"), "{refusal:?}");
+    assert_eq!(refusal.file, "core/notes.txt");
+    assert!(refusal.hint.is_some());
+    let dry = dry_run(&app.root, None).unwrap_err();
+    assert_eq!(dry.file, "core/notes.txt");
+    std::fs::remove_file(app.path("core/notes.txt")).unwrap();
+    assert!(preview_source(&app.root, Language::Up, &canonical).is_ok());
+}

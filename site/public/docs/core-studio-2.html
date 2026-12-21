@@ -418,13 +418,16 @@ build is not claimed: Docker was not exercised on this host.</li>
 body and the revision header (mismatch names the step and both answers; a
 connection failure is a setup error). <code>iron core openapi</code> and the MCP tool
 <code>get_core_openapi</code> print the OpenAPI 3.1 document; <code>preview_core_edit</code>
-validates a candidate in memory and writes nothing; <code>iron core sync --dry-run</code> lists the files a sync would change. Refusals carry a <code>hint</code>, and a
-view edit that loses to a <code>core/app.up</code> edit in the same scan is named in
-<code>superseded_views</code>.</li>
+validates a candidate in memory and writes nothing (and refuses an unknown
+file under <code>core/</code> like sync does); <code>iron core sync --dry-run</code> lists the files a sync would change. <code>iron core verify</code> fails a
+step on a wrong status or body and on a wrong or missing
+<code>x-iron-core-revision</code> header; OpenAPI request bodies use an input schema
+without <code>id</code>. Refusals carry a <code>hint</code>, and a view edit that loses to a
+<code>core/app.up</code> edit in the same scan is named in <code>superseded_views</code>.</li>
 </ul>
-<p>Evidence on 2026-12-21: <code>cargo test -p iron-up</code> 42 pass (4 unit, 9 behavior, 3
+<p>Evidence on 2026-12-21: <code>cargo test -p iron-up</code> 44 pass (6 unit, 9 behavior, 3
 demo files, 12 emitter, 6 refusals, 8 round-trip); <code>cargo test -p core-studio</code>
-9 pass; <code>cargo test -p iron-cli --bin iron</code> 307 pass (including 13 MCP tests);
+9 pass; <code>cargo test -p iron-cli --bin iron</code> 313 pass (26 core, 13 MCP tests);
 <code>cargo test -p iron-cli --test dev_core_process</code> 3 pass; <code>cargo test -p iron-cli --test dev_mcp_process</code> 1 pass; <code>cargo test -p iron-cli --test deploy_smoke</code> 3 pass; <code>iron core verify --base URL</code> against the example prints
 <code>ok: 22 steps match core/app.up (revision 13a449ecf83c)</code>; <code>iron smoke</code> in
 <code>examples/core-studio</code> passes 4 checks; <code>bash examples/core-studio/smoke.sh</code>
