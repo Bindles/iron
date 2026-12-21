@@ -81,6 +81,10 @@
             <span>Core Studio 2</span>
             <small>Phase 2 plan</small>
           </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -351,11 +355,13 @@ already the same. Any of the three kinds can be present at once.</p>
   &quot;canonical&quot;: { &quot;path&quot;: &quot;core/app.up&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot; },
   &quot;views&quot;: [ { &quot;path&quot;: &quot;core/views/blog.rb&quot;, &quot;language&quot;: &quot;ruby&quot; } ],
   &quot;generated&quot;: [ &quot;src/generated_core.rs&quot;, &quot;src/routes.rs#iron:core&quot; ],
+  &quot;ownership&quot;: &quot;generated&quot;,
+  &quot;graduated&quot;: null,
   &quot;history&quot;: [ { &quot;revision&quot;: &quot;13a449ecf83c&quot;, &quot;sha256&quot;: &quot;&lt;64 hex&gt;&quot;, &quot;current&quot;: true } ],
   &quot;concepts&quot;: {
-    &quot;models&quot;: [ { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: [] } ],
+    &quot;models&quot;: [ { &quot;model&quot;: &quot;Post&quot;, &quot;fields&quot;: [], &quot;validation&quot;: [], &quot;filters&quot;: [], &quot;sorts&quot;: [], &quot;has_many&quot;: [], &quot;belongs_to&quot;: null } ],
     &quot;resources&quot;: [ { &quot;id&quot;: &quot;route.posts&quot;, &quot;segment&quot;: &quot;posts&quot;, &quot;path&quot;: &quot;/posts&quot;, &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [] } ],
-    &quot;controllers&quot;: [ { &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [], &quot;conditions&quot;: [] } ]
+    &quot;controllers&quot;: [ { &quot;controller&quot;: &quot;PostsController&quot;, &quot;model&quot;: &quot;Post&quot;, &quot;actions&quot;: [], &quot;conditions&quot;: [], &quot;respond_html&quot;: false } ]
   },
   &quot;last_sync&quot;: { &quot;ok&quot;: true, &quot;source&quot;: &quot;core/views/blog.rb&quot;, &quot;runtime_changed&quot;: true, &quot;superseded_views&quot;: [] },
   &quot;error&quot;: null
@@ -373,8 +379,17 @@ carries <code>superseded_views</code>, the changed views that lost to a <code>co
 in the same scan. <code>history</code> lists the kept revisions newest first (<code>revision</code>,
 full <code>sha256</code>, and <code>current: true</code> on the last good revision), at most 5,
 loaded from <code>.iron/core-history/</code> at startup and accepted by
-<code>iron core restore &lt;revision&gt;</code>. The full field list and the concept ids are in
-<code>CORE_STUDIO.md</code>.</p>
+<code>iron core restore &lt;revision&gt;</code>. Each model concept also carries <code>filters</code>,
+<code>sorts</code>, <code>has_many</code> and <code>belongs_to</code> (<code>model</code>, <code>field</code>, <code>on_delete</code>); each
+controller carries <code>respond_html</code> and HTML controllers add <code>new</code> and <code>edit</code>
+actions; each validation rule carries its kind fields and optional <code>message</code>.
+<code>ownership</code> is <code>generated</code> before graduation and <code>hand-written</code> after
+<code>iron core graduate</code>; <code>graduated</code> is then the manifest object (<code>owner</code>,
+<code>revision</code>, <code>sha256</code>, <code>resources</code>, <code>controller_file</code>, <code>routes_file</code>,
+<code>manifest</code>). After graduation <code>iron dev</code> does not rewrite the generated files,
+sync/restore refuse, and <code>preview_core_edit</code> returns the graduated refusal. The
+full field list and the concept ids are in <code>CORE_STUDIO.md</code> and
+<code>CORE_STUDIO_3.md</code>.</p>
 <p>Tool error: <code>core_unavailable</code> when the app has no <code>core/</code> folder.</p>
 <h3 id="get_request_trace"><code>get_request_trace</code></h3>
 <p>Arguments: optional <code>{ &quot;request_id&quot;: &quot;&lt;id&gt;&quot; }</code>. Without it, the latest trace is

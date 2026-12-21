@@ -751,6 +751,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-catalog"
+version = "1.0.0"
+dependencies = [
+ "iron-framework",
+ "iron-up",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

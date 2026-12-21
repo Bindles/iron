@@ -2,7 +2,7 @@ use iron_up::compiled::{
     behavior_json, behavior_script, compare_interpreter_with_compiled, interpreter_lines,
 };
 use iron_up::demo::{
-    article_program, blog_program, booking_program, catalog_program, order_program,
+    article_program, blog_program, booking_program, catalog_program, order_program, studio_program,
 };
 use iron_up::random::{generate_program, generate_programs};
 use iron_up::{Interpreter, Record, Request, Value};
@@ -25,6 +25,8 @@ fn index(resource: &str, limit: u32, offset: u64) -> Request {
         resource: resource.to_string(),
         limit,
         offset,
+        filters: Vec::new(),
+        sort: None,
     }
 }
 
@@ -333,6 +335,7 @@ fn sample_scripts_cover_validation_conditions_and_missing_records() {
         booking_program(),
         article_program(),
         catalog_program(),
+        studio_program(),
     ];
     for program in &programs {
         let script = behavior_script(program).unwrap();
@@ -458,6 +461,7 @@ fn compiled_rust_matches_the_interpreter_for_sample_programs() {
         booking_program(),
         article_program(),
         catalog_program(),
+        studio_program(),
     ] {
         let script = behavior_script(&program).unwrap();
         let lines = compare_interpreter_with_compiled(&program, &script).unwrap_or_else(|error| {
@@ -510,8 +514,266 @@ fn compiled_rust_matches_the_interpreter_for_random_programs() {
 }
 
 #[test]
+fn studio_interpreter_runs_queries_validation_and_relations() {
+    let program = studio_program();
+    let post = |title: &str, published: bool, views: i64| {
+        Record::from_pairs(
+            &program,
+            "posts",
+            &[
+                ("title", Value::String(title.to_string())),
+                ("published", Value::Bool(published)),
+                ("views", Value::Integer(views)),
+            ],
+        )
+        .unwrap()
+    };
+    let mut interpreter = Interpreter::new(program.clone()).unwrap();
+    let create_post = |interpreter: &mut Interpreter, record: Record| {
+        interpreter.handle(&Request::Create {
+            resource: "posts".to_string(),
+            record,
+        })
+    };
+    let canonical = |interpreter: &Interpreter, response: &iron_up::interp::Response| {
+        let unit = interpreter.program().unit_for("posts").unwrap();
+        response.canonical(&unit.model)
+    };
+    let first = create_post(&mut interpreter, post("", false, 5));
+    assert_eq!(
+        canonical(&interpreter, &first),
+        "422 error=\"Title can't be blank\""
+    );
+    let short = create_post(&mut interpreter, post("A", false, 5));
+    assert_eq!(
+        canonical(&interpreter, &short),
+        "422 error=\"Title is too short (minimum is 2 characters)\""
+    );
+    let low = create_post(&mut interpreter, post("Alpha", false, -1));
+    assert_eq!(
+        canonical(&interpreter, &low),
+        "422 error=\"Views is too small (minimum is 0)\""
+    );
+    let high = create_post(&mut interpreter, post("Alpha", false, 10001));
+    assert_eq!(
+        canonical(&interpreter, &high),
+        "422 error=\"Views is too large (maximum is 10000)\""
+    );
+    let alpha = create_post(&mut interpreter, post("Alpha", true, 5));
+    assert_eq!(alpha.status, 201);
+    let duplicate = create_post(&mut interpreter, post("Alpha", false, 7));
+    assert_eq!(
+        canonical(&interpreter, &duplicate),
+        "422 error=\"A post with that title already exists\""
+    );
+    let beta = create_post(&mut interpreter, post("Beta", false, 20));
+    assert_eq!(beta.status, 201);
+
+    let published = interpreter.handle(&Request::Index {
+        resource: "posts".to_string(),
+        limit: 100,
+        offset: 0,
+        filters: vec![("published".to_string(), Value::Bool(true))],
+        sort: None,
+    });
+    assert_eq!(
+        canonical(&interpreter, &published),
+        "200 [{id=1, title=\"Alpha\", published=true, views=5}]"
+    );
+    let sorted = interpreter.handle(&Request::Index {
+        resource: "posts".to_string(),
+        limit: 100,
+        offset: 0,
+        filters: Vec::new(),
+        sort: Some(iron_up::interp::QuerySort {
+            field: "views".to_string(),
+            descending: true,
+        }),
+    });
+    assert_eq!(
+        canonical(&interpreter, &sorted),
+        "200 [{id=2, title=\"Beta\", published=false, views=20}, {id=1, title=\"Alpha\", published=true, views=5}]"
+    );
+    let bad_filter = interpreter.handle(&Request::Index {
+        resource: "posts".to_string(),
+        limit: 100,
+        offset: 0,
+        filters: vec![("published".to_string(), Value::String("yes".to_string()))],
+        sort: None,
+    });
+    assert_eq!(
+        canonical(&interpreter, &bad_filter),
+        "400 error=\"invalid query: filter `published` needs a boolean value\""
+    );
+    let unknown = interpreter.handle(&Request::Index {
+        resource: "posts".to_string(),
+        limit: 100,
+        offset: 0,
+        filters: vec![("views".to_string(), Value::Integer(5))],
+        sort: None,
+    });
+    assert_eq!(
+        canonical(&interpreter, &unknown),
+        "400 error=\"invalid query: unknown filter `views`\""
+    );
+
+    let comment_program = program.clone();
+    let comment = |body: &str, pinned: bool, post_id: i64| {
+        Record::from_pairs(
+            &comment_program,
+            "comments",
+            &[
+                ("body", Value::String(body.to_string())),
+                ("pinned", Value::Bool(pinned)),
+                ("post_id", Value::Integer(post_id)),
+            ],
+        )
+        .unwrap()
+    };
+    let missing_parent = interpreter.handle(&Request::Create {
+        resource: "comments".to_string(),
+        record: comment("Hello", false, 99),
+    });
+    assert_eq!(
+        missing_parent.canonical(&interpreter.program().unit_for("comments").unwrap().model),
+        "422 error=\"Post must exist\""
+    );
+    let created_comment = interpreter.handle(&Request::Create {
+        resource: "comments".to_string(),
+        record: comment("Hello", false, 2),
+    });
+    assert_eq!(created_comment.status, 201);
+    let note = Record::from_pairs(
+        &program,
+        "notes",
+        &[
+            ("text", Value::String("Keep".to_string())),
+            ("archived", Value::Bool(false)),
+            ("post_id", Value::Integer(2)),
+        ],
+    )
+    .unwrap();
+    let created_note = interpreter.handle(&Request::Create {
+        resource: "notes".to_string(),
+        record: note,
+    });
+    assert_eq!(created_note.status, 201);
+
+    // A restricted child blocks the delete and stays.
+    let restricted = interpreter.handle(&Request::Destroy {
+        resource: "posts".to_string(),
+        id: 2,
+    });
+    assert_eq!(
+        canonical(&interpreter, &restricted),
+        "409 error=\"Cannot delete Post while Note records reference it\""
+    );
+    assert_eq!(
+        interpreter
+            .handle(&Request::Show {
+                resource: "posts".to_string(),
+                id: 2,
+            })
+            .status,
+        200
+    );
+    // Delete the restricting note, then the parent cascades to its comment.
+    assert_eq!(
+        interpreter
+            .handle(&Request::Destroy {
+                resource: "notes".to_string(),
+                id: 1,
+            })
+            .status,
+        204
+    );
+    assert_eq!(
+        interpreter
+            .handle(&Request::Destroy {
+                resource: "posts".to_string(),
+                id: 2,
+            })
+            .status,
+        204
+    );
+    assert_eq!(
+        interpreter
+            .handle(&Request::Show {
+                resource: "comments".to_string(),
+                id: 1,
+            })
+            .status,
+        404
+    );
+}
+
+#[test]
+fn studio_script_covers_queries_unique_range_and_relations() {
+    let program = studio_program();
+    let script = behavior_script(&program).unwrap();
+    let lines = interpreter_lines(&program, &script).unwrap();
+    for needle in [
+        "422 error=\"A post with that title already exists\"",
+        "422 error=\"Views is too small (minimum is 0)\"",
+        "422 error=\"Views is too large (maximum is 10000)\"",
+        "400 error=\"invalid query: filter `published` needs a boolean value\"",
+        "400 error=\"invalid query: unknown filter `__no_such_filter`\"",
+        "400 error=\"invalid query: `sort` must be one of: title, views\"",
+        "409 error=\"Cannot delete Post while Note records reference it\"",
+        "422 error=\"Post must exist\"",
+        "404 error=\"Comment not found\"",
+    ] {
+        assert!(
+            lines.iter().any(|line| line == needle),
+            "studio script is missing `{needle}`: {lines:?}"
+        );
+    }
+    assert!(script.iter().any(|request| {
+        matches!(request, Request::Index { filters, .. } if !filters.is_empty())
+    }));
+    assert!(script.iter().any(|request| {
+        matches!(request, Request::Index { sort: Some(sort), .. } if sort.descending)
+    }));
+}
+
+#[test]
 fn random_programs_cover_every_construct() {
     let programs = generate_programs(100);
+    assert!(programs.iter().any(|program| {
+        program
+            .units
+            .iter()
+            .any(|unit| !unit.model.filters.is_empty() && !unit.model.sorts.is_empty())
+    }));
+    assert!(programs.iter().any(|program| {
+        program.units.iter().any(|unit| {
+            unit.model
+                .validation
+                .iter()
+                .any(|rule| matches!(rule.rule, iron_up::ValidationRule::Range { .. }))
+        })
+    }));
+    assert!(programs.iter().any(|program| {
+        program.units.iter().any(|unit| {
+            unit.model
+                .validation
+                .iter()
+                .any(|rule| rule.rule == iron_up::ValidationRule::Unique && rule.message.is_some())
+        })
+    }));
+    assert!(programs.iter().any(|program| {
+        program
+            .units
+            .iter()
+            .any(|unit| unit.model.belongs_to.is_some())
+            && program
+                .units
+                .iter()
+                .any(|unit| !unit.model.has_many.is_empty())
+    }));
+    assert!(programs
+        .iter()
+        .any(|program| { program.units.iter().any(|unit| unit.controller.html) }));
     assert!(programs.iter().any(|program| program.units.len() == 1));
     assert!(programs.iter().any(|program| program.units.len() == 2));
     assert!(programs.iter().any(|program| program.units.len() == 3));

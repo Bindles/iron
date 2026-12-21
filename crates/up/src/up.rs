@@ -1,8 +1,9 @@
 //! UP text: the readable middle form of Iron core v0.
 
 use crate::ast::{
-    format_literal, Action, ActionKind, Condition, Controller, Field, FieldType, Literal, Model,
-    ParseError, Program, Resource, Unit, Validation, ValidationRule,
+    default_validation_message, format_literal, Action, ActionKind, BelongsTo, Condition,
+    Controller, DeleteRule, Field, FieldType, Literal, Model, ParseError, Program, Resource, Unit,
+    Validation, ValidationRule,
 };
 use crate::line::{
     expect_prefix, parse_line_literal, parse_quoted_exact, push_comments, quote_double,
@@ -54,9 +55,13 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
 
     let mut fields = Vec::new();
     let mut validation: Vec<Validation> = Vec::new();
+    let mut filters: Vec<String> = Vec::new();
+    let mut sorts: Vec<String> = Vec::new();
+    let mut has_many: Vec<String> = Vec::new();
+    let mut belongs_to: Option<BelongsTo> = None;
     loop {
         let comments = cursor.take_comments();
-        let line = cursor.next_code("model field, validation or end")?;
+        let line = cursor.next_code("model field, validation, relation or end")?;
         if line == "end" {
             reject_unowned(&comments, "model end")?;
             break;
@@ -84,27 +89,61 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
             });
         } else if let Some(rest) = line.strip_prefix("validate ") {
             reject_unowned(&comments, "validate")?;
+            validation.push(parse_validation(rest, &line)?);
+        } else if let Some(rest) = line.strip_prefix("filter ") {
+            reject_unowned(&comments, "filter")?;
+            let field = rest.trim();
+            if field.is_empty() || field.split_whitespace().count() != 1 {
+                return Err(ParseError::new(format!(
+                    "Iron core v0: expected `filter <field>`, found `{line}`"
+                )));
+            }
+            filters.push(field.to_string());
+        } else if let Some(rest) = line.strip_prefix("sort ") {
+            reject_unowned(&comments, "sort")?;
+            let field = rest.trim();
+            if field.is_empty() || field.split_whitespace().count() != 1 {
+                return Err(ParseError::new(format!(
+                    "Iron core v0: expected `sort <field>`, found `{line}`"
+                )));
+            }
+            sorts.push(field.to_string());
+        } else if let Some(rest) = line.strip_prefix("has_many ") {
+            reject_unowned(&comments, "has_many")?;
+            let child = rest.trim();
+            if child.is_empty() || child.split_whitespace().count() != 1 {
+                return Err(ParseError::new(format!(
+                    "Iron core v0: expected `has_many <Model>`, found `{line}`"
+                )));
+            }
+            has_many.push(child.to_string());
+        } else if let Some(rest) = line.strip_prefix("belongs_to ") {
+            reject_unowned(&comments, "belongs_to")?;
+            if belongs_to.is_some() {
+                return Err(ParseError::new(
+                    "Iron core v0: a model can declare only one `belongs_to` relation",
+                ));
+            }
             let parts: Vec<&str> = rest.split_whitespace().collect();
-            let parsed = match parts.as_slice() {
-                [field, "present"] => Validation {
-                    field: field.to_string(),
-                    rule: ValidationRule::Presence,
-                },
-                [field, "length", "min", min_text, "max", max_text] => {
-                    let min = parse_length_bound(min_text)?;
-                    let max = parse_length_bound(max_text)?;
-                    Validation {
-                        field: field.to_string(),
-                        rule: ValidationRule::Length { min, max },
-                    }
-                }
-                _ => {
+            let [parent, field, "delete", rule] = parts.as_slice() else {
+                return Err(ParseError::new(format!(
+                    "Iron core v0: expected `belongs_to <Model> <field> delete restrict|cascade`, found `{line}`"
+                )));
+            };
+            let on_delete = match *rule {
+                "restrict" => DeleteRule::Restrict,
+                "cascade" => DeleteRule::Cascade,
+                other => {
                     return Err(ParseError::new(format!(
-                        "Iron core v0: expected `validate <field> present` or `validate <field> length min <n> max <n>`, found `{line}`"
+                        "Iron core v0: belongs_to delete rule `{other}` is not supported (use restrict or cascade)"
                     )))
                 }
             };
-            validation.push(parsed);
+            belongs_to = Some(BelongsTo {
+                model: parent.to_string(),
+                field: field.to_string(),
+                on_delete,
+            });
         } else {
             return Err(ParseError::new(format!(
                 "UP outside Iron core v0: unsupported model line `{line}`"
@@ -136,12 +175,23 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
     })?;
 
     let mut actions = Vec::new();
+    let mut html = false;
     loop {
         let comments = cursor.take_comments();
         let line = cursor.next_code("controller action or end")?;
         if line == "end" {
             reject_unowned(&comments, "controller end")?;
             break;
+        }
+        if line == "respond html" {
+            reject_unowned(&comments, "respond html")?;
+            if html {
+                return Err(ParseError::new(
+                    "Iron core v0: the controller declares `respond html` twice",
+                ));
+            }
+            html = true;
+            continue;
         }
         let name = line.strip_prefix("action ").ok_or_else(|| {
             ParseError::new(format!(
@@ -221,6 +271,10 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
             name: model_name,
             fields,
             validation,
+            filters,
+            sorts,
+            belongs_to,
+            has_many,
         },
         resource,
         controller: Controller {
@@ -228,6 +282,7 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
             name: controller_name.trim().to_string(),
             model: controller_model.trim().to_string(),
             actions,
+            html,
         },
     })
 }
@@ -235,6 +290,67 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
 fn parse_length_bound(text: &str) -> Result<u32, ParseError> {
     text.parse::<u32>()
         .map_err(|_| ParseError::new(format!("Iron core v0: invalid length bound `{text}`")))
+}
+
+fn parse_range_bound(text: &str) -> Result<i64, ParseError> {
+    text.parse::<i64>()
+        .map_err(|_| ParseError::new(format!("Iron core v0: invalid range bound `{text}`")))
+}
+
+fn parse_validation(rest: &str, full_line: &str) -> Result<Validation, ParseError> {
+    let (spec, message_text) = match rest.find('"') {
+        Some(index) => {
+            let before = rest[..index].trim_end();
+            let after = rest[index..].trim();
+            if !before.is_empty() && !rest[..index].ends_with(' ') {
+                return Err(ParseError::new(format!(
+                    "Iron core v0: expected a space before a validation message in `{full_line}`"
+                )));
+            }
+            (before, Some(after))
+        }
+        None => (rest.trim(), None),
+    };
+    let parts: Vec<&str> = spec.split_whitespace().collect();
+    let (field, rule) = match parts.as_slice() {
+        [field, "present"] => (field.to_string(), ValidationRule::Presence),
+        [field, "length", "min", min_text, "max", max_text] => (
+            field.to_string(),
+            ValidationRule::Length {
+                min: parse_length_bound(min_text)?,
+                max: parse_length_bound(max_text)?,
+            },
+        ),
+        [field, "unique"] => (field.to_string(), ValidationRule::Unique),
+        [field, "range", "min", min_text, "max", max_text] => (
+            field.to_string(),
+            ValidationRule::Range {
+                min: parse_range_bound(min_text)?,
+                max: parse_range_bound(max_text)?,
+            },
+        ),
+        _ => {
+            return Err(ParseError::new(format!(
+                "Iron core v0: expected `validate <field> present|unique`, `validate <field> length min <n> max <n>` or `validate <field> range min <n> max <n>`, found `{full_line}`"
+            )))
+        }
+    };
+    let message = match message_text {
+        Some(text) => {
+            let parsed = parse_quoted_exact(text)?;
+            if parsed == default_validation_message(&field, &rule) {
+                None
+            } else {
+                Some(parsed)
+            }
+        }
+        None => None,
+    };
+    Ok(Validation {
+        field,
+        rule,
+        message,
+    })
 }
 
 fn parse_program(cursor: &mut Cursor) -> Result<Program, ParseError> {
@@ -287,15 +403,46 @@ fn print_unit(unit: &Unit) -> String {
         out.push_str(&format!("  field {}: {}\n", field.name, field.ty.up_name()));
     }
     for validation in &model.validation {
+        let message = validation
+            .message
+            .as_ref()
+            .map(|text| format!(" {}", quote_double(text)))
+            .unwrap_or_default();
         match &validation.rule {
-            ValidationRule::Presence => {
-                out.push_str(&format!("  validate {} present\n", validation.field))
-            }
+            ValidationRule::Presence => out.push_str(&format!(
+                "  validate {} present{message}\n",
+                validation.field
+            )),
             ValidationRule::Length { min, max } => out.push_str(&format!(
-                "  validate {} length min {min} max {max}\n",
+                "  validate {} length min {min} max {max}{message}\n",
+                validation.field
+            )),
+            ValidationRule::Unique => out.push_str(&format!(
+                "  validate {} unique{message}\n",
+                validation.field
+            )),
+            ValidationRule::Range { min, max } => out.push_str(&format!(
+                "  validate {} range min {min} max {max}{message}\n",
                 validation.field
             )),
         }
+    }
+    for field in &model.filters {
+        out.push_str(&format!("  filter {field}\n"));
+    }
+    for field in &model.sorts {
+        out.push_str(&format!("  sort {field}\n"));
+    }
+    for child in &model.has_many {
+        out.push_str(&format!("  has_many {child}\n"));
+    }
+    if let Some(relation) = &model.belongs_to {
+        out.push_str(&format!(
+            "  belongs_to {} {} delete {}\n",
+            relation.model,
+            relation.field,
+            relation.on_delete.up_name()
+        ));
     }
     out.push_str("end\n\n");
 
@@ -310,6 +457,9 @@ fn print_unit(unit: &Unit) -> String {
         "controller {} for {}\n",
         controller.name, controller.model
     ));
+    if controller.html {
+        out.push_str("  respond html\n");
+    }
     for action in &controller.actions {
         push_comments(&mut out, "  ", &action.comments, "#");
         match &action.kind {

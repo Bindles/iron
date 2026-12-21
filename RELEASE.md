@@ -13,6 +13,70 @@ commands pass on the branch HEAD. Do not tag or publish from this checklist
 alone: both need the owner's sign-off, and the 1.0.0 local annotated tag is not
 pushed.
 
+## Release and deploy hardening (slice 11, 2026-12-21)
+
+This pass adds built, checkable release steps beyond the unsigned in-repo
+records. The checked-in four release records are not changed by this pass;
+regenerate them after committing the source tree.
+
+- **Crate source tarballs.** `scripts/release-crates.mjs` writes one
+deterministic `.crate` (ustar+gzip) per publishable workspace crate into
+`target/crates`, plus `manifest.json` and `CRATES.sha256`. Entries are sorted
+under `<name>-<version>/` with mode `0644`, uid/gid 0, mtime 0, gzip mtime 0
+and OS 255, deflate level 9. `--check` rebuilds every archive in memory and
+compares every byte, the manifest and the sums. Path dependencies are recorded
+in the manifest and kept as written, so this is a reproducible source snapshot,
+not a `cargo publish` normalized package; crates with unpublished path
+dependencies still cannot pass `cargo package`. Run locally:
+`bun scripts/release-crates.mjs` (45 tarballs, 1,988,437 bytes total) and
+`bun scripts/release-crates.mjs --check` (pass).
+- **Reproducible-build plan and check.** `scripts/reproducible-build.mjs`
+records the exact inputs: `cargo build --release -p iron-cli --locked
+--target-dir target`, `SOURCE_DATE_EPOCH` (from `git log -1 --format=%ct`
+unless set), `RUSTFLAGS` with `--remap-path-prefix` for the workspace root to
+`/iron` and Cargo home to `/cargo` (native and slash forms), `CARGO_INCREMENTAL=0`,
+`LC_ALL=C` and `TZ=UTC`. `--plan` prints the plan without building; `--build`
+writes a single-build manifest; `--compare` builds the CLI, cleans only the
+`iron-cli` package, rebuilds it in the same target folder and compares the two
+executables; `--check` verifies the manifest and artifact, and
+`--require-proof` requires `reproducible: true`. Locally: `--plan` and the script
+tests passed; `--build` and `--compare` were not run on this host (a release
+rebuild is slow here), so no local two-build or cross-host reproducibility
+proof is claimed. The release workflow runs `--compare` on Linux.
+- **External signing.** `scripts/release-sign.mjs --sign` writes detached
+armored GPG signatures for `release/SHA256SUMS` and
+`release/BUILT_ARTIFACTS.sha256` using an external key from
+`IRON_RELEASE_GPG_KEY` and an optional isolated keyring from
+`IRON_RELEASE_GNUPGHOME` (or `--key` / `--gpg-home`). `--check` verifies both
+signatures and can require a key fingerprint. The default records stay
+unsigned and no `.asc` files are committed; the local test generated a
+throwaway ed25519 key in a temporary `GNUPGHOME`, signed, verified, refused a
+wrong key and rejected tampered bytes, then deleted the keyring. No external
+release identity is configured; real signing stays owner-only.
+- **CI and container path.** `.github/workflows/release.yml` runs on tags and
+manual dispatch: it checks source provenance, runs the two-build compare and
+manifest proof check, writes and checks the Linux built-artifact record and
+crate tarballs, runs the hardening tests, signs and verifies checksum records
+when the `IRON_RELEASE_GPG_PRIVATE_KEY` secret is present, and uploads the
+binary, SBOM, crate tarballs, manifest and signatures. Its Docker job runs
+`iron deploy:init` in `examples/core-studio`, builds
+`docker/core-studio.Dockerfile` from the workspace root, starts the container
+on loopback and checks `/health`, `GET /posts` and the
+`x-iron-core-revision` header. `.dockerignore` trims the workspace build
+context, and `ci.yml` adds a `release-scripts` job for the crate tarball check
+and hardening tests. Docker is not installed on this host, so the image build
+and container smoke were not run here, and the new workflow was not run on
+GitHub in this pass.
+- **Tests run locally.** `bun test scripts/release-hardening.test.mjs` (4 pass:
+crate tarball determinism and tamper detection, isolated GPG sign/verify and
+tamper rejection, reproducible plan/manifest checks, workflow and Dockerfile
+coverage), `bun scripts/release-crates.mjs` and `--check` (pass),
+`bun test scripts/release-records.test.mjs` (3 pass), and
+`bun scripts/release-sign.mjs --check` (exit 1 with the expected unsigned-record
+message). The existing `release-provenance.mjs --check` and
+`release-artifacts.mjs --check` were not used as passes on this uncommitted
+tree; refresh both records on a clean commit before tagging.
+
 ## 2.0 closure evidence (2026-12-20 pass)
 
 This section records what the Iron 2.0 cards in this tree proved locally and in

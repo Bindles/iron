@@ -5,11 +5,13 @@
 
 use std::process::Command;
 
+use std::collections::HashMap;
+
 use crate::ast::{
-    to_snake_case, Condition, Field, FieldType, Literal, ParseError, Program, Unit, ValidationRule,
-    Value,
+    to_snake_case, BelongsTo, Condition, DeleteRule, Field, FieldType, Literal, ParseError,
+    Program, Unit, ValidationRule, Value,
 };
-use crate::interp::{Interpreter, Record, Request};
+use crate::interp::{Interpreter, QuerySort, Record, Request};
 use crate::line::quote_double;
 use crate::rust;
 
@@ -27,24 +29,44 @@ fn field_value_valid(unit: &Unit, field: &Field, value: &Value) -> bool {
         if validation.field != field.name {
             continue;
         }
-        let Value::String(text) = value else {
-            return false;
-        };
         match validation.rule {
             ValidationRule::Presence => {
+                let Value::String(text) = value else {
+                    return false;
+                };
                 if text.trim().is_empty() {
                     return false;
                 }
             }
             ValidationRule::Length { min, max } => {
+                let Value::String(text) = value else {
+                    return false;
+                };
                 let count = text.chars().count() as u32;
                 if count < min || count > max {
                     return false;
                 }
             }
+            ValidationRule::Range { min, max } => {
+                let Value::Integer(number) = value else {
+                    return false;
+                };
+                if *number < min || *number > max {
+                    return false;
+                }
+            }
+            ValidationRule::Unique => {}
         }
     }
     true
+}
+
+fn field_rule<'a>(unit: &'a Unit, field: &str) -> Option<&'a ValidationRule> {
+    unit.model
+        .validation
+        .iter()
+        .find(|validation| validation.field == field)
+        .map(|validation| &validation.rule)
 }
 
 fn conditions(unit: &Unit) -> Vec<&Condition> {
@@ -56,8 +78,9 @@ fn conditions(unit: &Unit) -> Vec<&Condition> {
 }
 
 /// A valid value for `field` that avoids the guard literals when `avoid` is
-/// true, so an ordinary record does not trip an update or destroy guard.
-fn valid_value(unit: &Unit, field: &Field, avoid: bool) -> Value {
+/// true, so an ordinary record does not trip an update or destroy guard. The
+/// slot makes unique fields take different values across generated records.
+fn valid_value(unit: &Unit, field: &Field, avoid: bool, slot: usize) -> Value {
     let avoided: Vec<&Literal> = if avoid {
         conditions(unit)
             .into_iter()
@@ -70,20 +93,38 @@ fn valid_value(unit: &Unit, field: &Field, avoid: bool) -> Value {
     let blocked = |value: &Value| avoided.iter().any(|literal| value_matches(value, literal));
     match field.ty {
         FieldType::Integer => {
-            for candidate in [0i64, 1, 2, -1, 7, 42, 100] {
-                let value = Value::Integer(candidate);
-                if !blocked(&value) {
-                    return value;
+            if let Some(ValidationRule::Range { min, max }) = field_rule(unit, &field.name) {
+                let span = max.saturating_sub(*min).min(20) as usize;
+                let candidates: Vec<i64> = (0..=span)
+                    .map(|step| min.saturating_add(step as i64))
+                    .collect();
+                let open: Vec<i64> = candidates
+                    .into_iter()
+                    .filter(|candidate| !blocked(&Value::Integer(*candidate)))
+                    .collect();
+                if !open.is_empty() {
+                    return Value::Integer(open[slot % open.len()]);
                 }
+                return Value::Integer(*min);
+            }
+            let candidates = [0i64, 1, 2, -1, 7, 42, 100, 3, 4, 5, 6, 8, 9, 10];
+            let open: Vec<i64> = candidates
+                .into_iter()
+                .filter(|candidate| !blocked(&Value::Integer(*candidate)))
+                .collect();
+            if !open.is_empty() {
+                return Value::Integer(open[slot % open.len()]);
             }
             Value::Integer(0)
         }
         FieldType::Boolean => {
-            for candidate in [false, true] {
-                let value = Value::Bool(candidate);
-                if !blocked(&value) {
-                    return value;
-                }
+            let candidates = [false, true];
+            let open: Vec<bool> = candidates
+                .into_iter()
+                .filter(|candidate| !blocked(&Value::Bool(*candidate)))
+                .collect();
+            if !open.is_empty() {
+                return Value::Bool(open[slot % open.len()]);
             }
             Value::Bool(false)
         }
@@ -94,26 +135,80 @@ fn valid_value(unit: &Unit, field: &Field, avoid: bool) -> Value {
                 }
                 match validation.rule {
                     ValidationRule::Length { min, max } => Some((min, max)),
-                    ValidationRule::Presence => None,
+                    _ => None,
                 }
             });
             match length {
-                Some((min, _)) => {
-                    let len = min.max(1) as usize;
-                    for letter in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'] {
-                        let value = Value::String(std::iter::repeat_n(letter, len).collect());
-                        if !blocked(&value) {
-                            return value;
+                Some((min, max)) => {
+                    let mut len = min.max(1);
+                    if max == 0 {
+                        len = 0;
+                    } else if len > max {
+                        len = max;
+                    }
+                    let len = len as usize;
+                    let letters = [
+                        'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P', 'Q',
+                        'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+                    ];
+                    let open: Vec<char> = letters
+                        .into_iter()
+                        .filter(|letter| {
+                            let value: String = std::iter::repeat_n(*letter, len).collect();
+                            !blocked(&Value::String(value))
+                        })
+                        .collect();
+                    let letter = if open.is_empty() {
+                        'A'
+                    } else {
+                        open[slot % open.len()]
+                    };
+                    let mut text: String = std::iter::repeat_n(letter, len).collect();
+                    if len > 0 && !open.is_empty() && open.len() > 1 {
+                        let extra = open[(slot + 1) % open.len()];
+                        if len > 1 {
+                            text.replace_range(len - 1.., &extra.to_string());
                         }
                     }
-                    Value::String("A".repeat(len))
+                    Value::String(text)
                 }
                 None => {
-                    for candidate in ["Example", "Different", "Sample", "Another value", "A"] {
-                        let value = Value::String(candidate.to_string());
-                        if !blocked(&value) {
-                            return value;
-                        }
+                    let candidates = [
+                        "Example",
+                        "Different",
+                        "Sample",
+                        "Another value",
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "E",
+                        "F",
+                        "G",
+                        "H",
+                        "J",
+                        "K",
+                        "L",
+                        "M",
+                        "N",
+                        "P",
+                        "Q",
+                        "R",
+                        "S",
+                        "T",
+                        "U",
+                        "V",
+                        "W",
+                        "X",
+                        "Y",
+                        "Z",
+                    ];
+                    let open: Vec<&str> = candidates
+                        .into_iter()
+                        .filter(|candidate| !blocked(&Value::String((*candidate).to_string())))
+                        .collect();
+                    if !open.is_empty() {
+                        return Value::String(open[slot % open.len()].to_string());
                     }
                     Value::String("Example".to_string())
                 }
@@ -122,11 +217,13 @@ fn valid_value(unit: &Unit, field: &Field, avoid: bool) -> Value {
     }
 }
 
-fn build_record(
+fn build_record_slot(
     program: &Program,
     unit: &Unit,
     overrides: &[(&str, Value)],
     avoid: bool,
+    slot: usize,
+    parent_id: Option<i64>,
 ) -> Result<Record, ParseError> {
     let mut pairs: Vec<(String, Value)> = Vec::new();
     for field in &unit.model.fields {
@@ -135,7 +232,17 @@ fn build_record(
         }
         let value = match overrides.iter().find(|(name, _)| *name == field.name) {
             Some((_, value)) => value.clone(),
-            None => valid_value(unit, field, avoid),
+            None => {
+                if let Some(BelongsTo { field: fk, .. }) = &unit.model.belongs_to {
+                    if fk == &field.name {
+                        Value::Integer(parent_id.unwrap_or(1))
+                    } else {
+                        valid_value(unit, field, avoid, slot)
+                    }
+                } else {
+                    valid_value(unit, field, avoid, slot)
+                }
+            }
         };
         pairs.push((field.name.clone(), value));
     }
@@ -143,20 +250,74 @@ fn build_record(
 }
 
 /// A record that fails the first declared validation rule and nothing else.
-fn invalid_first_rule(program: &Program, unit: &Unit) -> Result<Option<Record>, ParseError> {
+fn invalid_first_rule(
+    program: &Program,
+    unit: &Unit,
+    parent_id: Option<i64>,
+) -> Result<Option<Record>, ParseError> {
     let Some(first) = unit.model.validation.first() else {
         return Ok(None);
     };
     let value = match first.rule {
         ValidationRule::Presence => Value::String("   ".to_string()),
         ValidationRule::Length { .. } => Value::String(String::new()),
+        ValidationRule::Range { min, max } => {
+            if min > i64::MIN {
+                Value::Integer(min - 1)
+            } else if max < i64::MAX {
+                Value::Integer(max + 1)
+            } else {
+                return Ok(None);
+            }
+        }
+        ValidationRule::Unique => return Ok(None),
     };
-    Ok(Some(build_record(
+    Ok(Some(build_record_slot(
         program,
         unit,
         &[(&first.field, value)],
         true,
+        2,
+        parent_id,
     )?))
+}
+
+fn range_invalid_records(
+    program: &Program,
+    unit: &Unit,
+    parent_id: Option<i64>,
+) -> Result<Vec<Record>, ParseError> {
+    let Some((field, min, max)) = unit.model.validation.iter().find_map(|validation| {
+        if let ValidationRule::Range { min, max } = validation.rule {
+            Some((validation.field.clone(), min, max))
+        } else {
+            None
+        }
+    }) else {
+        return Ok(Vec::new());
+    };
+    let mut records = Vec::new();
+    if min > i64::MIN {
+        records.push(build_record_slot(
+            program,
+            unit,
+            &[(&field, Value::Integer(min - 1))],
+            true,
+            2,
+            parent_id,
+        )?);
+    }
+    if max < i64::MAX {
+        records.push(build_record_slot(
+            program,
+            unit,
+            &[(&field, Value::Integer(max + 1))],
+            true,
+            2,
+            parent_id,
+        )?);
+    }
+    Ok(records)
 }
 
 /// A valid record that passes the first length rule's presence check and
@@ -175,20 +336,24 @@ fn too_long_record(program: &Program, unit: &Unit) -> Result<Option<Record>, Par
         return Ok(None);
     }
     let text = "A".repeat(max as usize + 1);
-    Ok(Some(build_record(
+    Ok(Some(build_record_slot(
         program,
         unit,
         &[(&field, Value::String(text))],
         true,
+        0,
+        None,
     )?))
 }
 
 /// A valid record whose guard field equals the condition literal, when that
-/// literal can pass validation.
+/// literal can pass validation and point at an existing parent record.
 fn guard_record(
     program: &Program,
     unit: &Unit,
     condition: &Condition,
+    parent_id: Option<i64>,
+    slot: usize,
 ) -> Result<Option<Record>, ParseError> {
     let Some(field) = unit.model.field(&condition.field) else {
         return Ok(None);
@@ -197,31 +362,95 @@ fn guard_record(
     if !field_value_valid(unit, field, &value) {
         return Ok(None);
     }
-    Ok(Some(build_record(
+    if let Some(BelongsTo { field: fk, .. }) = &unit.model.belongs_to {
+        if fk == &condition.field && value != Value::Integer(parent_id.unwrap_or(1)) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(build_record_slot(
         program,
         unit,
         &[(&condition.field, value)],
         false,
+        slot,
+        parent_id,
     )?))
 }
 
+fn plain_index(resource: &str, limit: u32, offset: u64) -> Request {
+    Request::Index {
+        resource: resource.to_string(),
+        limit,
+        offset,
+        filters: Vec::new(),
+        sort: None,
+    }
+}
+
+fn record_field_value(unit: &Unit, record: &Record, name: &str) -> Option<Value> {
+    unit.model
+        .fields
+        .iter()
+        .position(|field| field.name == name)
+        .and_then(|index| record.fields.get(index).cloned())
+}
+
+fn topological_order(program: &Program) -> Vec<usize> {
+    fn visit(index: usize, program: &Program, visited: &mut [bool], order: &mut Vec<usize>) {
+        if visited[index] {
+            return;
+        }
+        visited[index] = true;
+        if let Some(relation) = &program.units[index].model.belongs_to {
+            if let Some(parent) = program
+                .units
+                .iter()
+                .position(|unit| unit.model.name == relation.model)
+            {
+                visit(parent, program, visited, order);
+            }
+        }
+        order.push(index);
+    }
+    let mut visited = vec![false; program.units.len()];
+    let mut order = Vec::new();
+    for index in 0..program.units.len() {
+        visit(index, program, &mut visited, &mut order);
+    }
+    order
+}
+
 /// A deterministic request sequence covering every action and every unit:
-/// listing with `limit`/`offset`, validation failures (first rule and too
-/// long), create/show/update/destroy, the update guard before validation, the
-/// destroy guard and missing-record paths.
+/// listing with `limit`/`offset`, validation failures (first rule, range and
+/// too long), unique conflicts, filters and sorts, create/show/update/destroy,
+/// the update guard before validation, the destroy guard, missing-record paths
+/// and relation rules (parent existence, restrict and cascade delete).
 pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
     program.validate()?;
     let mut script = Vec::new();
-    for unit in &program.units {
+    let mut anchors: HashMap<String, i64> = HashMap::new();
+    let mut final_next: HashMap<String, i64> = HashMap::new();
+    for unit_index in topological_order(program) {
+        let unit = &program.units[unit_index];
         let resource = unit.resource.segment.clone();
         let mut next_id: i64 = 1;
+        let parent_id = unit
+            .model
+            .belongs_to
+            .as_ref()
+            .map(|relation| *anchors.get(&relation.model).expect("parent anchor exists"));
+        let make = |overrides: &[(&str, Value)], avoid: bool, slot: usize| {
+            build_record_slot(program, unit, overrides, avoid, slot, parent_id)
+        };
 
-        script.push(Request::Index {
-            resource: resource.clone(),
-            limit: 100,
-            offset: 0,
-        });
-        if let Some(invalid) = invalid_first_rule(program, unit)? {
+        script.push(plain_index(&resource, 100, 0));
+        if let Some(invalid) = invalid_first_rule(program, unit, parent_id)? {
+            script.push(Request::Create {
+                resource: resource.clone(),
+                record: invalid,
+            });
+        }
+        for invalid in range_invalid_records(program, unit, parent_id)? {
             script.push(Request::Create {
                 resource: resource.clone(),
                 record: invalid,
@@ -234,15 +463,26 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
             });
         }
 
-        let base = build_record(program, unit, &[], true)?;
+        let base = make(&[], true, 0)?;
         script.push(Request::Create {
             resource: resource.clone(),
             record: base.clone(),
         });
         let first_id = next_id;
         next_id += 1;
+        if unit
+            .model
+            .validation
+            .iter()
+            .any(|validation| validation.rule == ValidationRule::Unique)
+        {
+            script.push(Request::Create {
+                resource: resource.clone(),
+                record: base.clone(),
+            });
+        }
 
-        let second = build_record(program, unit, &[], true)?;
+        let second = make(&[], true, 1)?;
         script.push(Request::Create {
             resource: resource.clone(),
             record: second.clone(),
@@ -250,16 +490,92 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
         let second_id = next_id;
         next_id += 1;
 
-        script.push(Request::Index {
-            resource: resource.clone(),
-            limit: 1,
-            offset: 0,
-        });
-        script.push(Request::Index {
-            resource: resource.clone(),
-            limit: 1,
-            offset: 1,
-        });
+        // Filters and sorts over the stored records.
+        if !unit.model.filters.is_empty() {
+            for filter_field in &unit.model.filters {
+                let value = record_field_value(unit, &base, filter_field)
+                    .unwrap_or(Value::String(String::new()));
+                script.push(Request::Index {
+                    resource: resource.clone(),
+                    limit: 100,
+                    offset: 0,
+                    filters: vec![(filter_field.clone(), value)],
+                    sort: None,
+                });
+            }
+            let first_filter = &unit.model.filters[0];
+            let field = unit.model.field(first_filter).expect("filter field exists");
+            if field.ty != FieldType::String {
+                script.push(Request::Index {
+                    resource: resource.clone(),
+                    limit: 100,
+                    offset: 0,
+                    filters: vec![(first_filter.clone(), Value::String("__bad".to_string()))],
+                    sort: None,
+                });
+            }
+            script.push(Request::Index {
+                resource: resource.clone(),
+                limit: 100,
+                offset: 0,
+                filters: vec![(
+                    "__no_such_filter".to_string(),
+                    Value::String("x".to_string()),
+                )],
+                sort: None,
+            });
+        }
+        if !unit.model.sorts.is_empty() {
+            let first_sort = &unit.model.sorts[0];
+            script.push(Request::Index {
+                resource: resource.clone(),
+                limit: 100,
+                offset: 0,
+                filters: Vec::new(),
+                sort: Some(QuerySort {
+                    field: first_sort.clone(),
+                    descending: false,
+                }),
+            });
+            script.push(Request::Index {
+                resource: resource.clone(),
+                limit: 100,
+                offset: 0,
+                filters: Vec::new(),
+                sort: Some(QuerySort {
+                    field: first_sort.clone(),
+                    descending: true,
+                }),
+            });
+            script.push(Request::Index {
+                resource: resource.clone(),
+                limit: 100,
+                offset: 0,
+                filters: Vec::new(),
+                sort: Some(QuerySort {
+                    field: "__no_such_sort".to_string(),
+                    descending: false,
+                }),
+            });
+            if !unit.model.filters.is_empty() {
+                let filter_field = &unit.model.filters[0];
+                let value = record_field_value(unit, &base, filter_field)
+                    .unwrap_or(Value::String(String::new()));
+                script.push(Request::Index {
+                    resource: resource.clone(),
+                    limit: 100,
+                    offset: 0,
+                    filters: vec![(filter_field.clone(), value)],
+                    sort: Some(QuerySort {
+                        field: first_sort.clone(),
+                        descending: false,
+                    }),
+                });
+            }
+        }
+
+        script.push(plain_index(&resource, 1, 0));
+        script.push(plain_index(&resource, 1, 1));
         script.push(Request::Update {
             resource: resource.clone(),
             id: second_id,
@@ -294,11 +610,7 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
             resource: resource.clone(),
             id: first_id,
         });
-        script.push(Request::Index {
-            resource: resource.clone(),
-            limit: 100,
-            offset: 0,
-        });
+        script.push(plain_index(&resource, 100, 0));
 
         // Missing-record paths.
         script.push(Request::Show {
@@ -318,16 +630,16 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
         // Update guard: the stored record matches the guard; an invalid body
         // is rejected by the guard, before validation runs.
         if let Some(condition) = unit.update_condition() {
-            if let Some(matching) = guard_record(program, unit, condition)? {
+            if let Some(matching) = guard_record(program, unit, condition, parent_id, 3)? {
                 let id = next_id;
                 next_id += 1;
                 script.push(Request::Create {
                     resource: resource.clone(),
                     record: matching,
                 });
-                let body = match invalid_first_rule(program, unit)? {
+                let body = match invalid_first_rule(program, unit, parent_id)? {
                     Some(invalid) => invalid,
-                    None => build_record(program, unit, &[], true)?,
+                    None => make(&[], true, 0)?,
                 };
                 script.push(Request::Update {
                     resource: resource.clone(),
@@ -341,21 +653,18 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
                 script.push(Request::Update {
                     resource: resource.clone(),
                     id,
-                    record: build_record(program, unit, &[], true)?,
+                    record: make(&[], true, 0)?,
                 });
-                script.push(Request::Index {
-                    resource: resource.clone(),
-                    limit: 100,
-                    offset: 0,
-                });
+                script.push(plain_index(&resource, 100, 0));
             }
         }
 
         // Destroy guard: the stored record matches the guard, so delete is
         // refused and the record stays.
         let destroy = unit.destroy_condition();
-        if let Some(matching) = guard_record(program, unit, destroy)? {
+        if let Some(matching) = guard_record(program, unit, destroy, parent_id, 4)? {
             let id = next_id;
+            next_id += 1;
             script.push(Request::Create {
                 resource: resource.clone(),
                 record: matching,
@@ -368,11 +677,128 @@ pub fn behavior_script(program: &Program) -> Result<Vec<Request>, ParseError> {
                 resource: resource.clone(),
                 id,
             });
-            script.push(Request::Index {
+            script.push(plain_index(&resource, 100, 0));
+        }
+
+        // Keep one parent record alive for the child unit's ordinary CRUD
+        // steps and for the relation steps below.
+        if !unit.model.has_many.is_empty() {
+            let anchor = make(&[], true, 20)?;
+            let anchor_id = next_id;
+            next_id += 1;
+            script.push(Request::Create {
                 resource: resource.clone(),
-                limit: 100,
-                offset: 0,
+                record: anchor,
             });
+            anchors.insert(unit.model.name.clone(), anchor_id);
+        }
+        final_next.insert(unit.model.name.clone(), next_id);
+    }
+
+    // Relation rules: parent existence, foreign-key filter, restrict and
+    // cascade deletes.
+    for parent_unit in &program.units {
+        if parent_unit.model.has_many.is_empty() {
+            continue;
+        }
+        for child_name in &parent_unit.model.has_many {
+            let Some(child_unit) = program
+                .units
+                .iter()
+                .find(|unit| &unit.model.name == child_name)
+            else {
+                continue;
+            };
+            let relation = child_unit
+                .model
+                .belongs_to
+                .as_ref()
+                .expect("validated has_many child has belongs_to");
+            let parent_resource = parent_unit.resource.segment.clone();
+            let child_resource = child_unit.resource.segment.clone();
+            let parent_parent_id = parent_unit
+                .model
+                .belongs_to
+                .as_ref()
+                .map(|relation| *anchors.get(&relation.model).expect("parent anchor exists"));
+            let parent_next = final_next
+                .get_mut(&parent_unit.model.name)
+                .expect("parent next id exists");
+            let parent_record =
+                build_record_slot(program, parent_unit, &[], true, 30, parent_parent_id)?;
+            let parent_id = *parent_next;
+            *parent_next += 1;
+            script.push(Request::Create {
+                resource: parent_resource.clone(),
+                record: parent_record,
+            });
+            let child_next = final_next
+                .get_mut(&child_unit.model.name)
+                .expect("child next id exists");
+            let child_record = build_record_slot(
+                program,
+                child_unit,
+                &[(&relation.field, Value::Integer(parent_id))],
+                true,
+                30,
+                Some(parent_id),
+            )?;
+            let child_id = *child_next;
+            *child_next += 1;
+            script.push(Request::Create {
+                resource: child_resource.clone(),
+                record: child_record,
+            });
+            let missing = build_record_slot(
+                program,
+                child_unit,
+                &[(&relation.field, Value::Integer(999_999_999))],
+                true,
+                31,
+                Some(parent_id),
+            )?;
+            script.push(Request::Create {
+                resource: child_resource.clone(),
+                record: missing,
+            });
+            if child_unit.model.filters.contains(&relation.field) {
+                let value = record_field_value(
+                    child_unit,
+                    &build_record_slot(
+                        program,
+                        child_unit,
+                        &[(&relation.field, Value::Integer(parent_id))],
+                        true,
+                        30,
+                        Some(parent_id),
+                    )?,
+                    &relation.field,
+                )
+                .unwrap_or(Value::Integer(parent_id));
+                script.push(Request::Index {
+                    resource: child_resource.clone(),
+                    limit: 100,
+                    offset: 0,
+                    filters: vec![(relation.field.clone(), value)],
+                    sort: None,
+                });
+            }
+            script.push(Request::Destroy {
+                resource: parent_resource.clone(),
+                id: parent_id,
+            });
+            script.push(Request::Show {
+                resource: parent_resource.clone(),
+                id: parent_id,
+            });
+            script.push(Request::Show {
+                resource: child_resource.clone(),
+                id: child_id,
+            });
+            if relation.on_delete == DeleteRule::Cascade {
+                // The parent and child are gone; the next pair uses fresh ids.
+                let _ = relation;
+            }
         }
     }
     Ok(script)
@@ -401,13 +827,52 @@ pub fn request_method(request: &Request) -> &'static str {
     }
 }
 
+fn query_value(value: &Value) -> String {
+    match value {
+        Value::Integer(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::String(text) => text.clone(),
+    }
+}
+
+fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        let ch = byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | '~') {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 pub fn request_path(request: &Request) -> String {
     match request {
         Request::Index {
             resource,
             limit,
             offset,
-        } => format!("/{resource}?limit={limit}&offset={offset}"),
+            filters,
+            sort,
+        } => {
+            let mut path = format!("/{resource}?limit={limit}&offset={offset}");
+            for (name, value) in filters {
+                path.push('&');
+                path.push_str(name);
+                path.push('=');
+                path.push_str(&percent_encode(&query_value(value)));
+            }
+            if let Some(sort) = sort {
+                path.push_str(&format!(
+                    "&sort={}&order={}",
+                    sort.field,
+                    if sort.descending { "desc" } else { "asc" }
+                ));
+            }
+            path
+        }
         Request::Show { resource, id }
         | Request::Update { resource, id, .. }
         | Request::Destroy { resource, id } => format!("/{resource}/{id}"),
@@ -532,10 +997,36 @@ pub fn harness_source(program: &Program, script: &[Request]) -> Result<String, P
         let controller = format!("controller_{helper}");
         let fmt = format!("fmt_record_{helper}");
         match request {
-            Request::Index { limit, offset, .. } => {
-                out.push_str(&format!(
-                    "    println!(\"200 [{{}}]\", {controller}.index({limit}, {offset}).iter().map({fmt}).collect::<Vec<_>>().join(\", \"));\n"
-                ));
+            Request::Index {
+                limit,
+                offset,
+                filters,
+                sort,
+                ..
+            } => {
+                if filters.is_empty() && sort.is_none() {
+                    out.push_str(&format!(
+                        "    println!(\"200 [{{}}]\", {controller}.index({limit}, {offset}).iter().map({fmt}).collect::<Vec<_>>().join(\", \"));\n"
+                    ));
+                } else {
+                    let filter_items: Vec<String> = filters
+                        .iter()
+                        .map(|(name, value)| {
+                            format!(
+                                "({name:?}, {}.to_string())",
+                                quote_double(&query_value(value))
+                            )
+                        })
+                        .collect();
+                    let sort_literal = match sort {
+                        Some(sort) => format!("Some(({:?}, {}))", sort.field, sort.descending),
+                        None => "None".to_string(),
+                    };
+                    out.push_str(&format!(
+                        "    match {controller}.query({limit}, {offset}, &[{}], {sort_literal}) {{\n        Ok(records) => println!(\"200 [{{}}]\", records.iter().map({fmt}).collect::<Vec<_>>().join(\", \")),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                        filter_items.join(", ")
+                    ));
+                }
             }
             Request::Show { id, .. } => {
                 out.push_str(&format!(
@@ -543,21 +1034,44 @@ pub fn harness_source(program: &Program, script: &[Request]) -> Result<String, P
                 ));
             }
             Request::Create { record, .. } => {
+                let parent_arg = match &unit.model.belongs_to {
+                    Some(relation) => {
+                        format!(", &controller_{}.records", to_snake_case(&relation.model))
+                    }
+                    None => String::new(),
+                };
                 out.push_str(&format!(
-                    "    let record = {};\n    match {controller}.create(record) {{\n        Ok(record) => println!(\"201 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                    "    let record = {};\n    match {controller}.create(record{parent_arg}) {{\n        Ok(record) => println!(\"201 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
                     record_expression(unit, record)
                 ));
             }
             Request::Update { id, record, .. } => {
+                let parent_arg = match &unit.model.belongs_to {
+                    Some(relation) => {
+                        format!(", &controller_{}.records", to_snake_case(&relation.model))
+                    }
+                    None => String::new(),
+                };
                 out.push_str(&format!(
-                    "    let record = {};\n    match {controller}.update({id}, record) {{\n        Ok(record) => println!(\"200 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                    "    let record = {};\n    match {controller}.update({id}, record{parent_arg}) {{\n        Ok(record) => println!(\"200 {{}}\", {fmt}(&record)),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
                     record_expression(unit, record)
                 ));
             }
             Request::Destroy { id, .. } => {
-                out.push_str(&format!(
-                    "    match {controller}.destroy({id}) {{\n        Ok(()) => println!(\"204\"),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
-                ));
+                if unit.model.has_many.is_empty() {
+                    out.push_str(&format!(
+                        "    match {controller}.destroy({id}) {{\n        Ok(()) => println!(\"204\"),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n"
+                    ));
+                } else {
+                    let mut arguments = vec![format!("&mut {controller}"), id.to_string()];
+                    for child in &unit.model.has_many {
+                        arguments.push(format!("&mut controller_{}", to_snake_case(child)));
+                    }
+                    out.push_str(&format!(
+                        "    match destroy_{helper}({}) {{\n        Ok(()) => println!(\"204\"),\n        Err(error) => println!(\"{{}} error={{}}\", error.status, quote(&error.message)),\n    }}\n",
+                        arguments.join(", ")
+                    ));
+                }
             }
         }
     }

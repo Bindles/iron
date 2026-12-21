@@ -241,6 +241,7 @@ pub enum Command {
     },
     CoreOpenapi,
     CoreScript,
+    CoreGraduate,
     Trace {
         json: bool,
         request_id: Option<String>,
@@ -311,6 +312,8 @@ COMMANDS:
                                          a running app and compare every answer
     core openapi                         Print the OpenAPI 3.1 document for core/app.up
     core script                          Print the behavior script as JSON steps
+    core graduate                        Turn generated core files into hand-written Rust;
+                                         sync and restore stop writing them
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
     deploy:init [--force]                Write Dockerfile, .dockerignore and
@@ -674,10 +677,16 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::CoreScript)
         }
+        Some("graduate") => {
+            if args.len() != 1 {
+                return Err("`core graduate` takes no arguments".to_string());
+            }
+            Ok(Command::CoreGraduate)
+        }
         Some(other) => Err(format!(
-            "unknown core command `{other}`; expected sync, verify, restore, openapi or script"
+            "unknown core command `{other}`; expected sync, verify, restore, openapi, script or graduate"
         )),
-        None => Err("`core` needs a command: sync, verify, restore, openapi or script".to_string()),
+        None => Err("`core` needs a command: sync, verify, restore, openapi, script or graduate".to_string()),
     }
 }
 
@@ -1611,6 +1620,11 @@ mod tests {
             parse(&args(&["core", "script"])).unwrap(),
             Command::CoreScript
         );
+        assert_eq!(
+            parse(&args(&["core", "graduate"])).unwrap(),
+            Command::CoreGraduate
+        );
+        assert!(parse(&args(&["core", "graduate", "extra"])).is_err());
         assert!(parse(&args(&["core"])).is_err());
         assert!(parse(&args(&["core", "unknown"])).is_err());
         assert!(parse(&args(&["core", "sync", "extra"])).is_err());
@@ -1635,6 +1649,7 @@ mod tests {
         assert!(HELP.contains("core verify --base URL"));
         assert!(HELP.contains("core openapi"));
         assert!(HELP.contains("core script"));
+        assert!(HELP.contains("core graduate"));
         assert!(HELP.contains("--from"));
         assert!(HELP.contains("--core"));
         assert_eq!(

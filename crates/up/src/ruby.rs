@@ -1,8 +1,9 @@
 //! Plain Ruby subset: classes, constants and methods, with no metaprogramming.
 
 use crate::ast::{
-    format_literal, length_long_message, length_short_message, validation_message, Action,
-    ActionKind, Condition, Controller, Field, FieldType, Literal, Model, ParseError, Program,
+    format_literal, length_long_message, length_short_message, range_long_message,
+    range_short_message, unique_message, validation_message, Action, ActionKind, BelongsTo,
+    Condition, Controller, DeleteRule, Field, FieldType, Literal, Model, ParseError, Program,
     Resource, Unit, Validation, ValidationRule,
 };
 use crate::line::{
@@ -52,6 +53,110 @@ fn parse_length_check(after: &str) -> Option<Result<(&str, u32), ParseError>> {
                 ParseError::new(format!("Iron core v0: invalid length bound `{bound_text}`"))
             }),
     )
+}
+
+fn parse_range_check(after: &str) -> Option<Result<(&str, i64), ParseError>> {
+    let (field, op_bound) = after.split_once(" ")?;
+    let bound_text = op_bound
+        .strip_prefix("< ")
+        .or_else(|| op_bound.strip_prefix("> "))?;
+    let field = field.trim();
+    if field.is_empty() || field.contains('.') {
+        return None;
+    }
+    Some(
+        bound_text
+            .parse::<i64>()
+            .map(|bound| (field, bound))
+            .map_err(|_| {
+                ParseError::new(format!("Iron core v0: invalid range bound `{bound_text}`"))
+            }),
+    )
+}
+
+fn parse_symbol_list(line: &str, name: &str) -> Result<Vec<String>, ParseError> {
+    let prefix = format!("{name} = [");
+    let rest = line.strip_prefix(&prefix).ok_or_else(|| {
+        ParseError::new(format!("Iron core v0: expected `{name} = [:field].freeze`"))
+    })?;
+    let inner = rest.strip_suffix("].freeze").ok_or_else(|| {
+        ParseError::new(format!("Iron core v0: expected `{name} = [:field].freeze`"))
+    })?;
+    let mut items = Vec::new();
+    for item in inner.split(", ") {
+        let symbol = item
+            .strip_prefix(':')
+            .ok_or_else(|| ParseError::new(format!("Iron core v0: `{name}` must list symbols")))?;
+        if symbol.is_empty() {
+            return Err(ParseError::new(format!(
+                "Iron core v0: `{name}` has an empty symbol"
+            )));
+        }
+        items.push(symbol.to_string());
+    }
+    Ok(items)
+}
+
+fn parse_string_list(line: &str, name: &str) -> Result<Vec<String>, ParseError> {
+    let prefix = format!("{name} = [");
+    let rest = line.strip_prefix(&prefix).ok_or_else(|| {
+        ParseError::new(format!(
+            "Iron core v0: expected `{name} = [\"Name\"].freeze"
+        ))
+    })?;
+    let mut inner = rest;
+    let mut items = Vec::new();
+    loop {
+        if inner == "].freeze" {
+            break;
+        }
+        let (item, after) = split_leading_quoted(inner)?;
+        items.push(item);
+        if let Some(rest) = after.strip_prefix(", ") {
+            inner = rest;
+        } else if after == "].freeze" {
+            inner = after;
+        } else {
+            return Err(ParseError::new(format!(
+                "Iron core v0: expected `{name} = [\"Name\"].freeze`"
+            )));
+        }
+    }
+    Ok(items)
+}
+
+fn parse_belongs_to(line: &str) -> Result<BelongsTo, ParseError> {
+    let rest = line
+        .strip_prefix("BELONGS_TO = { model: ")
+        .ok_or_else(|| {
+            ParseError::new(
+                "Iron core v0: expected `BELONGS_TO = { model: \"...\", field: :..., on_delete: :... }.freeze`",
+            )
+        })?;
+    let (parent, rest) = split_leading_quoted(rest)?;
+    let rest = rest.strip_prefix(", field: :").ok_or_else(|| {
+        ParseError::new("Iron core v0: expected `BELONGS_TO = { model: ..., field: :..., on_delete: :... }.freeze")
+    })?;
+    let (field, rest) = rest.split_once(", on_delete: :").ok_or_else(|| {
+        ParseError::new("Iron core v0: expected `BELONGS_TO = { model: ..., field: :..., on_delete: :... }.freeze")
+    })?;
+    let rule = rest.strip_suffix(" }.freeze").ok_or_else(|| {
+        ParseError::new("Iron core v0: expected `BELONGS_TO = { model: ..., field: :..., on_delete: :... }.freeze")
+    })?;
+    let on_delete = match rule {
+        "restrict" => DeleteRule::Restrict,
+        "cascade" => DeleteRule::Cascade,
+        other => {
+            return Err(ParseError::new(format!(
+                "Iron core v0: belongs_to delete rule `{other}` is not supported"
+            )))
+        }
+    };
+    Ok(BelongsTo {
+        model: parent,
+        field: field.to_string(),
+        on_delete,
+    })
 }
 
 fn parse_condition(line: &str, context: &str) -> Result<(String, Literal), ParseError> {
@@ -133,9 +238,36 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
         "attr_accessor line matching FIELDS",
     )?;
 
-    cursor.expect_code("def validate", "validate method")?;
+    let mut filters = Vec::new();
+    let mut sorts = Vec::new();
+    let mut has_many = Vec::new();
+    let mut belongs_to = None;
+    loop {
+        match cursor.peek_code() {
+            Some(line) if line.starts_with("FILTERS = ") => {
+                let line = cursor.next_code("FILTERS")?;
+                filters = parse_symbol_list(&line, "FILTERS")?;
+            }
+            Some(line) if line.starts_with("SORTS = ") => {
+                let line = cursor.next_code("SORTS")?;
+                sorts = parse_symbol_list(&line, "SORTS")?;
+            }
+            Some(line) if line.starts_with("HAS_MANY = ") => {
+                let line = cursor.next_code("HAS_MANY")?;
+                has_many = parse_string_list(&line, "HAS_MANY")?;
+            }
+            Some(line) if line.starts_with("BELONGS_TO = ") => {
+                let line = cursor.next_code("BELONGS_TO")?;
+                belongs_to = Some(parse_belongs_to(&line)?);
+            }
+            _ => break,
+        }
+    }
+
+    cursor.expect_code("def validate(records = [])", "validate method")?;
     let mut validation: Vec<Validation> = Vec::new();
-    let mut pending: Option<(String, u32)> = None;
+    let mut pending: Option<(String, u32, String)> = None;
+    let mut pending_range: Option<(String, i64, String)> = None;
     loop {
         let return_line = cursor.next_code("validation return")?;
         if return_line == "nil" {
@@ -146,45 +278,34 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
         let after = expect_prefix(after, " if ", "`return \"<message>\" if <condition>`")?;
         if let Some(field) = after.strip_suffix(".to_s.strip.empty?") {
             let field = field.trim();
-            if let Some((pending_field, _)) = &pending {
-                return Err(ParseError::new(format!(
-                    "Ruby outside Iron core v0: length lower bound for `{pending_field}` needs its upper bound next"
-                )));
+            if pending.is_some() || pending_range.is_some() {
+                return Err(ParseError::new(
+                    "Ruby outside Iron core v0: a two-line validation rule needs its next line",
+                ));
             }
-            if message != validation_message(field) {
-                return Err(ParseError::new(format!(
-                    "Ruby outside Iron core v0: validation message must be `{}` or `{}`",
-                    validation_message(field),
-                    length_short_message(field, 1)
-                )));
-            }
+            let default = validation_message(field);
+            let custom = if message == default {
+                None
+            } else {
+                crate::ast::validate_message_text(&message, "presence validation")?;
+                Some(message.clone())
+            };
             validation.push(Validation {
                 field: field.to_string(),
                 rule: ValidationRule::Presence,
+                message: custom,
             });
         } else if let Some(check) = parse_length_check(after) {
             let (field, bound) = check?;
             if after.contains(".to_s.length < ") {
-                if let Some((pending_field, _)) = &pending {
-                    return Err(ParseError::new(format!(
-                        "Ruby outside Iron core v0: length lower bound for `{pending_field}` needs its upper bound next"
-                    )));
+                if pending.is_some() || pending_range.is_some() {
+                    return Err(ParseError::new(
+                        "Ruby outside Iron core v0: a two-line validation rule needs its next line",
+                    ));
                 }
-                if message != length_short_message(field, bound) {
-                    return Err(ParseError::new(format!(
-                        "Ruby outside Iron core v0: validation message must be `{}`",
-                        length_short_message(field, bound)
-                    )));
-                }
-                pending = Some((field.to_string(), bound));
+                pending = Some((field.to_string(), bound, message.clone()));
             } else {
-                if message != length_long_message(field, bound) {
-                    return Err(ParseError::new(format!(
-                        "Ruby outside Iron core v0: validation message must be `{}`",
-                        length_long_message(field, bound)
-                    )));
-                }
-                let Some((pending_field, min)) = pending.take() else {
+                let Some((pending_field, min, lower_message)) = pending.take() else {
                     return Err(ParseError::new(
                         "Ruby outside Iron core v0: a length upper bound needs its lower bound line before it",
                     ));
@@ -194,20 +315,106 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
                         "Ruby outside Iron core v0: length lower bound names `{pending_field}` but the upper bound names `{field}`"
                     )));
                 }
+                let short_default = length_short_message(field, min);
+                let long_default = length_long_message(field, bound);
+                let custom = if lower_message == short_default && message == long_default {
+                    None
+                } else {
+                    if lower_message != message {
+                        return Err(ParseError::new(
+                            "Ruby outside Iron core v0: a length rule uses one message for both bounds",
+                        ));
+                    }
+                    crate::ast::validate_message_text(&message, "length validation")?;
+                    Some(message.clone())
+                };
                 validation.push(Validation {
                     field: field.to_string(),
                     rule: ValidationRule::Length { min, max: bound },
+                    message: custom,
                 });
             }
+        } else if let Some(check) = parse_range_check(after) {
+            let (field, bound) = check?;
+            if after.contains(" < ") {
+                if pending.is_some() || pending_range.is_some() {
+                    return Err(ParseError::new(
+                        "Ruby outside Iron core v0: a two-line validation rule needs its next line",
+                    ));
+                }
+                pending_range = Some((field.to_string(), bound, message.clone()));
+            } else {
+                let Some((pending_field, min, lower_message)) = pending_range.take() else {
+                    return Err(ParseError::new(
+                        "Ruby outside Iron core v0: a range upper bound needs its lower bound line before it",
+                    ));
+                };
+                if pending_field != field {
+                    return Err(ParseError::new(format!(
+                        "Ruby outside Iron core v0: range lower bound names `{pending_field}` but the upper bound names `{field}`"
+                    )));
+                }
+                let short_default = range_short_message(field, min);
+                let long_default = range_long_message(field, bound);
+                let custom = if lower_message == short_default && message == long_default {
+                    None
+                } else {
+                    if lower_message != message {
+                        return Err(ParseError::new(
+                            "Ruby outside Iron core v0: a range rule uses one message for both bounds",
+                        ));
+                    }
+                    crate::ast::validate_message_text(&message, "range validation")?;
+                    Some(message.clone())
+                };
+                validation.push(Validation {
+                    field: field.to_string(),
+                    rule: ValidationRule::Range { min, max: bound },
+                    message: custom,
+                });
+            }
+        } else if let Some(rest) = after.strip_prefix("records.any? { |item| item.") {
+            if pending.is_some() || pending_range.is_some() {
+                return Err(ParseError::new(
+                    "Ruby outside Iron core v0: a two-line validation rule needs its next line",
+                ));
+            }
+            let Some((field, tail)) = rest.split_once(" == ") else {
+                return Err(ParseError::new(format!(
+                    "Ruby outside Iron core v0: unsupported unique condition in `{return_line}`"
+                )));
+            };
+            if tail != format!("{field} && item.id != id }}") {
+                return Err(ParseError::new(format!(
+                    "Ruby outside Iron core v0: unsupported unique condition in `{return_line}`"
+                )));
+            }
+            let default = unique_message(field);
+            let custom = if message == default {
+                None
+            } else {
+                crate::ast::validate_message_text(&message, "unique validation")?;
+                Some(message.clone())
+            };
+            validation.push(Validation {
+                field: field.to_string(),
+                rule: ValidationRule::Unique,
+                message: custom,
+            });
         } else {
             return Err(ParseError::new(format!(
                 "Ruby outside Iron core v0: unsupported validation condition in `{return_line}`"
             )));
         }
     }
-    if let Some((pending_field, _)) = pending {
+    if let Some((pending_field, _, _)) = pending {
         return Err(ParseError::new(format!(
             "Ruby outside Iron core v0: length lower bound for `{pending_field}` needs its upper bound next"
+        )));
+    }
+    if let Some((pending_field, _, _)) = pending_range {
+        return Err(ParseError::new(format!(
+            "Ruby outside Iron core v0: range lower bound for `{pending_field}` needs its upper bound next"
         )));
     }
     cursor.expect_code("end", "validate method end")?;
@@ -248,6 +455,21 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
     let controller_name = expect_prefix(&line, "class ", "`class <Controller>`")?
         .trim()
         .to_string();
+    cursor.expect_code(
+        &format!("MODEL = {model_name}"),
+        "controller MODEL constant",
+    )?;
+    let html = match cursor.peek_code().as_deref() {
+        Some("RESPOND_HTML = true") => {
+            cursor.next_code("RESPOND_HTML")?;
+            true
+        }
+        Some("RESPOND_HTML = false") => {
+            cursor.next_code("RESPOND_HTML")?;
+            false
+        }
+        _ => false,
+    };
     cursor.expect_code("def initialize", "controller initialize")?;
     cursor.expect_code("@records = []", "controller initialize")?;
     cursor.expect_code("@next_id = 1", "controller initialize")?;
@@ -300,7 +522,7 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
                 ActionKind::Show
             }
             "create(record)" => {
-                cursor.expect_code("error = record.validate", "action create body")?;
+                cursor.expect_code("error = record.validate(@records)", "action create body")?;
                 cursor.expect_code(
                     "return { status: 422, error: error } if error",
                     "action create body",
@@ -348,7 +570,7 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
                     None
                 };
                 cursor.expect_code("record.id = id", "action update body")?;
-                cursor.expect_code("error = record.validate", "action update body")?;
+                cursor.expect_code("error = record.validate(@records)", "action update body")?;
                 cursor.expect_code(
                     "return { status: 422, error: error } if error",
                     "action update body",
@@ -404,6 +626,10 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
             name: model_name.clone(),
             fields,
             validation,
+            filters,
+            sorts,
+            belongs_to,
+            has_many,
         },
         resource,
         controller: Controller {
@@ -411,6 +637,7 @@ fn parse_unit(cursor: &mut Cursor, model_comments: Vec<String>) -> Result<Unit, 
             name: controller_name,
             model: model_name,
             actions,
+            html,
         },
     })
 }
@@ -458,22 +685,88 @@ fn print_unit(unit: &Unit) -> String {
         .iter()
         .map(|field| format!(":{}", field.name))
         .collect();
-    out.push_str(&format!("  attr_accessor {}\n\n", accessors.join(", ")));
-    out.push_str("  def validate\n");
+    out.push_str(&format!("  attr_accessor {}\n", accessors.join(", ")));
+    if !model.filters.is_empty() {
+        let items: Vec<String> = model
+            .filters
+            .iter()
+            .map(|field| format!(":{field}"))
+            .collect();
+        out.push_str(&format!("  FILTERS = [{}].freeze\n", items.join(", ")));
+    }
+    if !model.sorts.is_empty() {
+        let items: Vec<String> = model
+            .sorts
+            .iter()
+            .map(|field| format!(":{field}"))
+            .collect();
+        out.push_str(&format!("  SORTS = [{}].freeze\n", items.join(", ")));
+    }
+    if !model.has_many.is_empty() {
+        let items: Vec<String> = model
+            .has_many
+            .iter()
+            .map(|parent| quote_double(parent))
+            .collect();
+        out.push_str(&format!("  HAS_MANY = [{}].freeze\n", items.join(", ")));
+    }
+    if let Some(relation) = &model.belongs_to {
+        out.push_str(&format!(
+            "  BELONGS_TO = {{ model: {}, field: :{}, on_delete: :{} }}.freeze\n",
+            quote_double(&relation.model),
+            relation.field,
+            relation.on_delete.up_name()
+        ));
+    }
+    out.push('\n');
+    out.push_str("  def validate(records = [])\n");
     for validation in &model.validation {
+        let message = validation.text();
         match &validation.rule {
             ValidationRule::Presence => out.push_str(&format!(
                 "    return {} if {}.to_s.strip.empty?\n",
-                quote_double(&validation_message(&validation.field)),
+                quote_double(&message),
                 validation.field
             )),
-            ValidationRule::Length { min, max } => out.push_str(&format!(
-                "    return {} if {}.to_s.length < {min}\n    return {} if {}.to_s.length > {max}\n",
-                quote_double(&length_short_message(&validation.field, *min)),
-                validation.field,
-                quote_double(&length_long_message(&validation.field, *max)),
-                validation.field
+            ValidationRule::Length { min, max } => {
+                let short = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| length_short_message(&validation.field, *min));
+                let long = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| length_long_message(&validation.field, *max));
+                out.push_str(&format!(
+                    "    return {} if {}.to_s.length < {min}\n    return {} if {}.to_s.length > {max}\n",
+                    quote_double(&short),
+                    validation.field,
+                    quote_double(&long),
+                    validation.field
+                ));
+            }
+            ValidationRule::Unique => out.push_str(&format!(
+                "    return {} if records.any? {{ |item| item.{field} == {field} && item.id != id }}\n",
+                quote_double(&message),
+                field = validation.field
             )),
+            ValidationRule::Range { min, max } => {
+                let short = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| range_short_message(&validation.field, *min));
+                let long = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| range_long_message(&validation.field, *max));
+                out.push_str(&format!(
+                    "    return {} if {} < {min}\n    return {} if {} > {max}\n",
+                    quote_double(&short),
+                    validation.field,
+                    quote_double(&long),
+                    validation.field
+                ));
+            }
         }
     }
     out.push_str("    nil\n  end\nend\n\n");
@@ -488,6 +781,10 @@ fn print_unit(unit: &Unit) -> String {
 
     push_comments(&mut out, "", &controller.comments, "#");
     out.push_str(&format!("class {}\n", controller.name));
+    out.push_str(&format!("  MODEL = {}\n", model.name));
+    if controller.html {
+        out.push_str("  RESPOND_HTML = true\n");
+    }
     out.push_str("  def initialize\n    @records = []\n    @next_id = 1\n  end\n");
 
     let not_found = quote_double(&crate::ast::not_found_message(&model.name));
@@ -510,7 +807,7 @@ fn print_unit(unit: &Unit) -> String {
             }
             ActionKind::Create => {
                 out.push_str("  def create(record)\n");
-                out.push_str("    error = record.validate\n");
+                out.push_str("    error = record.validate(@records)\n");
                 out.push_str("    return { status: 422, error: error } if error\n");
                 out.push_str("    record.id = @next_id\n");
                 out.push_str("    @next_id += 1\n");
@@ -537,7 +834,7 @@ fn print_unit(unit: &Unit) -> String {
                     out.push_str("    end\n");
                 }
                 out.push_str("    record.id = id\n");
-                out.push_str("    error = record.validate\n");
+                out.push_str("    error = record.validate(@records)\n");
                 out.push_str("    return { status: 422, error: error } if error\n");
                 out.push_str("    @records[index] = record\n");
                 out.push_str("    { status: 200, body: record }\n  end\n");

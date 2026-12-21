@@ -53,8 +53,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install build tools for the C dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Install build tools and the parity interpreters
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev ruby python3
       - name: cargo build --workspace
         run: cargo build --workspace --all-targets
       - name: cargo test --workspace
@@ -110,6 +110,19 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Run the agent safety tests
         run: bun test scripts/agents.test.mjs
+
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build and check deterministic crate source tarballs
+        run: |
+          bun scripts/release-crates.mjs
+          bun scripts/release-crates.mjs --check
+      - name: Run the release hardening tests
+        run: bun test scripts/release-hardening.test.mjs
 
   orm:
     name: ORM score

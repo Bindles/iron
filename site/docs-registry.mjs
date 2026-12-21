@@ -104,6 +104,16 @@ const pages = [
       "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape, HTTP behavior replay and minimal rollback (CS-01 to CS-08 shipped 2026-12-21: `iron core restore <revision>`, revision history, fresh store reads and a bounded store lock), with exit tests, waves, non-goals and open limits.",
   },
   {
+    source: "CORE_STUDIO_3.md",
+    url: "/docs/core-studio-3",
+    label: "Core Studio 3",
+    small: "Phase 3 closure",
+    kicker: "Documentation · Core Studio · Phase 3",
+    title: "Core Studio Phase 3 — relations, SQLite, HTML, graduation and release hardening — iron",
+    description:
+      "The Core Studio Phase 3 closure record: relations and nested routes, query filters and sorts, unique and range validation with custom messages, the SQLite store, opt-in HTML views, Ruby and Python behavior parity, whole-app graduation with iron core graduate, and the release hardening scripts, workflows and container path.",
+  },
+  {
     source: "GO_RELOAD_SPIKE.md",
     url: "/docs/go-reload-spike",
     label: "Go reload spike",

@@ -314,6 +314,16 @@ CLI only, and history keeps 5 revisions; the Docker image is not built on this
 host. Phase 2 cards CS-01 to CS-08 all shipped on 2026-12-21; the closure
 record is in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
 
+**Phase 3 shipped 2026-12-21 (slices 4-11):** relations with cascade/restrict
+and nested routes, query filters and sorts, `unique` and `range` validation
+with optional messages, a SQLite store behind `IRON_CORE_DATA=sqlite://<path>`,
+opt-in HTML views, Ruby/Python behavior parity over the 119-step studio script,
+whole-app graduation with `iron core graduate` (ownership in `get_core_state`)
+and release hardening scripts, workflows and container path. The Phase 3
+example is `examples/core-catalog/` (revision `8e610928d3f4`). Details, tests
+and open limits are in [`CORE_STUDIO_3.md`](CORE_STUDIO_3.md); Docker build,
+real external GPG signing and GitHub workflow runs stay open on this host.
+
 ### Outside 2.0 (explicitly deferred)
 
 - **A2-18 Disk-spooled uploads (L):** stream large uploads to a temporary disk

@@ -15,9 +15,11 @@ use syn::{
 };
 
 use crate::ast::{
-    format_literal, length_long_message, length_short_message, not_found_message, to_snake_case,
-    validation_message, Action, ActionKind, Condition, Controller, Field, FieldType, Literal,
-    Model, ParseError, Program, Resource, Unit, Validation, ValidationRule,
+    belongs_to_message, format_literal, length_long_message, length_short_message,
+    not_found_message, range_long_message, range_short_message, restrict_message, to_snake_case,
+    unique_message, validation_message, Action, ActionKind, BelongsTo, Condition, Controller,
+    DeleteRule, Field, FieldType, Literal, Model, ParseError, Program, Resource, Unit, Validation,
+    ValidationRule,
 };
 use crate::line::{push_comments, quote_double};
 
@@ -229,6 +231,101 @@ fn parse_str_const(constant: &ItemConst) -> Result<String, ParseError> {
     }
 }
 
+fn parse_bool_const(constant: &ItemConst) -> Result<bool, ParseError> {
+    if !constant.generics.params.is_empty() || constant.generics.where_clause.is_some() {
+        return Err(rust_only(format!("a generic const `{}`", constant.ident)));
+    }
+    match &*constant.expr {
+        Expr::Lit(ExprLit {
+            lit: Lit::Bool(value),
+            ..
+        }) => Ok(value.value),
+        _ => Err(rust_only(format!(
+            "a value other than a boolean literal in const `{}`",
+            constant.ident
+        ))),
+    }
+}
+
+fn parse_str_slice_const(constant: &ItemConst) -> Result<Vec<String>, ParseError> {
+    if !constant.generics.params.is_empty() || constant.generics.where_clause.is_some() {
+        return Err(rust_only(format!("a generic const `{}`", constant.ident)));
+    }
+    let Expr::Reference(reference) = &*constant.expr else {
+        return Err(rust_only(format!(
+            "a value other than a string slice in const `{}`",
+            constant.ident
+        )));
+    };
+    let Expr::Array(array) = &*reference.expr else {
+        return Err(rust_only(format!(
+            "a value other than a string slice in const `{}`",
+            constant.ident
+        )));
+    };
+    let mut items = Vec::new();
+    for element in &array.elems {
+        let Expr::Lit(ExprLit {
+            lit: Lit::Str(value),
+            ..
+        }) = element
+        else {
+            return Err(rust_only(format!(
+                "a value other than a string slice in const `{}`",
+                constant.ident
+            )));
+        };
+        items.push(value.value());
+    }
+    Ok(items)
+}
+
+fn parse_belongs_to_const(constant: &ItemConst) -> Result<BelongsTo, ParseError> {
+    if !constant.generics.params.is_empty() || constant.generics.where_clause.is_some() {
+        return Err(rust_only(format!("a generic const `{}`", constant.ident)));
+    }
+    let Expr::Tuple(tuple) = &*constant.expr else {
+        return Err(rust_only(format!(
+            "a value other than a three-string tuple in const `{}`",
+            constant.ident
+        )));
+    };
+    if tuple.elems.len() != 3 {
+        return Err(rust_only(format!(
+            "a value other than a three-string tuple in const `{}`",
+            constant.ident
+        )));
+    }
+    let mut values = Vec::new();
+    for element in &tuple.elems {
+        let Expr::Lit(ExprLit {
+            lit: Lit::Str(value),
+            ..
+        }) = element
+        else {
+            return Err(rust_only(format!(
+                "a value other than a three-string tuple in const `{}`",
+                constant.ident
+            )));
+        };
+        values.push(value.value());
+    }
+    let on_delete = match values[2].as_str() {
+        "restrict" => DeleteRule::Restrict,
+        "cascade" => DeleteRule::Cascade,
+        other => {
+            return Err(rust_only(format!(
+                "a belongs_to delete rule `{other}` (use restrict or cascade)"
+            )))
+        }
+    };
+    Ok(BelongsTo {
+        model: values[0].clone(),
+        field: values[1].clone(),
+        on_delete,
+    })
+}
+
 fn type_last_ident(ty: &Type) -> Option<String> {
     let Type::Path(TypePath { qself: None, path }) = ty else {
         return None;
@@ -371,6 +468,35 @@ fn parse_u32(expr: &Expr) -> Result<u32, ParseError> {
     value
         .base10_parse::<u32>()
         .map_err(|_| rust_only("a length bound outside the u32 range"))
+}
+
+fn parse_i64(expr: &Expr) -> Result<i64, ParseError> {
+    match expr {
+        Expr::Lit(ExprLit {
+            lit: Lit::Int(value),
+            ..
+        }) => {
+            if !value.suffix().is_empty() {
+                return Err(rust_only(format!("an integer suffix `{}`", value.suffix())));
+            }
+            value
+                .base10_parse::<i64>()
+                .map_err(|_| rust_only("a range bound outside the i64 range"))
+        }
+        Expr::Unary(ExprUnary {
+            op: UnOp::Neg(_),
+            expr,
+            ..
+        }) => {
+            let inner = parse_i64(expr)?;
+            inner
+                .checked_neg()
+                .ok_or_else(|| rust_only("a range bound outside the i64 range"))
+        }
+        Expr::Group(group) => parse_i64(&group.expr),
+        Expr::Paren(paren) => parse_i64(&paren.expr),
+        _ => Err(rust_only("a range bound that is not an integer literal")),
+    }
 }
 
 fn parse_string_expr(expr: &Expr) -> Result<String, ParseError> {
@@ -558,51 +684,97 @@ fn validation_presence_field(cond: &Expr) -> Option<String> {
     field_member(&trim.receiver)
 }
 
-/// A length check: `(<, true)` for `.chars().count() < N` and
-/// `(>, false)` for `.chars().count() > M`.
-fn validation_length_check(cond: &Expr) -> Result<Option<(String, u32, bool)>, ParseError> {
+enum ValidationCheck {
+    Presence(String),
+    Length(String, u32, bool),
+    Range(String, i64, bool),
+    Unique(String),
+}
+
+fn simple_path_name(expr: &Expr) -> Option<String> {
+    let Expr::Path(path) = expr else {
+        return None;
+    };
+    path.path.get_ident().map(|ident| ident.to_string())
+}
+
+fn validation_check(cond: &Expr, helper: &str) -> Result<Option<ValidationCheck>, ParseError> {
+    if let Some(field) = validation_presence_field(cond) {
+        return Ok(Some(ValidationCheck::Presence(field)));
+    }
+    if let Expr::Call(call) = cond {
+        let Some(name) = simple_path_name(&call.func) else {
+            return Err(rust_only(
+                "a validation condition other than the supported checks",
+            ));
+        };
+        let prefix = format!("unique_{helper}_");
+        let Some(field) = name.strip_prefix(&prefix) else {
+            return Err(rust_only(
+                "a validation condition other than the supported checks",
+            ));
+        };
+        if call.args.len() != 2
+            || simple_path_name(&call.args[0]).as_deref() != Some("post")
+            || simple_path_name(&call.args[1]).as_deref() != Some("records")
+        {
+            return Err(rust_only(
+                "a unique validation call that is not `unique_<model>_<field>(post, records)`",
+            ));
+        }
+        return Ok(Some(ValidationCheck::Unique(field.to_string())));
+    }
     let Expr::Binary(binary) = cond else {
-        return Ok(None);
+        return Err(rust_only(
+            "a validation condition other than the supported checks",
+        ));
     };
     let is_lower = match binary.op {
         BinOp::Lt(_) => true,
         BinOp::Gt(_) => false,
         _ => {
             return Err(rust_only(
-                "a validation condition other than `.trim().is_empty()` or a length check",
+                "a validation condition other than the supported checks",
             ))
         }
     };
-    let Expr::MethodCall(count) = &*binary.left else {
-        return Err(rust_only(
-            "a validation condition other than `.trim().is_empty()` or a length check",
-        ));
-    };
-    if count.method != "count" || !count.args.is_empty() {
-        return Err(rust_only(
-            "a validation condition other than `.trim().is_empty()` or a length check",
-        ));
+    if let Expr::MethodCall(count) = &*binary.left {
+        if count.method == "count" && count.args.is_empty() {
+            let Expr::MethodCall(chars) = &*count.receiver else {
+                return Err(rust_only(
+                    "a validation condition other than the supported checks",
+                ));
+            };
+            if chars.method != "chars" || !chars.args.is_empty() {
+                return Err(rust_only(
+                    "a validation condition other than the supported checks",
+                ));
+            }
+            let Some(field) = field_member(&chars.receiver) else {
+                return Err(rust_only(
+                    "a validation condition other than the supported checks",
+                ));
+            };
+            return Ok(Some(ValidationCheck::Length(
+                field,
+                parse_u32(&binary.right)?,
+                is_lower,
+            )));
+        }
     }
-    let Expr::MethodCall(chars) = &*count.receiver else {
+    let Some(field) = field_member(&binary.left) else {
         return Err(rust_only(
-            "a validation condition other than `.trim().is_empty()` or a length check",
+            "a validation condition other than the supported checks",
         ));
     };
-    if chars.method != "chars" || !chars.args.is_empty() {
-        return Err(rust_only(
-            "a validation condition other than `.trim().is_empty()` or a length check",
-        ));
-    }
-    let Some(field) = field_member(&chars.receiver) else {
-        return Err(rust_only(
-            "a validation condition other than `.trim().is_empty()` or a length check",
-        ));
-    };
-    let bound = parse_u32(&binary.right)?;
-    Ok(Some((field, bound, is_lower)))
+    Ok(Some(ValidationCheck::Range(
+        field,
+        parse_i64(&binary.right)?,
+        is_lower,
+    )))
 }
 
-fn validation_rules(function: &ItemFn) -> Result<Vec<Validation>, ParseError> {
+fn validation_rules(function: &ItemFn, helper: &str) -> Result<Vec<Validation>, ParseError> {
     check_fn_supported(&function.sig, "function")?;
     let stmts = &function.block.stmts;
     let mut rules = Vec::new();
@@ -634,70 +806,143 @@ fn validation_rules(function: &ItemFn) -> Result<Vec<Validation>, ParseError> {
             return Err(rust_only("a validation check without a return"));
         };
         let message = returned_err_string(first)?;
-        if let Some(field) = validation_presence_field(&if_expr.cond) {
-            if message != validation_message(&field) {
-                return Err(ParseError::new(format!(
-                    "Rust-only: validation message must be `{}`",
-                    validation_message(&field)
-                )));
+        let Some(check) = validation_check(&if_expr.cond, helper)? else {
+            return Err(rust_only(
+                "a validation condition other than the supported checks",
+            ));
+        };
+        match check {
+            ValidationCheck::Presence(field) => {
+                let default = validation_message(&field);
+                let custom = if message == default {
+                    None
+                } else {
+                    crate::ast::validate_message_text(&message, "presence validation")?;
+                    Some(message)
+                };
+                rules.push(Validation {
+                    field,
+                    rule: ValidationRule::Presence,
+                    message: custom,
+                });
+                index += 1;
             }
-            rules.push(Validation {
-                field,
-                rule: ValidationRule::Presence,
-            });
-            index += 1;
-            continue;
+            ValidationCheck::Unique(field) => {
+                let default = unique_message(&field);
+                let custom = if message == default {
+                    None
+                } else {
+                    crate::ast::validate_message_text(&message, "unique validation")?;
+                    Some(message)
+                };
+                rules.push(Validation {
+                    field,
+                    rule: ValidationRule::Unique,
+                    message: custom,
+                });
+                index += 1;
+            }
+            ValidationCheck::Length(field, min, is_lower) => {
+                if !is_lower {
+                    return Err(ParseError::new(
+                        "Rust-only: a length upper-bound check needs its lower-bound check before it",
+                    ));
+                }
+                let Some(Stmt::Expr(Expr::If(upper_if), None)) = stmts.get(index + 1) else {
+                    return Err(ParseError::new(
+                        "Rust-only: a length lower-bound check needs its upper-bound check next",
+                    ));
+                };
+                if upper_if.else_branch.is_some() {
+                    return Err(rust_only("a validation check with an else branch"));
+                }
+                let Some(ValidationCheck::Length(upper_field, max, upper_is_lower)) =
+                    validation_check(&upper_if.cond, helper)?
+                else {
+                    return Err(rust_only(
+                        "a validation condition other than the supported checks",
+                    ));
+                };
+                if upper_is_lower || upper_field != field {
+                    return Err(ParseError::new(format!(
+                        "Rust-only: a length lower-bound check for `{field}` needs its upper-bound check next"
+                    )));
+                }
+                let Some(upper_first) = upper_if.then_branch.stmts.first() else {
+                    return Err(rust_only("a validation check without a return"));
+                };
+                let upper_message = returned_err_string(upper_first)?;
+                let short_default = length_short_message(&field, min);
+                let long_default = length_long_message(&field, max);
+                let custom = if message == short_default && upper_message == long_default {
+                    None
+                } else {
+                    if message != upper_message {
+                        return Err(ParseError::new(
+                            "Rust-only: a length rule uses one message for both bounds",
+                        ));
+                    }
+                    crate::ast::validate_message_text(&message, "length validation")?;
+                    Some(message)
+                };
+                rules.push(Validation {
+                    field,
+                    rule: ValidationRule::Length { min, max },
+                    message: custom,
+                });
+                index += 2;
+            }
+            ValidationCheck::Range(field, min, is_lower) => {
+                if !is_lower {
+                    return Err(ParseError::new(
+                        "Rust-only: a range upper-bound check needs its lower-bound check before it",
+                    ));
+                }
+                let Some(Stmt::Expr(Expr::If(upper_if), None)) = stmts.get(index + 1) else {
+                    return Err(ParseError::new(
+                        "Rust-only: a range lower-bound check needs its upper-bound check next",
+                    ));
+                };
+                if upper_if.else_branch.is_some() {
+                    return Err(rust_only("a validation check with an else branch"));
+                }
+                let Some(ValidationCheck::Range(upper_field, max, upper_is_lower)) =
+                    validation_check(&upper_if.cond, helper)?
+                else {
+                    return Err(rust_only(
+                        "a validation condition other than the supported checks",
+                    ));
+                };
+                if upper_is_lower || upper_field != field {
+                    return Err(ParseError::new(format!(
+                        "Rust-only: a range lower-bound check for `{field}` needs its upper-bound check next"
+                    )));
+                }
+                let Some(upper_first) = upper_if.then_branch.stmts.first() else {
+                    return Err(rust_only("a validation check without a return"));
+                };
+                let upper_message = returned_err_string(upper_first)?;
+                let short_default = range_short_message(&field, min);
+                let long_default = range_long_message(&field, max);
+                let custom = if message == short_default && upper_message == long_default {
+                    None
+                } else {
+                    if message != upper_message {
+                        return Err(ParseError::new(
+                            "Rust-only: a range rule uses one message for both bounds",
+                        ));
+                    }
+                    crate::ast::validate_message_text(&message, "range validation")?;
+                    Some(message)
+                };
+                rules.push(Validation {
+                    field,
+                    rule: ValidationRule::Range { min, max },
+                    message: custom,
+                });
+                index += 2;
+            }
         }
-        let Some((field, bound, is_lower)) = validation_length_check(&if_expr.cond)? else {
-            return Err(rust_only(
-                "a validation condition other than `.trim().is_empty()` or a length check",
-            ));
-        };
-        if !is_lower {
-            return Err(ParseError::new(
-                "Rust-only: a length upper-bound check needs its lower-bound check before it",
-            ));
-        }
-        if message != length_short_message(&field, bound) {
-            return Err(ParseError::new(format!(
-                "Rust-only: validation message must be `{}`",
-                length_short_message(&field, bound)
-            )));
-        }
-        let Some(Stmt::Expr(Expr::If(upper_if), None)) = stmts.get(index + 1) else {
-            return Err(ParseError::new(
-                "Rust-only: a length lower-bound check needs its upper-bound check next",
-            ));
-        };
-        if upper_if.else_branch.is_some() {
-            return Err(rust_only("a validation check with an else branch"));
-        }
-        let Some((upper_field, max, upper_is_lower)) = validation_length_check(&upper_if.cond)?
-        else {
-            return Err(rust_only(
-                "a validation condition other than `.trim().is_empty()` or a length check",
-            ));
-        };
-        if upper_is_lower || upper_field != field {
-            return Err(ParseError::new(format!(
-                "Rust-only: a length lower-bound check for `{field}` needs its upper-bound check next"
-            )));
-        }
-        let Some(upper_first) = upper_if.then_branch.stmts.first() else {
-            return Err(rust_only("a validation check without a return"));
-        };
-        let upper_message = returned_err_string(upper_first)?;
-        if upper_message != length_long_message(&field, max) {
-            return Err(ParseError::new(format!(
-                "Rust-only: validation message must be `{}`",
-                length_long_message(&field, max)
-            )));
-        }
-        rules.push(Validation {
-            field,
-            rule: ValidationRule::Length { min: bound, max },
-        });
-        index += 2;
     }
     Ok(rules)
 }
@@ -759,6 +1004,11 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
     let mut functions: Vec<ItemFn> = Vec::new();
     let mut segment_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
     let mut controller_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
+    let mut filters_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
+    let mut sorts_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
+    let mut has_many_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
+    let mut belongs_to_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
+    let mut html_consts: BTreeMap<String, ItemConst> = BTreeMap::new();
     let mut impls: BTreeMap<String, ItemImpl> = BTreeMap::new();
     let mut runtime_struct: Option<ItemStruct> = None;
 
@@ -800,6 +1050,35 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
                         return Err(rust_only(format!(
                             "a second `{prefix}_RESOURCE_CONTROLLER` const"
                         )));
+                    }
+                } else if let Some(prefix) = name.strip_suffix("_FILTERS") {
+                    if filters_consts
+                        .insert(prefix.to_string(), constant)
+                        .is_some()
+                    {
+                        return Err(rust_only(format!("a second `{prefix}_FILTERS` const")));
+                    }
+                } else if let Some(prefix) = name.strip_suffix("_SORTS") {
+                    if sorts_consts.insert(prefix.to_string(), constant).is_some() {
+                        return Err(rust_only(format!("a second `{prefix}_SORTS` const")));
+                    }
+                } else if let Some(prefix) = name.strip_suffix("_HAS_MANY") {
+                    if has_many_consts
+                        .insert(prefix.to_string(), constant)
+                        .is_some()
+                    {
+                        return Err(rust_only(format!("a second `{prefix}_HAS_MANY` const")));
+                    }
+                } else if let Some(prefix) = name.strip_suffix("_BELONGS_TO") {
+                    if belongs_to_consts
+                        .insert(prefix.to_string(), constant)
+                        .is_some()
+                    {
+                        return Err(rust_only(format!("a second `{prefix}_BELONGS_TO` const")));
+                    }
+                } else if let Some(prefix) = name.strip_suffix("_RESPOND_HTML") {
+                    if html_consts.insert(prefix.to_string(), constant).is_some() {
+                        return Err(rust_only(format!("a second `{prefix}_RESPOND_HTML` const")));
                     }
                 } else {
                     return Err(rust_only(format!("a const `{name}`")));
@@ -939,7 +1218,27 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
         if matching.len() > 1 {
             return Err(rust_only(format!("a second `{validate_name}` function")));
         }
-        let validation = validation_rules(matching[0])?;
+        let validation = validation_rules(matching[0], &helper)?;
+        let filters = match filters_consts.remove(&prefix) {
+            Some(constant) => parse_str_slice_const(&constant)?,
+            None => Vec::new(),
+        };
+        let sorts = match sorts_consts.remove(&prefix) {
+            Some(constant) => parse_str_slice_const(&constant)?,
+            None => Vec::new(),
+        };
+        let has_many = match has_many_consts.remove(&prefix) {
+            Some(constant) => parse_str_slice_const(&constant)?,
+            None => Vec::new(),
+        };
+        let belongs_to = match belongs_to_consts.remove(&prefix) {
+            Some(constant) => Some(parse_belongs_to_const(&constant)?),
+            None => None,
+        };
+        let html = match html_consts.remove(&prefix) {
+            Some(constant) => parse_bool_const(&constant)?,
+            None => false,
+        };
 
         let Some(segment_const) = segment_consts.remove(&prefix) else {
             return Err(rust_only(format!(
@@ -1008,6 +1307,7 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
             let comments = bank.take_above(item_start_line(method.span(), &method.attrs));
             let kind = match method_name.as_str() {
                 "index" => ActionKind::Index,
+                "query" => continue,
                 "show" => ActionKind::Show,
                 "create" => ActionKind::Create,
                 "update" => {
@@ -1037,6 +1337,10 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
                     name: model_name.clone(),
                     fields,
                     validation,
+                    filters,
+                    sorts,
+                    belongs_to,
+                    has_many,
                 },
                 resource: Resource {
                     comments: route_comments,
@@ -1048,17 +1352,41 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
                     name: controller_name,
                     model: model_name.clone(),
                     actions,
+                    html,
                 },
             },
         );
     }
 
-    if let Some(function) = functions.iter().find(|function| {
-        !model_order
-            .iter()
-            .any(|model| function.sig.ident == format!("validate_{}", to_snake_case(model)))
-    }) {
+    let mut allowed_functions: BTreeSet<String> = BTreeSet::new();
+    for unit in units_by_model.values() {
+        let helper = to_snake_case(&unit.model.name);
+        allowed_functions.insert(format!("validate_{helper}"));
+        if !unit.model.has_many.is_empty() {
+            allowed_functions.insert(format!("destroy_{helper}"));
+        }
+        for validation in &unit.model.validation {
+            if validation.rule == ValidationRule::Unique {
+                allowed_functions.insert(format!("unique_{helper}_{}", validation.field));
+            }
+        }
+    }
+    if let Some(function) = functions
+        .iter()
+        .find(|function| !allowed_functions.contains(&function.sig.ident.to_string()))
+    {
         return Err(rust_only(format!("a function `{}`", function.sig.ident)));
+    }
+    for (map, suffix) in [
+        (&filters_consts, "_FILTERS"),
+        (&sorts_consts, "_SORTS"),
+        (&has_many_consts, "_HAS_MANY"),
+        (&belongs_to_consts, "_BELONGS_TO"),
+        (&html_consts, "_RESPOND_HTML"),
+    ] {
+        if let Some(prefix) = map.keys().next() {
+            return Err(rust_only(format!("a const `{prefix}{suffix}`")));
+        }
     }
     if let Some(prefix) = segment_consts.keys().next() {
         return Err(rust_only(format!("a const `{prefix}_RESOURCE_SEGMENT`")));
@@ -1114,14 +1442,14 @@ pub fn print(program: &Program) -> Result<String, ParseError> {
         if index > 0 {
             out.push('\n');
         }
-        out.push_str(&print_unit(unit));
+        out.push_str(&print_unit(unit, program));
     }
     out.push('\n');
     out.push_str("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct RuntimeError {\n    pub status: u16,\n    pub message: String,\n}\n");
     Ok(out)
 }
 
-fn print_unit(unit: &Unit) -> String {
+fn print_unit(unit: &Unit, program: &Program) -> String {
     let model = &unit.model;
     let resource = &unit.resource;
     let controller = &unit.controller;
@@ -1144,29 +1472,70 @@ fn print_unit(unit: &Unit) -> String {
 
     let validate_name = format!("validate_{helper}");
     out.push_str(&format!(
-        "pub fn {validate_name}(post: &{}) -> Result<(), String> {{\n",
-        model.name
+        "pub fn {validate_name}(post: &{}, records: &[{}]) -> Result<(), String> {{\n",
+        model.name, model.name
     ));
     for validation in &model.validation {
+        let message = validation.text();
         match &validation.rule {
             ValidationRule::Presence => {
                 out.push_str(&format!(
                     "    if post.{}.trim().is_empty() {{\n        return Err({}.to_string());\n    }}\n",
                     validation.field,
-                    quote_double(&validation_message(&validation.field))
+                    quote_double(&message)
                 ));
             }
             ValidationRule::Length { min, max } => {
+                let short = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| length_short_message(&validation.field, *min));
+                let long = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| length_long_message(&validation.field, *max));
                 out.push_str(&format!(
                     "    if post.{field}.chars().count() < {min} {{\n        return Err({short}.to_string());\n    }}\n    if post.{field}.chars().count() > {max} {{\n        return Err({long}.to_string());\n    }}\n",
                     field = validation.field,
-                    short = quote_double(&length_short_message(&validation.field, *min)),
-                    long = quote_double(&length_long_message(&validation.field, *max)),
+                    short = quote_double(&short),
+                    long = quote_double(&long),
+                ));
+            }
+            ValidationRule::Range { min, max } => {
+                let short = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| range_short_message(&validation.field, *min));
+                let long = validation
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| range_long_message(&validation.field, *max));
+                out.push_str(&format!(
+                    "    if post.{field} < {min} {{\n        return Err({short}.to_string());\n    }}\n    if post.{field} > {max} {{\n        return Err({long}.to_string());\n    }}\n",
+                    field = validation.field,
+                    short = quote_double(&short),
+                    long = quote_double(&long),
+                ));
+            }
+            ValidationRule::Unique => {
+                out.push_str(&format!(
+                    "    if unique_{helper}_{field}(post, records) {{\n        return Err({}.to_string());\n    }}\n",
+                    quote_double(&message),
+                    field = validation.field
                 ));
             }
         }
     }
     out.push_str("    Ok(())\n}\n\n");
+    for validation in &model.validation {
+        if validation.rule == ValidationRule::Unique {
+            out.push_str(&format!(
+                "fn unique_{helper}_{field}(post: &{model}, records: &[{model}]) -> bool {{\n    records.iter().any(|item| item.{field} == post.{field} && item.id != post.id)\n}}\n\n",
+                field = validation.field,
+                model = model.name
+            ));
+        }
+    }
 
     push_comments(&mut out, "", &resource.comments, "//");
     out.push_str(&format!(
@@ -1174,9 +1543,54 @@ fn print_unit(unit: &Unit) -> String {
         quote_double(&resource.segment)
     ));
     out.push_str(&format!(
-        "pub const {prefix}_RESOURCE_CONTROLLER: &str = {};\n\n",
+        "pub const {prefix}_RESOURCE_CONTROLLER: &str = {};\n",
         quote_double(&resource.controller)
     ));
+    if !model.filters.is_empty() {
+        let items: Vec<String> = model
+            .filters
+            .iter()
+            .map(|field| quote_double(field))
+            .collect();
+        out.push_str(&format!(
+            "pub const {prefix}_FILTERS: &[&str] = &[{}];\n",
+            items.join(", ")
+        ));
+    }
+    if !model.sorts.is_empty() {
+        let items: Vec<String> = model
+            .sorts
+            .iter()
+            .map(|field| quote_double(field))
+            .collect();
+        out.push_str(&format!(
+            "pub const {prefix}_SORTS: &[&str] = &[{}];\n",
+            items.join(", ")
+        ));
+    }
+    if !model.has_many.is_empty() {
+        let items: Vec<String> = model
+            .has_many
+            .iter()
+            .map(|child| quote_double(child))
+            .collect();
+        out.push_str(&format!(
+            "pub const {prefix}_HAS_MANY: &[&str] = &[{}];\n",
+            items.join(", ")
+        ));
+    }
+    if let Some(relation) = &model.belongs_to {
+        out.push_str(&format!(
+            "pub const {prefix}_BELONGS_TO: (&str, &str, &str) = ({}, {}, {});\n",
+            quote_double(&relation.model),
+            quote_double(&relation.field),
+            quote_double(relation.on_delete.up_name())
+        ));
+    }
+    if controller.html {
+        out.push_str(&format!("pub const {prefix}_RESPOND_HTML: bool = true;\n"));
+    }
+    out.push('\n');
 
     push_comments(&mut out, "", &controller.comments, "//");
     out.push_str(&format!(
@@ -1187,6 +1601,96 @@ fn print_unit(unit: &Unit) -> String {
     out.push_str(
         "    pub fn new() -> Self {\n        Self {\n            records: Vec::new(),\n            next_id: 1,\n        }\n    }\n",
     );
+    if !model.filters.is_empty() || !model.sorts.is_empty() {
+        out.push('\n');
+        out.push_str(&format!(
+            "    pub fn query(&self, limit: u32, offset: u64, filters: &[(&str, String)], sort: Option<(&str, bool)>) -> Result<Vec<{model_name}>, RuntimeError> {{\n",
+            model_name = model.name
+        ));
+        out.push_str("        let mut active_filters: Vec<(&str, String)> = Vec::new();\n");
+        out.push_str("        for (name, raw) in filters {\n            let name = *name;\n            match name {\n");
+        for field_name in &model.filters {
+            let field = model
+                .field(field_name)
+                .expect("validated filters name a field");
+            match field.ty {
+                crate::ast::FieldType::String => {
+                    out.push_str(&format!(
+                        "                {field_name:?} => active_filters.push((name, raw.clone())),\n"
+                    ));
+                }
+                crate::ast::FieldType::Integer => {
+                    out.push_str(&format!(
+                        "                {field_name:?} => {{\n                    match raw.parse::<i64>() {{\n                        Ok(value) => active_filters.push((name, value.to_string())),\n                        Err(_) => {{\n                            return Err(RuntimeError {{\n                                status: 400,\n                                message: {message}.to_string(),\n                            }});\n                        }}\n                    }}\n                }}\n",
+                        message = quote_double(&format!(
+                            "invalid query: filter `{field_name}` needs a integer value"
+                        ))
+                    ));
+                }
+                crate::ast::FieldType::Boolean => {
+                    out.push_str(&format!(
+                        "                {field_name:?} => {{\n                    match raw.as_str() {{\n                        \"true\" | \"false\" => active_filters.push((name, raw.clone())),\n                        _ => {{\n                            return Err(RuntimeError {{\n                                status: 400,\n                                message: {message}.to_string(),\n                            }});\n                        }}\n                    }}\n                }}\n",
+                        message = quote_double(&format!(
+                            "invalid query: filter `{field_name}` needs a boolean value"
+                        ))
+                    ));
+                }
+            }
+        }
+        out.push_str("                _ => {\n                    return Err(RuntimeError {\n                        status: 400,\n                        message: format!(\"invalid query: unknown filter `{name}`\"),\n                    });\n                }\n            }\n        }\n");
+        let sort_list: Vec<String> = model.sorts.iter().map(|name| format!("{name:?}")).collect();
+        out.push_str(&format!(
+            "        let sorts: &[&str] = &[{}];\n",
+            sort_list.join(", ")
+        ));
+        out.push_str("        let sort_spec: Option<(&str, bool)> = match sort {\n            Some((field, descending)) => match field {\n");
+        for field_name in &model.sorts {
+            out.push_str(&format!(
+                "                {field_name:?} => Some(({field_name:?}, descending)),\n"
+            ));
+        }
+        out.push_str("                other => {\n                    let message = if sorts.is_empty() {\n                        \"invalid query: sort is not supported\".to_string()\n                    } else {\n                        format!(\"invalid query: `sort` must be one of: {}\", sorts.join(\", \"))\n                    };\n                    let _ = other;\n                    return Err(RuntimeError { status: 400, message });\n                }\n            },\n            None => None,\n        };\n");
+        out.push_str(&format!(
+            "        let mut records: Vec<{model_name}> = self.records.iter().filter(|record| {{\n            active_filters.iter().all(|(name, raw)| match *name {{\n",
+            model_name = model.name
+        ));
+        for field_name in &model.filters {
+            let field = model
+                .field(field_name)
+                .expect("validated filters name a field");
+            let comparison = match field.ty {
+                crate::ast::FieldType::String => format!("record.{field_name} == *raw"),
+                crate::ast::FieldType::Integer => {
+                    format!("record.{field_name}.to_string() == *raw")
+                }
+                crate::ast::FieldType::Boolean => {
+                    format!("format!(\"{{}}\", record.{field_name}) == *raw")
+                }
+            };
+            out.push_str(&format!(
+                "                {field_name:?} => {comparison},\n"
+            ));
+        }
+        out.push_str(
+            "                _ => false,\n            })\n        }).cloned().collect();\n",
+        );
+        out.push_str("        records.sort_by(|left, right| {\n            let by_id = left.id.cmp(&right.id);\n            match sort_spec {\n");
+        for field_name in &model.sorts {
+            let field = model
+                .field(field_name)
+                .expect("validated sorts name a field");
+            match field.ty {
+                crate::ast::FieldType::String
+                | crate::ast::FieldType::Integer
+                | crate::ast::FieldType::Boolean => {
+                    out.push_str(&format!(
+                        "                Some(({field_name:?}, descending)) => {{\n                    let order = left.{field_name}.cmp(&right.{field_name});\n                    let order = if descending {{ order.reverse() }} else {{ order }};\n                    order.then(by_id)\n                }}\n"
+                    ));
+                }
+            }
+        }
+        out.push_str("                _ => by_id,\n            }\n        });\n        Ok(records.into_iter().skip(offset as usize).take(limit as usize).collect())\n    }\n");
+    }
 
     let model_name = &model.name;
     let not_found = quote_double(&not_found_message(model_name));
@@ -1213,26 +1717,41 @@ fn print_unit(unit: &Unit) -> String {
                 out.push_str("        }\n    }\n");
             }
             ActionKind::Create => {
+                let parent_param = match &model.belongs_to {
+                    Some(relation) => format!(", parents: &[{}]", relation.model),
+                    None => String::new(),
+                };
                 out.push_str(&format!(
-                    "    pub fn create(&mut self, mut record: {model_name}) -> Result<{model_name}, RuntimeError> {{\n"
+                    "    pub fn create(&mut self, mut record: {model_name}{parent_param}) -> Result<{model_name}, RuntimeError> {{\n"
                 ));
                 out.push_str(&format!(
-                    "        if let Err(message) = {validate_name}(&record) {{\n"
+                    "        if let Err(message) = {validate_name}(&record, &self.records) {{\n"
                 ));
                 out.push_str("            return Err(RuntimeError {\n                status: 422,\n                message,\n            });\n        }\n");
+                if let Some(relation) = &model.belongs_to {
+                    out.push_str(&format!(
+                        "        if !parents.iter().any(|parent| parent.id == record.{}) {{\n            return Err(RuntimeError {{\n                status: 422,\n                message: {}.to_string(),\n            }});\n        }}\n",
+                        relation.field,
+                        quote_double(&belongs_to_message(&relation.model))
+                    ));
+                }
                 out.push_str("        record.id = self.next_id;\n        self.next_id += 1;\n        self.records.push(record.clone());\n        Ok(record)\n    }\n");
             }
             ActionKind::Update(condition) => {
+                let parent_param = match &model.belongs_to {
+                    Some(relation) => format!(", parents: &[{}]", relation.model),
+                    None => String::new(),
+                };
                 out.push_str(&format!(
-                    "    pub fn update(&mut self, id: i64, mut record: {model_name}) -> Result<{model_name}, RuntimeError> {{\n"
+                    "    pub fn update(&mut self, id: i64, mut record: {model_name}{parent_param}) -> Result<{model_name}, RuntimeError> {{\n"
                 ));
-                out.push_str("        let slot = match self.records.iter_mut().find(|record| record.id == id) {\n            Some(slot) => slot,\n");
+                out.push_str("        let index = match self.records.iter().position(|record| record.id == id) {\n            Some(index) => index,\n");
                 out.push_str(&format!(
                     "            None => {{\n                return Err(RuntimeError {{\n                    status: 404,\n                    message: {not_found}.to_string(),\n                }});\n            }}\n        }};\n"
                 ));
                 if let Some(condition) = condition {
                     out.push_str(&format!(
-                        "        if slot.{} == {} {{\n",
+                        "        if self.records[index].{} == {} {{\n",
                         condition.field,
                         format_literal(&condition.value)
                     ));
@@ -1242,10 +1761,20 @@ fn print_unit(unit: &Unit) -> String {
                         quote_double(&condition.reject_message)
                     ));
                 }
+                out.push_str("        record.id = id;\n");
                 out.push_str(&format!(
-                    "        if let Err(message) = {validate_name}(&record) {{\n            return Err(RuntimeError {{\n                status: 422,\n                message,\n            }});\n        }}\n"
+                    "        if let Err(message) = {validate_name}(&record, &self.records) {{\n            return Err(RuntimeError {{\n                status: 422,\n                message,\n            }});\n        }}\n"
                 ));
-                out.push_str("        record.id = id;\n        *slot = record.clone();\n        Ok(record)\n    }\n");
+                if let Some(relation) = &model.belongs_to {
+                    out.push_str(&format!(
+                        "        if !parents.iter().any(|parent| parent.id == record.{}) {{\n            return Err(RuntimeError {{\n                status: 422,\n                message: {}.to_string(),\n            }});\n        }}\n",
+                        relation.field,
+                        quote_double(&belongs_to_message(&relation.model))
+                    ));
+                }
+                out.push_str(
+                    "        self.records[index] = record.clone();\n        Ok(record)\n    }\n",
+                );
             }
             ActionKind::Destroy(condition) => {
                 out.push_str(
@@ -1270,5 +1799,77 @@ fn print_unit(unit: &Unit) -> String {
         }
     }
     out.push_str("}\n");
+    if !model.has_many.is_empty() {
+        let params: Vec<String> = model
+            .has_many
+            .iter()
+            .map(|child| {
+                let child_unit = program
+                    .units
+                    .iter()
+                    .find(|unit| &unit.model.name == child)
+                    .expect("validated has_many names a child model");
+                format!(
+                    "child_{}: &mut {}",
+                    to_snake_case(child),
+                    child_unit.controller.name
+                )
+            })
+            .collect();
+        let mut signature = format!(
+            "fn destroy_{helper}(controller: &mut {controller_name}, id: i64",
+            controller_name = controller.name
+        );
+        for param in &params {
+            signature.push_str(&format!(", {param}"));
+        }
+        signature.push_str(") -> Result<(), RuntimeError> {\n");
+        out.push('\n');
+        out.push_str(&signature);
+        out.push_str("    let position = match controller.records.iter().position(|record| record.id == id) {\n        Some(position) => position,\n        None => {\n            return Err(RuntimeError {\n                status: 404,\n                message: ");
+        out.push_str(&format!(
+            "{not_found}.to_string(),\n            }});\n        }}\n    }};\n"
+        ));
+        let condition = unit.destroy_condition();
+        out.push_str(&format!(
+            "    if controller.records[position].{} == {} {{\n        return Err(RuntimeError {{\n            status: {},\n            message: {}.to_string(),\n        }});\n    }}\n",
+            condition.field,
+            format_literal(&condition.value),
+            condition.reject_status,
+            quote_double(&condition.reject_message)
+        ));
+        let mut cascades: Vec<(String, String, String)> = Vec::new();
+        for child in &model.has_many {
+            let child_unit = program
+                .units
+                .iter()
+                .find(|unit| &unit.model.name == child)
+                .expect("validated has_many names a child model");
+            let relation = child_unit
+                .model
+                .belongs_to
+                .as_ref()
+                .expect("validated has_many child has belongs_to");
+            let child_param = format!("child_{}", to_snake_case(child));
+            match relation.on_delete {
+                crate::ast::DeleteRule::Restrict => {
+                    out.push_str(&format!(
+                        "    if {child_param}.records.iter().any(|child| child.{} == id) {{\n        return Err(RuntimeError {{\n            status: 409,\n            message: {}.to_string(),\n        }});\n    }}\n",
+                        relation.field,
+                        quote_double(&restrict_message(&model.name, child))
+                    ));
+                }
+                crate::ast::DeleteRule::Cascade => {
+                    cascades.push((child_param, relation.field.clone(), child.clone()));
+                }
+            }
+        }
+        for (child_param, field, _) in &cascades {
+            out.push_str(&format!(
+                "    {child_param}.records.retain(|child| child.{field} != id);\n"
+            ));
+        }
+        out.push_str("    controller.records.remove(position);\n    Ok(())\n}\n");
+    }
     out
 }

@@ -54,6 +54,236 @@ pub const GENERATED_LIST: [&str; 2] = [GENERATED_REL, "src/routes.rs#iron:core"]
 /// Folder, relative to the app root, that keeps one canonical UP snapshot per
 /// synced revision. It sits outside `core/` so the core scan never sees it.
 pub const HISTORY_REL: &str = ".iron/core-history";
+/// The ownership manifest written by `iron core graduate`. Its presence turns
+/// `src/generated_core.rs` and `src/routes.rs` into hand-written files and
+/// stops sync and restore from writing them.
+pub const GRADUATED_REL: &str = ".iron/core-graduated.json";
+/// First line of a graduated controller file.
+pub const GRADUATED_HEADER: &str = "// Hand-written Iron controllers, graduated from Iron core.";
+
+/// The ownership handoff recorded by `iron core graduate`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Graduation {
+    pub revision: String,
+    pub sha256: String,
+    pub resources: Vec<String>,
+    pub controller_file: String,
+    pub routes_file: String,
+}
+
+impl Graduation {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "owner": "hand-written",
+            "revision": self.revision,
+            "sha256": self.sha256,
+            "resources": self.resources,
+            "controller_file": self.controller_file,
+            "routes_file": self.routes_file,
+            "manifest": GRADUATED_REL,
+        })
+    }
+}
+
+/// Read the graduation manifest under `root`, when the app has graduated.
+pub fn graduated(root: &Path) -> Option<Graduation> {
+    let text = std::fs::read_to_string(root.join(GRADUATED_REL)).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let revision = value.get("revision")?.as_str()?.to_string();
+    let sha256 = value
+        .get("sha256")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let resources = value
+        .get("resources")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let controller_file = value
+        .get("controller_file")
+        .and_then(Value::as_str)
+        .unwrap_or(GENERATED_REL)
+        .to_string();
+    let routes_file = value
+        .get("routes_file")
+        .and_then(Value::as_str)
+        .unwrap_or(ROUTES_REL)
+        .to_string();
+    Some(Graduation {
+        revision,
+        sha256,
+        resources,
+        controller_file,
+        routes_file,
+    })
+}
+
+fn graduated_refusal(info: &Graduation) -> Refusal {
+    Refusal::new(
+        format!(
+            "this app graduated from Iron core at revision {}; {} and {} are hand-written now",
+            info.revision, info.controller_file, info.routes_file
+        ),
+        GRADUATED_REL,
+        None,
+    )
+    .with_hint("Edit src/generated_core.rs and src/routes.rs directly; core/app.up is archived.")
+}
+
+/// Graduate the app under `root` from generated core files to hand-written
+/// Rust. Requires the current generated files to match the emitter. Writes
+/// the hand-written header, routes ownership markers and the manifest; all
+/// checks run before the first write.
+pub fn graduate(root: &Path) -> Result<Graduation, Refusal> {
+    if let Some(existing) = graduated(root) {
+        return Err(Refusal::new(
+            format!(
+                "this app already graduated at revision {}; {} is hand-written",
+                existing.revision, existing.controller_file
+            ),
+            GRADUATED_REL,
+            None,
+        )
+        .with_hint("Edit src/generated_core.rs and src/routes.rs directly."));
+    }
+    let snapshot = snapshot(root);
+    if !snapshot.present {
+        return Err(missing_core_refusal());
+    }
+    if let Some(problem) = other_problem(&snapshot) {
+        return Err(problem);
+    }
+    let Some(app_up) = snapshot.app_up.as_deref() else {
+        return Err(missing_app_up_refusal());
+    };
+    let program = iron_up::parse(Language::Up, app_up)
+        .map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))?;
+    let generated =
+        emit_iron(&program).map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))?;
+    let routes_block =
+        emit_routes_block(&program).map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))?;
+    let generated_path = root.join(GENERATED_REL);
+    let routes_path = root.join(ROUTES_REL);
+    let checked = std::fs::read_to_string(&generated_path).map_err(|error| {
+        Refusal::new(
+            format!("cannot read {GENERATED_REL}: {error}"),
+            GENERATED_REL,
+            None,
+        )
+        .with_hint("Run `iron core sync`, then `iron core graduate`.")
+    })?;
+    if checked != generated {
+        return Err(Refusal::new(
+            "generated files are out of date; run `iron core sync` before graduating",
+            GENERATED_REL,
+            None,
+        )
+        .with_hint("Run `iron core sync`, then `iron core graduate`."));
+    }
+    let routes = std::fs::read_to_string(&routes_path).map_err(|error| {
+        Refusal::new(
+            format!("cannot read {ROUTES_REL}: {error}"),
+            ROUTES_REL,
+            None,
+        )
+        .with_hint("Run `iron core sync`, then `iron core graduate`.")
+    })?;
+    if !routes.contains(routes_block.trim_end())
+        || !routes.contains(ROUTES_BEGIN_MARKER)
+        || !routes.contains(ROUTES_END_MARKER)
+    {
+        return Err(Refusal::new(
+            "the iron:core routes block is out of date; run `iron core sync` before graduating",
+            ROUTES_REL,
+            None,
+        )
+        .with_hint("Run `iron core sync`, then `iron core graduate`."));
+    }
+    let app_up_text =
+        iron_up::up::print(&program).map_err(|error| Refusal::from_parse(&error, CANONICAL_REL))?;
+    let revision = revision_of(&app_up_text);
+    let sha256 = sha256_hex(&app_up_text);
+    let generated_header = format!(
+        "// Generated by `iron core sync` from core/app.up. Do not edit.\n// Edit core/app.up or a view under core/views/, then run `iron core sync`.\n"
+    );
+    let rest = generated
+        .strip_prefix(&generated_header)
+        .unwrap_or(&generated);
+    let graduated_generated = format!(
+        "{GRADUATED_HEADER}\n// Owned by the application: edit this file directly; `iron core sync` no longer writes it.\n// Graduated from revision {revision} ({sha256}).\n{rest}"
+    );
+    let graduated_routes = routes
+        .replacen(
+            ROUTES_BEGIN_MARKER,
+            "// iron:core graduated begin (hand-written)",
+            1,
+        )
+        .replacen(
+            ROUTES_END_MARKER,
+            "// iron:core graduated end (hand-written)",
+            1,
+        );
+    let graduation = Graduation {
+        revision,
+        sha256,
+        resources: program
+            .units
+            .iter()
+            .map(|unit| unit.resource.segment.clone())
+            .collect(),
+        controller_file: GENERATED_REL.to_string(),
+        routes_file: ROUTES_REL.to_string(),
+    };
+    let manifest = match serde_json::to_string_pretty(&graduation.to_json()) {
+        Ok(mut text) => {
+            text.push('\n');
+            text
+        }
+        Err(error) => {
+            return Err(Refusal::new(
+                format!("cannot encode the graduation manifest: {error}"),
+                GRADUATED_REL,
+                None,
+            ))
+        }
+    };
+    if let Err(error) = std::fs::create_dir_all(root.join(".iron")) {
+        return Err(Refusal::new(
+            format!("cannot create the .iron folder: {error}"),
+            GRADUATED_REL,
+            None,
+        ));
+    }
+    if let Err(error) = std::fs::write(&generated_path, graduated_generated) {
+        return Err(Refusal::new(
+            format!("cannot write {GENERATED_REL}: {error}"),
+            GENERATED_REL,
+            None,
+        ));
+    }
+    if let Err(error) = std::fs::write(&routes_path, graduated_routes) {
+        return Err(Refusal::new(
+            format!("cannot write {ROUTES_REL}: {error}"),
+            ROUTES_REL,
+            None,
+        ));
+    }
+    if let Err(error) = std::fs::write(root.join(GRADUATED_REL), manifest) {
+        return Err(Refusal::new(
+            format!("cannot write {GRADUATED_REL}: {error}"),
+            GRADUATED_REL,
+            None,
+        ));
+    }
+    Ok(graduation)
+}
 
 /// The snapshot file for `revision` under `root`.
 pub fn history_file(root: &Path, revision: &str) -> PathBuf {
@@ -722,6 +952,9 @@ fn kept_revisions(root: &Path) -> Vec<String> {
 /// UP. A missing snapshot, a mismatched hash or a snapshot that does not
 /// parse is refused before any file is written.
 pub fn restore(root: &Path, revision: &str) -> Result<SyncReport, Refusal> {
+    if let Some(info) = graduated(root) {
+        return Err(graduated_refusal(&info));
+    }
     let revision = revision.trim();
     let history_rel = format!("{HISTORY_REL}/{revision}.up");
     let well_formed = revision.len() == 12
@@ -808,6 +1041,9 @@ pub struct DryRunReport {
 
 /// Report the files a sync would write and the revision, without writing.
 pub fn dry_run(root: &Path, from: Option<&str>) -> Result<DryRunReport, Refusal> {
+    if let Some(info) = graduated(root) {
+        return Err(graduated_refusal(&info));
+    }
     let kind = match from {
         Some(input) => input_kind(input)?,
         None => InputKind::AppUp,
@@ -846,6 +1082,9 @@ pub fn preview_source(
     language: Language,
     source: &str,
 ) -> Result<PreviewReport, Refusal> {
+    if let Some(info) = graduated(root) {
+        return Err(graduated_refusal(&info));
+    }
     let label = format!("candidate.{}", language.extension());
     let snapshot = snapshot(root);
     if !snapshot.present {
@@ -893,6 +1132,9 @@ fn normalize_input(input: &str) -> Result<String, Refusal> {
 }
 
 fn sync_with(root: &Path, input: InputKind, write: bool) -> Result<SyncReport, Refusal> {
+    if let Some(info) = graduated(root) {
+        return Err(graduated_refusal(&info));
+    }
     let snapshot = snapshot(root);
     if !snapshot.present {
         return Err(missing_core_refusal());
@@ -911,6 +1153,9 @@ fn sync_with(root: &Path, input: InputKind, write: bool) -> Result<SyncReport, R
 /// from the tree in `core/app.up` is refused; generated files that are stale
 /// are rewritten from `core/app.up`.
 pub fn startup(root: &Path) -> Option<Result<SyncReport, Refusal>> {
+    if graduated(root).is_some() {
+        return None;
+    }
     let snapshot = snapshot(root);
     if !snapshot.present {
         return None;
@@ -954,6 +1199,9 @@ pub fn startup(root: &Path) -> Option<Result<SyncReport, Refusal>> {
 /// The rules are in the module documentation. The caller keeps the snapshot
 /// returned by [`snapshot`] after this call.
 pub fn apply_change(root: &Path, old: &Snapshot, new: &Snapshot) -> CoreChange {
+    if graduated(root).is_some() {
+        return CoreChange::Noop;
+    }
     if !new.present {
         return CoreChange::Refused(
             Refusal::new(
@@ -1068,6 +1316,7 @@ pub fn concepts_json(program: &Program) -> Value {
                     "id": format!("validation.{}.{}.presence", model.name, validation.field),
                     "field": validation.field,
                     "rule": "presence",
+                    "message": validation.message,
                 }),
                 iron_up::ValidationRule::Length { min, max } => json!({
                     "id": format!("validation.{}.{}.length", model.name, validation.field),
@@ -1075,21 +1324,55 @@ pub fn concepts_json(program: &Program) -> Value {
                     "rule": "length",
                     "min": min,
                     "max": max,
+                    "message": validation.message,
+                }),
+                iron_up::ValidationRule::Unique => json!({
+                    "id": format!("validation.{}.{}.unique", model.name, validation.field),
+                    "field": validation.field,
+                    "rule": "unique",
+                    "message": validation.message,
+                }),
+                iron_up::ValidationRule::Range { min, max } => json!({
+                    "id": format!("validation.{}.{}.range", model.name, validation.field),
+                    "field": validation.field,
+                    "rule": "range",
+                    "min": min,
+                    "max": max,
+                    "message": validation.message,
                 }),
             })
             .collect();
+        let belongs_to = model.belongs_to.as_ref().map(|relation| {
+            json!({
+                "model": relation.model,
+                "field": relation.field,
+                "on_delete": match relation.on_delete {
+                    iron_up::DeleteRule::Cascade => "cascade",
+                    iron_up::DeleteRule::Restrict => "restrict",
+                },
+            })
+        });
         models.push(json!({
             "model": model.name,
             "fields": fields,
             "validation": validation,
+            "filters": model.filters,
+            "sorts": model.sorts,
+            "has_many": model.has_many,
+            "belongs_to": belongs_to,
         }));
+        let mut actions = vec!["index", "show", "create", "update", "destroy"];
+        if unit.controller.html {
+            actions.push("new");
+            actions.push("edit");
+        }
         resources.push(json!({
             "id": format!("route.{}", unit.resource.segment),
             "segment": unit.resource.segment,
             "path": format!("/{}", unit.resource.segment),
             "controller": unit.controller.name,
             "model": model.name,
-            "actions": ["index", "show", "create", "update", "destroy"],
+            "actions": actions,
         }));
         let mut conditions = Vec::new();
         for action in &unit.controller.actions {
@@ -1106,7 +1389,8 @@ pub fn concepts_json(program: &Program) -> Value {
         controllers.push(json!({
             "controller": unit.controller.name,
             "model": model.name,
-            "actions": ["index", "show", "create", "update", "destroy"],
+            "actions": actions,
+            "respond_html": unit.controller.html,
             "conditions": conditions,
         }));
     }
@@ -1189,6 +1473,22 @@ pub fn run_restore_cli(root: &Path, revision: &str) -> Result<u8, String> {
                     report.revision, models, resources
                 );
             }
+            Ok(0)
+        }
+        Err(refusal) => Err(refusal.display()),
+    }
+}
+
+/// `iron core graduate` in `root`.
+pub fn run_graduate_cli(root: &Path) -> Result<u8, String> {
+    match graduate(root) {
+        Ok(info) => {
+            println!(
+                "ok: graduated {}; {} is hand-written; core/app.up is archived (revision {})",
+                info.resources.join(", "),
+                info.controller_file,
+                info.revision
+            );
             Ok(0)
         }
         Err(refusal) => Err(refusal.display()),

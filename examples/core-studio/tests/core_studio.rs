@@ -141,11 +141,26 @@ async fn http_app_matches_the_interpreter_and_refuses_bad_requests() {
                 resource,
                 limit,
                 offset,
+                filters,
+                sort,
             } => {
-                app.call(Request::get(format!(
-                    "/{resource}?limit={limit}&offset={offset}"
-                )))
-                .await
+                let mut query = format!("limit={limit}&offset={offset}");
+                for (name, value) in filters {
+                    let text = match value {
+                        Value::Integer(number) => number.to_string(),
+                        Value::String(text) => text.clone(),
+                        Value::Bool(flag) => flag.to_string(),
+                    };
+                    query.push_str(&format!("&{name}={text}"));
+                }
+                if let Some(sort) = sort {
+                    query.push_str(&format!(
+                        "&sort={}&order={}",
+                        sort.field,
+                        if sort.descending { "desc" } else { "asc" }
+                    ));
+                }
+                app.call(Request::get(format!("/{resource}?{query}"))).await
             }
             CoreRequest::Show { resource, id } => {
                 app.call(Request::get(format!("/{resource}/{id}"))).await

@@ -81,6 +81,10 @@
             <span>Core Studio 2</span>
             <small>Phase 2 plan</small>
           </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -749,6 +753,15 @@ printing, not custom code; <code>--check</code> cannot be combined with <code>--
 CLI only, and history keeps 5 revisions; the Docker image is not built on this
 host. Phase 2 cards CS-01 to CS-08 all shipped on 2026-12-21; the closure
 record is in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
+<p><strong>Phase 3 shipped 2026-12-21 (slices 4-11):</strong> relations with cascade/restrict
+and nested routes, query filters and sorts, <code>unique</code> and <code>range</code> validation
+with optional messages, a SQLite store behind <code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code>,
+opt-in HTML views, Ruby/Python behavior parity over the 119-step studio script,
+whole-app graduation with <code>iron core graduate</code> (ownership in <code>get_core_state</code>)
+and release hardening scripts, workflows and container path. The Phase 3
+example is <code>examples/core-catalog/</code> (revision <code>8e610928d3f4</code>). Details, tests
+and open limits are in <a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>; Docker build,
+real external GPG signing and GitHub workflow runs stay open on this host.</p>
 <h3 id="outside-20-explicitly-deferred">Outside 2.0 (explicitly deferred)</h3>
 <ul>
 <li><strong>A2-18 Disk-spooled uploads (L):</strong> stream large uploads to a temporary disk

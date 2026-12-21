@@ -300,10 +300,27 @@ fn every_random_program_emits_its_names_fields_and_guard() {
                 "    use crate::generated_core::{};",
                 unit.controller.name
             )));
+            let actions = if unit.controller.html {
+                "\"index\", \"new\", \"show\", \"edit\", \"create\", \"update\", \"destroy\""
+            } else {
+                "\"index\", \"show\", \"create\", \"update\", \"destroy\""
+            };
             assert!(block.contains(&format!(
-                "    app.resources_only::<{}>(\"{}\", &[\"index\", \"show\", \"create\", \"update\", \"destroy\"]);",
+                "    app.resources_only::<{}>(\"{}\", &[{actions}]);",
                 unit.controller.name, unit.resource.segment
             )));
+            if let Some(relation) = &unit.model.belongs_to {
+                if let Some(parent) = program
+                    .units
+                    .iter()
+                    .find(|parent| parent.model.name == relation.model)
+                {
+                    assert!(block.contains(&format!(
+                        "    app.nested::<{}>(\"{}\", \"{}\");",
+                        unit.controller.name, parent.resource.segment, unit.resource.segment
+                    )));
+                }
+            }
             let mut conditions = vec![unit.destroy_condition()];
             if let Some(update) = unit.update_condition() {
                 conditions.push(update);
@@ -348,6 +365,17 @@ fn every_random_program_emits_its_names_fields_and_guard() {
                             "if record.{}.chars().count() > {max} {{",
                             validation.field
                         )));
+                    }
+                    iron_up::ValidationRule::Range { min, max } => {
+                        assert!(
+                            source.contains(&format!("if record.{} < {min} {{", validation.field))
+                        );
+                        assert!(
+                            source.contains(&format!("if record.{} > {max} {{", validation.field))
+                        );
+                    }
+                    iron_up::ValidationRule::Unique => {
+                        assert!(source.contains(&format!("if unique_taken {{")));
                     }
                 }
             }

@@ -1,8 +1,9 @@
 //! Fast preview: run the core tree without compiling a language form.
 
 use crate::ast::{
-    length_long_message, length_short_message, not_found_message, validation_message, Condition,
-    Literal, Model, ParseError, Program, Unit, Value,
+    belongs_to_message, length_long_message, length_short_message, not_found_message,
+    range_long_message, range_short_message, restrict_message, unique_message, validation_message,
+    Condition, DeleteRule, Literal, Model, ParseError, Program, Unit, ValidationRule, Value,
 };
 use crate::line::quote_double;
 
@@ -185,6 +186,13 @@ impl Response {
     }
 }
 
+/// One list sort: a declared sort field and direction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuerySort {
+    pub field: String,
+    pub descending: bool,
+}
+
 /// A request for one resource segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
@@ -192,6 +200,8 @@ pub enum Request {
         resource: String,
         limit: u32,
         offset: u64,
+        filters: Vec<(String, Value)>,
+        sort: Option<QuerySort>,
     },
     Show {
         resource: String,
@@ -231,7 +241,8 @@ struct StoreState {
 }
 
 /// The in-memory preview interpreter. Each unit has its own records and
-/// `next_id`; records are always listed in ascending id order.
+/// `next_id`; lists filter and sort by the declared fields, with ascending
+/// id as the final tie-break.
 #[derive(Debug, Clone)]
 pub struct Interpreter {
     program: Program,
@@ -291,33 +302,91 @@ impl Interpreter {
         Response::error(404, not_found_message(&unit.model.name))
     }
 
-    /// Run the model's rules in declared order; return the first failing
-    /// message.
-    fn validate(model: &Model, record: &Record) -> Result<(), String> {
+    /// Run the model's rules in declared order and then the parent-existence
+    /// rule; return the first failing message.
+    fn validate(
+        &self,
+        unit_index: usize,
+        record: &Record,
+        exclude_id: Option<i64>,
+    ) -> Result<(), String> {
+        let unit = &self.program.units[unit_index];
+        let model = &unit.model;
+        let records = &self.stores[unit_index].records;
         for validation in &model.validation {
             let Some(index) = Self::field_index(model, &validation.field) else {
                 continue;
             };
             let value = record.fields.get(index);
+            let message = |fallback: String| validation.message.clone().unwrap_or(fallback);
             match &validation.rule {
-                crate::ast::ValidationRule::Presence => {
+                ValidationRule::Presence => {
                     if let Some(Value::String(text)) = value {
                         if text.trim().is_empty() {
-                            return Err(validation_message(&validation.field));
+                            return Err(message(validation_message(&validation.field)));
                         }
                     }
                 }
-                crate::ast::ValidationRule::Length { min, max } => {
+                ValidationRule::Length { min, max } => {
                     if let Some(Value::String(text)) = value {
                         let count = text.chars().count() as u32;
                         if count < *min {
-                            return Err(length_short_message(&validation.field, *min));
+                            return Err(message(length_short_message(&validation.field, *min)));
                         }
                         if count > *max {
-                            return Err(length_long_message(&validation.field, *max));
+                            return Err(message(length_long_message(&validation.field, *max)));
                         }
                     }
                 }
+                ValidationRule::Range { min, max } => {
+                    if let Some(Value::Integer(number)) = value {
+                        if *number < *min {
+                            return Err(message(range_short_message(&validation.field, *min)));
+                        }
+                        if *number > *max {
+                            return Err(message(range_long_message(&validation.field, *max)));
+                        }
+                    }
+                }
+                ValidationRule::Unique => {
+                    let taken = records.iter().any(|other| {
+                        if Some(Self::record_id(model, other)) == exclude_id {
+                            return false;
+                        }
+                        other.fields.get(index) == value
+                    });
+                    if taken {
+                        return Err(message(unique_message(&validation.field)));
+                    }
+                }
+            }
+        }
+        if let Some(relation) = &model.belongs_to {
+            let parent_unit = self
+                .program
+                .units
+                .iter()
+                .find(|unit| unit.model.name == relation.model)
+                .expect("validated programs have the parent model");
+            let parent_store = &self.stores[self
+                .program
+                .units
+                .iter()
+                .position(|unit| unit.model.name == relation.model)
+                .expect("validated programs have the parent unit")];
+            let fk_value = record
+                .fields
+                .get(Self::field_index(model, &relation.field).unwrap_or(usize::MAX))
+                .cloned();
+            let Some(Value::Integer(fk)) = fk_value else {
+                return Err(belongs_to_message(&parent_unit.model.name));
+            };
+            if !parent_store
+                .records
+                .iter()
+                .any(|parent| Self::record_id(&parent_unit.model, parent) == fk)
+            {
+                return Err(belongs_to_message(&parent_unit.model.name));
             }
         }
         Ok(())
@@ -338,6 +407,19 @@ impl Interpreter {
         Response::error(condition.reject_status, condition.reject_message.clone())
     }
 
+    fn filter_value_matches(field: &crate::ast::Field, value: &Value) -> bool {
+        value.matches_field(field.ty)
+    }
+
+    fn compare_values(left: &Value, right: &Value) -> std::cmp::Ordering {
+        match (left, right) {
+            (Value::Integer(a), Value::Integer(b)) => a.cmp(b),
+            (Value::String(a), Value::String(b)) => a.cmp(b),
+            (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+            _ => std::cmp::Ordering::Equal,
+        }
+    }
+
     pub fn handle(&mut self, request: &Request) -> Response {
         let segment = request.resource();
         let Some(unit_index) = self.unit_index(segment) else {
@@ -345,11 +427,84 @@ impl Interpreter {
         };
         let unit = self.program.units[unit_index].clone();
         let model = &unit.model;
-        let store = &mut self.stores[unit_index];
         match request {
-            Request::Index { limit, offset, .. } => {
-                let mut records: Vec<Record> = store.records.clone();
-                records.sort_by_key(|record| Self::record_id(model, record));
+            Request::Index {
+                limit,
+                offset,
+                filters,
+                sort,
+                ..
+            } => {
+                let mut active_filters = Vec::new();
+                for (name, value) in filters {
+                    if !model.filters.contains(name) {
+                        return Response::error(
+                            400,
+                            format!("invalid query: unknown filter `{name}`"),
+                        );
+                    }
+                    let Some(field) = model.field(name) else {
+                        return Response::error(
+                            400,
+                            format!("invalid query: unknown filter `{name}`"),
+                        );
+                    };
+                    if !Self::filter_value_matches(field, value) {
+                        return Response::error(
+                            400,
+                            format!(
+                                "invalid query: filter `{name}` needs a {} value",
+                                field.ty.up_name()
+                            ),
+                        );
+                    }
+                    active_filters.push((Self::field_index(model, name).unwrap_or(0), value));
+                }
+                let sort_spec = match sort {
+                    Some(sort) => {
+                        if !model.sorts.contains(&sort.field) {
+                            let allowed = if model.sorts.is_empty() {
+                                "sort is not supported".to_string()
+                            } else {
+                                format!("`sort` must be one of: {}", model.sorts.join(", "))
+                            };
+                            return Response::error(400, format!("invalid query: {allowed}"));
+                        }
+                        Some((
+                            Self::field_index(model, &sort.field).unwrap_or(0),
+                            sort.descending,
+                        ))
+                    }
+                    None => None,
+                };
+                let mut records: Vec<Record> = self.stores[unit_index]
+                    .records
+                    .iter()
+                    .filter(|record| {
+                        active_filters
+                            .iter()
+                            .all(|(index, value)| record.fields.get(*index) == Some(*value))
+                    })
+                    .cloned()
+                    .collect();
+                records.sort_by(|left, right| {
+                    let by_id = Self::record_id(model, left).cmp(&Self::record_id(model, right));
+                    match sort_spec {
+                        Some((index, descending)) => {
+                            let left_value =
+                                left.fields.get(index).cloned().unwrap_or(Value::Integer(0));
+                            let right_value = right
+                                .fields
+                                .get(index)
+                                .cloned()
+                                .unwrap_or(Value::Integer(0));
+                            let order = Self::compare_values(&left_value, &right_value);
+                            let order = if descending { order.reverse() } else { order };
+                            order.then(by_id)
+                        }
+                        None => by_id,
+                    }
+                });
                 let records = records
                     .into_iter()
                     .skip(usize::try_from(*offset).unwrap_or(usize::MAX))
@@ -357,7 +512,7 @@ impl Interpreter {
                     .collect();
                 Response::records(200, records)
             }
-            Request::Show { id, .. } => match store
+            Request::Show { id, .. } => match self.stores[unit_index]
                 .records
                 .iter()
                 .find(|record| Self::record_id(model, record) == *id)
@@ -366,20 +521,20 @@ impl Interpreter {
                 None => Self::not_found(&unit),
             },
             Request::Create { record, .. } => {
-                if let Err(message) = Self::validate(model, record) {
+                if let Err(message) = self.validate(unit_index, record, None) {
                     return Response::error(422, message);
                 }
                 let mut stored = record.clone();
-                let id = store.next_id;
-                store.next_id += 1;
+                let id = self.stores[unit_index].next_id;
+                self.stores[unit_index].next_id += 1;
                 if let Some(index) = Self::field_index(model, "id") {
                     stored.fields[index] = Value::Integer(id);
                 }
-                store.records.push(stored.clone());
+                self.stores[unit_index].records.push(stored.clone());
                 Response::record(201, stored)
             }
             Request::Update { id, record, .. } => {
-                let Some(position) = store
+                let Some(position) = self.stores[unit_index]
                     .records
                     .iter()
                     .position(|record| Self::record_id(model, record) == *id)
@@ -387,7 +542,11 @@ impl Interpreter {
                     return Self::not_found(&unit);
                 };
                 if let Some(condition) = unit.update_condition() {
-                    if Self::guard_matches(&unit, &store.records[position], condition) {
+                    if Self::guard_matches(
+                        &unit,
+                        &self.stores[unit_index].records[position],
+                        condition,
+                    ) {
                         return Self::guard_response(condition);
                     }
                 }
@@ -395,14 +554,14 @@ impl Interpreter {
                 if let Some(index) = Self::field_index(model, "id") {
                     stored.fields[index] = Value::Integer(*id);
                 }
-                if let Err(message) = Self::validate(model, &stored) {
+                if let Err(message) = self.validate(unit_index, &stored, Some(*id)) {
                     return Response::error(422, message);
                 }
-                store.records[position] = stored.clone();
+                self.stores[unit_index].records[position] = stored.clone();
                 Response::record(200, stored)
             }
             Request::Destroy { id, .. } => {
-                let Some(position) = store
+                let Some(position) = self.stores[unit_index]
                     .records
                     .iter()
                     .position(|record| Self::record_id(model, record) == *id)
@@ -410,10 +569,53 @@ impl Interpreter {
                     return Self::not_found(&unit);
                 };
                 let condition = unit.destroy_condition();
-                if Self::guard_matches(&unit, &store.records[position], condition) {
+                if Self::guard_matches(&unit, &self.stores[unit_index].records[position], condition)
+                {
                     return Self::guard_response(condition);
                 }
-                store.records.remove(position);
+                let mut removals: Vec<(usize, usize)> = Vec::new();
+                for child_name in &model.has_many {
+                    let Some(child_index) = self
+                        .program
+                        .units
+                        .iter()
+                        .position(|unit| &unit.model.name == child_name)
+                    else {
+                        continue;
+                    };
+                    let child_unit = &self.program.units[child_index];
+                    let Some(relation) = &child_unit.model.belongs_to else {
+                        continue;
+                    };
+                    let fk_index =
+                        Self::field_index(&child_unit.model, &relation.field).unwrap_or(usize::MAX);
+                    let child_positions: Vec<usize> = self.stores[child_index]
+                        .records
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, child)| {
+                            child.fields.get(fk_index) == Some(&Value::Integer(*id))
+                        })
+                        .map(|(position, _)| position)
+                        .collect();
+                    if child_positions.is_empty() {
+                        continue;
+                    }
+                    match relation.on_delete {
+                        DeleteRule::Restrict => {
+                            return Response::error(409, restrict_message(&model.name, child_name));
+                        }
+                        DeleteRule::Cascade => {
+                            for child_position in child_positions.into_iter().rev() {
+                                removals.push((child_index, child_position));
+                            }
+                        }
+                    }
+                }
+                for (store_index, record_index) in removals {
+                    self.stores[store_index].records.remove(record_index);
+                }
+                self.stores[unit_index].records.remove(position);
                 Response::empty(204)
             }
         }

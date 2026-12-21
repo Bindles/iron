@@ -1456,3 +1456,190 @@ fn run_restore_cli_prints_the_restored_tree_or_the_already_message() {
         "{unknown}"
     );
 }
+
+#[test]
+fn graduate_hands_the_generated_files_to_the_app_and_stops_sync_writes() {
+    let app = synced("graduate");
+    let revision = check(&app.root).unwrap().revision;
+    let info = graduate(&app.root).expect("a synced app graduates");
+    assert_eq!(info.revision, revision);
+    assert_eq!(info.resources, vec!["posts"]);
+    assert_eq!(info.controller_file, GENERATED_REL);
+    assert_eq!(info.routes_file, ROUTES_REL);
+    assert_eq!(graduated(&app.root), Some(info.clone()));
+    let generated = app.read(GENERATED_REL);
+    assert!(generated.starts_with(GRADUATED_HEADER), "{generated}");
+    assert!(!generated.contains("Do not edit."), "{generated}");
+    assert!(
+        generated.contains("Owned by the application"),
+        "{generated}"
+    );
+    assert!(generated.contains(&format!("Graduated from revision {revision}")));
+    assert!(generated.contains("pub struct PostsController"));
+    let routes = app.read(ROUTES_REL);
+    assert!(routes.contains("// iron:core graduated begin (hand-written)"));
+    assert!(routes.contains("// iron:core graduated end (hand-written)"));
+    assert!(!routes.contains("// iron:core begin"));
+    assert!(routes.contains("app.resources_only::<PostsController>"));
+    let manifest: Value = serde_json::from_str(&app.read(GRADUATED_REL)).unwrap();
+    assert_eq!(manifest["owner"], "hand-written");
+    assert_eq!(manifest["revision"], revision.as_str());
+    assert_eq!(manifest["resources"], json!(["posts"]));
+
+    let refusal = sync(&app.root).unwrap_err();
+    assert!(
+        refusal.message.starts_with("Rust-only: this app graduated"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(refusal.file, GRADUATED_REL);
+    assert!(check(&app.root).is_err());
+    assert!(sync_from(&app.root, "core/views/blog.rb").is_err());
+    assert!(dry_run(&app.root, None).is_err());
+    assert!(restore(&app.root, &revision).is_err());
+    assert!(preview_source(&app.root, Language::Up, &app.read(CANONICAL_REL)).is_err());
+    assert!(startup(&app.root).is_none());
+
+    // The app now edits the Rust file directly; sync no longer overwrites it.
+    let edited = generated.replace(
+        "Published posts cannot be deleted",
+        "Published posts are hand-written",
+    );
+    assert!(edited.contains("Published posts are hand-written"));
+    app.write(GENERATED_REL, &edited);
+    assert!(sync(&app.root).is_err());
+    assert_eq!(app.read(GENERATED_REL), edited);
+    assert!(startup(&app.root).is_none());
+    let before = snapshot(&app.root);
+    let mut after = before.clone();
+    after.app_up = Some(
+        after
+            .app_up
+            .unwrap()
+            .replace("Published posts", "Locked posts"),
+    );
+    assert_eq!(apply_change(&app.root, &before, &after), CoreChange::Noop);
+    assert_eq!(app.read(GENERATED_REL), edited);
+    let again = graduate(&app.root).unwrap_err();
+    assert!(
+        again.message.contains("already graduated"),
+        "{}",
+        again.message
+    );
+
+    let state = CoreState::new(&app.root);
+    assert!(state.present());
+    assert_eq!(state.graduated(), Some(&info));
+    // The archived core/app.up is loaded read-only so MCP state and OpenAPI
+    // stay valid while the hand-written Rust files are what is served.
+    assert!(state.program().is_some());
+    let json = state.to_json();
+    assert_eq!(json["ownership"], "hand-written");
+    assert_eq!(json["graduated"]["revision"], revision.as_str());
+    assert_eq!(json["graduated"]["resources"], json!(["posts"]));
+    assert_eq!(json["revision"], revision.as_str());
+    assert_eq!(json["canonical"]["sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(json["concepts"]["models"][0]["model"], "Post");
+    assert_eq!(
+        json["concepts"]["controllers"][0]["actions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert!(json["history"].is_array());
+}
+
+#[test]
+fn graduate_refuses_stale_outputs_missing_markers_and_missing_core() {
+    let app = App::new("graduate-stale");
+    let refusal = graduate(&app.root).unwrap_err();
+    assert!(
+        refusal.message.contains("cannot read"),
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.hint.is_some());
+    assert!(!app.path(GRADUATED_REL).exists());
+
+    let app = synced("graduate-generated-stale");
+    let original = app.read(GENERATED_REL);
+    app.write(GENERATED_REL, "// hand edit before graduation\n");
+    let refusal = graduate(&app.root).unwrap_err();
+    assert!(
+        refusal.message.contains("generated files are out of date"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(refusal.file, GENERATED_REL);
+    assert!(!app.path(GRADUATED_REL).exists());
+    assert_eq!(app.read(GENERATED_REL), "// hand edit before graduation\n");
+
+    app.write(GENERATED_REL, &original);
+    let routes = app
+        .read(ROUTES_REL)
+        .replace(ROUTES_BEGIN_MARKER, "// removed");
+    app.write(ROUTES_REL, &routes);
+    let refusal = graduate(&app.root).unwrap_err();
+    assert!(
+        refusal.message.contains("routes block is out of date"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(refusal.file, ROUTES_REL);
+    assert!(!app.path(GRADUATED_REL).exists());
+    assert_eq!(app.read(ROUTES_REL), routes);
+
+    let empty = std::env::temp_dir().join(format!(
+        "iron-cli-graduate-empty-{}-{:x}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&empty).unwrap();
+    let refusal = graduate(&empty).unwrap_err();
+    assert!(refusal.message.contains("core/"), "{}", refusal.message);
+    assert_eq!(refusal.file, "core");
+    assert!(refusal.hint.is_some());
+    let _ = std::fs::remove_dir_all(&empty);
+}
+
+#[test]
+fn concepts_cover_relations_queries_validation_depth_and_html() {
+    let source = include_str!("../../../../examples/core-catalog/core/app.up");
+    let program = iron_up::parse(Language::Up, source).expect("the catalog app parses");
+    let concepts = concepts_json(&program);
+    let post = &concepts["models"][0];
+    assert_eq!(post["model"], "Post");
+    assert_eq!(post["filters"], json!(["published", "title"]));
+    assert_eq!(post["sorts"], json!(["title", "views"]));
+    assert_eq!(post["has_many"], json!(["Comment", "Note"]));
+    assert!(post["belongs_to"].is_null());
+    assert_eq!(post["validation"].as_array().unwrap().len(), 4);
+    assert_eq!(post["validation"][2]["rule"], "range");
+    assert_eq!(post["validation"][2]["min"], 0);
+    assert_eq!(post["validation"][2]["max"], 10000);
+    assert_eq!(post["validation"][3]["rule"], "unique");
+    assert_eq!(
+        post["validation"][3]["message"],
+        "A post with that title already exists"
+    );
+    let comment = &concepts["models"][1];
+    assert_eq!(
+        comment["belongs_to"],
+        json!({ "model": "Post", "field": "post_id", "on_delete": "cascade" })
+    );
+    let note = &concepts["models"][2];
+    assert_eq!(note["belongs_to"]["on_delete"], "restrict");
+    let posts_controller = &concepts["controllers"][0];
+    assert_eq!(posts_controller["respond_html"], true);
+    assert_eq!(
+        posts_controller["actions"],
+        json!(["index", "show", "create", "update", "destroy", "new", "edit"])
+    );
+    let comments_controller = &concepts["controllers"][1];
+    assert_eq!(comments_controller["respond_html"], false);
+    assert_eq!(comments_controller["actions"].as_array().unwrap().len(), 5);
+}

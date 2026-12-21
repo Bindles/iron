@@ -53,6 +53,7 @@ members = [
     "examples/conformance",
     "examples/reference",
     "examples/core-studio",
+    "examples/core-catalog",
     "examples/ruby-endpoint",
     "examples/hot-reload/ruby-guest",
     "examples/auth-demo",

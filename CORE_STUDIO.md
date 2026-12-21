@@ -1,5 +1,11 @@
 # Iron Core Studio
 
+> Phase 3 extends this slice with relations, query filters and sorts, `unique`
+> and `range` validation, a SQLite store, opt-in HTML views, Ruby/Python
+> behavior parity, whole-app graduation (`iron core graduate`) and release
+> hardening. See [`CORE_STUDIO_3.md`](CORE_STUDIO_3.md) for the current shape;
+> this page keeps the original vertical-slice contract and the refusal list.
+
 Core Studio is the Iron core vertical slice. An agent edits a small app in UP,
 Ruby, Python or Rust, the translator prints Iron Rust, `iron dev` hot-reloads
 it, and the agent reads the live state, the request trace and errors over the

@@ -81,6 +81,10 @@
             <span>Core Studio 2</span>
             <small>Phase 2 plan</small>
           </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -237,6 +241,73 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio Phase 3 (2026-12-21): nine follow-up slices in one tree.<ul>
+<li><strong>Relations (slice 4):</strong> <code>belongs_to Parent &lt;fk&gt; delete cascade|restrict</code>
+and <code>has_many Child</code>, agreed in both directions with cycles refused; missing
+parents answer 422 <code>&quot;&lt;Parent&gt; must exist&quot;</code>, restrict deletes answer 409
+<code>&quot;Cannot delete &lt;Parent&gt; while &lt;Child&gt; records reference it&quot;</code>, cascade
+deletes remove children; <code>app.nested::&lt;ChildController&gt;(&quot;&lt;parent&gt;&quot;, &quot;&lt;child&gt;&quot;)</code> routes filter by the parent key and enforce agreement with the
+body/query; nested <code>show</code>, <code>edit</code>, <code>update</code> and <code>destroy</code> answer 404 when
+the record belongs to a different parent. Printed in all four forms,
+interpreted, emitted, generated randomly and tested in memory, JSON and
+SQLite.</li>
+<li><strong>Queries (slice 5):</strong> <code>filter &lt;field&gt;</code> and <code>sort &lt;field&gt;</code> model lines;
+<code>GET /&lt;segment&gt;</code> accepts AND filters <code>?field=value</code> and
+<code>?sort=&lt;field&gt;&amp;order=asc|desc</code> (ties by id ascending); unknown, repeated or
+invalid parameters answer <code>400 {&quot;error&quot;:&quot;invalid query: ...&quot;}</code>; OpenAPI
+lists the parameters.</li>
+<li><strong>Validation depth (slice 6):</strong> up to four rules per model, one per kind
+(<code>presence</code>, <code>length</code>, <code>range min N max M</code>, <code>unique</code>), declared order,
+optional custom message, uniqueness excluding the record&#39;s own id on
+update; <code>422</code> carries the first failure.</li>
+<li><strong>SQLite (slice 7):</strong> <code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code> selects SQLite via
+<code>iron::rusqlite</code> (new <code>sqlite</code> feature on <code>crates/iron</code>): schema version 1
+in <code>PRAGMA user_version</code>, <code>iron_core_state</code> ids, one table per segment with
+<code>NOT NULL</code>, <code>PRIMARY KEY</code>, <code>UNIQUE</code> and <code>FOREIGN KEY ... ON DELETE RESTRICT|CASCADE</code>, indexes for filter/sort/foreign-key fields, bounded
+<code>BEGIN IMMEDIATE</code> transactions and bound parameters; newer schema versions
+are refused with 500. JSON and in-memory stores stay.</li>
+<li><strong>HTML views (slice 8):</strong> <code>respond html</code> (Ruby/Python <code>RESPOND_HTML = true</code>,
+Rust <code>&lt;MODEL&gt;_RESPOND_HTML</code>) adds <code>new</code> and <code>edit</code> routes/actions and
+opt-in HTML pages and forms (only when <code>Accept</code> contains <code>text/html</code> and
+not <code>application/json</code>; JSON stays default), escaped output, <code>_method</code>
+forms, 303 redirects and HTML or JSON errors by negotiation.</li>
+<li><strong>Ruby and Python parity (slice 9):</strong> printed Ruby and Python controllers
+carry <code>MODEL = &lt;Model&gt;</code>; <code>scripts/core-parity.rb</code> and
+<code>scripts/core-parity.py</code> load a printed view, serve its JSON API on a
+loopback port and are checked by <code>crates/iron-cli/tests/core_parity.rs</code>
+with <code>iron core verify</code> against all 119 steps of the studio script (also
+run in CI with <code>ruby</code> and <code>python3</code> installed).</li>
+<li><strong>Graduation (slice 10):</strong> new <code>iron core graduate</code> requires a synced
+tree, replaces the generated header with
+<code>// Hand-written Iron controllers, graduated from Iron core.</code> plus
+ownership lines, rewrites the routes markers as
+<code>// iron:core graduated begin/end (hand-written)</code> and writes
+<code>.iron/core-graduated.json</code>. Afterwards <code>sync</code>, <code>sync --from</code>, <code>--check</code>,
+<code>--dry-run</code>, <code>restore</code> and MCP <code>preview_core_edit</code> refuse; <code>iron dev</code> does
+no startup sync and no-ops core changes; <code>get_core_state</code> adds <code>ownership</code>
+(    <code>generated</code> or <code>hand-written</code>) and <code>graduated</code>, and loads the archived
+<code>core/app.up</code> read-only so revision, concepts and <code>get_core_openapi</code> stay
+available; concepts add <code>filters</code>,
+<code>sorts</code>, <code>has_many</code>, <code>belongs_to</code>, <code>respond_html</code>, HTML <code>new</code>/<code>edit</code>
+actions and validation <code>message</code>.</li>
+<li><strong>Release and deploy hardening (slice 11):</strong> <code>scripts/release-crates.mjs</code>
+(deterministic <code>.crate</code> source tarballs), <code>scripts/reproducible-build.mjs</code>
+(Linux build plan, two-build compare), <code>scripts/release-sign.mjs</code> (external
+GPG sign/verify), <code>scripts/release-hardening.test.mjs</code>,
+<code>.github/workflows/release.yml</code>, a <code>release-scripts</code> CI job,
+<code>.dockerignore</code>, <code>docker/core-studio.Dockerfile</code> and <code>RELEASE.md</code>.</li>
+<li><strong>Example and generated code:</strong> new <code>examples/core-catalog/</code> (revision
+<code>8e610928d3f4</code>, three related units, SQLite, HTML, views and 5 tests) and
+zero-warning generated Rust (no stray <code>mut conn</code>, no unused <code>stored</code>,
+filters/sort or HTML/SQL helpers). Tests: <code>cargo test -p iron-up --tests</code>
+46 pass, <code>cargo test -p core-studio</code> 10 pass, <code>cargo test -p core-catalog</code>
+5 pass, <code>cargo test -p iron-cli --test core_parity</code> 1 pass; Docker build,
+real external GPG signing and GitHub workflow runs were not run on this
+host. Docs: <code>CORE_STUDIO_3.md</code>, <code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_2.md</code>,
+<code>DEV_MCP.md</code>, README, KANBAN, ROADMAP_2.0, RELEASE, BATTERIES,
+<code>crates/up/REPORT.md</code>, site registry and generated site docs.</li>
+</ul>
+</li>
 <li>Core Studio CS-08 rollback and follow-up guards (2026-12-21): <code>CoreState</code>
 keeps the canonical UP bytes of the last 5 distinct synced revisions in
 <code>.iron/core-history/&lt;revision&gt;.up</code> and <code>get_core_state</code> adds <code>history</code>

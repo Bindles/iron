@@ -10,7 +10,7 @@ class Post:
     # Published posts cannot be deleted.
     published: bool = False
 
-    def validate(self):
+    def validate(self, records=None):
         if not self.title.strip():
             return "Title can't be blank"
         return None
@@ -20,6 +20,7 @@ RESOURCE_POSTS = {"segment": "posts", "controller": "PostsController"}
 
 # CRUD controller for Post.
 class PostsController:
+    MODEL = Post
     def __init__(self):
         self.records = []
         self.next_id = 1
@@ -37,7 +38,7 @@ class PostsController:
 
     # POST /posts
     def create(self, record):
-        error = record.validate()
+        error = record.validate(self.records)
         if error is not None:
             return {"status": 422, "error": error}
         record.id = self.next_id
@@ -51,7 +52,7 @@ class PostsController:
         if index is None:
             return {"status": 404, "error": "Post not found"}
         record.id = id
-        error = record.validate()
+        error = record.validate(self.records)
         if error is not None:
             return {"status": 422, "error": error}
         self.records[index] = record

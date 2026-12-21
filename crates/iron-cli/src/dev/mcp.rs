@@ -712,7 +712,7 @@ fn tools_list_result() -> Value {
         }),
         json!({
             "name": "get_core_state",
-            "description": "Read the Iron core state kept by iron dev: revision, serving generation and revision, in_sync, canonical sha256, views, generated files, concepts, last_sync and the last core refusal. Returns core_unavailable when the app has no core/ folder.",
+            "description": "Read the Iron core state kept by iron dev: revision, serving generation and revision, in_sync, canonical sha256, views, generated files, ownership (generated or hand-written), graduation manifest, concepts, last_sync and the last core refusal. Returns core_unavailable when the app has no core/ folder.",
             "inputSchema": no_arguments,
             "annotations": read_only,
         }),
@@ -765,7 +765,7 @@ fn tools_list_result() -> Value {
         }),
         json!({
             "name": "preview_core_edit",
-            "description": "Preview a candidate core edit without writing any file. Parses and validates the source in the given language and returns {ok:true, revision, sha256, runtime_changed, files_changed, concepts}, or {ok:false, error:{message, file, line, hint}}. Returns core_unavailable when the app has no core/ folder.",
+            "description": "Preview a candidate core edit without writing any file. Parses and validates the source in the given language and returns {ok:true, revision, sha256, runtime_changed, files_changed, concepts}, or {ok:false, error:{message, file, line, hint}} (including the graduated refusal after `iron core graduate`). Returns core_unavailable when the app has no core/ folder.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

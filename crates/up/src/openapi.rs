@@ -41,6 +41,13 @@ fn model_schema(model: &Model) -> Value {
                     schema["minLength"] = json!(min);
                     schema["maxLength"] = json!(max);
                 }
+                ValidationRule::Range { min, max } => {
+                    schema["minimum"] = json!(min);
+                    schema["maximum"] = json!(max);
+                }
+                ValidationRule::Unique => {
+                    schema["x-iron-unique"] = Value::Bool(true);
+                }
             }
         }
         properties.insert(field.name.clone(), schema);
@@ -85,6 +92,13 @@ fn model_input_schema(model: &Model) -> Value {
                     schema["minLength"] = json!(min);
                     schema["maxLength"] = json!(max);
                 }
+                ValidationRule::Range { min, max } => {
+                    schema["minimum"] = json!(min);
+                    schema["maximum"] = json!(max);
+                }
+                ValidationRule::Unique => {
+                    schema["x-iron-unique"] = Value::Bool(true);
+                }
             }
         }
         properties.insert(field.name.clone(), schema);
@@ -118,23 +132,50 @@ fn add_guard_response(responses: &mut Map<String, Value>, condition: &Condition)
     });
 }
 
-fn list_parameters() -> Value {
-    json!([
-        {
+fn list_parameters(model: &Model) -> Value {
+    let mut parameters = vec![
+        json!({
             "name": "limit",
             "in": "query",
             "required": false,
             "description": "Page size from 1 to 100. Default 100.",
             "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100 }
-        },
-        {
+        }),
+        json!({
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "Records to skip, in ascending id order. Default 0.",
+            "description": "Records to skip, in sorted order, then ascending id. Default 0.",
             "schema": { "type": "integer", "minimum": 0, "default": 0 }
-        }
-    ])
+        }),
+    ];
+    for name in &model.filters {
+        let field = model.field(name).expect("validated filters name a field");
+        parameters.push(json!({
+            "name": name,
+            "in": "query",
+            "required": false,
+            "description": format!("Exact-match filter on `{name}`; filters combine with AND."),
+            "schema": { "type": field.ty.up_name() }
+        }));
+    }
+    if !model.sorts.is_empty() {
+        parameters.push(json!({
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": format!("Sort field, one of: {}. Ties break on ascending id.", model.sorts.join(", ")),
+            "schema": { "type": "string", "enum": model.sorts }
+        }));
+        parameters.push(json!({
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Sort direction for `sort`, asc or desc. Default asc.",
+            "schema": { "type": "string", "enum": ["asc", "desc"], "default": "asc" }
+        }));
+    }
+    Value::Array(parameters)
 }
 
 fn id_parameter() -> Value {
@@ -152,14 +193,14 @@ fn collection_path(unit: &Unit) -> Value {
     json!({
         "get": {
             "operationId": format!("{}_index", controller.name),
-            "summary": format!("List {} records in ascending id order", model.name),
-            "parameters": list_parameters(),
+            "summary": format!("List {} records in sorted order, then ascending id", model.name),
+            "parameters": list_parameters(model),
             "responses": {
                 "200": {
                     "description": format!("A page of {} records", model.name),
                     "content": { "application/json": { "schema": { "type": "array", "items": model_ref(&model.name) } } }
                 },
-                "400": error_response("invalid query: unknown or duplicate parameter, or a limit outside 1 to 100"),
+                "400": error_response("invalid query: unknown or duplicate parameter, an unknown filter or sort, a bad filter value, or a limit outside 1 to 100"),
                 "500": error_response("core store failure")
             }
         },
@@ -183,7 +224,7 @@ fn collection_path(unit: &Unit) -> Value {
     })
 }
 
-fn member_path(unit: &Unit) -> Value {
+fn member_path(program: &Program, unit: &Unit) -> Value {
     let model = &unit.model;
     let controller = &unit.controller;
     let mut update_responses = Map::new();
@@ -204,7 +245,7 @@ fn member_path(unit: &Unit) -> Value {
     );
     update_responses.insert(
         "422".to_string(),
-        error_response("validation failed: the first failing rule's message"),
+        error_response("validation failed: the first failing rule's message, including a unique duplicate or missing parent"),
     );
     let mut update_description = format!("Update a {} (PATCH and PUT).", model.name);
     if let Some(condition) = unit.update_condition() {
@@ -226,8 +267,36 @@ fn member_path(unit: &Unit) -> Value {
     );
     let destroy = unit.destroy_condition();
     add_guard_response(&mut delete_responses, destroy);
+    let mut delete_description =
+        format!("Delete a {}. {}", model.name, guard_note("Delete", destroy));
+    for child in &model.has_many {
+        let child_unit = program
+            .units
+            .iter()
+            .find(|unit| unit.model.name == *child)
+            .expect("validated has_many names a child model");
+        let relation = child_unit
+            .model
+            .belongs_to
+            .as_ref()
+            .expect("validated has_many child has belongs_to");
+        match relation.on_delete {
+            crate::ast::DeleteRule::Restrict => {
+                delete_description.push_str(&format!(
+                    " Refused with 409 when {} records reference it.",
+                    child
+                ));
+                delete_responses.insert(
+                    "409".to_string(),
+                    error_response(&crate::ast::restrict_message(&model.name, child)),
+                );
+            }
+            crate::ast::DeleteRule::Cascade => {
+                delete_description.push_str(&format!(" Deletes related {} records too.", child));
+            }
+        }
+    }
     delete_responses.insert("500".to_string(), error_response("core store failure"));
-    let delete_description = format!("Delete a {}. {}", model.name, guard_note("Delete", destroy));
 
     let update_operation = json!({
         "operationId": format!("{}_update", controller.name),
@@ -277,7 +346,7 @@ pub fn document(program: &Program) -> Result<Value, ParseError> {
         schemas.insert(unit.model.name.clone(), model_schema(&unit.model));
         let segment = &unit.resource.segment;
         paths.insert(format!("/{segment}"), collection_path(unit));
-        paths.insert(format!("/{segment}/{{id}}"), member_path(unit));
+        paths.insert(format!("/{segment}/{{id}}"), member_path(program, unit));
     }
     schemas.insert(
         "Error".to_string(),

@@ -4,6 +4,8 @@
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use iron::prelude::*;
+use iron::rusqlite::types::Value as SqlValue;
+use iron::rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 const CORE_REVISION: &str = "13a449ecf83c";
 
@@ -33,6 +35,25 @@ fn core_query_error(message: &str) -> Result<Response> {
     core_error(400, &format!("invalid query: {message}"))
 }
 
+#[allow(dead_code)]
+fn core_store_error_html(html: bool, message: &str) -> Result<Response> {
+    if html {
+        core_html_error(500, &format!("core store: {message}"))
+    } else {
+        core_store_error(message)
+    }
+}
+
+#[allow(dead_code)]
+fn core_query_error_html(html: bool, message: &str) -> Result<Response> {
+    if html {
+        core_html_error(400, &format!("invalid query: {message}"))
+    } else {
+        core_query_error(message)
+    }
+}
+
+#[allow(dead_code)]
 fn core_query_params(query: &str) -> std::result::Result<(u32, u64), String> {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
@@ -103,6 +124,167 @@ fn core_lock(path: &std::path::Path) -> std::result::Result<std::fs::File, Strin
             }
         }
     }
+}
+
+fn core_sqlite_path() -> Option<std::path::PathBuf> {
+    std::env::var("IRON_CORE_DATA").ok().and_then(|value| {
+        value
+            .strip_prefix("sqlite://")
+            .filter(|rest| !rest.is_empty())
+            .map(std::path::PathBuf::from)
+    })
+}
+
+fn core_sqlite_connect(path: &std::path::Path) -> std::result::Result<Connection, String> {
+    let conn = Connection::open(path).map_err(|error| format!("sqlite: {error}"))?;
+    conn.busy_timeout(std::time::Duration::from_millis(2000))
+        .map_err(|error| format!("sqlite: {error}"))?;
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .map_err(|error| format!("sqlite: {error}"))?;
+    core_sqlite_migrate(&conn)?;
+    Ok(conn)
+}
+
+fn core_sql_next_id(conn: &Connection, segment: &str) -> std::result::Result<i64, String> {
+    let current: Option<i64> = conn
+        .query_row(
+            "SELECT next_id FROM iron_core_state WHERE segment = ?1",
+            params![segment],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let next_id = current.unwrap_or(1);
+    let following = next_id
+        .checked_add(1)
+        .ok_or_else(|| "record id space is exhausted".to_string())?;
+    conn.execute(
+        "INSERT INTO iron_core_state (segment, next_id) VALUES (?1, ?2) ON CONFLICT(segment) DO UPDATE SET next_id = excluded.next_id",
+        params![segment, following],
+    )
+    .map_err(|error| format!("sqlite: {error}"))?;
+    Ok(next_id)
+}
+
+#[allow(dead_code)]
+fn core_wants_html(accept: Option<&str>) -> bool {
+    match accept {
+        Some(value) => value.contains("text/html") && !value.contains("application/json"),
+        None => false,
+    }
+}
+
+#[allow(dead_code)]
+fn core_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn core_html_page(title: &str, body: &str) -> String {
+    format!(
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n</head>\n<body>\n{}\n</body>\n</html>\n",
+        core_escape(title),
+        body
+    )
+}
+
+#[allow(dead_code)]
+fn core_html_error(status: u16, message: &str) -> Result<Response> {
+    let status = Status::from_u16(status).unwrap_or(Status::INTERNAL_SERVER_ERROR);
+    let body = core_html_page(
+        "Error",
+        &format!("<h1>Error</h1>\n<p>{}</p>\n", core_escape(message)),
+    );
+    Ok(Response::html(body)
+        .with_status(status)
+        .with_header("x-iron-core-revision", CORE_REVISION))
+}
+
+#[allow(dead_code)]
+fn core_percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        index += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[index]);
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[allow(dead_code)]
+fn core_form_decode(body: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for part in body.split('&') {
+        if part.is_empty() {
+            continue;
+        }
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        pairs.push((core_percent_decode(key), core_percent_decode(value)));
+    }
+    pairs
+}
+
+const CORE_SQLITE_SCHEMA_VERSION: i64 = 1;
+
+fn core_sqlite_migrate(conn: &Connection) -> std::result::Result<(), String> {
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| format!("sqlite: {error}"))?;
+    if version > CORE_SQLITE_SCHEMA_VERSION {
+        return Err(format!(
+            "sqlite: schema version {version} is newer than supported {}",
+            CORE_SQLITE_SCHEMA_VERSION
+        ));
+    }
+    if version == 0 {
+        let migration = "BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS iron_core_state (segment TEXT PRIMARY KEY, next_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    published INTEGER NOT NULL
+);
+PRAGMA user_version = 1;
+COMMIT;";
+        if let Err(error) = conn.execute_batch(migration) {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(format!("sqlite: {error}"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -367,6 +549,172 @@ fn post_validate(record: &Post) -> std::result::Result<(), String> {
     Ok(())
 }
 
+fn post_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Post> {
+    Ok(Post {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        published: row.get::<_, i64>(2)? != 0,
+    })
+}
+
+fn post_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Post>, String> {
+    conn.query_row(
+        "SELECT id, title, published FROM posts WHERE id = ?1",
+        params![id],
+        |row| post_sql_from_row(row),
+    )
+    .optional()
+    .map_err(|error| format!("sqlite: {error}"))
+}
+
+fn post_sql_insert(conn: &Connection, record: &Post) -> std::result::Result<(), String> {
+    conn.execute(
+        "INSERT INTO posts (id, title, published) VALUES (?1, ?2, ?3)",
+        params![&record.id, &record.title, &record.published],
+    )
+    .map(|_| ())
+    .map_err(|error| format!("sqlite: {error}"))
+}
+
+fn post_sql_apply_update(conn: &Connection, record: &Post) -> std::result::Result<(), String> {
+    conn.execute(
+        "UPDATE posts SET title = ?1, published = ?2 WHERE id = ?3",
+        params![&record.title, &record.published, &record.id],
+    )
+    .map(|_| ())
+    .map_err(|error| format!("sqlite: {error}"))
+}
+
+fn post_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String> {
+    conn.execute("DELETE FROM posts WHERE id = ?1", params![id])
+        .map(|_| ())
+        .map_err(|error| format!("sqlite: {error}"))
+}
+
+fn post_sql_query(
+    conn: &Connection,
+    sql: &str,
+    bindings: &[SqlValue],
+) -> std::result::Result<Vec<Post>, String> {
+    let mut statement = conn
+        .prepare(sql)
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let rows = statement
+        .query_map(params_from_iter(bindings.iter()), |row| {
+            post_sql_from_row(row)
+        })
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let mut records = Vec::new();
+    for row in rows {
+        records.push(row.map_err(|error| format!("sqlite: {error}"))?);
+    }
+    Ok(records)
+}
+
+fn post_sql_create(
+    path: &std::path::Path,
+    mut record: Post,
+) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+    let conn = core_sqlite_connect(path)?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let outcome = (|| -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+        if let Err(message) = post_validate(&record) {
+            return Ok(Err((422, message)));
+        }
+        let next_id = core_sql_next_id(&conn, "posts")?;
+        record.id = next_id;
+        post_sql_insert(&conn, &record)?;
+        Ok(Ok(record))
+    })();
+    match outcome {
+        Ok(Ok(record)) => {
+            conn.execute_batch("COMMIT")
+                .map_err(|error| format!("sqlite: {error}"))?;
+            Ok(Ok(record))
+        }
+        Ok(Err(error)) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Ok(Err(error))
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+fn post_sql_update(
+    path: &std::path::Path,
+    id: i64,
+    mut record: Post,
+) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+    let conn = core_sqlite_connect(path)?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let outcome = (|| -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+        if post_sql_find(&conn, id)?.is_none() {
+            return Ok(Err((404, "Post not found".to_string())));
+        }
+        record.id = id;
+        if let Err(message) = post_validate(&record) {
+            return Ok(Err((422, message)));
+        }
+        post_sql_apply_update(&conn, &record)?;
+        Ok(Ok(record))
+    })();
+    match outcome {
+        Ok(Ok(record)) => {
+            conn.execute_batch("COMMIT")
+                .map_err(|error| format!("sqlite: {error}"))?;
+            Ok(Ok(record))
+        }
+        Ok(Err(error)) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Ok(Err(error))
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+fn post_sql_destroy(
+    path: &std::path::Path,
+    id: i64,
+) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+    let conn = core_sqlite_connect(path)?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| format!("sqlite: {error}"))?;
+    let outcome = (|| -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+        let stored = match post_sql_find(&conn, id)? {
+            Some(stored) => stored,
+            None => return Ok(Err((404, "Post not found".to_string()))),
+        };
+        if stored.published {
+            return Ok(Err((409, "Published posts cannot be deleted".to_string())));
+        }
+        post_sql_delete(&conn, id)?;
+        Ok(Ok(()))
+    })();
+    match outcome {
+        Ok(Ok(())) => {
+            conn.execute_batch("COMMIT")
+                .map_err(|error| format!("sqlite: {error}"))?;
+            Ok(Ok(()))
+        }
+        Ok(Err(error)) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Ok(Err(error))
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
 pub struct PostsController {
     pub ctx: Context,
 }
@@ -378,6 +726,22 @@ impl PostsController {
             Ok(pair) => pair,
             Err(message) => return core_query_error(&message),
         };
+        if let Some(path) = core_sqlite_path() {
+            let conn = match core_sqlite_connect(&path) {
+                Ok(conn) => conn,
+                Err(message) => return core_store_error(&message),
+            };
+            let sql = format!(
+                "SELECT id, title, published FROM posts ORDER BY id ASC LIMIT {} OFFSET {}",
+                limit, offset
+            );
+            let records = match post_sql_query(&conn, &sql, &[]) {
+                Ok(records) => records,
+                Err(message) => return core_store_error(&message),
+            };
+            let records: Vec<Value> = records.iter().map(post_to_json).collect();
+            return core_json(200, &Value::Array(records));
+        }
         let store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
@@ -398,6 +762,19 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
+        if let Some(path) = core_sqlite_path() {
+            let conn = match core_sqlite_connect(&path) {
+                Ok(conn) => conn,
+                Err(message) => return core_store_error(&message),
+            };
+            match post_sql_find(&conn, id) {
+                Ok(Some(record)) => {
+                    return core_json(200, &post_to_json(&record));
+                }
+                Ok(_) => return core_error(404, "Post not found"),
+                Err(message) => return core_store_error(&message),
+            }
+        }
         let store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
@@ -418,6 +795,20 @@ impl PostsController {
             Ok(record) => record,
             Err(message) => return core_error(400, &format!("invalid body: {message}")),
         };
+        if let Some(path) = core_sqlite_path() {
+            let result = match post_sql_create(&path, record) {
+                Ok(result) => result,
+                Err(message) => return core_store_error(&message),
+            };
+            match result {
+                Ok(stored) => {
+                    return core_json(201, &post_to_json(&stored));
+                }
+                Err((status, message)) => {
+                    return core_error(status, &message);
+                }
+            }
+        }
         if let Err(message) = post_validate(&record) {
             return core_error(422, &message);
         }
@@ -461,6 +852,20 @@ impl PostsController {
             Ok(record) => record,
             Err(message) => return core_error(400, &format!("invalid body: {message}")),
         };
+        if let Some(path) = core_sqlite_path() {
+            let result = match post_sql_update(&path, id, record) {
+                Ok(result) => result,
+                Err(message) => return core_store_error(&message),
+            };
+            match result {
+                Ok(record) => {
+                    return core_json(200, &post_to_json(&record));
+                }
+                Err((status, message)) => {
+                    return core_error(status, &message);
+                }
+            }
+        }
         let mut store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
@@ -493,6 +898,21 @@ impl PostsController {
             Ok(id) => id,
             Err(_) => return core_error(400, "invalid id"),
         };
+        if let Some(path) = core_sqlite_path() {
+            let result = match post_sql_destroy(&path, id) {
+                Ok(result) => result,
+                Err(message) => return core_store_error(&message),
+            };
+            match result {
+                Ok(()) => {
+                    return Ok(Response::new(Status::NO_CONTENT)
+                        .with_header("x-iron-core-revision", CORE_REVISION));
+                }
+                Err((status, message)) => {
+                    return core_error(status, &message);
+                }
+            }
+        }
         let mut store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),

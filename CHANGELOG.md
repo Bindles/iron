@@ -9,6 +9,73 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio Phase 3 (2026-12-21): nine follow-up slices in one tree.
+  - **Relations (slice 4):** `belongs_to Parent <fk> delete cascade|restrict`
+    and `has_many Child`, agreed in both directions with cycles refused; missing
+    parents answer 422 `"<Parent> must exist"`, restrict deletes answer 409
+    `"Cannot delete <Parent> while <Child> records reference it"`, cascade
+    deletes remove children; `app.nested::<ChildController>("<parent>",
+    "<child>")` routes filter by the parent key and enforce agreement with the
+    body/query; nested `show`, `edit`, `update` and `destroy` answer 404 when
+    the record belongs to a different parent. Printed in all four forms,
+    interpreted, emitted, generated randomly and tested in memory, JSON and
+    SQLite.
+  - **Queries (slice 5):** `filter <field>` and `sort <field>` model lines;
+    `GET /<segment>` accepts AND filters `?field=value` and
+    `?sort=<field>&order=asc|desc` (ties by id ascending); unknown, repeated or
+    invalid parameters answer `400 {"error":"invalid query: ..."}`; OpenAPI
+    lists the parameters.
+  - **Validation depth (slice 6):** up to four rules per model, one per kind
+    (`presence`, `length`, `range min N max M`, `unique`), declared order,
+    optional custom message, uniqueness excluding the record's own id on
+    update; `422` carries the first failure.
+  - **SQLite (slice 7):** `IRON_CORE_DATA=sqlite://<path>` selects SQLite via
+    `iron::rusqlite` (new `sqlite` feature on `crates/iron`): schema version 1
+    in `PRAGMA user_version`, `iron_core_state` ids, one table per segment with
+    `NOT NULL`, `PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY ... ON DELETE
+    RESTRICT|CASCADE`, indexes for filter/sort/foreign-key fields, bounded
+    `BEGIN IMMEDIATE` transactions and bound parameters; newer schema versions
+    are refused with 500. JSON and in-memory stores stay.
+  - **HTML views (slice 8):** `respond html` (Ruby/Python `RESPOND_HTML = true`,
+    Rust `<MODEL>_RESPOND_HTML`) adds `new` and `edit` routes/actions and
+    opt-in HTML pages and forms (only when `Accept` contains `text/html` and
+    not `application/json`; JSON stays default), escaped output, `_method`
+    forms, 303 redirects and HTML or JSON errors by negotiation.
+  - **Ruby and Python parity (slice 9):** printed Ruby and Python controllers
+    carry `MODEL = <Model>`; `scripts/core-parity.rb` and
+    `scripts/core-parity.py` load a printed view, serve its JSON API on a
+    loopback port and are checked by `crates/iron-cli/tests/core_parity.rs`
+    with `iron core verify` against all 119 steps of the studio script (also
+    run in CI with `ruby` and `python3` installed).
+  - **Graduation (slice 10):** new `iron core graduate` requires a synced
+    tree, replaces the generated header with
+    `// Hand-written Iron controllers, graduated from Iron core.` plus
+    ownership lines, rewrites the routes markers as
+    `// iron:core graduated begin/end (hand-written)` and writes
+    `.iron/core-graduated.json`. Afterwards `sync`, `sync --from`, `--check`,
+    `--dry-run`, `restore` and MCP `preview_core_edit` refuse; `iron dev` does
+    no startup sync and no-ops core changes; `get_core_state` adds `ownership`
+    (    `generated` or `hand-written`) and `graduated`, and loads the archived
+    `core/app.up` read-only so revision, concepts and `get_core_openapi` stay
+    available; concepts add `filters`,
+    `sorts`, `has_many`, `belongs_to`, `respond_html`, HTML `new`/`edit`
+    actions and validation `message`.
+  - **Release and deploy hardening (slice 11):** `scripts/release-crates.mjs`
+    (deterministic `.crate` source tarballs), `scripts/reproducible-build.mjs`
+    (Linux build plan, two-build compare), `scripts/release-sign.mjs` (external
+    GPG sign/verify), `scripts/release-hardening.test.mjs`,
+    `.github/workflows/release.yml`, a `release-scripts` CI job,
+    `.dockerignore`, `docker/core-studio.Dockerfile` and `RELEASE.md`.
+  - **Example and generated code:** new `examples/core-catalog/` (revision
+    `8e610928d3f4`, three related units, SQLite, HTML, views and 5 tests) and
+    zero-warning generated Rust (no stray `mut conn`, no unused `stored`,
+    filters/sort or HTML/SQL helpers). Tests: `cargo test -p iron-up --tests`
+    46 pass, `cargo test -p core-studio` 10 pass, `cargo test -p core-catalog`
+    5 pass, `cargo test -p iron-cli --test core_parity` 1 pass; Docker build,
+    real external GPG signing and GitHub workflow runs were not run on this
+    host. Docs: `CORE_STUDIO_3.md`, `CORE_STUDIO.md`, `CORE_STUDIO_2.md`,
+    `DEV_MCP.md`, README, KANBAN, ROADMAP_2.0, RELEASE, BATTERIES,
+    `crates/up/REPORT.md`, site registry and generated site docs.
 - Core Studio CS-08 rollback and follow-up guards (2026-12-21): `CoreState`
   keeps the canonical UP bytes of the last 5 distinct synced revisions in
   `.iron/core-history/<revision>.up` and `get_core_state` adds `history`

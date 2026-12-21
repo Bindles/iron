@@ -131,11 +131,13 @@ Returns the Iron core state kept by `iron dev`:
   "canonical": { "path": "core/app.up", "sha256": "<64 hex>" },
   "views": [ { "path": "core/views/blog.rb", "language": "ruby" } ],
   "generated": [ "src/generated_core.rs", "src/routes.rs#iron:core" ],
+  "ownership": "generated",
+  "graduated": null,
   "history": [ { "revision": "13a449ecf83c", "sha256": "<64 hex>", "current": true } ],
   "concepts": {
-    "models": [ { "model": "Post", "fields": [], "validation": [] } ],
+    "models": [ { "model": "Post", "fields": [], "validation": [], "filters": [], "sorts": [], "has_many": [], "belongs_to": null } ],
     "resources": [ { "id": "route.posts", "segment": "posts", "path": "/posts", "controller": "PostsController", "model": "Post", "actions": [] } ],
-    "controllers": [ { "controller": "PostsController", "model": "Post", "actions": [], "conditions": [] } ]
+    "controllers": [ { "controller": "PostsController", "model": "Post", "actions": [], "conditions": [], "respond_html": false } ]
   },
   "last_sync": { "ok": true, "source": "core/views/blog.rb", "runtime_changed": true, "superseded_views": [] },
   "error": null
@@ -154,8 +156,17 @@ carries `superseded_views`, the changed views that lost to a `core/app.up` edit
 in the same scan. `history` lists the kept revisions newest first (`revision`,
 full `sha256`, and `current: true` on the last good revision), at most 5,
 loaded from `.iron/core-history/` at startup and accepted by
-`iron core restore <revision>`. The full field list and the concept ids are in
-`CORE_STUDIO.md`.
+`iron core restore <revision>`. Each model concept also carries `filters`,
+`sorts`, `has_many` and `belongs_to` (`model`, `field`, `on_delete`); each
+controller carries `respond_html` and HTML controllers add `new` and `edit`
+actions; each validation rule carries its kind fields and optional `message`.
+`ownership` is `generated` before graduation and `hand-written` after
+`iron core graduate`; `graduated` is then the manifest object (`owner`,
+`revision`, `sha256`, `resources`, `controller_file`, `routes_file`,
+`manifest`). After graduation `iron dev` does not rewrite the generated files,
+sync/restore refuse, and `preview_core_edit` returns the graduated refusal. The
+full field list and the concept ids are in `CORE_STUDIO.md` and
+`CORE_STUDIO_3.md`.
 
 Tool error: `core_unavailable` when the app has no `core/` folder.
 

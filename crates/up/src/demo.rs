@@ -1,8 +1,8 @@
 //! The small demo apps shown in all four forms, and their core coverage.
 
 use crate::ast::{
-    Action, ActionKind, Condition, Controller, Field, FieldType, Literal, Model, ParseError,
-    Program, Resource, Unit, Validation, ValidationRule,
+    Action, ActionKind, BelongsTo, Condition, Controller, DeleteRule, Field, FieldType, Literal,
+    Model, ParseError, Program, Resource, Unit, Validation, ValidationRule,
 };
 use crate::Language;
 
@@ -54,7 +54,12 @@ pub fn blog_program() -> Program {
                 validation: vec![Validation {
                     field: "title".to_string(),
                     rule: ValidationRule::Presence,
+                    message: None,
                 }],
+                filters: vec![],
+                sorts: vec![],
+                belongs_to: None,
+                has_many: vec![],
             },
             resource: Resource {
                 comments: vec!["One REST resource: /posts.".to_string()],
@@ -65,6 +70,7 @@ pub fn blog_program() -> Program {
                 comments: vec!["CRUD controller for Post.".to_string()],
                 name: "PostsController".to_string(),
                 model: "Post".to_string(),
+                html: false,
                 actions: vec![
                     Action {
                         comments: vec!["GET /posts".to_string()],
@@ -133,7 +139,12 @@ pub fn order_program() -> Program {
                 validation: vec![Validation {
                     field: "customer".to_string(),
                     rule: ValidationRule::Presence,
+                    message: None,
                 }],
+                filters: vec![],
+                sorts: vec![],
+                belongs_to: None,
+                has_many: vec![],
             },
             resource: Resource {
                 comments: vec!["Orders resource.".to_string()],
@@ -144,6 +155,7 @@ pub fn order_program() -> Program {
                 comments: vec!["CRUD controller for Order.".to_string()],
                 name: "OrdersController".to_string(),
                 model: "Order".to_string(),
+                html: false,
                 actions: vec![
                     action(ActionKind::Index),
                     action(ActionKind::Show),
@@ -180,7 +192,12 @@ pub fn booking_program() -> Program {
                 validation: vec![Validation {
                     field: "label".to_string(),
                     rule: ValidationRule::Presence,
+                    message: None,
                 }],
+                filters: vec![],
+                sorts: vec![],
+                belongs_to: None,
+                has_many: vec![],
             },
             resource: Resource {
                 comments: vec![],
@@ -191,6 +208,7 @@ pub fn booking_program() -> Program {
                 comments: vec![],
                 name: "BookingController".to_string(),
                 model: "Booking".to_string(),
+                html: false,
                 actions: vec![
                     action(ActionKind::Index),
                     action(ActionKind::Show),
@@ -238,12 +256,18 @@ pub fn article_program() -> Program {
                     Validation {
                         field: "title".to_string(),
                         rule: ValidationRule::Length { min: 3, max: 40 },
+                        message: None,
                     },
                     Validation {
                         field: "title".to_string(),
                         rule: ValidationRule::Presence,
+                        message: None,
                     },
                 ],
+                filters: vec![],
+                sorts: vec![],
+                belongs_to: None,
+                has_many: vec![],
             },
             resource: Resource {
                 comments: vec!["Articles resource.".to_string()],
@@ -254,6 +278,7 @@ pub fn article_program() -> Program {
                 comments: vec!["CRUD controller for Article.".to_string()],
                 name: "ArticlesController".to_string(),
                 model: "Article".to_string(),
+                html: false,
                 actions: vec![
                     action(ActionKind::Index),
                     action(ActionKind::Show),
@@ -298,7 +323,12 @@ pub fn catalog_program() -> Program {
                     validation: vec![Validation {
                         field: "title".to_string(),
                         rule: ValidationRule::Presence,
+                        message: None,
                     }],
+                    filters: vec![],
+                    sorts: vec![],
+                    belongs_to: None,
+                    has_many: vec![],
                 },
                 resource: Resource {
                     comments: vec!["Posts resource.".to_string()],
@@ -309,6 +339,7 @@ pub fn catalog_program() -> Program {
                     comments: vec!["CRUD controller for Post.".to_string()],
                     name: "PostsController".to_string(),
                     model: "Post".to_string(),
+                    html: false,
                     actions: vec![
                         action(ActionKind::Index),
                         action(ActionKind::Show),
@@ -336,12 +367,18 @@ pub fn catalog_program() -> Program {
                         Validation {
                             field: "body".to_string(),
                             rule: ValidationRule::Presence,
+                            message: None,
                         },
                         Validation {
                             field: "body".to_string(),
                             rule: ValidationRule::Length { min: 2, max: 200 },
+                            message: None,
                         },
                     ],
+                    filters: vec![],
+                    sorts: vec![],
+                    belongs_to: None,
+                    has_many: vec![],
                 },
                 resource: Resource {
                     comments: vec!["Comments resource.".to_string()],
@@ -352,6 +389,7 @@ pub fn catalog_program() -> Program {
                     comments: vec!["CRUD controller for Comment.".to_string()],
                     name: "CommentsController".to_string(),
                     model: "Comment".to_string(),
+                    html: false,
                     actions: vec![
                         action(ActionKind::Index),
                         action(ActionKind::Show),
@@ -389,6 +427,198 @@ pub const DEMO_FILES: &[(Language, &str)] = &[
 
 /// Line coverage of a canonical UP app. An app line is a non-blank,
 /// non-comment UP line. A source line is covered when it matches a code line
+/// The studio app: three related units with filters, sorts, unique and range
+/// rules, custom messages, cascade and restrict deletes, and an opt-in HTML
+/// controller.
+pub fn studio_program() -> Program {
+    let post_controller = Controller {
+        comments: vec!["CRUD controller for Post.".to_string()],
+        name: "PostsController".to_string(),
+        model: "Post".to_string(),
+        html: true,
+        actions: vec![
+            action(ActionKind::Index),
+            action(ActionKind::Show),
+            action(ActionKind::Create),
+            action(ActionKind::Update(Some(Condition {
+                field: "published".to_string(),
+                value: Literal::Bool(true),
+                reject_status: 423,
+                reject_message: "Published posts are locked".to_string(),
+            }))),
+            action(ActionKind::Destroy(Condition {
+                field: "published".to_string(),
+                value: Literal::Bool(true),
+                reject_status: 409,
+                reject_message: "Published posts cannot be deleted".to_string(),
+            })),
+        ],
+    };
+    let comment_controller = Controller {
+        comments: vec!["CRUD controller for Comment.".to_string()],
+        name: "CommentsController".to_string(),
+        model: "Comment".to_string(),
+        html: false,
+        actions: vec![
+            action(ActionKind::Index),
+            action(ActionKind::Show),
+            action(ActionKind::Create),
+            action(ActionKind::Update(Some(Condition {
+                field: "pinned".to_string(),
+                value: Literal::Bool(true),
+                reject_status: 423,
+                reject_message: "Pinned comments are locked".to_string(),
+            }))),
+            action(ActionKind::Destroy(Condition {
+                field: "pinned".to_string(),
+                value: Literal::Bool(true),
+                reject_status: 409,
+                reject_message: "Pinned comments cannot be deleted".to_string(),
+            })),
+        ],
+    };
+    let note_controller = Controller {
+        comments: vec!["CRUD controller for Note.".to_string()],
+        name: "NotesController".to_string(),
+        model: "Note".to_string(),
+        html: false,
+        actions: vec![
+            action(ActionKind::Index),
+            action(ActionKind::Show),
+            action(ActionKind::Create),
+            action(ActionKind::Update(None)),
+            action(ActionKind::Destroy(Condition {
+                field: "text".to_string(),
+                value: Literal::String("locked".to_string()),
+                reject_status: 409,
+                reject_message: "Locked notes cannot be deleted".to_string(),
+            })),
+        ],
+    };
+    let program = Program {
+        comments: vec!["Iron core studio sample: related units.".to_string()],
+        units: vec![
+            Unit {
+                model: Model {
+                    comments: vec!["A studio post.".to_string()],
+                    name: "Post".to_string(),
+                    fields: vec![
+                        field("id", FieldType::Integer),
+                        field("title", FieldType::String),
+                        field("published", FieldType::Boolean),
+                        field("views", FieldType::Integer),
+                    ],
+                    validation: vec![
+                        Validation {
+                            field: "title".to_string(),
+                            rule: ValidationRule::Presence,
+                            message: None,
+                        },
+                        Validation {
+                            field: "title".to_string(),
+                            rule: ValidationRule::Length { min: 2, max: 80 },
+                            message: None,
+                        },
+                        Validation {
+                            field: "views".to_string(),
+                            rule: ValidationRule::Range { min: 0, max: 10000 },
+                            message: None,
+                        },
+                        Validation {
+                            field: "title".to_string(),
+                            rule: ValidationRule::Unique,
+                            message: Some("A post with that title already exists".to_string()),
+                        },
+                    ],
+                    filters: vec!["published".to_string(), "title".to_string()],
+                    sorts: vec!["title".to_string(), "views".to_string()],
+                    belongs_to: None,
+                    has_many: vec!["Comment".to_string(), "Note".to_string()],
+                },
+                resource: Resource {
+                    comments: vec!["One REST resource: /posts.".to_string()],
+                    segment: "posts".to_string(),
+                    controller: "PostsController".to_string(),
+                },
+                controller: post_controller,
+            },
+            Unit {
+                model: Model {
+                    comments: vec!["A comment on a post.".to_string()],
+                    name: "Comment".to_string(),
+                    fields: vec![
+                        field("id", FieldType::Integer),
+                        field("body", FieldType::String),
+                        field("pinned", FieldType::Boolean),
+                        field("post_id", FieldType::Integer),
+                    ],
+                    validation: vec![
+                        Validation {
+                            field: "body".to_string(),
+                            rule: ValidationRule::Presence,
+                            message: None,
+                        },
+                        Validation {
+                            field: "body".to_string(),
+                            rule: ValidationRule::Length { min: 2, max: 200 },
+                            message: None,
+                        },
+                    ],
+                    filters: vec!["post_id".to_string(), "pinned".to_string()],
+                    sorts: vec!["id".to_string()],
+                    belongs_to: Some(BelongsTo {
+                        model: "Post".to_string(),
+                        field: "post_id".to_string(),
+                        on_delete: DeleteRule::Cascade,
+                    }),
+                    has_many: vec![],
+                },
+                resource: Resource {
+                    comments: vec!["One REST resource: /comments.".to_string()],
+                    segment: "comments".to_string(),
+                    controller: "CommentsController".to_string(),
+                },
+                controller: comment_controller,
+            },
+            Unit {
+                model: Model {
+                    comments: vec!["A note on a post.".to_string()],
+                    name: "Note".to_string(),
+                    fields: vec![
+                        field("id", FieldType::Integer),
+                        field("text", FieldType::String),
+                        field("archived", FieldType::Boolean),
+                        field("post_id", FieldType::Integer),
+                    ],
+                    validation: vec![Validation {
+                        field: "text".to_string(),
+                        rule: ValidationRule::Presence,
+                        message: None,
+                    }],
+                    filters: vec!["post_id".to_string()],
+                    sorts: vec!["id".to_string()],
+                    belongs_to: Some(BelongsTo {
+                        model: "Post".to_string(),
+                        field: "post_id".to_string(),
+                        on_delete: DeleteRule::Restrict,
+                    }),
+                    has_many: vec![],
+                },
+                resource: Resource {
+                    comments: vec!["One REST resource: /notes.".to_string()],
+                    segment: "notes".to_string(),
+                    controller: "NotesController".to_string(),
+                },
+                controller: note_controller,
+            },
+        ],
+    };
+    program
+        .validate()
+        .expect("the studio sample is a valid core tree");
+    program
+}
+
 /// printed from the parsed core tree. Source outside the core is refused by
 /// the parser, not scored as partial coverage. Infrastructure (interpreter,
 /// parsers, printers) is not counted as app code.

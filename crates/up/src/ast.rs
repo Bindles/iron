@@ -4,7 +4,9 @@
 //! and names live here, so parsing a printed form back gives an equal tree.
 //!
 //! A program holds one to three units. Each unit is one model, one resource
-//! and one controller, each used once and linked by name.
+//! and one controller, each used once and linked by name. A model can declare
+//! filters, sort fields, validation rules and one-to-many relations. A
+//! controller can opt into HTML responses.
 
 use std::fmt;
 
@@ -93,6 +95,39 @@ pub struct Model {
     pub name: String,
     pub fields: Vec<Field>,
     pub validation: Vec<Validation>,
+    /// Fields allowed as list filters, in declaration order (`?field=value`).
+    pub filters: Vec<String>,
+    /// Fields allowed as list sort keys, in declaration order (`?sort=field`).
+    pub sorts: Vec<String>,
+    /// The parent relation on a child model, with its foreign-key field.
+    pub belongs_to: Option<BelongsTo>,
+    /// Child model names declared by this parent model.
+    pub has_many: Vec<String>,
+}
+
+/// One child-to-parent relation. `field` is an integer foreign-key field on
+/// the child model; deleting the parent follows `on_delete`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BelongsTo {
+    pub model: String,
+    pub field: String,
+    pub on_delete: DeleteRule,
+}
+
+/// What happens to child records when their parent is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteRule {
+    Restrict,
+    Cascade,
+}
+
+impl DeleteRule {
+    pub fn up_name(self) -> &'static str {
+        match self {
+            DeleteRule::Restrict => "restrict",
+            DeleteRule::Cascade => "cascade",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,12 +183,14 @@ impl FieldType {
     }
 }
 
-/// One validation rule on one field. A model lists zero to two rules in the
-/// order they run: at most one presence rule and at most one length rule.
+/// One validation rule on one field. A model lists zero to four rules in the
+/// order they run: at most one rule of each kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validation {
     pub field: String,
     pub rule: ValidationRule,
+    /// An optional custom message. `None` uses the rule's default message.
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +201,13 @@ pub enum ValidationRule {
         min: u32,
         max: u32,
     },
+    /// The value must not equal any other stored record's value on the field.
+    Unique,
+    /// An integer must be between `min` and `max`, inclusive.
+    Range {
+        min: i64,
+        max: i64,
+    },
 }
 
 impl ValidationRule {
@@ -172,7 +216,34 @@ impl ValidationRule {
         match self {
             ValidationRule::Presence => "presence",
             ValidationRule::Length { .. } => "length",
+            ValidationRule::Unique => "unique",
+            ValidationRule::Range { .. } => "range",
         }
+    }
+}
+
+/// The default message for a validation rule.
+pub fn default_validation_message(field: &str, rule: &ValidationRule) -> String {
+    match rule {
+        ValidationRule::Presence => validation_message(field),
+        ValidationRule::Length { min, .. } => length_short_message(field, *min),
+        ValidationRule::Unique => unique_message(field),
+        ValidationRule::Range { min, .. } => range_short_message(field, *min),
+    }
+}
+
+/// The message a rule answers with: its custom message or the default.
+pub fn validation_text(validation: &Validation) -> String {
+    validation
+        .message
+        .clone()
+        .unwrap_or_else(|| default_validation_message(&validation.field, &validation.rule))
+}
+
+impl Validation {
+    /// The message this rule answers with.
+    pub fn text(&self) -> String {
+        validation_text(self)
     }
 }
 
@@ -190,6 +261,9 @@ pub struct Controller {
     pub name: String,
     pub model: String,
     pub actions: Vec<Action>,
+    /// True when the controller answers HTML pages and form redirects to a
+    /// client that sends `Accept: text/html`. JSON stays the default.
+    pub html: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -465,6 +539,39 @@ pub fn length_long_message(field: &str, max: u32) -> String {
     )
 }
 
+pub fn unique_message(field: &str) -> String {
+    format!("{} has already been taken", humanize_field(field))
+}
+
+pub fn range_short_message(field: &str, min: i64) -> String {
+    format!("{} is too small (minimum is {min})", humanize_field(field))
+}
+
+pub fn range_long_message(field: &str, max: i64) -> String {
+    format!("{} is too large (maximum is {max})", humanize_field(field))
+}
+
+pub fn belongs_to_message(parent: &str) -> String {
+    format!("{parent} must exist")
+}
+
+pub fn restrict_message(parent: &str, child: &str) -> String {
+    format!("Cannot delete {parent} while {child} records reference it")
+}
+
+pub fn validate_message_text(message: &str, place: &str) -> Result<(), ParseError> {
+    if message.is_empty()
+        || message
+            .chars()
+            .any(|ch| ch == '\n' || ch == '\r' || ch.is_control())
+    {
+        return Err(ParseError::new(format!(
+            "Iron core v0: {place} message must be one non-empty printable line"
+        )));
+    }
+    Ok(())
+}
+
 pub fn not_found_message(model: &str) -> String {
     format!("{model} not found")
 }
@@ -681,13 +788,15 @@ impl Program {
                 ));
             }
 
-            if model.validation.len() > 2 {
+            if model.validation.len() > 4 {
                 return Err(ParseError::new(
-                    "Iron core v0: the model has more than two validation rules",
+                    "Iron core v0: the model has more than four validation rules",
                 ));
             }
             let mut saw_presence = false;
             let mut saw_length = false;
+            let mut saw_unique = false;
+            let mut saw_range = false;
             for validation in &model.validation {
                 match validation.rule {
                     ValidationRule::Presence => {
@@ -716,6 +825,33 @@ impl Program {
                             ));
                         }
                     }
+                    ValidationRule::Unique => {
+                        if saw_unique {
+                            return Err(ParseError::new(
+                                "Iron core v0: the model declares two `unique` validation rules",
+                            ));
+                        }
+                        saw_unique = true;
+                    }
+                    ValidationRule::Range { min, max } => {
+                        if saw_range {
+                            return Err(ParseError::new(
+                                "Iron core v0: the model declares two `range` validation rules",
+                            ));
+                        }
+                        saw_range = true;
+                        if max < min {
+                            return Err(ParseError::new(
+                                "Iron core v0: a range rule needs a maximum of at least the minimum",
+                            ));
+                        }
+                    }
+                }
+                if let Some(message) = &validation.message {
+                    validate_message_text(
+                        message,
+                        &format!("{} validation", validation.rule.name()),
+                    )?;
                 }
                 let Some(validated) = model.field(&validation.field) else {
                     return Err(ParseError::new(format!(
@@ -723,13 +859,85 @@ impl Program {
                         validation.field
                     )));
                 };
-                if validated.ty != FieldType::String {
+                if validated.name == "id" {
                     return Err(ParseError::new(format!(
-                        "Iron core v0: {} validation needs a string field, but `{}` is {}",
+                        "Iron core v0: {} validation must name a data field, not `id`",
+                        validation.rule.name()
+                    )));
+                }
+                let ok = match validation.rule {
+                    ValidationRule::Presence | ValidationRule::Length { .. } => {
+                        validated.ty == FieldType::String
+                    }
+                    ValidationRule::Unique => {
+                        matches!(validated.ty, FieldType::String | FieldType::Integer)
+                    }
+                    ValidationRule::Range { .. } => validated.ty == FieldType::Integer,
+                };
+                if !ok {
+                    let needs = match validation.rule {
+                        ValidationRule::Presence | ValidationRule::Length { .. } => {
+                            "a string field"
+                        }
+                        ValidationRule::Unique => "a string or integer field",
+                        ValidationRule::Range { .. } => "an integer field",
+                    };
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: {} validation needs {needs}, but `{}` is {}",
                         validation.rule.name(),
                         validated.name,
                         validated.ty.up_name()
                     )));
+                }
+            }
+
+            let mut seen_filters: Vec<&str> = Vec::new();
+            for filter in &model.filters {
+                if seen_filters.contains(&filter.as_str()) {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: filter `{filter}` is declared twice"
+                    )));
+                }
+                if model.field(filter).is_none() {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: filter names field `{filter}`, which the model does not declare"
+                    )));
+                }
+                seen_filters.push(filter);
+            }
+            let mut seen_sorts: Vec<&str> = Vec::new();
+            for sort in &model.sorts {
+                if seen_sorts.contains(&sort.as_str()) {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: sort `{sort}` is declared twice"
+                    )));
+                }
+                if model.field(sort).is_none() {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: sort names field `{sort}`, which the model does not declare"
+                    )));
+                }
+                seen_sorts.push(sort);
+            }
+            let mut seen_children: Vec<&str> = Vec::new();
+            for child in &model.has_many {
+                if child == &model.name {
+                    return Err(ParseError::new(
+                        "Iron core v0: a model cannot declare `has_many` on itself",
+                    ));
+                }
+                if seen_children.contains(&child.as_str()) {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: has_many `{child}` is declared twice"
+                    )));
+                }
+                seen_children.push(child);
+            }
+            if let Some(relation) = &model.belongs_to {
+                if relation.model == model.name {
+                    return Err(ParseError::new(
+                        "Iron core v0: a model cannot declare `belongs_to` on itself",
+                    ));
                 }
             }
 
@@ -771,6 +979,73 @@ impl Program {
                 }
             }
         }
+
+        // Relations are checked after every unit is known, so declaration
+        // order does not matter.
+        for unit in &self.units {
+            let model = &unit.model;
+            if let Some(relation) = &model.belongs_to {
+                let Some(parent) = self.model_named(&relation.model) else {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: belongs_to names model `{}`, which the program does not declare",
+                        relation.model
+                    )));
+                };
+                let Some(field) = model.field(&relation.field) else {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: belongs_to field `{}` is not declared on model `{}`",
+                        relation.field, model.name
+                    )));
+                };
+                if field.name == "id" || field.ty != FieldType::Integer {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: belongs_to field `{}` must be an integer data field",
+                        relation.field
+                    )));
+                }
+                if !parent.has_many.contains(&model.name) {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: model `{}` declares belongs_to `{}` but `{}` has no `has_many {}`",
+                        model.name, relation.model, relation.model, model.name
+                    )));
+                }
+            }
+            for child in &model.has_many {
+                let Some(child_model) = self.model_named(child) else {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: has_many names model `{child}`, which the program does not declare"
+                    )));
+                };
+                let Some(relation) = &child_model.belongs_to else {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: has_many `{child}` needs `belongs_to {}` on model `{child}`",
+                        model.name
+                    )));
+                };
+                if relation.model != model.name {
+                    return Err(ParseError::new(format!(
+                        "Iron core v0: has_many `{child}` on `{}` does not match `belongs_to {}` on `{child}`",
+                        model.name, relation.model
+                    )));
+                }
+            }
+        }
+        for unit in &self.units {
+            let mut current = &unit.model;
+            let mut seen: Vec<&str> = Vec::new();
+            while let Some(relation) = &current.belongs_to {
+                if seen.contains(&current.name.as_str()) {
+                    return Err(ParseError::new(
+                        "Iron core v0: belongs_to relations form a cycle",
+                    ));
+                }
+                seen.push(&current.name);
+                let Some(parent) = self.model_named(&relation.model) else {
+                    break;
+                };
+                current = parent;
+            }
+        }
         Ok(())
     }
 
@@ -784,6 +1059,19 @@ impl Program {
         self.units
             .iter()
             .find(|unit| unit.resource.segment == segment)
+    }
+
+    /// The model named `name`, when the program declares it.
+    pub fn model_named(&self, name: &str) -> Option<&Model> {
+        self.units
+            .iter()
+            .map(|unit| &unit.model)
+            .find(|model| model.name == name)
+    }
+
+    /// The unit for a model name.
+    pub fn unit_for_model(&self, name: &str) -> Option<&Unit> {
+        self.units.iter().find(|unit| unit.model.name == name)
     }
 
     /// The first unit's model.

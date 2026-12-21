@@ -19,9 +19,20 @@ The core covers:
   `boolean`, one REST resource route (a segment such as `posts`) and one
   controller with exactly five simple actions: `index`, `show`, `create`,
   `update` and `destroy`.
-- Zero to two validation rules per model, in declared order: at most one
-  `presence` on a string field and one `length min N max M` on a string field
-  (`min >= 1`, `max >= min`, inclusive, counted on the untrimmed value).
+- Up to four validation rules per model, one per kind in declared order:
+  `presence` and `length min N max M` on a string field (`min >= 1`,
+  `max >= min`, inclusive, counted on the untrimmed value), `range min N max M`
+  on an integer field (inclusive) and `unique` on a string or integer field;
+  each rule accepts an optional custom message.
+- Relations: `belongs_to Parent <fk> delete cascade|restrict` and
+  `has_many Child`, agreed in both directions with cycles refused; nested
+  routes filter children by the parent key.
+- Query declarations `filter <field>` and `sort <field>` with AND filters and
+  stable sorts. Optional `respond html` (Ruby/Python `RESPOND_HTML = true`,
+  Rust `<MODEL>_RESPOND_HTML`) adds `new` and `edit` routes and HTML forms.
+- All of these constructs are printed and parsed in UP, Ruby, Python and Rust,
+  interpreted, emitted to Iron Rust (including SQLite schema v1 via
+  `IRON_CORE_DATA=sqlite://<path>`), generated randomly and tested.
 - A `destroy` guard always (`if field is literal`, reject with a 4xx-5xx status
   and message; else delete) and an optional `update` guard with the same shape,
   checked after the record is found and the body is parsed and before
@@ -74,6 +85,16 @@ Tests that hold this matrix:
     interpreter.
   - `compiled_rust_matches_the_interpreter_for_a_random_program`: the same
     comparison for random seed 42.
+- `crates/up/tests/behavior.rs` Phase 3 coverage: the studio interpreter runs
+  queries, validation depth and relations; the 119-step studio script covers
+  queries, unique, range and relations; compiled Rust matches the interpreter
+  for every seed of the random generator (including filters, sorts, range,
+  unique, custom messages, HTML and one relation), and the random coverage
+  test asserts every construct appears.
+- `crates/up/tests/iron.rs` Phase 3 coverage: every random program emits its
+  names, fields, guards and routes (including HTML `new`/`edit` actions and
+  `app.nested` lines); emitted SQLite, HTML and validation helper tests run
+  through `examples/core-catalog`.
 - `crates/up/tests/demo_files.rs`: the four files in `demo/` are exact canonical
   printings of the demo tree and parse back to it; coverage is 32/32 app lines
   and out-of-core source is refused by the coverage function.
@@ -105,6 +126,14 @@ demo app, which was authored inside v0; it is not a coverage claim for the full
 most of it.
 
 ## Test results on this machine
+
+Phase 3 rerun on 2026-12-21, Windows x86_64 GNU: `cargo test -p iron-up
+--tests` passed 46 tests (6 unit, 11 behavior, 3 demo, 12 emitter, 6 refusals,
+8 round-trip); `cargo test -p core-studio` passed 10; `cargo test -p
+core-catalog` passed 5; `cargo test -p iron-cli --test core_parity` passed 1
+(printed Ruby and Python views each replay all 119 steps); `cargo check -p
+core-studio -p core-catalog` passed with zero warnings. The earlier baseline
+record follows.
 
 Run on 2026-12-20, Windows x86_64 GNU, rustc 1.100.1:
 

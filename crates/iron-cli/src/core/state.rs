@@ -105,6 +105,7 @@ pub struct CoreState {
     serving_generation: Option<u64>,
     serving_revision: Option<String>,
     history: Vec<HistoryEntry>,
+    graduated: Option<super::Graduation>,
 }
 
 impl CoreState {
@@ -117,11 +118,31 @@ impl CoreState {
             ..Self::default()
         };
         state.history = load_history(root);
+        state.graduated = super::graduated(root);
+        // A graduated app keeps core/app.up as an archived source of truth.
+        // Load it read-only so `get_core_state`, `get_core_openapi` and the
+        // history's `current` marker stay valid while `iron dev` serves the
+        // hand-written Rust files.
+        if state.graduated.is_some() {
+            if let Ok(text) = std::fs::read_to_string(root.join(super::CANONICAL_REL)) {
+                if let Ok(program) = iron_up::parse(iron_up::Language::Up, &text) {
+                    state.revision = Some(revision_of(&text));
+                    state.sha256 = Some(sha256_hex(&text));
+                    state.concepts = Some(concepts_json(&program));
+                    state.program = Some(program);
+                }
+            }
+        }
         state
     }
 
     pub fn present(&self) -> bool {
-        self.present
+        self.present || self.graduated.is_some()
+    }
+
+    #[allow(dead_code)]
+    pub fn graduated(&self) -> Option<&super::Graduation> {
+        self.graduated.as_ref()
     }
 
     /// The last good tree, used by the read-only OpenAPI tool.
@@ -258,6 +279,12 @@ impl CoreState {
             "canonical": { "path": super::CANONICAL_REL, "sha256": self.sha256 },
             "views": self.views,
             "generated": super::GENERATED_LIST,
+            "ownership": if self.graduated.is_some() {
+                "hand-written"
+            } else {
+                "generated"
+            },
+            "graduated": self.graduated.as_ref().map(super::Graduation::to_json),
             "concepts": self.concepts,
             "history": history,
             "last_sync": self.last_sync.as_ref().map(|sync| json!({

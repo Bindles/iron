@@ -17,6 +17,11 @@ core store (CS06), one behavior script replays against a running HTTP server
 (CS-07), and an agent can undo a bad core edit with `iron core restore`
 (CS-08).
 
+Phase 3 (slices 4-11: relations, queries, validation depth, SQLite, HTML,
+Ruby/Python parity, graduation and release hardening) is recorded in
+[`CORE_STUDIO_3.md`](CORE_STUDIO_3.md). Where Phase 3 extends a Phase 2 limit,
+`CORE_STUDIO_3.md` is current.
+
 ## Rules that do not change
 
 - **Exact or refuse.** Every refusal starts with `Rust-only: `, names the file

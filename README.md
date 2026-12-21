@@ -2626,8 +2626,9 @@ Iron Core Studio is the core vertical slice: an agent edits a small app in UP
 or Ruby, the translator prints Iron Rust, `iron dev` hot-reloads it, and the
 agent reads the live state, the request trace and errors over the read-only MCP
 bridge. Runtime truth is Rust. The manual is [`CORE_STUDIO.md`](CORE_STUDIO.md),
-the story is [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md), the next phase is
-[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md) and the round-trip evidence is
+the story is [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md), the Phase 2 record is
+[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md), the Phase 3 closure record is
+[`CORE_STUDIO_3.md`](CORE_STUDIO_3.md) and the round-trip evidence is
 [`crates/up/REPORT.md`](crates/up/REPORT.md).
 
 Two different things use the "Iron Core" name:
@@ -2654,14 +2655,15 @@ What core v0 covers:
 | Piece | v0 support |
 |---|---|
 | Model | One to three units, each one model: `id: integer` plus `integer`, `string` or `boolean` fields |
-| Validation | Zero to two rules per model in declared order: `presence` and/or `length min N max M` on a string field |
-| Route | One REST resource per unit: `GET` list (`?limit=&offset=`) and show, `POST`, `PATCH`/`PUT`, `DELETE` |
-| Controller | One controller per unit with `index`, `show`, `create`, `update`, `destroy` |
+| Validation | Up to four rules per model, one per kind, in declared order with an optional message: `presence` and `length min N max M` on a string field, `range min N max M` on an integer field, `unique` on a string or integer field |
+| Relations | `belongs_to Parent <fk> delete cascade\|restrict` and `has_many Child`, agreed in both directions, with nested routes `app.nested::<ChildController>("<parent>", "<child>")` |
+| Route | One REST resource per unit: `GET` list (`?limit=&offset=` plus declared `filter`/`sort` query parameters) and show, `POST`, `PATCH`/`PUT`, `DELETE`; HTML controllers add `GET new` and `GET <id>/edit` |
+| Controller | One controller per unit with `index`, `show`, `create`, `update`, `destroy` and optional `respond html` (Ruby/Python `RESPOND_HTML = true`, Rust `<MODEL>_RESPOND_HTML`) |
 | Guard | A `destroy` guard always, and an optional `update` guard: `if field is literal`, reject with a 4xx-5xx status and message; the update guard runs before validation |
 | Views | `core/views/*.rb`, `.py`, `.rs`: editable printings of the one tree |
-| Store | In memory by default, or a JSON file per resource when `IRON_CORE_DATA` is set (folder for several resources; lock file, fresh reload on write, atomic temp-file rename; 500 on a bad file or failed save, retried after the file is fixed) |
-| Header | Every JSON answer and the `204` carries `x-iron-core-revision: <canonical revision>` |
-| Output | `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`, one `resources_only` line per unit |
+| Store | In memory by default; `IRON_CORE_DATA` set to a JSON path or folder keeps the Phase 2 JSON store (lock file, fresh reload on write, atomic temp-file rename; 500 on a bad file or failed save); `IRON_CORE_DATA=sqlite://<path>` selects SQLite schema v1 with foreign keys, indexes, `BEGIN IMMEDIATE` transactions and bound parameters through `iron::rusqlite` |
+| Header | Every JSON answer, HTML answer and the `204` carries `x-iron-core-revision: <canonical revision>` |
+| Output | `src/generated_core.rs` and the `iron:core` block in `src/routes.rs`, one `resources_only` line per unit (plus `nested` lines for children); `iron core graduate` hands both files to the app as hand-written Rust and writes `.iron/core-graduated.json` |
 
 Try the example (`examples/core-studio`, the blog app with revision
 `13a449ecf83c`):
@@ -2682,6 +2684,17 @@ sh smoke.sh                                 # sync checks, crate tests, live HTT
 
 A new core app is `iron new NAME --core [DIR]`: it writes the starter files,
 `core/app.up` and `core/views/blog.rb` and runs the first sync.
+
+Phase 3 adds relations, query filters and sorts, `unique` and `range`
+validation, the SQLite store, opt-in HTML views, Ruby and Python behavior
+parity and whole-app graduation. `examples/core-catalog/` (revision
+`8e610928d3f4`) is the related-units example: Post has comments (cascade) and
+notes (restrict), four validation rules, filters and sorts, HTML responses and
+three checked-in views. `iron core graduate` requires the generated files to
+be in sync, rewrites the generated header and routes markers as hand-written
+and writes `.iron/core-graduated.json`; after that `sync`, `restore`, `preview`
+refuse and `iron dev` leaves the Rust files alone. The details, test matrix and
+limits are in [`CORE_STUDIO_3.md`](CORE_STUDIO_3.md).
 
 While `iron dev` runs, an edit to `core/app.up` wins over a view edit in the
 same scan (the losing views are named in `last_sync.superseded_views`); an edit
@@ -2728,20 +2741,18 @@ example). `iron dev` keeps the last 5 synced revisions in
 `iron core restore <revision>` puts a kept tree back on disk (a running dev
 loop rebuilds and serves it).
 
-Checks on 2026-12-21: `cargo test -p iron-up` (44 pass: 6 unit, 9 behavior, 3
-demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p core-studio` (10
-pass: views, generated file, HTTP parity with the revision header, restart
-persistence, corrupt-file 500s and recovery when the file is fixed, failed
-write, fresh cross-process reads with locked writes, bounded lock timeout,
-exhausted id space, pagination and bad queries), `cargo test -p iron-cli
---bin iron` (322 pass, 34 core tests including history and restore, verify
-failures for a wrong status, body or header, and 14 MCP tests with the
-`DEV_MCP.md` tool guard), `cargo test -p iron-cli --test dev_core_process` (3
-pass, including a real `iron core restore`), `cargo test -p iron-cli --test
-dev_mcp_process` (1 pass) and `cargo test -p iron-cli --test deploy_smoke` (3
-pass, including a core starter from `iron new --core`). The `iron-up` crate
-stays unpublished. Core v0 limits and the Phase 2 cards (CS-01 to CS-08 all
-shipped) are in [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+Checks on 2026-12-21: `cargo test -p iron-up --tests` (46 pass: 6 unit, 11
+behavior, 3 demo, 12 emitter, 6 refusals, 8 round-trip), `cargo test -p
+core-studio` (10 pass), `cargo test -p core-catalog` (5 pass: generated layout
+and views, interpreter parity over the full script, SQLite persistence and
+migrations, HTML forms, escaping, redirects, opt-in negotiation and nested
+routes), `cargo test -p iron-cli --test core_parity` (1 pass: printed Ruby and
+Python views each replay all 119 steps of the studio script). The full
+workspace and release checks are recorded in [`RELEASE.md`](RELEASE.md) and
+[`CORE_STUDIO_3.md`](CORE_STUDIO_3.md). The `iron-up` crate stays unpublished.
+Core v0 limits, Phase 2 (CS-01 to CS-08) and Phase 3 are in
+[`CORE_STUDIO_2.md`](CORE_STUDIO_2.md) and
+[`CORE_STUDIO_3.md`](CORE_STUDIO_3.md).
 
 ---
 
@@ -2766,16 +2777,20 @@ live service or external review stay open there.
   and the JSON-RPC transport are in [`DEV_MCP.md`](DEV_MCP.md).
 - **Iron Core Studio.** `crates/up` (`iron-up`) holds Iron core v0 as one tree
   with exact UP, Ruby, Python and Rust printings; every refusal starts with
-  `Rust-only: `. A tree holds one to three units, zero to two validation rules
-  (presence, length), an optional update guard and a destroy guard per unit.
-  `iron core sync` prints canonical UP, the views, `src/generated_core.rs` and
-  the `iron:core` block in `src/routes.rs`; `iron core openapi`, `iron core
-  script` and `iron core verify --base URL` expose and replay the contract;
-  `iron dev` applies core edits, rebuilds on runtime changes and shares the
-  state with `get_core_state`. `iron new --core` starts a core app. The proof
-  app is `examples/core-studio/`. See [`CORE_STUDIO.md`](CORE_STUDIO.md),
-  [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md) and
-  [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md).
+  `Rust-only: `. A tree holds one to three units, up to four validation rules
+  per model (presence, length, range, unique), relations (`belongs_to`,
+  `has_many`, cascade/restrict), filters and sorts, optional HTML views, an
+  optional update guard and a destroy guard per unit. `iron core sync` prints
+  canonical UP, the views, `src/generated_core.rs` and the `iron:core` block in
+  `src/routes.rs`; `iron core openapi`, `iron core script`, `iron core verify
+  --base URL` and `iron core graduate` expose, replay and graduate the
+  contract; `iron dev` applies core edits, rebuilds on runtime changes and
+  shares the state with `get_core_state`. `IRON_CORE_DATA=sqlite://<path>`
+  selects the SQLite store. `iron new --core` starts a core app. The proof apps
+  are `examples/core-studio/` and `examples/core-catalog/`. See
+  [`CORE_STUDIO.md`](CORE_STUDIO.md), [`CORE_STUDIO_BLOG.md`](CORE_STUDIO_BLOG.md),
+  [`CORE_STUDIO_2.md`](CORE_STUDIO_2.md) and
+  [`CORE_STUDIO_3.md`](CORE_STUDIO_3.md).
 - **`iron certify --json`.** Runs the shared conformance suite against the
   workspace fixture through the `iron` host adapter (default core level; `--host go`
   is not supported yet) and returns the schema-1 report with a one-line verdict

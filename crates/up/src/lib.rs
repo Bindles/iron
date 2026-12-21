@@ -29,9 +29,11 @@ pub mod rust;
 pub mod up;
 
 pub use ast::{
-    length_long_message, length_short_message, validation_message, Action, ActionKind, Condition,
-    Controller, Field, FieldType, Literal, Model, ParseError, Program, Resource, Unit, Validation,
-    ValidationRule, Value,
+    belongs_to_message, default_validation_message, length_long_message, length_short_message,
+    range_long_message, range_short_message, restrict_message, unique_message, validation_message,
+    validation_text, Action, ActionKind, BelongsTo, Condition, Controller, DeleteRule, Field,
+    FieldType, Literal, Model, ParseError, Program, Resource, Unit, Validation, ValidationRule,
+    Value,
 };
 pub use interp::{Interpreter, Record, Request, Response, ResponseBody};
 pub use iron::{emit_iron, emit_routes_block, ROUTES_BEGIN_MARKER, ROUTES_END_MARKER};

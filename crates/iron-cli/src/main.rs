@@ -248,6 +248,7 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
         cli::Command::CoreVerify { base } => core::verify::run_cli(Path::new("."), &base),
         cli::Command::CoreOpenapi => core::run_openapi_cli(Path::new(".")),
         cli::Command::CoreScript => core::run_script_cli(Path::new(".")),
+        cli::Command::CoreGraduate => core::run_graduate_cli(Path::new(".")),
         cli::Command::Trace {
             json: trace_json,
             request_id,

@@ -1,6 +1,7 @@
 use iron_up::ast::ActionKind;
 use iron_up::demo::{
     self, article_program, blog_program, booking_program, catalog_program, order_program,
+    studio_program,
 };
 use iron_up::random::{generate_program, generate_programs};
 use iron_up::{parse, print, Language, Program};
@@ -49,6 +50,7 @@ fn demo_and_samples_roundtrip_in_every_direction() {
     assert_all_directions(&booking_program(), "booking");
     assert_all_directions(&article_program(), "article");
     assert_all_directions(&catalog_program(), "catalog");
+    assert_all_directions(&studio_program(), "studio");
 }
 
 #[test]

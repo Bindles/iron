@@ -81,6 +81,10 @@
             <span>Core Studio 2</span>
             <small>Phase 2 plan</small>
           </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
           <a href="/docs/go-reload-spike">
             <span>Go reload spike</span>
             <small>A2-19 evidence</small>
@@ -239,6 +243,13 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Core Studio · Vertical slice</p>
 <h1 id="iron-core-studio">Iron Core Studio</h1>
+<blockquote>
+<p>Phase 3 extends this slice with relations, query filters and sorts, <code>unique</code>
+and <code>range</code> validation, a SQLite store, opt-in HTML views, Ruby/Python
+behavior parity, whole-app graduation (<code>iron core graduate</code>) and release
+hardening. See <a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a> for the current shape;
+this page keeps the original vertical-slice contract and the refusal list.</p>
+</blockquote>
 <p>Core Studio is the Iron core vertical slice. An agent edits a small app in UP,
 Ruby, Python or Rust, the translator prints Iron Rust, <code>iron dev</code> hot-reloads
 it, and the agent reads the live state, the request trace and errors over the

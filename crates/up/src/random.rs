@@ -1,8 +1,8 @@
 //! Deterministic random core programs for the round-trip property tests.
 
 use crate::ast::{
-    Action, ActionKind, Condition, Controller, Field, FieldType, Literal, Model, Program, Resource,
-    Unit, Validation, ValidationRule,
+    to_snake_case, Action, ActionKind, BelongsTo, Condition, Controller, DeleteRule, Field,
+    FieldType, Literal, Model, Program, Resource, Unit, Validation, ValidationRule,
 };
 
 struct Rng {
@@ -214,6 +214,7 @@ fn make_unit(rng: &mut Rng, model_name: &str, segment: &str, controller_name: &s
         validation.push(Validation {
             field,
             rule: ValidationRule::Presence,
+            message: None,
         });
     }
     if mode == 2 || mode == 3 {
@@ -223,6 +224,7 @@ fn make_unit(rng: &mut Rng, model_name: &str, segment: &str, controller_name: &s
         validation.push(Validation {
             field,
             rule: ValidationRule::Length { min, max },
+            message: None,
         });
     }
     if mode == 3 && rng.chance(2) {
@@ -272,6 +274,10 @@ fn make_unit(rng: &mut Rng, model_name: &str, segment: &str, controller_name: &s
             name: model_name.to_string(),
             fields,
             validation,
+            filters: Vec::new(),
+            sorts: Vec::new(),
+            belongs_to: None,
+            has_many: Vec::new(),
         },
         resource: Resource {
             comments: make_comments(rng, 1),
@@ -283,6 +289,7 @@ fn make_unit(rng: &mut Rng, model_name: &str, segment: &str, controller_name: &s
             name: controller_name.to_string(),
             model: model_name.to_string(),
             actions,
+            html: false,
         },
     }
 }
@@ -305,6 +312,136 @@ pub fn generate_program(seed: u64) -> Program {
         let (model_name, segment) = MODELS[index];
         let controller_name = format!("{model_name}{suffix}");
         units.push(make_unit(&mut rng, model_name, segment, &controller_name));
+    }
+    for unit in &mut units {
+        let candidates: Vec<String> = unit
+            .model
+            .fields
+            .iter()
+            .filter(|field| field.name != "id")
+            .map(|field| field.name.clone())
+            .collect();
+        if !candidates.is_empty() {
+            let mut order: Vec<usize> = (0..candidates.len()).collect();
+            rng.shuffle(&mut order);
+            if rng.chance(2) {
+                let count = 1 + rng.below(candidates.len().min(2));
+                for item in order.iter().take(count) {
+                    let name = candidates[*item].clone();
+                    if !unit.model.filters.contains(&name) {
+                        unit.model.filters.push(name);
+                    }
+                }
+            }
+            rng.shuffle(&mut order);
+            if rng.chance(2) {
+                let count = 1 + rng.below(candidates.len().min(2));
+                for item in order.iter().take(count) {
+                    let name = candidates[*item].clone();
+                    if !unit.model.sorts.contains(&name) {
+                        unit.model.sorts.push(name);
+                    }
+                }
+            }
+        }
+        let has_range = unit
+            .model
+            .validation
+            .iter()
+            .any(|rule| matches!(rule.rule, ValidationRule::Range { .. }));
+        if rng.chance(4) && unit.model.validation.len() < 4 && !has_range {
+            let integer_field = unit
+                .model
+                .fields
+                .iter()
+                .find(|field| field.name != "id" && field.ty == FieldType::Integer)
+                .map(|field| field.name.clone());
+            if let Some(field) = integer_field {
+                let min = rng.below(3) as i64;
+                let max = min + 5 + rng.below(20) as i64;
+                let message = if rng.chance(3) {
+                    Some("Value is outside the allowed range".to_string())
+                } else {
+                    None
+                };
+                unit.model.validation.push(Validation {
+                    field,
+                    rule: ValidationRule::Range { min, max },
+                    message,
+                });
+            }
+        }
+        let has_unique = unit
+            .model
+            .validation
+            .iter()
+            .any(|rule| rule.rule == ValidationRule::Unique);
+        if rng.chance(4) && unit.model.validation.len() < 4 && !has_unique {
+            let used_fields: Vec<String> = unit
+                .model
+                .validation
+                .iter()
+                .map(|rule| rule.field.clone())
+                .collect();
+            let unique_field = unit
+                .model
+                .fields
+                .iter()
+                .find(|field| {
+                    field.name != "id"
+                        && matches!(field.ty, FieldType::String | FieldType::Integer)
+                        && !used_fields.contains(&field.name)
+                })
+                .map(|field| field.name.clone());
+            if let Some(field) = unique_field {
+                let message = if rng.chance(3) {
+                    Some("This value is already in use".to_string())
+                } else {
+                    None
+                };
+                unit.model.validation.push(Validation {
+                    field,
+                    rule: ValidationRule::Unique,
+                    message,
+                });
+            }
+        }
+        if rng.chance(4) {
+            unit.controller.html = true;
+        }
+    }
+    if units.len() >= 2 && rng.chance(2) {
+        let parent_index = 0;
+        let child_index = 1;
+        let parent_name = units[parent_index].model.name.clone();
+        let child_name = units[child_index].model.name.clone();
+        let foreign_key = format!("{}_id", to_snake_case(&parent_name));
+        let collision = units[child_index]
+            .model
+            .fields
+            .iter()
+            .any(|field| field.name == foreign_key);
+        if !collision {
+            let on_delete = if rng.chance(2) {
+                DeleteRule::Cascade
+            } else {
+                DeleteRule::Restrict
+            };
+            units[child_index].model.fields.push(Field {
+                comments: vec![],
+                name: foreign_key.clone(),
+                ty: FieldType::Integer,
+            });
+            units[child_index].model.belongs_to = Some(BelongsTo {
+                model: parent_name,
+                field: foreign_key.clone(),
+                on_delete,
+            });
+            if units[child_index].model.filters.len() < 2 {
+                units[child_index].model.filters.push(foreign_key);
+            }
+            units[parent_index].model.has_many.push(child_name);
+        }
     }
     let program = Program {
         comments: make_comments(&mut rng, 2),

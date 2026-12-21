@@ -14,7 +14,7 @@ class Post
 
   attr_accessor :id, :title, :published
 
-  def validate
+  def validate(records = [])
     return "Title can't be blank" if title.to_s.strip.empty?
     nil
   end
@@ -25,6 +25,7 @@ RESOURCE_POSTS = { segment: "posts", controller: "PostsController" }.freeze
 
 # CRUD controller for Post.
 class PostsController
+  MODEL = Post
   def initialize
     @records = []
     @next_id = 1
@@ -44,7 +45,7 @@ class PostsController
 
   # POST /posts
   def create(record)
-    error = record.validate
+    error = record.validate(@records)
     return { status: 422, error: error } if error
     record.id = @next_id
     @next_id += 1
@@ -57,7 +58,7 @@ class PostsController
     index = @records.index { |item| item.id == id }
     return { status: 404, error: "Post not found" } unless index
     record.id = id
-    error = record.validate
+    error = record.validate(@records)
     return { status: 422, error: error } if error
     @records[index] = record
     { status: 200, body: record }

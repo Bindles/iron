@@ -12,7 +12,7 @@ pub struct Post {
     pub published: bool,
 }
 
-pub fn validate_post(post: &Post) -> Result<(), String> {
+pub fn validate_post(post: &Post, records: &[Post]) -> Result<(), String> {
     if post.title.trim().is_empty() {
         return Err("Title can't be blank".to_string());
     }
@@ -55,7 +55,7 @@ impl PostsController {
 
     // POST /posts
     pub fn create(&mut self, mut record: Post) -> Result<Post, RuntimeError> {
-        if let Err(message) = validate_post(&record) {
+        if let Err(message) = validate_post(&record, &self.records) {
             return Err(RuntimeError {
                 status: 422,
                 message,
@@ -69,8 +69,8 @@ impl PostsController {
 
     // PATCH /posts/:id
     pub fn update(&mut self, id: i64, mut record: Post) -> Result<Post, RuntimeError> {
-        let slot = match self.records.iter_mut().find(|record| record.id == id) {
-            Some(slot) => slot,
+        let index = match self.records.iter().position(|record| record.id == id) {
+            Some(index) => index,
             None => {
                 return Err(RuntimeError {
                     status: 404,
@@ -78,14 +78,14 @@ impl PostsController {
                 });
             }
         };
-        if let Err(message) = validate_post(&record) {
+        record.id = id;
+        if let Err(message) = validate_post(&record, &self.records) {
             return Err(RuntimeError {
                 status: 422,
                 message,
             });
         }
-        record.id = id;
-        *slot = record.clone();
+        self.records[index] = record.clone();
         Ok(record)
     }
 

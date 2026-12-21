@@ -351,6 +351,8 @@ pub use http::{escape_html, HeaderMap, Method, Request, Response, Status};
 pub use orm::Validation;
 pub use params::{ParamValue, Params};
 pub use problem::Problem;
+#[cfg(feature = "sqlite")]
+pub use rusqlite;
 pub use sse::SseEvent;
 
 /// Re-exported so applications do not need to depend on `async-trait`.
