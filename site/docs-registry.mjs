@@ -101,7 +101,7 @@ const pages = [
     kicker: "Documentation · Core Studio · Phase 2",
     title: "Core Studio Phase 2 — from a slice to a small product — iron",
     description:
-      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), with exit tests, waves, non-goals and open limits.",
+      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape and HTTP behavior replay (CS-01 to CS-07 shipped 2026-12-21), plus the planned CS-08 minimal rollback (`iron core restore <revision>`), with exit tests, waves, non-goals and open limits.",
   },
   {
     source: "GO_RELOAD_SPIKE.md",
