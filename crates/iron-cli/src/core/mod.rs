@@ -918,6 +918,33 @@ pub fn check(root: &Path) -> Result<SyncReport, Refusal> {
     sync_with(root, InputKind::AppUp, false)
 }
 
+enum SnapshotError {
+    HashMismatch(String),
+    Invalid(ParseError),
+    NotCanonical,
+}
+
+/// Check that `text` is a canonical, valid UP snapshot for `revision`.
+/// Hash, parse, validation and canonical-print checks live here so history
+/// listing, restore and state loading agree on what a usable snapshot is.
+fn check_snapshot(text: &str, revision: &str) -> Result<Program, SnapshotError> {
+    let actual = revision_of(text);
+    if actual != revision {
+        return Err(SnapshotError::HashMismatch(actual));
+    }
+    let program = iron_up::parse(Language::Up, text).map_err(SnapshotError::Invalid)?;
+    program.validate().map_err(SnapshotError::Invalid)?;
+    let printed = iron_up::up::print(&program).map_err(SnapshotError::Invalid)?;
+    if printed != text {
+        return Err(SnapshotError::NotCanonical);
+    }
+    Ok(program)
+}
+
+fn snapshot_is_valid(text: &str, revision: &str) -> bool {
+    check_snapshot(text, revision).is_ok()
+}
+
 /// The revision ids whose snapshot files are kept under `.iron/core-history/`.
 fn kept_revisions(root: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(root.join(HISTORY_REL)) else {
@@ -933,7 +960,7 @@ fn kept_revisions(root: &Path) -> Vec<String> {
             continue;
         };
         let matches = std::fs::read_to_string(&path)
-            .map(|text| revision_of(&text) == revision)
+            .map(|text| snapshot_is_valid(&text, revision))
             .unwrap_or(false);
         if matches {
             revisions.push(revision.to_string());
@@ -955,7 +982,6 @@ pub fn restore(root: &Path, revision: &str) -> Result<SyncReport, Refusal> {
     if let Some(info) = graduated(root) {
         return Err(graduated_refusal(&info));
     }
-    let revision = revision.trim();
     let history_rel = format!("{HISTORY_REL}/{revision}.up");
     let well_formed = revision.len() == 12
         && revision
@@ -999,31 +1025,32 @@ pub fn restore(root: &Path, revision: &str) -> Result<SyncReport, Refusal> {
             return Err(Refusal::new(message, history_rel, None).with_hint(hint));
         }
     };
-    let actual = revision_of(&text);
-    if actual != revision {
-        return Err(Refusal::new(
-            format!("snapshot for {revision} hashes to {actual}; refusing to restore"),
-            history_rel,
-            None,
-        )
-        .with_hint("Delete the corrupt snapshot or pick another kept revision."));
-    }
     const CORRUPT_HINT: &str = "Delete the corrupt snapshot or pick another kept revision.";
-    let corrupt = |error: &ParseError| {
-        Refusal::new(error.message(), &history_rel, error.line()).with_hint(CORRUPT_HINT)
+    let program = match check_snapshot(&text, revision) {
+        Ok(program) => program,
+        Err(SnapshotError::HashMismatch(actual)) => {
+            return Err(Refusal::new(
+                format!("snapshot for {revision} hashes to {actual}; refusing to restore"),
+                history_rel,
+                None,
+            )
+            .with_hint(CORRUPT_HINT));
+        }
+        Err(SnapshotError::Invalid(error)) => {
+            return Err(
+                Refusal::new(error.message(), &history_rel, error.line()).with_hint(CORRUPT_HINT)
+            );
+        }
+        Err(SnapshotError::NotCanonical) => {
+            return Err(Refusal::new(
+                format!("snapshot for {revision} is not canonical UP; refusing to restore"),
+                history_rel,
+                None,
+            )
+            .with_hint(CORRUPT_HINT));
+        }
     };
-    let program = iron_up::parse(Language::Up, &text).map_err(|error| corrupt(&error))?;
-    program.validate().map_err(|error| corrupt(&error))?;
-    let app_up_text = iron_up::up::print(&program).map_err(|error| corrupt(&error))?;
-    if revision_of(&app_up_text) != revision {
-        return Err(Refusal::new(
-            format!("snapshot for {revision} is not canonical UP; refusing to restore"),
-            history_rel,
-            None,
-        )
-        .with_hint(CORRUPT_HINT));
-    }
-    let plan = plan_from_program(root, &snapshot, program, app_up_text, history_rel)?;
+    let plan = plan_from_program(root, &snapshot, program, text, history_rel)?;
     write_plan(root, &snapshot, plan, Vec::new())
 }
 

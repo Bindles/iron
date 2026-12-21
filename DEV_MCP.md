@@ -156,7 +156,8 @@ carries `superseded_views`, the changed views that lost to a `core/app.up` edit
 in the same scan. `history` lists the kept revisions newest first (`revision`,
 full `sha256`, and `current: true` on the last good revision), at most 5,
 loaded from `.iron/core-history/` at startup and accepted by
-`iron core restore <revision>`. Each model concept also carries `filters`,
+`iron core restore <revision>`; after `iron core graduate` the list is empty
+because restore refuses. Each model concept also carries `filters`,
 `sorts`, `has_many` and `belongs_to` (`model`, `field`, `on_delete`); each
 controller carries `respond_html` and HTML controllers add `new` and `edit`
 actions; each validation rule carries its kind fields and optional `message`.

@@ -613,23 +613,15 @@ fn post_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Post> 
 }
 
 fn post_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Post>, String> {
-    conn.query_row(
-        "SELECT id, title, published, views FROM posts WHERE id = ?1",
-        params![id],
-        |row| post_sql_from_row(row),
-    )
-    .optional()
-    .map_err(|error| format!("sqlite: {error}"))
+    conn.query_row("SELECT id, title, published, views FROM posts WHERE id = ?1", params![id], |row| post_sql_from_row(row))
+        .optional()
+        .map_err(|error| format!("sqlite: {error}"))
 }
 
 fn post_sql_exists(conn: &Connection, id: i64) -> std::result::Result<bool, String> {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM posts WHERE id = ?1)",
-        params![id],
-        |row| row.get::<_, i64>(0),
-    )
-    .map(|value| value != 0)
-    .map_err(|error| format!("sqlite: {error}"))
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM posts WHERE id = ?1)", params![id], |row| row.get::<_, i64>(0))
+        .map(|value| value != 0)
+        .map_err(|error| format!("sqlite: {error}"))
 }
 
 fn post_sql_insert(conn: &Connection, record: &Post) -> std::result::Result<(), String> {
@@ -656,18 +648,10 @@ fn post_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
         .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn post_sql_query(
-    conn: &Connection,
-    sql: &str,
-    bindings: &[SqlValue],
-) -> std::result::Result<Vec<Post>, String> {
-    let mut statement = conn
-        .prepare(sql)
-        .map_err(|error| format!("sqlite: {error}"))?;
+fn post_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Post>, String> {
+    let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| {
-            post_sql_from_row(row)
-        })
+        .query_map(params_from_iter(bindings.iter()), |row| post_sql_from_row(row))
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -676,11 +660,7 @@ fn post_sql_query(
     Ok(records)
 }
 
-fn post_sql_unique_taken(
-    conn: &Connection,
-    record: &Post,
-    exclude_id: i64,
-) -> std::result::Result<bool, String> {
+fn post_sql_unique_taken(conn: &Connection, record: &Post, exclude_id: i64) -> std::result::Result<bool, String> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM posts WHERE title = ?1 AND id != ?2)",
         params![&record.title, exclude_id],
@@ -690,10 +670,7 @@ fn post_sql_unique_taken(
     .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn post_sql_create(
-    path: &std::path::Path,
-    mut record: Post,
-) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+fn post_sql_create(path: &std::path::Path, mut record: Post) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -724,11 +701,7 @@ fn post_sql_create(
     }
 }
 
-fn post_sql_update(
-    path: &std::path::Path,
-    id: i64,
-    mut record: Post,
-) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+fn post_sql_update(path: &std::path::Path, id: i64, mut record: Post) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -765,10 +738,7 @@ fn post_sql_update(
     }
 }
 
-fn post_sql_destroy(
-    path: &std::path::Path,
-    id: i64,
-) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+fn post_sql_destroy(path: &std::path::Path, id: i64) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -781,18 +751,11 @@ fn post_sql_destroy(
             return Ok(Err((409, "Published posts cannot be deleted".to_string())));
         }
         let child_present: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM notes WHERE post_id = ?1)",
-                params![id],
-                |row| row.get::<_, i64>(0),
-            )
+            .query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE post_id = ?1)", params![id], |row| row.get::<_, i64>(0))
             .map(|value| value != 0)
             .map_err(|error| format!("sqlite: {error}"))?;
         if child_present {
-            return Ok(Err((
-                409,
-                "Cannot delete Post while Note records reference it".to_string(),
-            )));
+            return Ok(Err((409, "Cannot delete Post while Note records reference it".to_string())));
         }
         conn.execute("DELETE FROM comments WHERE post_id = ?1", params![id])
             .map_err(|error| format!("sqlite: {error}"))?;
@@ -816,9 +779,7 @@ fn post_sql_destroy(
     }
 }
 
-fn post_parse_query(
-    query: &str,
-) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+fn post_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -850,11 +811,13 @@ fn post_parse_query(
                         Err(_) => return Err("`offset` must be a non-negative integer".to_string()),
                     };
                 }
-                "sort" => match value.as_str() {
-                    "title" => sort = Some(value.clone()),
-                    "views" => sort = Some(value.clone()),
-                    _ => return Err("`sort` must be one of: title, views".to_string()),
-                },
+                "sort" => {
+                    match value.as_str() {
+                        "title" => sort = Some(value.clone()),
+                        "views" => sort = Some(value.clone()),
+                        _ => return Err("`sort` must be one of: title, views".to_string()),
+                    }
+                }
                 "order" => {
                     seen_order = true;
                     match value.as_str() {
@@ -863,10 +826,12 @@ fn post_parse_query(
                         _ => return Err("`order` must be asc or desc".to_string()),
                     }
                 }
-                "published" => match value.as_str() {
-                    "true" | "false" => filters.push((key.clone(), value.clone())),
-                    _ => return Err(format!("filter `{key}` needs a boolean value")),
-                },
+                "published" => {
+                    match value.as_str() {
+                        "true" | "false" => filters.push((key.clone(), value.clone())),
+                        _ => return Err(format!("filter `{key}` needs a boolean value")),
+                    }
+                }
                 "title" => filters.push((key.clone(), value.clone())),
                 other => return Err(format!("unknown filter `{other}`")),
             }
@@ -875,12 +840,7 @@ fn post_parse_query(
     if seen_order && sort.is_none() {
         return Err("`order` needs `sort`".to_string());
     }
-    Ok((
-        limit,
-        offset,
-        filters,
-        sort.map(|field| (field, descending)),
-    ))
+    Ok((limit, offset, filters, sort.map(|field| (field, descending))))
 }
 
 fn post_from_form(body: &str) -> std::result::Result<Post, String> {
@@ -927,48 +887,17 @@ fn post_from_form(body: &str) -> std::result::Result<Post, String> {
 }
 
 fn post_form(record: Option<&Post>, action: &str, method: Option<&str>, submit: &str) -> String {
-    let mut html = format!(
-        "<form method=\"post\" action=\"{}\">\n",
-        core_escape(action)
-    );
+    let mut html = format!("<form method=\"post\" action=\"{}\">\n", core_escape(action));
     if let Some(method) = method {
-        html.push_str(&format!(
-            "<input type=\"hidden\" name=\"_method\" value=\"{}\">\n",
-            core_escape(method)
-        ));
+        html.push_str(&format!("<input type=\"hidden\" name=\"_method\" value=\"{}\">\n", core_escape(method)));
     }
-    html.push_str(&format!(
-        "<label>title <input type=\"text\" name=\"title\" value=\"{}\"></label>\n",
-        core_escape(record.map(|item| item.title.as_str()).unwrap_or(""))
-    ));
+    html.push_str(&format!("<label>title <input type=\"text\" name=\"title\" value=\"{}\"></label>\n", core_escape(record.map(|item| item.title.as_str()).unwrap_or(""))));
     html.push_str("<label>published <select name=\"published\">\n");
-    html.push_str(&format!(
-        "<option value=\"true\"{}>true</option>\n",
-        if record.map(|item| item.published).unwrap_or(false) {
-            " selected"
-        } else {
-            ""
-        }
-    ));
-    html.push_str(&format!(
-        "<option value=\"false\"{}>false</option>\n",
-        if record.map(|item| !item.published).unwrap_or(false) {
-            " selected"
-        } else {
-            ""
-        }
-    ));
+    html.push_str(&format!("<option value=\"true\"{}>true</option>\n", if record.map(|item| item.published).unwrap_or(false) { " selected" } else { "" }));
+    html.push_str(&format!("<option value=\"false\"{}>false</option>\n", if record.map(|item| !item.published).unwrap_or(false) { " selected" } else { "" }));
     html.push_str("</select></label>\n");
-    html.push_str(&format!(
-        "<label>views <input type=\"number\" name=\"views\" value=\"{}\"></label>\n",
-        record
-            .map(|item| item.views.to_string())
-            .unwrap_or_default()
-    ));
-    html.push_str(&format!(
-        "<button type=\"submit\">{}</button>\n</form>\n",
-        core_escape(submit)
-    ));
+    html.push_str(&format!("<label>views <input type=\"number\" name=\"views\" value=\"{}\"></label>\n", record.map(|item| item.views.to_string()).unwrap_or_default()));
+    html.push_str(&format!("<button type=\"submit\">{}</button>\n</form>\n", core_escape(submit)));
     html
 }
 
@@ -980,11 +909,10 @@ pub struct PostsController {
 impl PostsController {
     async fn index(&mut self) -> Result<Response> {
         let html = core_wants_html(self.ctx.header("accept"));
-        let (limit, offset, filters, sort) =
-            match post_parse_query(&self.ctx.request().query_string) {
-                Ok(query) => query,
-                Err(message) => return core_query_error_html(html, &message),
-            };
+        let (limit, offset, filters, sort) = match post_parse_query(&self.ctx.request().query_string) {
+            Ok(query) => query,
+            Err(message) => return core_query_error_html(html, &message),
+        };
         if let Some(path) = core_sqlite_path() {
             let conn = match core_sqlite_connect(&path) {
                 Ok(conn) => conn,
@@ -995,15 +923,8 @@ impl PostsController {
             let mut bindings: Vec<SqlValue> = Vec::new();
             for (name, raw) in &filters {
                 match name.as_str() {
-                    "published" => {
-                        let parsed = raw == "true";
-                        clauses.push(format!("published = ?{}", bindings.len() + 1));
-                        bindings.push(SqlValue::Integer(if parsed { 1 } else { 0 }));
-                    }
-                    "title" => {
-                        clauses.push(format!("title = ?{}", bindings.len() + 1));
-                        bindings.push(SqlValue::Text(raw.clone()));
-                    }
+                    "published" => { let parsed = raw == "true"; clauses.push(format!("published = ?{}", bindings.len() + 1)); bindings.push(SqlValue::Integer(if parsed { 1 } else { 0 })); }
+                    "title" => { clauses.push(format!("title = ?{}", bindings.len() + 1)); bindings.push(SqlValue::Text(raw.clone())); }
                     _ => return core_query_error_html(html, &format!("unknown filter `{name}`")),
                 }
             }
@@ -1013,14 +934,8 @@ impl PostsController {
             }
             let order = match &sort {
                 Some((field, descending)) => match field.as_str() {
-                    "title" => format!(
-                        " ORDER BY title {}, id ASC",
-                        if *descending { "DESC" } else { "ASC" }
-                    ),
-                    "views" => format!(
-                        " ORDER BY views {}, id ASC",
-                        if *descending { "DESC" } else { "ASC" }
-                    ),
+                    "title" => format!(" ORDER BY title {}, id ASC", if *descending { "DESC" } else { "ASC" }),
+                    "views" => format!(" ORDER BY views {}, id ASC", if *descending { "DESC" } else { "ASC" }),
                     _ => return core_query_error_html(html, "`sort` must be one of: title, views"),
                 },
                 None => " ORDER BY id ASC".to_string(),
@@ -1034,43 +949,26 @@ impl PostsController {
             if html {
                 let mut items = String::new();
                 for record in &records {
-                    items.push_str(&format!(
-                        "<li><a href=\"/posts/{}\">{}</a></li>\n",
-                        record.id,
-                        core_escape(&(record.title.clone()))
-                    ));
+                    items.push_str(&format!("<li><a href=\"/posts/{}\">{}</a></li>\n", record.id, core_escape(&(record.title.clone()))));
                 }
-                let body = format!(
-                    "<h1>Post</h1>\n<p><a href=\"/posts/new\">New Post</a></p>\n<ul>\n{}</ul>\n",
-                    items
-                );
+                let body = format!("<h1>Post</h1>\n<p><a href=\"/posts/new\">New Post</a></p>\n<ul>\n{}</ul>\n", items);
                 return Ok(Response::html(core_html_page("Post", &body))
                     .with_header("x-iron-core-revision", CORE_REVISION));
             }
-            let records: Vec<Value> = records
-                .iter()
-                .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-                .take(limit as usize)
-                .map(post_to_json)
-                .collect();
+            let records: Vec<Value> = records.iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).map(post_to_json).collect();
             return core_json(200, &Value::Array(records));
         }
         let store = match store_post() {
             Ok(store) => store,
             Err(message) => return core_store_error_html(html, &message),
         };
-        let mut records: Vec<Post> = store
-            .records
-            .iter()
-            .filter(|record| {
-                filters.iter().all(|(name, raw)| match name.as_str() {
+        let mut records: Vec<Post> = store.records.iter().filter(|record| {
+            filters.iter().all(|(name, raw)| match name.as_str() {
                     "published" => record.published.to_string() == *raw,
                     "title" => record.title == *raw,
-                    _ => false,
-                })
+                _ => false,
             })
-            .cloned()
-            .collect();
+        }).cloned().collect();
         records.sort_by(|left, right| {
             let by_id = left.id.cmp(&right.id);
             match &sort {
@@ -1090,24 +988,13 @@ impl PostsController {
                 None => by_id,
             }
         });
-        let records: Vec<Post> = records
-            .into_iter()
-            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-            .take(limit as usize)
-            .collect();
+        let records: Vec<Post> = records.into_iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).collect();
         if html {
             let mut items = String::new();
             for record in &records {
-                items.push_str(&format!(
-                    "<li><a href=\"/posts/{}\">{}</a></li>\n",
-                    record.id,
-                    core_escape(&(record.title.clone()))
-                ));
+                items.push_str(&format!("<li><a href=\"/posts/{}\">{}</a></li>\n", record.id, core_escape(&(record.title.clone()))));
             }
-            let body = format!(
-                "<h1>Post</h1>\n<p><a href=\"/posts/new\">New Post</a></p>\n<ul>\n{}</ul>\n",
-                items
-            );
+            let body = format!("<h1>Post</h1>\n<p><a href=\"/posts/new\">New Post</a></p>\n<ul>\n{}</ul>\n", items);
             return Ok(Response::html(core_html_page("Post", &body))
                 .with_header("x-iron-core-revision", CORE_REVISION));
         }
@@ -1129,31 +1016,15 @@ impl PostsController {
             match post_sql_find(&conn, id) {
                 Ok(Some(record)) => {
                     if html {
-                        let mut body = format!("<h1>Post {}</h1>\n", record.id);
-                        body.push_str("<dl>\n");
-                        body.push_str(&format!(
-                            "<dt>id</dt><dd>{}</dd>\n",
-                            core_escape(&format!("{}", record.id))
-                        ));
-                        body.push_str(&format!(
-                            "<dt>title</dt><dd>{}</dd>\n",
-                            core_escape(&format!("{}", record.title))
-                        ));
-                        body.push_str(&format!(
-                            "<dt>published</dt><dd>{}</dd>\n",
-                            core_escape(&format!("{}", record.published))
-                        ));
-                        body.push_str(&format!(
-                            "<dt>views</dt><dd>{}</dd>\n",
-                            core_escape(&format!("{}", record.views))
-                        ));
-                        body.push_str(&format!(
-                            "<p><a href=\"/posts/{}/edit\">Edit</a></p>\n",
-                            record.id
-                        ));
-                        body.push_str(&format!("<form method=\"post\" action=\"/posts/{}\">\n<input type=\"hidden\" name=\"_method\" value=\"delete\">\n<button type=\"submit\">Delete</button>\n</form>\n<p><a href=\"/posts\">Back</a></p>\n", record.id));
-                        return Ok(Response::html(core_html_page("Post", &body))
-                            .with_header("x-iron-core-revision", CORE_REVISION));
+                    let mut body = format!("<h1>Post {}</h1>\n", record.id);
+                    body.push_str("<dl>\n");
+                    body.push_str(&format!("<dt>id</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.id))));
+                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.title))));
+                    body.push_str(&format!("<dt>published</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.published))));
+                    body.push_str(&format!("<dt>views</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.views))));
+                    body.push_str(&format!("<p><a href=\"/posts/{}/edit\">Edit</a></p>\n", record.id));
+                    body.push_str(&format!("<form method=\"post\" action=\"/posts/{}\">\n<input type=\"hidden\" name=\"_method\" value=\"delete\">\n<button type=\"submit\">Delete</button>\n</form>\n<p><a href=\"/posts\">Back</a></p>\n", record.id));
+                        return Ok(Response::html(core_html_page("Post", &body)).with_header("x-iron-core-revision", CORE_REVISION));
                     }
                     return core_json(200, &post_to_json(&record));
                 }
@@ -1172,34 +1043,18 @@ impl PostsController {
         };
         match store.records.iter().find(|record| record.id == id) {
             Some(record) => {
-                if html {
+                    if html {
                     let mut body = format!("<h1>Post {}</h1>\n", record.id);
                     body.push_str("<dl>\n");
-                    body.push_str(&format!(
-                        "<dt>id</dt><dd>{}</dd>\n",
-                        core_escape(&format!("{}", record.id))
-                    ));
-                    body.push_str(&format!(
-                        "<dt>title</dt><dd>{}</dd>\n",
-                        core_escape(&format!("{}", record.title))
-                    ));
-                    body.push_str(&format!(
-                        "<dt>published</dt><dd>{}</dd>\n",
-                        core_escape(&format!("{}", record.published))
-                    ));
-                    body.push_str(&format!(
-                        "<dt>views</dt><dd>{}</dd>\n",
-                        core_escape(&format!("{}", record.views))
-                    ));
-                    body.push_str(&format!(
-                        "<p><a href=\"/posts/{}/edit\">Edit</a></p>\n",
-                        record.id
-                    ));
+                    body.push_str(&format!("<dt>id</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.id))));
+                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.title))));
+                    body.push_str(&format!("<dt>published</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.published))));
+                    body.push_str(&format!("<dt>views</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.views))));
+                    body.push_str(&format!("<p><a href=\"/posts/{}/edit\">Edit</a></p>\n", record.id));
                     body.push_str(&format!("<form method=\"post\" action=\"/posts/{}\">\n<input type=\"hidden\" name=\"_method\" value=\"delete\">\n<button type=\"submit\">Delete</button>\n</form>\n<p><a href=\"/posts\">Back</a></p>\n", record.id));
-                    return Ok(Response::html(core_html_page("Post", &body))
-                        .with_header("x-iron-core-revision", CORE_REVISION));
-                }
-                return core_json(200, &post_to_json(record));
+                        return Ok(Response::html(core_html_page("Post", &body)).with_header("x-iron-core-revision", CORE_REVISION));
+                    }
+                    return core_json(200, &post_to_json(record));
             }
             None => {
                 if html {
@@ -1211,10 +1066,7 @@ impl PostsController {
     }
 
     async fn new_form(&mut self) -> Result<Response> {
-        let body = format!(
-            "<h1>New Post</h1>\n{}",
-            post_form(None, "/posts", None, "Create")
-        );
+        let body = format!("<h1>New Post</h1>\n{}", post_form(None, "/posts", None, "Create"));
         Ok(Response::html(core_html_page("New Post", &body))
             .with_header("x-iron-core-revision", CORE_REVISION))
     }
@@ -1232,10 +1084,7 @@ impl PostsController {
             };
             match post_sql_find(&conn, id) {
                 Ok(Some(record)) => {
-                    let body = format!(
-                        "<h1>Edit Post</h1>\n{}",
-                        post_form(Some(&record), "/posts", Some("patch"), "Save")
-                    );
+                    let body = format!("<h1>Edit Post</h1>\n{}", post_form(Some(&record), "/posts", Some("patch"), "Save"));
                     return Ok(Response::html(core_html_page("Edit Post", &body))
                         .with_header("x-iron-core-revision", CORE_REVISION));
                 }
@@ -1249,10 +1098,7 @@ impl PostsController {
         };
         match store.records.iter().find(|record| record.id == id) {
             Some(record) => {
-                let body = format!(
-                    "<h1>Edit Post</h1>\n{}",
-                    post_form(Some(record), "/posts", Some("patch"), "Save")
-                );
+                let body = format!("<h1>Edit Post</h1>\n{}", post_form(Some(record), "/posts", Some("patch"), "Save"));
                 Ok(Response::html(core_html_page("Edit Post", &body))
                     .with_header("x-iron-core-revision", CORE_REVISION))
             }
@@ -1287,9 +1133,7 @@ impl PostsController {
             match result {
                 Ok(stored) => {
                     if html {
-                        return Ok(self
-                            .ctx
-                            .redirect_to_see_other(format!("/posts/{}", stored.id)));
+                        return Ok(self.ctx.redirect_to_see_other(format!("/posts/{}", stored.id)));
                     }
                     return core_json(201, &post_to_json(&stored));
                 }
@@ -1306,10 +1150,7 @@ impl PostsController {
                 Ok(store) => store,
                 Err(message) => return core_store_error_html(html, &message),
             };
-            store
-                .records
-                .iter()
-                .any(|item| item.title == record.title && item.id != 0)
+            store.records.iter().any(|item| item.title == record.title && item.id != 0)
         };
         if let Err(message) = post_validate_unique(&record, unique_taken) {
             if html {
@@ -1341,9 +1182,7 @@ impl PostsController {
             return core_store_error_html(html, &message);
         }
         if html {
-            return Ok(self
-                .ctx
-                .redirect_to_see_other(format!("/posts/{}", stored.id)));
+            return Ok(self.ctx.redirect_to_see_other(format!("/posts/{}", stored.id)));
         }
         core_json(201, &post_to_json(&stored))
     }
@@ -1415,10 +1254,7 @@ impl PostsController {
             return core_error(423, "Published posts are locked");
         }
         record.id = id;
-        let unique_taken = store
-            .records
-            .iter()
-            .any(|item| item.title == record.title && item.id != id);
+        let unique_taken = store.records.iter().any(|item| item.title == record.title && item.id != id);
         if let Err(message) = post_validate_unique(&record, unique_taken) {
             if html {
                 return core_html_error(422, &message);
@@ -1455,8 +1291,7 @@ impl PostsController {
                     if html {
                         return Ok(self.ctx.redirect_to_see_other("/posts"));
                     }
-                    return Ok(Response::new(Status::NO_CONTENT)
-                        .with_header("x-iron-core-revision", CORE_REVISION));
+                    return Ok(Response::new(Status::NO_CONTENT).with_header("x-iron-core-revision", CORE_REVISION));
                 }
                 Err((status, message)) => {
                     if html {
@@ -1496,10 +1331,7 @@ impl PostsController {
             };
             if child_store.records.iter().any(|child| child.post_id == id) {
                 if html {
-                    return core_html_error(
-                        409,
-                        "Cannot delete Post while Note records reference it",
-                    );
+                    return core_html_error(409, "Cannot delete Post while Note records reference it");
                 }
                 return core_error(409, "Cannot delete Post while Note records reference it");
             }
@@ -1516,11 +1348,9 @@ impl PostsController {
             let child_previous_records = child_store.records.clone();
             let child_previous_next_id = child_store.next_id;
             child_store.records.retain(|child| child.post_id != id);
-            if let Err(message) = core_save_or_restore_comment(
-                &mut child_store,
-                child_previous_records,
-                child_previous_next_id,
-            ) {
+            if let Err(message) =
+                core_save_or_restore_comment(&mut child_store, child_previous_records, child_previous_next_id)
+            {
                 return core_store_error_html(html, &message);
             }
         }
@@ -1549,9 +1379,7 @@ pub struct Comment {
 
 static STORE_COMMENT: OnceLock<Mutex<Store<Comment>>> = OnceLock::new();
 
-fn core_load_comment(
-    path: Option<std::path::PathBuf>,
-) -> std::result::Result<Store<Comment>, String> {
+fn core_load_comment(path: Option<std::path::PathBuf>) -> std::result::Result<Store<Comment>, String> {
     let Some(path) = path else {
         return Ok(Store {
             records: Vec::new(),
@@ -1609,8 +1437,8 @@ fn core_load_comment(
     let mut records = Vec::with_capacity(items.len());
     let mut ids: Vec<i64> = Vec::new();
     for item in items {
-        let record = comment_from_store_json(item)
-            .map_err(|detail| format!("{}: {detail}", path.display()))?;
+        let record =
+            comment_from_store_json(item).map_err(|detail| format!("{}: {detail}", path.display()))?;
         if record.id < 1 {
             return Err(format!(
                 "{}: record id {} must be at least 1",
@@ -1680,9 +1508,7 @@ fn store_comment() -> std::result::Result<MutexGuard<'static, Store<Comment>>, S
     Ok(guard)
 }
 
-fn core_begin_comment(
-    store: &mut Store<Comment>,
-) -> std::result::Result<Option<std::fs::File>, String> {
+fn core_begin_comment(store: &mut Store<Comment>) -> std::result::Result<Option<std::fs::File>, String> {
     let Some(path) = store.path.clone() else {
         return Ok(None);
     };
@@ -1839,13 +1665,9 @@ fn comment_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Com
 }
 
 fn comment_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Comment>, String> {
-    conn.query_row(
-        "SELECT id, body, pinned, post_id FROM comments WHERE id = ?1",
-        params![id],
-        |row| comment_sql_from_row(row),
-    )
-    .optional()
-    .map_err(|error| format!("sqlite: {error}"))
+    conn.query_row("SELECT id, body, pinned, post_id FROM comments WHERE id = ?1", params![id], |row| comment_sql_from_row(row))
+        .optional()
+        .map_err(|error| format!("sqlite: {error}"))
 }
 
 fn comment_sql_insert(conn: &Connection, record: &Comment) -> std::result::Result<(), String> {
@@ -1857,10 +1679,7 @@ fn comment_sql_insert(conn: &Connection, record: &Comment) -> std::result::Resul
     .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn comment_sql_apply_update(
-    conn: &Connection,
-    record: &Comment,
-) -> std::result::Result<(), String> {
+fn comment_sql_apply_update(conn: &Connection, record: &Comment) -> std::result::Result<(), String> {
     conn.execute(
         "UPDATE comments SET body = ?1, pinned = ?2, post_id = ?3 WHERE id = ?4",
         params![&record.body, &record.pinned, &record.post_id, &record.id],
@@ -1875,18 +1694,10 @@ fn comment_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), Str
         .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn comment_sql_query(
-    conn: &Connection,
-    sql: &str,
-    bindings: &[SqlValue],
-) -> std::result::Result<Vec<Comment>, String> {
-    let mut statement = conn
-        .prepare(sql)
-        .map_err(|error| format!("sqlite: {error}"))?;
+fn comment_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Comment>, String> {
+    let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| {
-            comment_sql_from_row(row)
-        })
+        .query_map(params_from_iter(bindings.iter()), |row| comment_sql_from_row(row))
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -1895,26 +1706,22 @@ fn comment_sql_query(
     Ok(records)
 }
 
-fn comment_sql_create(
-    path: &std::path::Path,
-    mut record: Comment,
-) -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
+fn comment_sql_create(path: &std::path::Path, mut record: Comment) -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
-    let outcome =
-        (|| -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
-            if let Err(message) = comment_validate(&record) {
-                return Ok(Err((422, message)));
-            }
-            if !post_sql_exists(&conn, record.post_id)? {
-                return Ok(Err((422, "Post must exist".to_string())));
-            }
-            let next_id = core_sql_next_id(&conn, "comments")?;
-            record.id = next_id;
-            comment_sql_insert(&conn, &record)?;
-            Ok(Ok(record))
-        })();
+    let outcome = (|| -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
+        if let Err(message) = comment_validate(&record) {
+            return Ok(Err((422, message)));
+        }
+        if !post_sql_exists(&conn, record.post_id)? {
+            return Ok(Err((422, "Post must exist".to_string())));
+        }
+        let next_id = core_sql_next_id(&conn, "comments")?;
+        record.id = next_id;
+        comment_sql_insert(&conn, &record)?;
+        Ok(Ok(record))
+    })();
     match outcome {
         Ok(Ok(record)) => {
             conn.execute_batch("COMMIT")
@@ -1932,39 +1739,33 @@ fn comment_sql_create(
     }
 }
 
-fn comment_sql_update(
-    path: &std::path::Path,
-    id: i64,
-    mut record: Comment,
-    nested_parent: Option<i64>,
-) -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
+fn comment_sql_update(path: &std::path::Path, id: i64, mut record: Comment, nested_parent: Option<i64>) -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
-    let outcome =
-        (|| -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
-            let stored = match comment_sql_find(&conn, id)? {
-                Some(stored) => stored,
-                None => return Ok(Err((404, "Comment not found".to_string()))),
-            };
-            if let Some(parent) = nested_parent {
-                if stored.post_id != parent {
-                    return Ok(Err((404, "Comment not found".to_string())));
-                }
+    let outcome = (|| -> std::result::Result<std::result::Result<Comment, (u16, String)>, String> {
+        let stored = match comment_sql_find(&conn, id)? {
+            Some(stored) => stored,
+            None => return Ok(Err((404, "Comment not found".to_string()))),
+        };
+        if let Some(parent) = nested_parent {
+            if stored.post_id != parent {
+                return Ok(Err((404, "Comment not found".to_string())));
             }
-            if stored.pinned {
-                return Ok(Err((423, "Pinned comments are locked".to_string())));
-            }
-            record.id = id;
-            if let Err(message) = comment_validate(&record) {
-                return Ok(Err((422, message)));
-            }
-            if !post_sql_exists(&conn, record.post_id)? {
-                return Ok(Err((422, "Post must exist".to_string())));
-            }
-            comment_sql_apply_update(&conn, &record)?;
-            Ok(Ok(record))
-        })();
+        }
+        if stored.pinned {
+            return Ok(Err((423, "Pinned comments are locked".to_string())));
+        }
+        record.id = id;
+        if let Err(message) = comment_validate(&record) {
+            return Ok(Err((422, message)));
+        }
+        if !post_sql_exists(&conn, record.post_id)? {
+            return Ok(Err((422, "Post must exist".to_string())));
+        }
+        comment_sql_apply_update(&conn, &record)?;
+        Ok(Ok(record))
+    })();
     match outcome {
         Ok(Ok(record)) => {
             conn.execute_batch("COMMIT")
@@ -1982,11 +1783,7 @@ fn comment_sql_update(
     }
 }
 
-fn comment_sql_destroy(
-    path: &std::path::Path,
-    id: i64,
-    nested_parent: Option<i64>,
-) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+fn comment_sql_destroy(path: &std::path::Path, id: i64, nested_parent: Option<i64>) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -2023,9 +1820,7 @@ fn comment_sql_destroy(
     }
 }
 
-fn comment_parse_query(
-    query: &str,
-) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+fn comment_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -2057,10 +1852,12 @@ fn comment_parse_query(
                         Err(_) => return Err("`offset` must be a non-negative integer".to_string()),
                     };
                 }
-                "sort" => match value.as_str() {
-                    "id" => sort = Some(value.clone()),
-                    _ => return Err("`sort` must be one of: id".to_string()),
-                },
+                "sort" => {
+                    match value.as_str() {
+                        "id" => sort = Some(value.clone()),
+                        _ => return Err("`sort` must be one of: id".to_string()),
+                    }
+                }
                 "order" => {
                     seen_order = true;
                     match value.as_str() {
@@ -2069,14 +1866,18 @@ fn comment_parse_query(
                         _ => return Err("`order` must be asc or desc".to_string()),
                     }
                 }
-                "post_id" => match value.parse::<i64>() {
-                    Ok(_) => filters.push((key.clone(), value.clone())),
-                    Err(_) => return Err(format!("filter `{key}` needs a integer value")),
-                },
-                "pinned" => match value.as_str() {
-                    "true" | "false" => filters.push((key.clone(), value.clone())),
-                    _ => return Err(format!("filter `{key}` needs a boolean value")),
-                },
+                "post_id" => {
+                    match value.parse::<i64>() {
+                        Ok(_) => filters.push((key.clone(), value.clone())),
+                        Err(_) => return Err(format!("filter `{key}` needs a integer value")),
+                    }
+                }
+                "pinned" => {
+                    match value.as_str() {
+                        "true" | "false" => filters.push((key.clone(), value.clone())),
+                        _ => return Err(format!("filter `{key}` needs a boolean value")),
+                    }
+                }
                 other => return Err(format!("unknown filter `{other}`")),
             }
         }
@@ -2084,12 +1885,7 @@ fn comment_parse_query(
     if seen_order && sort.is_none() {
         return Err("`order` needs `sort`".to_string());
     }
-    Ok((
-        limit,
-        offset,
-        filters,
-        sort.map(|field| (field, descending)),
-    ))
+    Ok((limit, offset, filters, sort.map(|field| (field, descending))))
 }
 
 pub struct CommentsController {
@@ -2099,11 +1895,10 @@ pub struct CommentsController {
 #[iron::controller]
 impl CommentsController {
     async fn index(&mut self) -> Result<Response> {
-        let (limit, offset, mut filters, sort) =
-            match comment_parse_query(&self.ctx.request().query_string) {
-                Ok(query) => query,
-                Err(message) => return core_query_error(&message),
-            };
+        let (limit, offset, mut filters, sort) = match comment_parse_query(&self.ctx.request().query_string) {
+            Ok(query) => query,
+            Err(message) => return core_query_error(&message),
+        };
         if let Some(raw) = self.ctx.params.str("post_id") {
             let value: i64 = match raw.parse() {
                 Ok(value) => value,
@@ -2121,16 +1916,8 @@ impl CommentsController {
             let mut bindings: Vec<SqlValue> = Vec::new();
             for (name, raw) in &filters {
                 match name.as_str() {
-                    "post_id" => {
-                        let parsed: i64 = raw.parse().unwrap_or(0);
-                        clauses.push(format!("post_id = ?{}", bindings.len() + 1));
-                        bindings.push(SqlValue::Integer(parsed));
-                    }
-                    "pinned" => {
-                        let parsed = raw == "true";
-                        clauses.push(format!("pinned = ?{}", bindings.len() + 1));
-                        bindings.push(SqlValue::Integer(if parsed { 1 } else { 0 }));
-                    }
+                    "post_id" => { let parsed: i64 = raw.parse().unwrap_or(0); clauses.push(format!("post_id = ?{}", bindings.len() + 1)); bindings.push(SqlValue::Integer(parsed)); }
+                    "pinned" => { let parsed = raw == "true"; clauses.push(format!("pinned = ?{}", bindings.len() + 1)); bindings.push(SqlValue::Integer(if parsed { 1 } else { 0 })); }
                     _ => return core_query_error(&format!("unknown filter `{name}`")),
                 }
             }
@@ -2140,10 +1927,7 @@ impl CommentsController {
             }
             let order = match &sort {
                 Some((field, descending)) => match field.as_str() {
-                    "id" => format!(
-                        " ORDER BY id {}, id ASC",
-                        if *descending { "DESC" } else { "ASC" }
-                    ),
+                    "id" => format!(" ORDER BY id {}, id ASC", if *descending { "DESC" } else { "ASC" }),
                     _ => return core_query_error("`sort` must be one of: id"),
                 },
                 None => " ORDER BY id ASC".to_string(),
@@ -2154,30 +1938,20 @@ impl CommentsController {
                 Ok(records) => records,
                 Err(message) => return core_store_error(&message),
             };
-            let records: Vec<Value> = records
-                .iter()
-                .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-                .take(limit as usize)
-                .map(comment_to_json)
-                .collect();
+            let records: Vec<Value> = records.iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).map(comment_to_json).collect();
             return core_json(200, &Value::Array(records));
         }
         let store = match store_comment() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        let mut records: Vec<Comment> = store
-            .records
-            .iter()
-            .filter(|record| {
-                filters.iter().all(|(name, raw)| match name.as_str() {
+        let mut records: Vec<Comment> = store.records.iter().filter(|record| {
+            filters.iter().all(|(name, raw)| match name.as_str() {
                     "post_id" => record.post_id.to_string() == *raw,
                     "pinned" => record.pinned.to_string() == *raw,
-                    _ => false,
-                })
+                _ => false,
             })
-            .cloned()
-            .collect();
+        }).cloned().collect();
         records.sort_by(|left, right| {
             let by_id = left.id.cmp(&right.id);
             match &sort {
@@ -2192,11 +1966,7 @@ impl CommentsController {
                 None => by_id,
             }
         });
-        let records: Vec<Comment> = records
-            .into_iter()
-            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-            .take(limit as usize)
-            .collect();
+        let records: Vec<Comment> = records.into_iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).collect();
         let records: Vec<Value> = records.iter().map(comment_to_json).collect();
         core_json(200, &Value::Array(records))
     }
@@ -2219,9 +1989,7 @@ impl CommentsController {
                 Err(message) => return core_store_error(&message),
             };
             match comment_sql_find(&conn, id) {
-                Ok(Some(record))
-                    if nested_parent.map_or(true, |parent| record.post_id == parent) =>
-                {
+                Ok(Some(record)) if nested_parent.map_or(true, |parent| record.post_id == parent) => {
                     return core_json(200, &comment_to_json(&record));
                 }
                 Ok(_) => return core_error(404, "Comment not found"),
@@ -2232,9 +2000,7 @@ impl CommentsController {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        match store.records.iter().find(|record| {
-            record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)
-        }) {
+        match store.records.iter().find(|record| record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)) {
             Some(record) => core_json(200, &comment_to_json(record)),
             None => core_error(404, "Comment not found"),
         }
@@ -2280,10 +2046,7 @@ impl CommentsController {
                 Ok(store) => store,
                 Err(message) => return core_store_error(&message),
             };
-            parent_store
-                .records
-                .iter()
-                .any(|parent| parent.id == record.post_id)
+            parent_store.records.iter().any(|parent| parent.id == record.post_id)
         };
         if !parent_exists {
             return core_error(422, "Post must exist");
@@ -2360,9 +2123,7 @@ impl CommentsController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| {
-            item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)
-        }) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Comment not found"),
         };
@@ -2378,10 +2139,7 @@ impl CommentsController {
                 Ok(store) => store,
                 Err(message) => return core_store_error(&message),
             };
-            parent_store
-                .records
-                .iter()
-                .any(|parent| parent.id == record.post_id)
+            parent_store.records.iter().any(|parent| parent.id == record.post_id)
         };
         if !parent_exists {
             return core_error(422, "Post must exist");
@@ -2416,8 +2174,7 @@ impl CommentsController {
             };
             match result {
                 Ok(()) => {
-                    return Ok(Response::new(Status::NO_CONTENT)
-                        .with_header("x-iron-core-revision", CORE_REVISION));
+                    return Ok(Response::new(Status::NO_CONTENT).with_header("x-iron-core-revision", CORE_REVISION));
                 }
                 Err((status, message)) => {
                     return core_error(status, &message);
@@ -2432,9 +2189,7 @@ impl CommentsController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| {
-            item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)
-        }) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Comment not found"),
         };
@@ -2743,13 +2498,9 @@ fn note_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Note> 
 }
 
 fn note_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Note>, String> {
-    conn.query_row(
-        "SELECT id, text, archived, post_id FROM notes WHERE id = ?1",
-        params![id],
-        |row| note_sql_from_row(row),
-    )
-    .optional()
-    .map_err(|error| format!("sqlite: {error}"))
+    conn.query_row("SELECT id, text, archived, post_id FROM notes WHERE id = ?1", params![id], |row| note_sql_from_row(row))
+        .optional()
+        .map_err(|error| format!("sqlite: {error}"))
 }
 
 fn note_sql_insert(conn: &Connection, record: &Note) -> std::result::Result<(), String> {
@@ -2776,18 +2527,10 @@ fn note_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
         .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn note_sql_query(
-    conn: &Connection,
-    sql: &str,
-    bindings: &[SqlValue],
-) -> std::result::Result<Vec<Note>, String> {
-    let mut statement = conn
-        .prepare(sql)
-        .map_err(|error| format!("sqlite: {error}"))?;
+fn note_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Note>, String> {
+    let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| {
-            note_sql_from_row(row)
-        })
+        .query_map(params_from_iter(bindings.iter()), |row| note_sql_from_row(row))
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -2796,10 +2539,7 @@ fn note_sql_query(
     Ok(records)
 }
 
-fn note_sql_create(
-    path: &std::path::Path,
-    mut record: Note,
-) -> std::result::Result<std::result::Result<Note, (u16, String)>, String> {
+fn note_sql_create(path: &std::path::Path, mut record: Note) -> std::result::Result<std::result::Result<Note, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -2832,12 +2572,7 @@ fn note_sql_create(
     }
 }
 
-fn note_sql_update(
-    path: &std::path::Path,
-    id: i64,
-    mut record: Note,
-    nested_parent: Option<i64>,
-) -> std::result::Result<std::result::Result<Note, (u16, String)>, String> {
+fn note_sql_update(path: &std::path::Path, id: i64, mut record: Note, nested_parent: Option<i64>) -> std::result::Result<std::result::Result<Note, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -2878,11 +2613,7 @@ fn note_sql_update(
     }
 }
 
-fn note_sql_destroy(
-    path: &std::path::Path,
-    id: i64,
-    nested_parent: Option<i64>,
-) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+fn note_sql_destroy(path: &std::path::Path, id: i64, nested_parent: Option<i64>) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -2919,9 +2650,7 @@ fn note_sql_destroy(
     }
 }
 
-fn note_parse_query(
-    query: &str,
-) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+fn note_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -2953,10 +2682,12 @@ fn note_parse_query(
                         Err(_) => return Err("`offset` must be a non-negative integer".to_string()),
                     };
                 }
-                "sort" => match value.as_str() {
-                    "id" => sort = Some(value.clone()),
-                    _ => return Err("`sort` must be one of: id".to_string()),
-                },
+                "sort" => {
+                    match value.as_str() {
+                        "id" => sort = Some(value.clone()),
+                        _ => return Err("`sort` must be one of: id".to_string()),
+                    }
+                }
                 "order" => {
                     seen_order = true;
                     match value.as_str() {
@@ -2965,10 +2696,12 @@ fn note_parse_query(
                         _ => return Err("`order` must be asc or desc".to_string()),
                     }
                 }
-                "post_id" => match value.parse::<i64>() {
-                    Ok(_) => filters.push((key.clone(), value.clone())),
-                    Err(_) => return Err(format!("filter `{key}` needs a integer value")),
-                },
+                "post_id" => {
+                    match value.parse::<i64>() {
+                        Ok(_) => filters.push((key.clone(), value.clone())),
+                        Err(_) => return Err(format!("filter `{key}` needs a integer value")),
+                    }
+                }
                 other => return Err(format!("unknown filter `{other}`")),
             }
         }
@@ -2976,12 +2709,7 @@ fn note_parse_query(
     if seen_order && sort.is_none() {
         return Err("`order` needs `sort`".to_string());
     }
-    Ok((
-        limit,
-        offset,
-        filters,
-        sort.map(|field| (field, descending)),
-    ))
+    Ok((limit, offset, filters, sort.map(|field| (field, descending))))
 }
 
 pub struct NotesController {
@@ -2991,11 +2719,10 @@ pub struct NotesController {
 #[iron::controller]
 impl NotesController {
     async fn index(&mut self) -> Result<Response> {
-        let (limit, offset, mut filters, sort) =
-            match note_parse_query(&self.ctx.request().query_string) {
-                Ok(query) => query,
-                Err(message) => return core_query_error(&message),
-            };
+        let (limit, offset, mut filters, sort) = match note_parse_query(&self.ctx.request().query_string) {
+            Ok(query) => query,
+            Err(message) => return core_query_error(&message),
+        };
         if let Some(raw) = self.ctx.params.str("post_id") {
             let value: i64 = match raw.parse() {
                 Ok(value) => value,
@@ -3013,11 +2740,7 @@ impl NotesController {
             let mut bindings: Vec<SqlValue> = Vec::new();
             for (name, raw) in &filters {
                 match name.as_str() {
-                    "post_id" => {
-                        let parsed: i64 = raw.parse().unwrap_or(0);
-                        clauses.push(format!("post_id = ?{}", bindings.len() + 1));
-                        bindings.push(SqlValue::Integer(parsed));
-                    }
+                    "post_id" => { let parsed: i64 = raw.parse().unwrap_or(0); clauses.push(format!("post_id = ?{}", bindings.len() + 1)); bindings.push(SqlValue::Integer(parsed)); }
                     _ => return core_query_error(&format!("unknown filter `{name}`")),
                 }
             }
@@ -3027,10 +2750,7 @@ impl NotesController {
             }
             let order = match &sort {
                 Some((field, descending)) => match field.as_str() {
-                    "id" => format!(
-                        " ORDER BY id {}, id ASC",
-                        if *descending { "DESC" } else { "ASC" }
-                    ),
+                    "id" => format!(" ORDER BY id {}, id ASC", if *descending { "DESC" } else { "ASC" }),
                     _ => return core_query_error("`sort` must be one of: id"),
                 },
                 None => " ORDER BY id ASC".to_string(),
@@ -3041,29 +2761,19 @@ impl NotesController {
                 Ok(records) => records,
                 Err(message) => return core_store_error(&message),
             };
-            let records: Vec<Value> = records
-                .iter()
-                .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-                .take(limit as usize)
-                .map(note_to_json)
-                .collect();
+            let records: Vec<Value> = records.iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).map(note_to_json).collect();
             return core_json(200, &Value::Array(records));
         }
         let store = match store_note() {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        let mut records: Vec<Note> = store
-            .records
-            .iter()
-            .filter(|record| {
-                filters.iter().all(|(name, raw)| match name.as_str() {
+        let mut records: Vec<Note> = store.records.iter().filter(|record| {
+            filters.iter().all(|(name, raw)| match name.as_str() {
                     "post_id" => record.post_id.to_string() == *raw,
-                    _ => false,
-                })
+                _ => false,
             })
-            .cloned()
-            .collect();
+        }).cloned().collect();
         records.sort_by(|left, right| {
             let by_id = left.id.cmp(&right.id);
             match &sort {
@@ -3078,11 +2788,7 @@ impl NotesController {
                 None => by_id,
             }
         });
-        let records: Vec<Note> = records
-            .into_iter()
-            .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-            .take(limit as usize)
-            .collect();
+        let records: Vec<Note> = records.into_iter().skip(usize::try_from(offset).unwrap_or(usize::MAX)).take(limit as usize).collect();
         let records: Vec<Value> = records.iter().map(note_to_json).collect();
         core_json(200, &Value::Array(records))
     }
@@ -3105,9 +2811,7 @@ impl NotesController {
                 Err(message) => return core_store_error(&message),
             };
             match note_sql_find(&conn, id) {
-                Ok(Some(record))
-                    if nested_parent.map_or(true, |parent| record.post_id == parent) =>
-                {
+                Ok(Some(record)) if nested_parent.map_or(true, |parent| record.post_id == parent) => {
                     return core_json(200, &note_to_json(&record));
                 }
                 Ok(_) => return core_error(404, "Note not found"),
@@ -3118,9 +2822,7 @@ impl NotesController {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        match store.records.iter().find(|record| {
-            record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)
-        }) {
+        match store.records.iter().find(|record| record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)) {
             Some(record) => core_json(200, &note_to_json(record)),
             None => core_error(404, "Note not found"),
         }
@@ -3166,10 +2868,7 @@ impl NotesController {
                 Ok(store) => store,
                 Err(message) => return core_store_error(&message),
             };
-            parent_store
-                .records
-                .iter()
-                .any(|parent| parent.id == record.post_id)
+            parent_store.records.iter().any(|parent| parent.id == record.post_id)
         };
         if !parent_exists {
             return core_error(422, "Post must exist");
@@ -3246,9 +2945,7 @@ impl NotesController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| {
-            item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)
-        }) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Note not found"),
         };
@@ -3261,10 +2958,7 @@ impl NotesController {
                 Ok(store) => store,
                 Err(message) => return core_store_error(&message),
             };
-            parent_store
-                .records
-                .iter()
-                .any(|parent| parent.id == record.post_id)
+            parent_store.records.iter().any(|parent| parent.id == record.post_id)
         };
         if !parent_exists {
             return core_error(422, "Post must exist");
@@ -3299,8 +2993,7 @@ impl NotesController {
             };
             match result {
                 Ok(()) => {
-                    return Ok(Response::new(Status::NO_CONTENT)
-                        .with_header("x-iron-core-revision", CORE_REVISION));
+                    return Ok(Response::new(Status::NO_CONTENT).with_header("x-iron-core-revision", CORE_REVISION));
                 }
                 Err((status, message)) => {
                     return core_error(status, &message);
@@ -3315,9 +3008,7 @@ impl NotesController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| {
-            item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)
-        }) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Note not found"),
         };

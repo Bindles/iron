@@ -379,7 +379,8 @@ carries <code>superseded_views</code>, the changed views that lost to a <code>co
 in the same scan. <code>history</code> lists the kept revisions newest first (<code>revision</code>,
 full <code>sha256</code>, and <code>current: true</code> on the last good revision), at most 5,
 loaded from <code>.iron/core-history/</code> at startup and accepted by
-<code>iron core restore &lt;revision&gt;</code>. Each model concept also carries <code>filters</code>,
+<code>iron core restore &lt;revision&gt;</code>; after <code>iron core graduate</code> the list is empty
+because restore refuses. Each model concept also carries <code>filters</code>,
 <code>sorts</code>, <code>has_many</code> and <code>belongs_to</code> (<code>model</code>, <code>field</code>, <code>on_delete</code>); each
 controller carries <code>respond_html</code> and HTML controllers add <code>new</code> and <code>edit</code>
 actions; each validation rule carries its kind fields and optional <code>message</code>.

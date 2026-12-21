@@ -329,6 +329,7 @@ fn core_lib_rs(app_name: &str) -> String {
 //! `core/app.up` is the canonical app; files under `core/views/` are editable
 //! views. Run `iron core sync` after an edit, or let `iron dev` sync on save.
 
+#[rustfmt::skip]
 pub mod generated_core;
 pub mod routes;
 

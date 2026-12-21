@@ -1305,7 +1305,14 @@ fn restore_refuses_unknown_corrupt_or_mismatched_revisions_without_writing() {
     assert_eq!(unknown.file, format!("{HISTORY_REL}/000000000000.up"));
     assert_eq!(snapshot(&app.root), before);
     // Not a 12-hex revision.
-    for bad in ["xyz", "ABCDEF012345", "13a449ecf83", "13a449ecf83c0"] {
+    for bad in [
+        "xyz",
+        "ABCDEF012345",
+        "13a449ecf83",
+        "13a449ecf83c0",
+        " 13a449ecf83c ",
+        "13a449ecf83c ",
+    ] {
         let refusal = restore(&app.root, bad).unwrap_err();
         assert!(refusal.message.contains("12-hex"), "{bad}: {refusal:?}");
     }
@@ -1368,6 +1375,18 @@ fn a_corrupt_snapshot_file_is_dropped_when_state_loads_from_disk() {
     let loaded = CoreState::new(&app.root);
     assert_eq!(history_revisions(&loaded), vec![second.revision.clone()]);
     assert_eq!(app.read(&format!("{HISTORY_REL}/notes.txt")), "keep me\n");
+    // A self-hash snapshot that does not parse, or parses to non-canonical UP,
+    // never enters history because restore could not use it.
+    let garbage = "this is not iron core\n";
+    let garbage_path = history_file(&app.root, &revision_of(garbage));
+    std::fs::write(&garbage_path, garbage).unwrap();
+    let noncanonical = format!("{}\n\n", second.app_up);
+    let noncanonical_path = history_file(&app.root, &revision_of(&noncanonical));
+    std::fs::write(&noncanonical_path, &noncanonical).unwrap();
+    let loaded = CoreState::new(&app.root);
+    assert_eq!(history_revisions(&loaded), vec![second.revision.clone()]);
+    assert!(!garbage_path.exists());
+    assert!(!noncanonical_path.exists());
 }
 
 #[test]
@@ -1547,7 +1566,8 @@ fn graduate_hands_the_generated_files_to_the_app_and_stops_sync_writes() {
             .len(),
         5
     );
-    assert!(json["history"].is_array());
+    // Restore refuses after graduation, so unusable history is not listed.
+    assert_eq!(json["history"], json!([]));
 }
 
 #[test]

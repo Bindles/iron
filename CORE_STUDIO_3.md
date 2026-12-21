@@ -203,9 +203,10 @@ Afterward the app owns those files:
 - `iron dev` performs no startup sync and `apply_change` is a no-op, so edits
   to the hand-written Rust files are never overwritten.
 - `get_core_state` reports `ownership: "hand-written"` and the `graduated`
-  object; `present` stays true. It loads the archived `core/app.up` read-only,
-  so `revision`, `sha256`, `concepts` and the history `current` marker stay
-  available, and `get_core_openapi` keeps working.
+  object; `present` stays true. `history` is empty because restore refuses
+  after graduation. It loads the archived `core/app.up` read-only, so
+  `revision`, `sha256` and `concepts` stay available, and `get_core_openapi`
+  keeps working.
 - `core/app.up` and `core/views/` stay on disk as the archived source of the
   graduation, and `iron core verify`, `openapi` and `script` still read the
   canonical tree.

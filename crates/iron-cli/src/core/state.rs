@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use iron_up::Program;
 use serde_json::{json, Value};
 
-use super::{concepts_json, history_file, revision_of, sha256_hex, Refusal, SyncReport};
+use super::{
+    concepts_json, history_file, revision_of, sha256_hex, snapshot_is_valid, Refusal, SyncReport,
+};
 
 /// How many synced revisions the history keeps.
 pub const HISTORY_LIMIT: usize = 5;
@@ -47,7 +49,7 @@ fn load_history(root: &Path) -> Vec<HistoryEntry> {
             continue;
         };
         let text = std::fs::read_to_string(&path).ok();
-        let Some(text) = text.filter(|text| revision_of(text) == revision) else {
+        let Some(text) = text.filter(|text| snapshot_is_valid(text, revision)) else {
             let _ = std::fs::remove_file(&path);
             continue;
         };
@@ -85,7 +87,7 @@ fn load_history(root: &Path) -> Vec<HistoryEntry> {
 /// that revision, so `iron core restore` can use it.
 fn snapshot_matches(root: &Path, revision: &str) -> bool {
     std::fs::read_to_string(history_file(root, revision))
-        .map(|text| revision_of(&text) == revision)
+        .map(|text| snapshot_is_valid(&text, revision))
         .unwrap_or(false)
 }
 
@@ -124,6 +126,9 @@ impl CoreState {
         // history's `current` marker stay valid while `iron dev` serves the
         // hand-written Rust files.
         if state.graduated.is_some() {
+            // `iron core restore` refuses after graduation, so history lists
+            // no revisions; the archived tree still feeds revision and concepts.
+            state.history.clear();
             if let Ok(text) = std::fs::read_to_string(root.join(super::CANONICAL_REL)) {
                 if let Ok(program) = iron_up::parse(iron_up::Language::Up, &text) {
                     state.revision = Some(revision_of(&text));

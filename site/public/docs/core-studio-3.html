@@ -455,9 +455,10 @@ message that names the graduation manifest.</li>
 <li><code>iron dev</code> performs no startup sync and <code>apply_change</code> is a no-op, so edits
 to the hand-written Rust files are never overwritten.</li>
 <li><code>get_core_state</code> reports <code>ownership: &quot;hand-written&quot;</code> and the <code>graduated</code>
-object; <code>present</code> stays true. It loads the archived <code>core/app.up</code> read-only,
-so <code>revision</code>, <code>sha256</code>, <code>concepts</code> and the history <code>current</code> marker stay
-available, and <code>get_core_openapi</code> keeps working.</li>
+object; <code>present</code> stays true. <code>history</code> is empty because restore refuses
+after graduation. It loads the archived <code>core/app.up</code> read-only, so
+<code>revision</code>, <code>sha256</code> and <code>concepts</code> stay available, and <code>get_core_openapi</code>
+keeps working.</li>
 <li><code>core/app.up</code> and <code>core/views/</code> stay on disk as the archived source of the
 graduation, and <code>iron core verify</code>, <code>openapi</code> and <code>script</code> still read the
 canonical tree.</li>

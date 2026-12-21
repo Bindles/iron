@@ -558,13 +558,9 @@ fn post_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Post> 
 }
 
 fn post_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Post>, String> {
-    conn.query_row(
-        "SELECT id, title, published FROM posts WHERE id = ?1",
-        params![id],
-        |row| post_sql_from_row(row),
-    )
-    .optional()
-    .map_err(|error| format!("sqlite: {error}"))
+    conn.query_row("SELECT id, title, published FROM posts WHERE id = ?1", params![id], |row| post_sql_from_row(row))
+        .optional()
+        .map_err(|error| format!("sqlite: {error}"))
 }
 
 fn post_sql_insert(conn: &Connection, record: &Post) -> std::result::Result<(), String> {
@@ -591,18 +587,10 @@ fn post_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
         .map_err(|error| format!("sqlite: {error}"))
 }
 
-fn post_sql_query(
-    conn: &Connection,
-    sql: &str,
-    bindings: &[SqlValue],
-) -> std::result::Result<Vec<Post>, String> {
-    let mut statement = conn
-        .prepare(sql)
-        .map_err(|error| format!("sqlite: {error}"))?;
+fn post_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Post>, String> {
+    let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| {
-            post_sql_from_row(row)
-        })
+        .query_map(params_from_iter(bindings.iter()), |row| post_sql_from_row(row))
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -611,10 +599,7 @@ fn post_sql_query(
     Ok(records)
 }
 
-fn post_sql_create(
-    path: &std::path::Path,
-    mut record: Post,
-) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+fn post_sql_create(path: &std::path::Path, mut record: Post) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -644,11 +629,7 @@ fn post_sql_create(
     }
 }
 
-fn post_sql_update(
-    path: &std::path::Path,
-    id: i64,
-    mut record: Post,
-) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
+fn post_sql_update(path: &std::path::Path, id: i64, mut record: Post) -> std::result::Result<std::result::Result<Post, (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -680,10 +661,7 @@ fn post_sql_update(
     }
 }
 
-fn post_sql_destroy(
-    path: &std::path::Path,
-    id: i64,
-) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
+fn post_sql_destroy(path: &std::path::Path, id: i64) -> std::result::Result<std::result::Result<(), (u16, String)>, String> {
     let conn = core_sqlite_connect(path)?;
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|error| format!("sqlite: {error}"))?;
@@ -731,10 +709,7 @@ impl PostsController {
                 Ok(conn) => conn,
                 Err(message) => return core_store_error(&message),
             };
-            let sql = format!(
-                "SELECT id, title, published FROM posts ORDER BY id ASC LIMIT {} OFFSET {}",
-                limit, offset
-            );
+            let sql = format!("SELECT id, title, published FROM posts ORDER BY id ASC LIMIT {} OFFSET {}", limit, offset);
             let records = match post_sql_query(&conn, &sql, &[]) {
                 Ok(records) => records,
                 Err(message) => return core_store_error(&message),
@@ -905,8 +880,7 @@ impl PostsController {
             };
             match result {
                 Ok(()) => {
-                    return Ok(Response::new(Status::NO_CONTENT)
-                        .with_header("x-iron-core-revision", CORE_REVISION));
+                    return Ok(Response::new(Status::NO_CONTENT).with_header("x-iron-core-revision", CORE_REVISION));
                 }
                 Err((status, message)) => {
                     return core_error(status, &message);
