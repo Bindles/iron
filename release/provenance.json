@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "f1c48fc5b03085f8f70918c387e3e36fc248a512",
+    "commit": "9eda27ed8a7d7112ebaa2aefb0ced6fbe6fd9374",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T21:47:57.737Z",
+  "generated_at_utc": "2026-12-21T21:53:30.511Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -227,8 +227,8 @@
     },
     {
       "path": "CORE_STUDIO_2.md",
-      "bytes": 24464,
-      "sha256": "211e6c1dfbbd6353a370bf7395cc9fd95d05ff52a89297bb9781a42987d38e6c"
+      "bytes": 24580,
+      "sha256": "5005a23a8ad350258089278e45f877d58756837c77414e5ead549df74f184d2e"
     },
     {
       "path": "CORE_STUDIO_3.md",
@@ -4872,8 +4872,8 @@
     },
     {
       "path": "examples/core-studio/tests/core_studio.rs",
-      "bytes": 39561,
-      "sha256": "1a29472f0443b70266405cf1af5fc691fef084b120d56d4968b07f75d96fbbab"
+      "bytes": 44377,
+      "sha256": "fe985af8951006eef688819136f6194d047984c5392833d0bdbace2ba8ab990e"
     },
     {
       "path": "examples/hot-reload/guest/Cargo.toml",
@@ -5782,8 +5782,8 @@
     },
     {
       "path": "site/public/docs/core-studio-2.html",
-      "bytes": 40104,
-      "sha256": "2a1101c39297d8f1aeab1e429dc5fda6663c4f3cc1b9ba9308aba2c422aaaaf7"
+      "bytes": 40220,
+      "sha256": "290d2d83d5738d6b4ea8b720e3c04563df5dff4a30d1b13b109e4ed8ed11d270"
     },
     {
       "path": "site/public/docs/core-studio-3.html",
