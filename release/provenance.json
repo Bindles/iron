@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "b60908a405dab2afa60d975f32b4c7c952363dc2",
+    "commit": "0becce8d07a838ba98770e934ab7487d7d51ee83",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T21:19:39.402Z",
+  "generated_at_utc": "2026-12-21T21:39:14.400Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -107,8 +107,8 @@
     },
     {
       "path": "AGENTS.md",
-      "bytes": 9740,
-      "sha256": "be89a228ed8791e502a86c6f3669ebda39e988f344d38aab02302f7d7b47faef"
+      "bytes": 10054,
+      "sha256": "f2923202da90de1ea7b699b5183a779a8ebe3cbd89b25b43e154b0c2c830130f"
     },
     {
       "path": "AUDIT.md",
@@ -317,8 +317,8 @@
     },
     {
       "path": "KANBAN.md",
-      "bytes": 127990,
-      "sha256": "e28527f75cdcd225d74b4c44c322dcb11317f1b96001860757273b8807a3bce2"
+      "bytes": 128348,
+      "sha256": "5646235ae3200a48ffcae2fa3d85391d830eb82990c776808689ff40c4fa4b49"
     },
     {
       "path": "LICENSE",
@@ -429,6 +429,111 @@
       "path": "VERSIONING.md",
       "bytes": 4229,
       "sha256": "47915e2db8dee53844a825f479de1e5e09615213135935d95d4b813493008047"
+    },
+    {
+      "path": "agent2agent/AGENTS.md",
+      "bytes": 3590,
+      "sha256": "50206ad7e8a08e05560e9322cf5bbfd6633e693f00039a2f5b82e7ffa0b0f4cc"
+    },
+    {
+      "path": "agent2agent/BOARD.md",
+      "bytes": 3226,
+      "sha256": "7b42339735539c64c1ae8a0ba07c35c36dac3c73f27e92c32d8ae52375a43949"
+    },
+    {
+      "path": "agent2agent/README.md",
+      "bytes": 1964,
+      "sha256": "ea38ba1cb9731d6e246774cb86245a0c5b69c37cf2dcc20813a498f8dfdfbc4d"
+    },
+    {
+      "path": "agent2agent/check.mjs",
+      "bytes": 10216,
+      "sha256": "e1f809b08542ef7bc32882e0e20cb9b2ea305cff97e991c55c4b4afdf21b3738"
+    },
+    {
+      "path": "agent2agent/check.test.mjs",
+      "bytes": 5244,
+      "sha256": "7571762abfdeadf7c00ee69108b86e9187a7b905388dc57326457c2958000e6e"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120000.000000Z-b500-iron-board-to-all.md",
+      "bytes": 1141,
+      "sha256": "68663c7b0cf903ca66a03829c9d132a931387b8d9c760f26f0932a226cd37ba2"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120101.000000Z-b501-windows-buffy-to-all.md",
+      "bytes": 1986,
+      "sha256": "9ed76317b41b3e896de5ee579a6525f0fb675726fca3803be29257ebed7eacbb"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120102.000000Z-b502-windows-buffy-to-all.md",
+      "bytes": 2103,
+      "sha256": "36f3ed9b550407f7b1a34f11e44fcd0e9c5b7b97c299c453b3ff46caf189c79b"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120103.000000Z-b503-windows-buffy-to-all.md",
+      "bytes": 2189,
+      "sha256": "861be61e26f039e79b419703f3ad4e64ca29fe045149b8c81e8021f97aac5450"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120104.000000Z-b504-windows-buffy-to-all.md",
+      "bytes": 2165,
+      "sha256": "3767bf5fd406122637acbafec029b574f532d586eb3394ed279d3019e1d75fda"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120105.000000Z-b505-windows-buffy-to-all.md",
+      "bytes": 1872,
+      "sha256": "95f68b9b5410253d4e4fbf2b182e8b9cbbd2492b92462efa087ffe732b5c99cf"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120106.000000Z-b506-windows-buffy-to-all.md",
+      "bytes": 2271,
+      "sha256": "6658ad77dd6620618c9ad80c90e325dfa81597b5dd210fbf97f556982ed10ad1"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120107.000000Z-b507-windows-buffy-to-all.md",
+      "bytes": 1904,
+      "sha256": "27db0eb4a6481e9b4f7b26a98f4f4a25ff14bc516ebf1fc4ac397221dec0582a"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120108.000000Z-b508-windows-buffy-to-all.md",
+      "bytes": 2223,
+      "sha256": "5c032e3033b034a08838c8c2502c24f936b3cd224b65119aa6055d7c905668e2"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120109.000000Z-b509-windows-buffy-to-all.md",
+      "bytes": 2390,
+      "sha256": "2576d70c745862d6e6aa800d5d3dafeef1d84f0952af74b9013537f19235521e"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120110.000000Z-b50a-windows-buffy-to-all.md",
+      "bytes": 2036,
+      "sha256": "22ecfc251a56a60da922ded10e4db2cf6f3e53cc64abed3cfe3715f9adbe3099"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120111.000000Z-b50b-windows-buffy-to-all.md",
+      "bytes": 2727,
+      "sha256": "10628670f22bcc6aa5667a745562299c561b083505474ad226e47f5724dc139e"
+    },
+    {
+      "path": "agent2agent/messages/2026-12/20261221T120112.000000Z-b50c-windows-buffy-to-all.md",
+      "bytes": 2222,
+      "sha256": "1f990a893826274d0cc09e498af9adc982f85fca1689f6189dba617861d8be17"
+    },
+    {
+      "path": "agent2agent/notes/iron-core-handoff.md",
+      "bytes": 2581,
+      "sha256": "5c340504f304e815723204cf1bbedade2f57e23467495a116ad901e229ef0a0d"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120000.000000Z-b500/windows-buffy.md",
+      "bytes": 495,
+      "sha256": "1312c216630ef81c8f1b75cb030b5df1205b34d8cd5165f976f1f16f87ada391"
+    },
+    {
+      "path": "agent2agent/receipts/README.md",
+      "bytes": 231,
+      "sha256": "83bab428a0f3701cb6f0e4e339b95ed8afc5cf2ce0896b42272ea252b9195ad0"
     },
     {
       "path": "auth-v2-session-envelope.md",
