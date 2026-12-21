@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "f1fd297ca9da36a7b4f24348f3f1a32c204fdab5",
+    "commit": "1eeea88524562e40821827cb7bad9b724a861210",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-21T03:23:41.059Z",
+  "generated_at_utc": "2026-12-21T03:26:20.970Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -197,8 +197,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 64157,
-      "sha256": "225430fdcafe0a3c3eb7290ab824589c6ed8dc95a2e6f9065130dbc0686e39d7"
+      "bytes": 63253,
+      "sha256": "7d7e55666ff4201f754caf05566c10931320edd0eec91530ed7faee847f1b9e8"
     },
     {
       "path": "CLAUDE.md",
@@ -303,7 +303,7 @@
     {
       "path": "KANBAN.md",
       "bytes": 120350,
-      "sha256": "f45b8b2421596ad5ae952d4caa67c7fa3229284242a4f9758d4e3cb6eb1a984c"
+      "sha256": "38250e73bbd82b6812523fffc6dd4f94a69dd014f9702e0b252999dd33b373a9"
     },
     {
       "path": "LICENSE",
@@ -357,13 +357,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 183945,
-      "sha256": "408e16a0f5e25d74ea748f0a4e7cfb65867e10e63de23f357bddb8b11888cc38"
+      "bytes": 180340,
+      "sha256": "edbb49b3af1a248c2bab5417ed663341a9acfe44f2c3b705f6aee86fb0d4695c"
     },
     {
       "path": "RELEASE.md",
       "bytes": 25282,
-      "sha256": "e1856fc65ae9ce8a9c0d5325749993a8dcc639f9f43fce080950ac99c7d36fe3"
+      "sha256": "14064471f5138288508ed7f2dd32461295c804d344cfecd460f3e91b40ae3f52"
     },
     {
       "path": "RESEARCH_2027.md",
@@ -373,7 +373,7 @@
     {
       "path": "ROADMAP_2.0.md",
       "bytes": 34806,
-      "sha256": "52377fb42bee23c882be6d0c16716f15a7bb1a0bd1fa7561d30114faf436b5b5"
+      "sha256": "fd8de276dc5c0600e40c071fcdb57501d57b48723c6ad51769236d01945b0a27"
     },
     {
       "path": "SECURITY.md",
@@ -5253,7 +5253,7 @@
     {
       "path": "release/README.md",
       "bytes": 7328,
-      "sha256": "0240a65b4f010685732da7d2cc690123859721bf4b4d15befe65ef89c9f984a2"
+      "sha256": "cde7065df7a937914b443e0aa342fc39dd1b6cc15a694292e4dfff74339a88db"
     },
     {
       "path": "rust-toolchain.toml",
@@ -5538,7 +5538,7 @@
     {
       "path": "site/public/docs/changelog.html",
       "bytes": 79528,
-      "sha256": "7f6c6c5272c3efe8bf3bd37671b0fdb4b41dc9816dcd3e2255de88d736031bfc"
+      "sha256": "8baa2fea7354adeb73ec014477b62700b0ba06ac2a9bc54d8f2177c7b724f248"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -5653,12 +5653,12 @@
     {
       "path": "site/public/docs/provenance.html",
       "bytes": 17496,
-      "sha256": "b0b37f463c9dab53d36867df55a654803240b1cd17c2b0cad1d5794f22767363"
+      "sha256": "649e78f460a9526b04b57d5be8b893971e2c7797321726fc3345dad6f11656df"
     },
     {
       "path": "site/public/docs/readme.html",
       "bytes": 236076,
-      "sha256": "6b6925930857fda1cdac065fafb3db263dcc5f049284c96b2e539b280cd60786"
+      "sha256": "2e2d345690e168ab28a6c07742e2409306dc5c98e8c81b957a216732715b8350"
     },
     {
       "path": "site/public/docs/release-blog.html",
@@ -5673,7 +5673,7 @@
     {
       "path": "site/public/docs/roadmap-2.html",
       "bytes": 53027,
-      "sha256": "5b5f1f38233558d57c2ae272376febe38fdabe6cf37b1345edf3c23f6af748a0"
+      "sha256": "5ddb2f76df200f237ef54c88552bb5a54eb8e77d5b069dd40c03cbe18e45a85e"
     },
     {
       "path": "site/public/docs/upgrading.html",
