@@ -263,13 +263,16 @@ has its named checks passing.
   revision <rev>` and writes nothing, and refused restores list the kept
   revisions or say none are kept. A running `iron dev` rebuilds and serves the
   restored revision. `.iron/` is in the generated and repository `.gitignore`.
-  Follow-up guards shipped together: the docs renderer lints Markdown sources
-  (unbalanced, unclosed code fences and literal escapes in prose); a test pins
-  the `DEV_MCP.md` tool headings to `tools/list` order; `iron smoke` replays
-  the full `iron core verify` script for core apps (5 checks on the example);
-  sync's `--check`, `--dry-run` and MCP preview share one plan comparison; the
-  emitted store reloads from disk on every use (fresh cross-process reads) and
-  waits at most 2 s for its write lock, answering 500 with
+  Follow-up contract guards shipped together: the docs renderer lints Markdown
+  sources for unbalanced or unclosed backtick and tilde fences and literal
+  escapes in prose (`site/markdown-lint.mjs`; `bun test
+  site/markdown-lint.test.mjs`); a test pins the `DEV_MCP.md` tool headings to
+  the runtime `tools/list` names and order; `iron smoke` replays the full
+  `iron core verify` script for core apps (5 checks on the example); sync,
+  `--check`, `--dry-run` and the MCP preview share one change-plan function
+  and ordering, with `sync_check_dry_run_and_preview_share_one_change_plan`;
+  the emitted store reloads from disk on every use (fresh cross-process reads)
+  and waits at most 2 s for its write lock, answering 500 with
   `the store lock is still held after 2000 ms; try again`.
 
 Evidence on 2026-12-21: `cargo test -p iron-up` 44 pass (6 unit, 9 behavior, 3

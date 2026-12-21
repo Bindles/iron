@@ -24,6 +24,7 @@ import {
   siteUrl,
   sitemap,
 } from "./docs-registry.mjs";
+import { lintMarkdown } from "./markdown-lint.mjs";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
@@ -176,32 +177,6 @@ const prepareHtml = (html) =>
       /<a href="(https?:\/\/[^"]+)"/g,
       '<a href="$1" target="_blank" rel="noreferrer"',
     );
-
-// Lint the Markdown sources before rendering: code fences must balance, and
-// prose outside code must not carry literal escapes such as a backslash-n or
-// backslash-quote left by a string tool. A failure stops docs and check:docs.
-const lintMarkdown = (source, name) => {
-  const problems = [];
-  const lines = source.replaceAll("\r\n", "\n").split("\n");
-  let inFence = false;
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    // Inline code may show escapes on purpose; prose may not.
-    const prose = line.replace(/`[^`]*`/g, "");
-    if (/\\[n"]/.test(prose)) {
-      problems.push(
-        `${name}:${index + 1}: literal escape in prose: ${line.trim().slice(0, 100)}`,
-      );
-    }
-  }
-  if (inFence) problems.push(`${name}: a code fence is not closed`);
-  return problems;
-};
 
 const sources = new Map();
 let sourceProblems = 0;

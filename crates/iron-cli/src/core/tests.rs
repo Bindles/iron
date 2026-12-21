@@ -885,6 +885,90 @@ fn dry_run_and_preview_source_write_nothing_and_show_changes() {
 }
 
 #[test]
+fn sync_check_dry_run_and_preview_share_one_change_plan() {
+    let app = App::new("change-plan-parity");
+    let baseline = sync(&app.root).unwrap();
+
+    // Edit core/app.up without syncing. Sync, --check, --dry-run and preview
+    // must report the same files, in the same order, with the same revision.
+    let edited = app.read(CANONICAL_REL).replace(
+        "Published posts cannot be deleted",
+        "Published posts are locked by the change-plan parity check",
+    );
+    assert_ne!(edited, app.read(CANONICAL_REL));
+    app.write(CANONICAL_REL, &edited);
+
+    let dry = dry_run(&app.root, None).unwrap();
+    assert!(!dry.files_changed.is_empty());
+    assert!(dry.runtime_changed);
+    let refusal = check(&app.root).unwrap_err();
+    assert_eq!(refusal.file, dry.files_changed[0]);
+    let preview = preview_source(&app.root, Language::Up, &edited).unwrap();
+    assert_eq!(preview.files_changed, dry.files_changed);
+    assert_eq!(preview.runtime_changed, dry.runtime_changed);
+    assert_eq!(preview.revision, dry.revision);
+    assert_eq!(preview.sha256, dry.sha256);
+
+    let report = sync(&app.root).unwrap();
+    assert_eq!(report.files_written, dry.files_changed);
+    assert_eq!(report.runtime_changed, dry.runtime_changed);
+    assert_eq!(report.revision, dry.revision);
+    assert_eq!(report.sha256, dry.sha256);
+    assert_ne!(report.revision, baseline.revision);
+
+    // Once the tree is synced, all four agree that there is nothing to change.
+    let clean_dry = dry_run(&app.root, None).unwrap();
+    assert!(clean_dry.files_changed.is_empty());
+    assert!(!clean_dry.runtime_changed);
+    let checked = check(&app.root).unwrap();
+    assert_eq!(checked.revision, clean_dry.revision);
+    assert!(checked.files_written.is_empty());
+    let clean_preview = preview_source(&app.root, Language::Up, &edited).unwrap();
+    assert!(clean_preview.files_changed.is_empty());
+    assert!(!clean_preview.runtime_changed);
+    assert_eq!(clean_preview.revision, clean_dry.revision);
+
+    // A missing generated file is a generated-only change in all four paths.
+    std::fs::remove_file(app.path(GENERATED_REL)).unwrap();
+    let dry_generated = dry_run(&app.root, None).unwrap();
+    assert_eq!(dry_generated.files_changed, vec![GENERATED_REL.to_string()]);
+    assert!(dry_generated.runtime_changed);
+    assert_eq!(check(&app.root).unwrap_err().file, GENERATED_REL);
+    let preview_generated = preview_source(&app.root, Language::Up, &edited).unwrap();
+    assert_eq!(preview_generated.files_changed, dry_generated.files_changed);
+    assert_eq!(
+        preview_generated.runtime_changed,
+        dry_generated.runtime_changed
+    );
+    let report_generated = sync(&app.root).unwrap();
+    assert_eq!(report_generated.files_written, dry_generated.files_changed);
+    assert_eq!(
+        report_generated.runtime_changed,
+        dry_generated.runtime_changed
+    );
+
+    // A stale routes block is a routes-only change in all four paths.
+    let routes = app.read(ROUTES_REL);
+    let stale_routes = routes.replace(
+        "    // iron:core begin\n",
+        "    // iron:core begin\n    // stale block line\n",
+    );
+    assert_ne!(stale_routes, routes);
+    app.write(ROUTES_REL, &stale_routes);
+    let dry_routes = dry_run(&app.root, None).unwrap();
+    assert_eq!(dry_routes.files_changed, vec![ROUTES_REL.to_string()]);
+    assert!(dry_routes.runtime_changed);
+    assert_eq!(check(&app.root).unwrap_err().file, ROUTES_REL);
+    let preview_routes = preview_source(&app.root, Language::Up, &edited).unwrap();
+    assert_eq!(preview_routes.files_changed, dry_routes.files_changed);
+    assert_eq!(preview_routes.runtime_changed, dry_routes.runtime_changed);
+    let report_routes = sync(&app.root).unwrap();
+    assert_eq!(report_routes.files_written, dry_routes.files_changed);
+    assert_eq!(report_routes.runtime_changed, dry_routes.runtime_changed);
+    assert!(check(&app.root).is_ok());
+}
+
+#[test]
 fn refusals_carry_hints_and_a_canonical_win_reports_superseded_views() {
     let app = synced("hints");
     app.write(ROUTES_REL, "pub fn draw(_app: &mut Application) {}\n");

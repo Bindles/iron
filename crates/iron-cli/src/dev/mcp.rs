@@ -1337,8 +1337,8 @@ mod tests {
 
     #[test]
     fn dev_mcp_md_documents_every_tool_in_tools_list_order() {
-        // The doc is the user contract: every tool name in TOOL_NAMES must have
-        // one `### ` heading under `## Tools`, in the same order.
+        // The doc is the user contract: every tool returned by `tools/list`
+        // must have one `### ` heading under `## Tools`, in the same order.
         // A Windows checkout can hand us CRLF; the headings are the same.
         let doc = include_str!("../../../../DEV_MCP.md").replace("\r\n", "\n");
         let tools = doc
@@ -1354,7 +1354,15 @@ mod tests {
             .filter_map(|line| line.strip_prefix("### `"))
             .filter_map(|line| line.strip_suffix('`'))
             .collect();
-        assert_eq!(documented, TOOL_NAMES);
+        let listed = tools_list_result();
+        let names: Vec<&str> = listed["tools"]
+            .as_array()
+            .expect("tools/list returns an array")
+            .iter()
+            .map(|tool| tool["name"].as_str().expect("a tool name"))
+            .collect();
+        assert_eq!(documented, names);
+        assert_eq!(names, TOOL_NAMES);
     }
 
     #[test]
@@ -2172,7 +2180,7 @@ mod tests {
         let good = call_tool(
             &server,
             "preview_core_edit",
-            json!({ "language": "up", "source": candidate }),
+            json!({ "language": "up", "source": candidate.clone() }),
         );
         assert_eq!(good["isError"], false, "{good}");
         let good = structured(&good);
@@ -2222,6 +2230,22 @@ mod tests {
             .starts_with("Rust-only: "));
         let state_now = call_tool(&server, "get_core_state", json!({}));
         assert_eq!(structured(&state_now)["revision"], json!(report.revision));
+
+        // With the candidate on disk, MCP preview and dry_run agree exactly.
+        std::fs::write(root.join("core/app.up"), &candidate).unwrap();
+        let dry = crate::core::dry_run(root, None).unwrap();
+        let parity_call = call_tool(
+            &server,
+            "preview_core_edit",
+            json!({ "language": "up", "source": candidate }),
+        );
+        let parity = structured(&parity_call);
+        assert_eq!(parity["ok"], true, "{parity}");
+        assert_eq!(parity["files_changed"], json!(dry.files_changed));
+        assert_eq!(parity["runtime_changed"], json!(dry.runtime_changed));
+        assert_eq!(parity["revision"], json!(dry.revision));
+        assert_eq!(parity["sha256"], json!(dry.sha256));
+        std::fs::write(root.join("core/app.up"), &app_up).unwrap();
 
         // Bad arguments are JSON-RPC invalid params, not tool results.
         let wrong = rpc(

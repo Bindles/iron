@@ -714,25 +714,37 @@ fn plan_views(snapshot: &Snapshot) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Write the plan's files when their bytes differ and build the report.
+/// Write the plan's files through the shared change plan and build the report.
+/// Sync, `--check`, `--dry-run` and the MCP preview all compare the same plan
+/// with the same function and order.
 fn write_plan(
     root: &Path,
     snapshot: &Snapshot,
     plan: Plan,
     superseded_views: Vec<String>,
 ) -> Result<SyncReport, Refusal> {
+    let (changes, runtime_changed) = plan_changes(root, &plan);
     let mut files_written = Vec::new();
-    write_if_changed(root, CANONICAL_REL, &plan.app_up_text, &mut files_written)?;
-    for (relative, text) in &plan.view_texts {
-        write_if_changed(root, relative, text, &mut files_written)?;
+    for &(relative, text) in &changes {
+        let path = root.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                Refusal::new(
+                    format!("could not create the folder for {relative}: {error}"),
+                    relative,
+                    None,
+                )
+            })?;
+        }
+        std::fs::write(&path, text).map_err(|error| {
+            Refusal::new(
+                format!("could not write {relative}: {error}"),
+                relative,
+                None,
+            )
+        })?;
+        files_written.push(relative.to_string());
     }
-    let generated_written = write_if_changed(
-        root,
-        GENERATED_REL,
-        &plan.generated_text,
-        &mut files_written,
-    )?;
-    let routes_written = write_if_changed(root, ROUTES_REL, &plan.routes_text, &mut files_written)?;
     let sha256 = sha256_hex(&plan.app_up_text);
     Ok(SyncReport {
         revision: revision_of(&plan.app_up_text),
@@ -740,80 +752,51 @@ fn write_plan(
         app_up: plan.app_up_text,
         source: plan.source,
         views: plan_views(snapshot),
-        runtime_changed: generated_written || routes_written,
+        runtime_changed,
         files_written,
         superseded_views,
         program: plan.program,
     })
 }
 
-fn write_if_changed(
-    root: &Path,
-    relative: &str,
-    text: &str,
-    files_written: &mut Vec<String>,
-) -> Result<bool, Refusal> {
-    let path = root.join(relative);
-    if std::fs::read_to_string(&path).ok().as_deref() == Some(text) {
-        return Ok(false);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            Refusal::new(
-                format!("could not create the folder for {relative}: {error}"),
-                relative,
-                None,
-            )
-        })?;
-    }
-    std::fs::write(&path, text).map_err(|error| {
-        Refusal::new(
-            format!("could not write {relative}: {error}"),
-            relative,
-            None,
-        )
-    })?;
-    files_written.push(relative.to_string());
-    Ok(true)
-}
-
-/// Compare planned file bytes with what is on disk, in sync write order. Used
-/// by sync's dry run, `--check` and the MCP preview so they always agree on
-/// which files a sync would change.
-fn changed_files(
-    app_up_text: &str,
-    views: &[(String, String)],
-    generated_text: &str,
-    routes_text: &str,
+/// Compare planned file bytes with what is on disk, in sync write order.
+/// Returns each changed file with its planned bytes, plus whether the runtime
+/// would change. Sync, `--check`, `--dry-run` and the MCP preview all use this
+/// one change-plan function so they agree on files, order and bytes.
+fn changed_files<'a>(
+    app_up_text: &'a str,
+    views: &[(&'a str, &'a str)],
+    generated_text: &'a str,
+    routes_text: &'a str,
     disk: impl Fn(&str) -> Option<String>,
-) -> (Vec<String>, bool) {
-    let mut files_changed = Vec::new();
+) -> (Vec<(&'a str, &'a str)>, bool) {
+    let mut changes = Vec::new();
     if disk(CANONICAL_REL).as_deref() != Some(app_up_text) {
-        files_changed.push(CANONICAL_REL.to_string());
+        changes.push((CANONICAL_REL, app_up_text));
     }
-    for (relative, text) in views {
-        if disk(relative).as_deref() != Some(text.as_str()) {
-            files_changed.push(relative.clone());
+    for &(relative, text) in views {
+        if disk(relative).as_deref() != Some(text) {
+            changes.push((relative, text));
         }
     }
     let generated_changed = disk(GENERATED_REL).as_deref() != Some(generated_text);
     if generated_changed {
-        files_changed.push(GENERATED_REL.to_string());
+        changes.push((GENERATED_REL, generated_text));
     }
     let routes_changed = disk(ROUTES_REL).as_deref() != Some(routes_text);
     if routes_changed {
-        files_changed.push(ROUTES_REL.to_string());
+        changes.push((ROUTES_REL, routes_text));
     }
-    (files_changed, generated_changed || routes_changed)
+    (changes, generated_changed || routes_changed)
 }
 
-/// The files a sync of `plan` would change on disk, and whether the runtime
-/// would change.
-fn plan_changes(root: &Path, plan: &Plan) -> (Vec<String>, bool) {
-    let views: Vec<(String, String)> = plan
+/// The changed files and planned bytes for a sync of `plan`, plus whether the
+/// runtime would change.
+fn plan_changes<'a>(root: &Path, plan: &'a Plan) -> (Vec<(&'a str, &'a str)>, bool) {
+    let views: Vec<(&str, &str)> = plan
         .view_texts
         .iter()
-        .map(|(relative, text)| (relative.clone(), text.clone()))
+        .map(|(relative, text)| (relative.as_str(), text.as_str()))
         .collect();
     changed_files(
         &plan.app_up_text,
@@ -862,8 +845,8 @@ fn stale_refusal(relative: &str) -> Refusal {
 /// same comparison as the dry run, so the first stale file is always the
 /// first file the dry run lists.
 fn check_plan(root: &Path, snapshot: &Snapshot, plan: &Plan) -> Result<SyncReport, Refusal> {
-    let (files_changed, _) = plan_changes(root, plan);
-    if let Some(relative) = files_changed.first() {
+    let (changes, _) = plan_changes(root, plan);
+    if let Some((relative, _)) = changes.first() {
         return Err(stale_refusal(relative));
     }
     let sha256 = sha256_hex(&plan.app_up_text);
@@ -1080,7 +1063,11 @@ pub fn dry_run(root: &Path, from: Option<&str>) -> Result<DryRunReport, Refusal>
         return Err(missing_core_refusal());
     }
     let plan = build_plan(root, &snapshot, &kind)?;
-    let (files_changed, runtime_changed) = plan_changes(root, &plan);
+    let (changes, runtime_changed) = plan_changes(root, &plan);
+    let files_changed: Vec<String> = changes
+        .into_iter()
+        .map(|(relative, _)| relative.to_string())
+        .collect();
     Ok(DryRunReport {
         revision: revision_of(&plan.app_up_text),
         sha256: sha256_hex(&plan.app_up_text),
@@ -1130,7 +1117,11 @@ pub fn preview_source(
     // The same plan builder, comparison and ordering as sync, so a preview
     // lists exactly the files `iron core sync --dry-run` lists.
     let plan = plan_from_program(root, &snapshot, program, app_up_text, label)?;
-    let (files_changed, runtime_changed) = plan_changes(root, &plan);
+    let (changes, runtime_changed) = plan_changes(root, &plan);
+    let files_changed: Vec<String> = changes
+        .into_iter()
+        .map(|(relative, _)| relative.to_string())
+        .collect();
     Ok(PreviewReport {
         revision: revision_of(&plan.app_up_text),
         sha256: sha256_hex(&plan.app_up_text),

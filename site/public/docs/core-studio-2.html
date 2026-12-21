@@ -561,13 +561,15 @@ and prints the snapshot, then writes through the sync plan path (store
 records are never touched); an up-to-date tree prints <code>ok: already at revision &lt;rev&gt;</code> and writes nothing, and refused restores list the kept
 revisions or say none are kept. A running <code>iron dev</code> rebuilds and serves the
 restored revision. <code>.iron/</code> is in the generated and repository <code>.gitignore</code>.
-Follow-up guards shipped together: the docs renderer lints Markdown sources
-(unbalanced, unclosed code fences and literal escapes in prose); a test pins
-the <code>DEV_MCP.md</code> tool headings to <code>tools/list</code> order; <code>iron smoke</code> replays
-the full <code>iron core verify</code> script for core apps (5 checks on the example);
-sync&#39;s <code>--check</code>, <code>--dry-run</code> and MCP preview share one plan comparison; the
-emitted store reloads from disk on every use (fresh cross-process reads) and
-waits at most 2 s for its write lock, answering 500 with
+Follow-up contract guards shipped together: the docs renderer lints Markdown
+sources for unbalanced or unclosed backtick and tilde fences and literal
+escapes in prose (<code>site/markdown-lint.mjs</code>; <code>bun test site/markdown-lint.test.mjs</code>); a test pins the <code>DEV_MCP.md</code> tool headings to
+the runtime <code>tools/list</code> names and order; <code>iron smoke</code> replays the full
+<code>iron core verify</code> script for core apps (5 checks on the example); sync,
+<code>--check</code>, <code>--dry-run</code> and the MCP preview share one change-plan function
+and ordering, with <code>sync_check_dry_run_and_preview_share_one_change_plan</code>;
+the emitted store reloads from disk on every use (fresh cross-process reads)
+and waits at most 2 s for its write lock, answering 500 with
 <code>the store lock is still held after 2000 ms; try again</code>.</p>
 </li>
 </ul>
