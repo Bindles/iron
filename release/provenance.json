@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "08ca45caf5049e8ab35595bb7534bbdcb0e66e14",
+    "commit": "c552d555c32bd32886b8ae4260d7909d00045250",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T22:42:01.248Z",
+  "generated_at_utc": "2026-12-22T23:02:32.217Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -67,8 +67,8 @@
     },
     {
       "path": ".github/workflows/browser-gate.yml",
-      "bytes": 3747,
-      "sha256": "0a85bcb891aa4e8b777a3e98228635e0189308fcc83f57ab9cc575c3275b20a0"
+      "bytes": 3725,
+      "sha256": "3a7024e1ab5e37c05db08207ba57b41d0edef0bcc0e9085edbf3ac65473471d5"
     },
     {
       "path": ".github/workflows/ci.yml",
