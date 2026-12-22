@@ -462,9 +462,26 @@
           }
           replacement.setAttribute("href", href);
           replacement.addEventListener("load", () => {
-            if (link.parentNode) link.parentNode.removeChild(link);
             keepScroll();
             settleScroll();
+            // Let the new sheet apply and paint before the old link goes
+            // away, so WebKit never sees a moment with no tall stylesheet.
+            let removed = false;
+            const removeOld = () => {
+              if (removed) return;
+              removed = true;
+              if (link.parentNode) link.parentNode.removeChild(link);
+              keepScroll();
+              settleScroll();
+            };
+            if (view && typeof view.requestAnimationFrame === "function") {
+              view.requestAnimationFrame(() => view.requestAnimationFrame(removeOld));
+            }
+            if (view && typeof view.setTimeout === "function") {
+              view.setTimeout(removeOld, 120);
+            } else if (!view || typeof view.requestAnimationFrame !== "function") {
+              removeOld();
+            }
           }, { once: true });
           replacement.addEventListener("error", () => {
             if (replacement.parentNode) replacement.parentNode.removeChild(replacement);
@@ -489,6 +506,7 @@
     }
     if (view && typeof view.setTimeout === "function") {
       view.setTimeout(keepScroll, 150);
+      view.setTimeout(keepScroll, 300);
     }
     settleScroll();
     return true;
