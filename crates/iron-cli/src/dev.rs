@@ -267,9 +267,11 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         if next != stamp && !restart_needed(&stamp, &next) {
             // Editors often save several files in a burst. Let those writes
             // land before choosing a lane, so a template plus stylesheet edit
-            // becomes one `markup-style` generation instead of two scans.
-            for _ in 0..3 {
-                std::thread::sleep(Duration::from_millis(15));
+            // becomes one `markup-style` generation instead of two scans. A
+            // slow filesystem can put tens of milliseconds between two saves
+            // in a burst, so keep rescanning while files are still moving.
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(20));
                 let settled = ChangeStamp::scan(root);
                 if settled == next {
                     break;
