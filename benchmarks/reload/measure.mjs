@@ -1105,7 +1105,7 @@ async function main() {
         dom_update_end:
           "Date.now() when MutationObserver first sees #edition with the new text in headless Chromium",
         paint_end:
-          "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload)",
+          "Date.now() in a 0 ms timer after the first animation-frame callback following #edition showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page markup patch that keeps script state, otherwise a full reload)",
         paint_two_frames_end:
           "Date.now() two animation frames after #edition shows the new text (previous paint definition, diagnostic only, no budget and not part of the total)",
         medians: "median of the measured trials; within_budget compares the median", 

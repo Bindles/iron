@@ -91,9 +91,13 @@ the host can actually load.
 
 The generic CLI host injects one client into HTML responses. The client opens
 an EventSource on `/__hotreload/events`, and the host pushes the build state.
-A successful generation swap or a `--refresh` change reloads the page. A
-failed build leaves the old page and old generation alone, so the browser never
-refreshes into a compile error. The compiler error appears in an overlay
+A successful generation swap or an `iron dev` template edit fetches the new
+page and patches its changed text and attributes in place, so pages with
+application scripts keep the state those scripts created; a public asset or
+generic CLI `--refresh` change, a changed script, a changed `<head>`, a
+different DOM shape, a redirected or non-HTML response or a failed fetch
+reloads the page. A failed build leaves the old page and old generation alone,
+so the browser never refreshes into a compile error. The compiler error appears in an overlay
 instead, and the old page keeps serving. JSON, worker event streams, compressed
 and empty responses are untouched. A page with a Content-Security-Policy is
 refreshed without disabling it: when the policy already allows both the client
@@ -121,14 +125,17 @@ The four host routes are reserved:
 The status object is stable:
 
 ```json
-{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload"}
+{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload","change":"build"}
 ```
 
 `generation` changes only after a successful swap, a refresh-path change or a
-stylesheet refresh. `mode` is `reload` or `styles`; `styles` asks the client to
-rewrite same-origin stylesheet links with the new generation instead of
-reloading. A full reload also restores the scroll position through
-`sessionStorage`. `building` is true while Cargo or the loader is working.
+stylesheet refresh. `mode` is `reload` or `styles`. `change` says what caused
+it: `build` for a successful swap, `asset` for a generic refresh such as a
+non-CSS public file, `markup` for an `iron dev` template edit, and `style` for
+a stylesheet refresh. The client patches markup in place for `markup` and
+`build`; `asset` reloads the page, and `style` asks it to rewrite same-origin
+stylesheet links with the new generation instead of reloading. A full reload
+also restores the scroll position through `sessionStorage`. `building` is true while Cargo or the loader is working.
 `error` is the
 compiler or loader message, capped at 16 KiB, or `null`. `last_build_ms` is the
 last successful build time. `runtime_error` is a runtime failure captured by
@@ -149,6 +156,40 @@ direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.
+
+#### State-preserving markup patch from Open Rattle
+
+The refresh client takes its markup patch design from Open Rattle
+([`openrattleorg/rattle`](https://github.com/openrattleorg/rattle)), the open
+community fork of Rattle. Its `app serve` hot reload is in
+[`stack/app/src/watch.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rs)
+and
+[`stack/app/src/run.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/run.rs),
+with a headless browser proof in [`stack/app/test.py`](https://github.com/openrattleorg/rattle/blob/main/stack/app/test.py)
+merged in [PR #825](https://github.com/openrattleorg/rattle/pull/825) (commit
+`6ff5c40`, 2026-12-20). Rattle polls its app folder, sends `style`, `markup`
+or `reload` Server-Sent Events, and patches a changed page only where the old
+and new markup differ, so a counter's clicks and script-set window values
+survive a text edit. A structural edit reloads the page.
+
+Iron's client uses the same baseline-diff idea with its existing status
+stream: it keeps the HTML it was served, patches only changed text nodes and
+attributes, and leaves script-created text and attributes in place. The
+status adds a `change` kind (`markup`, `asset`, `build`, `style`), which mirrors
+Rattle's split between markup, style and reload events: `iron dev` sends
+`markup` for a view edit and `asset` for a non-CSS public file, so an asset
+edit reloads even when the HTML is identical. It also reloads when a script
+changes (Rattle leaves an inline script untouched), when `<template>` contents
+or `<head>` change, when the live DOM shape no longer matches the baseline,
+when the response redirects or is not HTML, or when the baseline or new fetch
+fails. Comparing only the baseline and new `<head>` means a prior stylesheet
+swap does not force a reload on the next template edit. Iron keeps its own
+content watcher, one JSON status stream, 8 MiB HTML guard, compiler and
+runtime overlays and CSP handling rather than Rattle's 250 ms polling watcher,
+per-kind SSE events and 4 MiB response cap. `scripts/browser-gate.mjs` checks
+the script-state patch, asset reload, CSS-then-template patch and structural
+reload in headless Chromium; the pure tree patch has
+`bun test crates/hotreload-axum/tests/live_client.test.mjs`.
 
 #### `iron dev` reload loop
 
@@ -337,10 +378,7 @@ clean runs: `109abf9` 30.3 ms (literal-patch median; trial 1 worker total 195.9 
 `0a9f515` 462.7 ms,
 `6d73d5a` 479.9 ms, `cf6cbc4` 1,192.6 ms, `57b302c` 1,207.4 ms, `ca6e32a`
 1,841.5 ms and `a9e9a51` 2,327.1 ms. `PERFORMANCE_BUDGET.md` and
-`benchmarks/reload/README.md` record the method, trials and limits. The refresh client swaps the body of a
-script-free page in place (so the EventSource stays open and the page keeps its
-scroll) and falls back to a full reload for pages with application scripts, a
-changed `<head>`, a redirected or non-HTML response, or a failed fetch. Paint is
+`benchmarks/reload/README.md` record the method, trials and limits. The refresh client patches changed text and attributes into the live page in place (so the EventSource stays open, the page keeps its scroll and page scripts keep their state) and falls back to a full reload for a changed script, a changed `<head>`, a different DOM shape, a redirected or non-HTML response, or a failed fetch. Paint is
 measured with a 0 ms timer after the first animation frame following the
 `#edition` change (after that frame's renderer paint; 10.0 ms median at
 `109abf9`, 15.0 ms at `7a2b60d`, 15.0 ms at `8584291`, 15.0 ms at `9665c00`, 17.0 ms at `0d491d0`, 14.0 ms at `58874fa`, 9.0 ms at `fcfd795`); the earlier two-animation-frame definition, a 17-33 ms floor at
@@ -925,7 +963,7 @@ none of those are hidden behind the current feature.
 | Host refresh | generation counter, SSE push, HTML injection, stylesheet swap, `--refresh`, CSP-scoped injection and body guards | landed |
 | Build feedback | `/__hotreload/events` and `/__hotreload/status`, build timing, pushed error overlay | landed |
 | Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; recent-window A/B 7.7x/18.5x; warm steady state 1.2/5.0 ms | landed |
-| Browser state | scroll restore on a full reload; a style swap keeps form state and scroll | landed |
+| Browser state | scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes and page script state | landed |
 | Reusable adapter | `hotreload-axum::LiveReload` for custom Axum hosts | landed |
 | iron dev | optional refresh proxy in front of the thin-plugin host (source-only edits) or supervised child restart fallback; style-only refresh lane | landed |
 | Framework adapters | Laravel Rust boots a real `Application` and exports its router; Tower/Hyper and C workers pass | landed |
@@ -939,11 +977,14 @@ work land in parallel without a flag day.
 
 Acceptance criteria for the landed lanes:
 
-* A successful swap or `--refresh` change increments the generation exactly
-  once and reloads an open HTML page.
-* A stylesheet-only change increments the generation once with `mode: styles`;
-  same-origin stylesheet links swap, the page does not reload, and form state
-  and scroll survive. A page with no usable stylesheet falls back to a reload.
+* A successful swap or refresh change increments the generation exactly once
+  and updates or reloads an open HTML page. A template edit patches changed
+  markup in place and keeps page script state; a public asset or generic
+  `--refresh` change reloads.
+* A stylesheet-only change increments the generation once with `mode: styles`
+  and `change: style`; same-origin stylesheet links swap, the page does not
+  reload, and form state and scroll survive. A page with no usable stylesheet
+  falls back to a reload.
 * A failed build keeps the old generation and shows the compiler error in the
   overlay; the page does not reload.
 * A CSP page that already allows the client and both host connections is
@@ -953,15 +994,15 @@ Acceptance criteria for the landed lanes:
   policy, a `HEAD` request, a compressed body, a `204` and a non-HTML body are
   byte-for-byte untouched.
 * A custom Axum host can call `LiveReload::wrap`, `begin`, `success`,
-  `failure`, `bump` and `styles` without the CLI.
+  `failure`, `bump`, `markup` and `styles` without the CLI.
 * The status JSON is valid, escaped, capped at 16 KiB of error text and carries
-  `mode`.
+  `mode` and `change`.
 * `iron dev --refresh` forwards the path to the child and injects the client;
   without the flag the child response has no script. A `.css` change reaches
   the style lane; a `.css` plus `.js` change in one scan reloads the page.
-* A template or non-CSS `public/` change bumps the generation without a restart;
-  the page reloads and the child keeps serving. A stylesheet change swaps
-  styles instead.
+* A template change bumps the generation without a restart and patches markup
+  in place; a non-CSS `public/` change reloads the page and the child keeps
+  serving. A stylesheet change swaps styles instead.
 * A repeatable `cargo bench` reports swap p50, p95 and resident memory; the
   command, machine and numbers are in this file. The swap-only path is flat in
   memory; a generation that serves a request costs about 0.1 KiB while it is

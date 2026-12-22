@@ -798,8 +798,10 @@ The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
 any worker without a bespoke host. The CLI also injects a live-refresh client
 into HTML, so Axum, iron, Laravel-Rust and any other worker get an automatic
 browser refresh after a successful swap or a `--refresh` change, and a failed
-build does not refresh. `iron dev --refresh` also swaps styles for a
-stylesheet-only change; the generic CLI currently reloads on a refresh path.
+build does not refresh. Template edits patch changed text and attributes into
+the live page in place, so page scripts keep their state; a public asset change,
+a changed script, head or DOM shape reloads. `iron dev --refresh` also swaps
+styles for a stylesheet-only change; the generic CLI has no stylesheet lane.
 The client uses a server-sent event stream and falls back to a status poll. A page
 with a Content-Security-Policy is included: one that already allows the client
 and both host connections is unchanged, and another gains only a hash for the

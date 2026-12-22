@@ -56,9 +56,12 @@
 //!
 //! A host that wants browser refresh and build feedback without the `hotreload`
 //! CLI can wrap its router with [`LiveReload::wrap`], call `begin`, `success`
-//! and `failure` around a rebuild, and call [`LiveReload::bump`] after a
-//! template refresh or [`LiveReload::styles`] after a stylesheet change. The
-//! client opens a server-sent event stream, and the helper applies the same
+//! and `failure` around a rebuild, call [`LiveReload::markup`] after a template
+//! refresh, [`LiveReload::bump`] after a generic or asset refresh, or
+//! [`LiveReload::styles`] after a stylesheet change. The client opens a
+//! server-sent event stream, patches changed markup in place so page scripts
+//! keep their state when the head and DOM shape are unchanged, and reloads on
+//! an asset change, a changed script, head or shape. The helper applies the same
 //! conservative HTML guards as the CLI: HEAD, compressed, empty,
 //! unknown-length and oversized responses are left alone. A page with a
 //! Content-Security-Policy is refreshed too: a policy that already allows the

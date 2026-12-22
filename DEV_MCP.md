@@ -85,11 +85,13 @@ Returns the same object as `GET /__hotreload/status`:
   "error": null,
   "runtime_error": null,
   "last_build_ms": 182,
-  "mode": "reload"
+  "mode": "reload",
+  "change": "build"
 }
 ```
 
-`mode` is `"reload"` or `"styles"`. A status handle is tracked even when
+`mode` is `"reload"` or `"styles"`. `change` is `"build"`, `"asset"`,
+`"markup"` or `"style"`. A status handle is tracked even when
 `iron dev` runs without `--refresh`; build starts, successes, failures,
 template/style refreshes and runtime panics update it in both modes. With
 `--refresh`, the browser refresh proxy and the bridge share the same handle.

@@ -11,7 +11,7 @@ in-process `cdylib` generation swap in `crates/hotreload`.
 | Detect the save | 40 ms | start of the atomic save of the `EDITION` marker | `Restarting: Rust source changed` |
 | Rebuild | 200 ms | watcher detects the save | `Built in <n> ms` after the rebuild succeeds (same-length string literal controller edits in a direct const, including escaped and raw `str` literals, patch cached hot objects without rustc; other source-only hot slices compile through persistent controller and route rustc workers on Windows x86_64, covering every simple controller and `routes.rs`; otherwise cargo exits) |
 | Swap, warm, first request | 10 ms | build finished | `Ready in <n> ms` after the new generation answers its first `GET /` on loopback (persistent thin host, or the new child on the restart fallback) |
-| Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page body swap for script-free pages, otherwise a full reload) |
+| Paint the change | 20 ms | new generation is ready and the proxy pushes the swap | `Date.now()` in a 0 ms timer after the first animation-frame callback that follows `#edition` showing the new text in headless Chromium (after that frame's renderer paint; display presentation is not observable from the page; in-page markup patch that keeps script state, otherwise a full reload) |
 
 The harness also records two diagnostics with no budget and no part in the
 total: `dom_update_ms`, the first time a `MutationObserver` sees `#edition`

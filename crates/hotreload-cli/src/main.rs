@@ -770,6 +770,7 @@ mod tests {
         let generation = status.generation();
         publish_refresh(&status, false, 1);
         assert!(status.status_json().contains("\"mode\":\"reload\""));
+        assert!(status.status_json().contains("\"change\":\"asset\""));
         assert_eq!(status.generation(), generation + 1);
     }
 

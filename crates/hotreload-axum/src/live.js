@@ -150,29 +150,81 @@
     return true;
   }
 
-  function isLiveClientScript(script) {
-    const src = script.getAttribute("src");
-    if (src) {
-      try {
-        return new URL(src, location.href).pathname === "/__hotreload.js";
-      } catch (_) {
+  // Copy only the attributes that changed between the last two snapshots of
+  // the served HTML. Attributes a page script added or removed stay as they
+  // are, so patching markup does not undo script state.
+  function patchAttributes(live, before, after) {
+    if (!live || !before || !after || live.nodeType !== 1) return;
+    for (const attribute of Array.from(after.attributes || [])) {
+      if (before.getAttribute(attribute.name) !== attribute.value) {
+        live.setAttribute(attribute.name, attribute.value);
+      }
+    }
+    for (const attribute of Array.from(before.attributes || [])) {
+      if (!after.hasAttribute(attribute.name)) {
+        live.removeAttribute(attribute.name);
+      }
+    }
+  }
+
+  // A changed script must run again, so it needs a real reload. An unchanged
+  // script stays in the live document and keeps the state it created.
+  function sameScript(before, after) {
+    if ((before.textContent || "") !== (after.textContent || "")) return false;
+    const beforeAttributes = Array.from(before.attributes || []);
+    const afterAttributes = Array.from(after.attributes || []);
+    if (beforeAttributes.length !== afterAttributes.length) return false;
+    return beforeAttributes.every(
+      (attribute) => after.getAttribute(attribute.name) === attribute.value,
+    );
+  }
+
+  // Patch a changed served HTML tree into the live DOM. Text and attributes
+  // change only where the old and new HTML differ, so text and attributes a
+  // script changed survive an unrelated template edit. A different node type,
+  // element name or child count in the live DOM or between the old and new
+  // HTML returns false, and the caller reloads. An unchanged script element is
+  // kept; a changed script returns false so the new script runs after reload.
+  function patchNode(live, before, after) {
+    if (!live || !before || !after) return false;
+    if (
+      live.nodeType !== before.nodeType ||
+      live.nodeName !== before.nodeName ||
+      live.childNodes.length !== before.childNodes.length ||
+      before.nodeType !== after.nodeType ||
+      before.nodeName !== after.nodeName ||
+      before.childNodes.length !== after.childNodes.length
+    ) {
+      return false;
+    }
+    if (before.nodeType === 3) {
+      if (before.data !== after.data) live.data = after.data;
+      return true;
+    }
+    if (before.nodeType === 8) {
+      if (before.data !== after.data) live.data = after.data;
+      return true;
+    }
+    if (before.nodeType === 1) {
+      const name = String(before.nodeName).toUpperCase();
+      if (name === "SCRIPT") return sameScript(before, after);
+      // A <template> owns a content fragment that childNodes does not expose.
+      // Reusing the live template would silently drop a changed fragment, so
+      // any changed template contents reload the page.
+      if (name === "TEMPLATE") return before.innerHTML === after.innerHTML;
+      patchAttributes(live, before, after);
+    }
+    for (let index = 0; index < before.childNodes.length; index += 1) {
+      if (!patchNode(live.childNodes[index], before.childNodes[index], after.childNodes[index])) {
         return false;
       }
     }
-    return (script.textContent || "").includes("/__hotreload/events");
+    return true;
   }
 
-  function copyAttributes(target, source) {
-    for (const attribute of Array.from(target.attributes)) {
-      target.removeAttribute(attribute.name);
-    }
-    for (const attribute of Array.from(source.attributes)) {
-      target.setAttribute(attribute.name, attribute.value);
-    }
-  }
-
-  // Everything in <head> except <title> (which is copied separately) must
-  // match; a changed meta tag, stylesheet link or style needs a real reload.
+  // Everything in <head> except <title> (which is patched separately) must
+  // match; a changed meta tag, stylesheet link, style or script needs a real
+  // reload.
   function headSignature(root) {
     const parts = [];
     for (const child of Array.from(root.children)) {
@@ -181,10 +233,12 @@
     return parts.join("");
   }
 
-  // Replace a script-free page's body in place, so the new HTML shows without
-  // a navigation and the EventSource stays open. Pages with application
-  // scripts and failed fetches fall back to a full reload, which re-runs every
-  // script exactly as before.
+  // Patch changed markup into the live page in place, so the new HTML shows
+  // without a navigation, the EventSource stays open and scripts keep their
+  // state. A changed <head>, a different DOM shape, a changed script, a
+  // redirected or non-HTML response, or a failed fetch falls back to a full
+  // reload, which runs every script exactly as before.
+  let shown = null;
   let swapToken = 0;
 
   function reloadPage() {
@@ -193,44 +247,79 @@
     window.location.reload();
   }
 
-  function swapDocument(generation) {
+  function fetchHtml() {
+    return fetch(location.href, { cache: "no-store", credentials: "same-origin" }).then((response) => {
+      const type = (response.headers.get("content-type") || "").toLowerCase();
+      if (!response.ok || !type.includes("text/html")) throw new Error("not html");
+      const final = new URL(response.url || location.href, location.href);
+      if (
+        final.origin !== location.origin ||
+        final.pathname !== location.pathname ||
+        final.search !== location.search
+      ) {
+        throw new Error("redirected response needs reload");
+      }
+      return response.text();
+    });
+  }
+
+  function startBaseline() {
+    if (typeof fetch !== "function") return;
+    fetchHtml()
+      .then((html) => {
+        if (shown === null) shown = html;
+      })
+      .catch(() => {});
+  }
+
+  function swapDocument(change) {
     const token = ++swapToken;
     if (typeof fetch !== "function" || typeof DOMParser !== "function") {
       reloadPage();
       return;
     }
-    fetch(location.href, { cache: "no-store", credentials: "same-origin" })
-      .then((response) => {
-        const type = (response.headers.get("content-type") || "").toLowerCase();
-        if (!response.ok || !type.includes("text/html")) throw new Error("not html");
-        const final = new URL(response.url || location.href, location.href);
-        if (
-          final.origin !== location.origin ||
-          final.pathname !== location.pathname ||
-          final.search !== location.search
-        ) {
-          throw new Error("redirected response needs reload");
-        }
-        return response.text();
-      })
+    // A patch needs the old served HTML. If the baseline has not arrived yet
+    // (or failed), reload instead of guessing from the live DOM.
+    if (shown === null) {
+      reloadPage();
+      return;
+    }
+    fetchHtml()
       .then((html) => {
         if (token !== swapToken) return;
-        const parsed = new DOMParser().parseFromString(html, "text/html");
-        if (!parsed.body) throw new Error("no body");
-        if (parsed.head.querySelector("script")) throw new Error("head script needs reload");
-        if (headSignature(document.head) !== headSignature(parsed.head)) {
+        // A markup generation whose baseline fetch crossed the edit can return
+        // the new HTML as its baseline; reloading closes that race. A markup
+        // edit that still renders identical HTML reloads too, which is safe.
+        if (change === "markup" && html === shown) {
+          throw new Error("markup needs reload");
+        }
+        const before = new DOMParser().parseFromString(shown, "text/html");
+        const after = new DOMParser().parseFromString(html, "text/html");
+        if (
+          !before.body ||
+          !after.body ||
+          !before.head ||
+          !after.head ||
+          !before.documentElement ||
+          !after.documentElement
+        ) {
+          throw new Error("missing document");
+        }
+        // Compare the old and new served head only: a live stylesheet swap
+        // legitimately rewrites a link, and another template edit must not
+        // force a reload because of that earlier style lane.
+        if (headSignature(before.head) !== headSignature(after.head)) {
           throw new Error("head change needs reload");
         }
-        const scripts = Array.from(parsed.body.querySelectorAll("script"));
-        if (scripts.some((script) => !isLiveClientScript(script))) {
-          throw new Error("application script needs reload");
+        if (document.documentElement.nodeName !== after.documentElement.nodeName) {
+          throw new Error("document element changed");
         }
-        for (const script of scripts) script.remove();
-        copyAttributes(document.documentElement, parsed.documentElement);
-        document.title = parsed.title;
-        const next = document.importNode(parsed.body, true);
-        copyAttributes(document.body, next);
-        document.body.replaceChildren(...Array.from(next.childNodes));
+        patchAttributes(document.documentElement, before.documentElement, after.documentElement);
+        if (before.title !== after.title) document.title = after.title;
+        if (!patchNode(document.body, before.body, after.body)) {
+          throw new Error("markup shape needs reload");
+        }
+        shown = html;
       })
       .catch(() => {
         if (token !== swapToken) return;
@@ -258,7 +347,11 @@
       hideError();
       dismissed = null;
       hideBadge();
-      swapDocument(generation);
+      if (status.change === "markup" || status.change === "build") {
+        swapDocument(status.change);
+      } else {
+        reloadPage();
+      }
       return;
     }
     if (status.runtime_error) {
@@ -319,6 +412,11 @@
     };
   }
 
+  if (typeof module === "object" && module && module.exports) {
+    module.exports = { patchAttributes, patchNode, sameScript };
+    return;
+  }
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && overlay) {
       dismissed = currentError;
@@ -327,5 +425,6 @@
   });
 
   restoreScroll();
+  startBaseline();
   connect();
 })();

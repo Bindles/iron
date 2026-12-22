@@ -32,6 +32,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -51,6 +52,29 @@ const APP = {
   titleLiteral: '"Welcome to {}"',
   rustTitleLiteral: '"Gate RUST {}"',
   templateSnippet: '\n<p id="gate-template">template-edit-ok</p>\n',
+  // A page script and a copy element. The copy edit keeps the same shape, so
+  // the live page patches the text and keeps the counter's three clicks and
+  // the marker; the structural edit reloads the page and resets both.
+  scriptSnippet:
+    '\n<button id="gate-count" type="button">Clicked 0 times</button>\n' +
+    '<script>\n' +
+    '  (() => {\n' +
+    '    let clicks = 0;\n' +
+    '    const button = document.getElementById("gate-count");\n' +
+    '    button.addEventListener("click", () => {\n' +
+    '      clicks += 1;\n' +
+    '      button.textContent = "Clicked " + clicks + " times";\n' +
+    '    });\n' +
+    '  })();\n' +
+    '</script>\n' +
+    '<p id="gate-copy">before</p>\n',
+  copyBefore: '<p id="gate-copy">before</p>',
+  copyAfter: '<p id="gate-copy">after</p>',
+  copyAfterCss: '<p id="gate-copy">after css</p>',
+  structuralSnippet: '\n<p id="gate-added">added</p>\n',
+  // A non-CSS public asset. Editing it changes no HTML, so it proves the asset
+  // lane reloads the page instead of silently patching an identical document.
+  assetReloadPath: "public/gate-asset.txt",
   // Two style edits: the first makes the page tall enough to scroll, the
   // second is the swap that must keep the marker and the scroll position.
   tallSnippet: "\n/* browser-gate: make the page tall enough to hold a scroll. */\nbody { min-height: 300vh; }\n",
@@ -64,6 +88,9 @@ const APP = {
     swappedLink: 'link[rel~="stylesheet"][href*="__hotreload"]',
     clientScript: 'script[src="/__hotreload.js"]',
     gateTemplate: '#gate-template',
+    gateCount: '#gate-count',
+    gateCopy: '#gate-copy',
+    gateAdded: '#gate-added',
   },
   // Text the layout always renders, so "the page is up" has one definition.
   readyText: "Welcome to",
@@ -296,9 +323,11 @@ function gateStep(name) {
   return () => console.log(`PASS ${name} (${Date.now() - started} ms)`);
 }
 
-function restoreEdits(saved) {
+function restoreEdits(saved, scratch) {
   for (const [path, contents] of saved) {
-    const temporary = `${path}.gate-restore-${process.pid}`;
+    // Keep the temporary file out of a watched folder: the dev loop would see
+    // it as a template or asset change and take the reload lane.
+    const temporary = resolve(scratch, `.gate-restore-${process.pid}-${randomUUID()}.tmp`);
     try {
       writeFileSync(temporary, contents);
       // The watcher may be reading the file; retry the replace briefly.
@@ -317,14 +346,16 @@ function restoreEdits(saved) {
   }
 }
 
-function edit(file, transform, saved) {
+function edit(file, transform, saved, scratch) {
   const original = readFileSync(file, "utf8");
   if (!saved.has(file)) saved.set(file, original);
   const next = transform(original);
   if (next === original) {
     throw new GateError("edit", `${file} did not change; the scaffold no longer matches APP`);
   }
-  const temporary = `${file}.gate-${process.pid}-${randomUUID()}.tmp`;
+  // Write the replacement outside the watched folders. A temp file inside
+  // views/ or public/ can trigger an extra reload before the rename lands.
+  const temporary = resolve(scratch, `.gate-${process.pid}-${randomUUID()}.tmp`);
   writeFileSync(temporary, next);
   // The watcher may be reading the file at this moment. Retry the replace.
   for (let attempt = 0; ; attempt += 1) {
@@ -353,6 +384,7 @@ async function main() {
   const appDir = resolve(options.appDir);
   const log = [];
   const saved = new Map();
+  const created = new Set();
   let server = null;
   let browser = null;
   let page = null;
@@ -362,8 +394,10 @@ async function main() {
     template: resolve(appDir, APP.template),
     controller: resolve(appDir, APP.controller),
     stylesheet: resolve(appDir, APP.stylesheet),
+    asset: resolve(appDir, APP.assetReloadPath),
   };
-  for (const [name, path] of Object.entries(paths)) {
+  for (const name of ["template", "controller", "stylesheet"]) {
+    const path = paths[name];
     if (!existsSync(path)) {
       throw new GateError("scaffold", `missing ${name} at ${path}; is --app-dir a generated app?`);
     }
@@ -371,6 +405,10 @@ async function main() {
 
   try {
     const playwright = await loadPlaywright(resolve(options.playwrightDir));
+    // Create the asset before the server takes its baseline, so it is stable
+    // until the asset-reload step edits it.
+    writeFileSync(paths.asset, "v1\n");
+    created.add(paths.asset);
     if (!options.baseUrl) {
       console.log(`Starting iron dev --refresh in ${appDir}`);
       server = startServer(options, log);
@@ -407,6 +445,7 @@ async function main() {
       paths.template,
       (text) => `${text}\n${APP.templateSnippet}`,
       saved,
+      appDir,
     );
     await waitFor(
       page,
@@ -419,11 +458,131 @@ async function main() {
     );
     done();
 
+    done = gateStep("script-setup");
+    edit(
+      paths.template,
+      (text) => `${text}\n${APP.scriptSnippet}`,
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-setup",
+      (selectors) => ({
+        button: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+      }),
+      (state) => state.button === "Clicked 0 times" && state.copy === "before",
+      options.stepTimeoutMs,
+      "the page script and copy element did not load",
+      APP.selectors,
+    );
+    for (let click = 0; click < 3; click += 1) {
+      await page.click(APP.selectors.gateCount);
+    }
+    await waitFor(
+      page,
+      "script-setup",
+      (selectors) => document.querySelector(selectors.gateCount)?.textContent ?? "",
+      (text) => text === "Clicked 3 times",
+      options.stepTimeoutMs,
+      "the page script did not count three clicks",
+      APP.selectors,
+    );
+    await page.evaluate(() => {
+      window.__hotreloadGateMarker = "alive";
+    });
+    done();
+
+    done = gateStep("script-template-patch");
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyBefore)) {
+          throw new GateError(
+            "script-template-patch",
+            `the template no longer contains ${APP.copyBefore}`,
+          );
+        }
+        return text.replace(APP.copyBefore, APP.copyAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-template-patch",
+      (selectors) => ({
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) =>
+        state.copy === "after" &&
+        state.count === "Clicked 3 times" &&
+        state.marker === "alive",
+      options.stepTimeoutMs,
+      "a text-only template edit reloaded the page or lost the script state",
+      APP.selectors,
+    );
+    done();
+
+    done = gateStep("script-asset-reload");
+    edit(
+      paths.asset,
+      (text) => `${text}v2\n`,
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-asset-reload",
+      (selectors) => ({
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) =>
+        state.copy === "after" &&
+        state.count === "Clicked 0 times" &&
+        state.marker === null,
+      options.stepTimeoutMs,
+      "a public asset edit did not reload the page and reset its script",
+      APP.selectors,
+    );
+    done();
+
+    done = gateStep("script-structure-reload");
+    edit(
+      paths.template,
+      (text) => `${text}\n${APP.structuralSnippet}`,
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-structure-reload",
+      (selectors) => ({
+        added: document.querySelector(selectors.gateAdded)?.textContent ?? "",
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) =>
+        state.added === "added" &&
+        state.count === "Clicked 0 times" &&
+        state.marker === null,
+      options.stepTimeoutMs,
+      "a structural template edit did not reload the page and reset its script",
+      APP.selectors,
+    );
+    done();
+
     done = gateStep("css-scroll-setup");
     edit(
       paths.stylesheet,
       (text) => `${text}\n${APP.tallSnippet}`,
       saved,
+      appDir,
     );
     await waitFor(
       page,
@@ -448,13 +607,25 @@ async function main() {
 
     done = gateStep("css-swap");
     // A reload clears this marker. Its survival proves the page object lived.
-    await page.evaluate(() => {
+    await page.evaluate((selector) => {
       window.__hotreloadGateMarker = "alive";
-    });
+      const button = document.querySelector(selector);
+      for (let click = 0; click < 3; click += 1) button.click();
+    }, APP.selectors.gateCount);
+    await waitFor(
+      page,
+      "css-swap",
+      (selectors) => document.querySelector(selectors.gateCount)?.textContent ?? "",
+      (text) => text === "Clicked 3 times",
+      options.stepTimeoutMs,
+      "the page script did not count three clicks before the style swap",
+      APP.selectors,
+    );
     edit(
       paths.stylesheet,
       (text) => `${text}\n${APP.colorSnippet}`,
       saved,
+      appDir,
     );
     await waitFor(
       page,
@@ -486,6 +657,41 @@ async function main() {
     }
     done();
 
+    done = gateStep("script-patch-after-css");
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfter)) {
+          throw new GateError(
+            "script-patch-after-css",
+            `the template no longer contains ${APP.copyAfter}`,
+          );
+        }
+        return text.replace(APP.copyAfter, APP.copyAfterCss);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-patch-after-css",
+      (selectors) => ({
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) =>
+        state.copy === "after css" &&
+        state.count === "Clicked 3 times" &&
+        state.marker === "alive" &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "a template patch after a CSS swap did not keep script state and scroll",
+      APP.selectors,
+    );
+    done();
+
     done = gateStep("rust-edit");
     edit(
       paths.controller,
@@ -499,6 +705,7 @@ async function main() {
         return text.replace(APP.titleLiteral, APP.rustTitleLiteral);
       },
       saved,
+      appDir,
     );
     await waitFor(
       page,
@@ -516,6 +723,7 @@ async function main() {
       paths.controller,
       (text) => `${text}\n${APP.brokenSnippet}`,
       saved,
+      appDir,
     );
     await waitFor(
       page,
@@ -552,7 +760,7 @@ async function main() {
     done();
 
     done = gateStep("compile-recovery");
-    restoreEdits(saved);
+    restoreEdits(saved, appDir);
     saved.clear();
     await waitFor(
       page,
@@ -571,7 +779,16 @@ async function main() {
     failure = error;
   } finally {
     if (!options.keepEdits && saved.size > 0) {
-      restoreEdits(saved);
+      restoreEdits(saved, appDir);
+    }
+    if (!options.keepEdits) {
+      for (const path of created) {
+        try {
+          unlinkSync(path);
+        } catch {
+          // A missing file already satisfies the cleanup.
+        }
+      }
     }
     if (page && failure) {
       try {
@@ -597,7 +814,9 @@ async function main() {
     }
     process.exit(1);
   }
-  console.log("\nPASS browser gate: template, stylesheet, Rust edit and compiler overlay");
+  console.log(
+    "\nPASS browser gate: template, script state, asset reload, stylesheet, Rust edit and compiler overlay",
+  );
   process.exit(0);
 }
 

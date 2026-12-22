@@ -113,21 +113,28 @@ first in PATH.
 
 ## `browser-gate.mjs`
 
-Runs the generated application in a real browser and proves four promises of
+Runs the generated application in a real browser and proves the promises of
 `iron dev --refresh` with no manual refresh:
 
 | Step | What it does | What it proves |
 |---|---|---|
 | `initial-load` | opens `/` and waits for the heading | the app is up through the refresh proxy and the client was injected |
 | `template-edit` | appends a marker to `views/home/index.html.erb` | a template edit reaches the page |
+| `script-setup` | appends a counter button, an inline page script and a copy element | the page script loads and counts three clicks |
+| `script-template-patch` | changes only the copy element's text | the text patches in place; the click count and page marker survive, so there was no reload |
+| `script-asset-reload` | edits a non-CSS file under `public/` | the page reloads and its script starts over even though the HTML is unchanged |
+| `script-structure-reload` | appends another element | the page reloads; the new element shows and the script starts over |
 | `css-scroll-setup` | appends a tall rule, scrolls to 300 px | the page is scrollable, so the next check means something |
-| `css-swap` | appends a background rule | the new style applies, the stylesheet link is rewritten, the page object and the scroll position survive, so there was no reload |
+| `css-swap` | clicks the counter three times, then appends a background rule | the new style applies, the stylesheet link is rewritten, the page object, click count and scroll position survive, so there was no reload |
+| `script-patch-after-css` | changes only the copy element's text again | the text patches in place after a CSS swap; the click count, page marker and scroll position survive |
 | `rust-edit` | changes the title literal in `src/controllers/home_controller.rs` | a Rust edit reaches the page after the child restarts |
 | `compile-error` | appends a syntax error | the overlay appears and the old page keeps serving |
 | `compile-recovery` | restores every file | the overlay clears and the page reloads |
 
 It edits real files, so it restores them in a `finally` block, including on a
-failure. `--keep-edits` leaves them in place for debugging.
+failure. `--keep-edits` leaves them in place for debugging. Replacement files
+are written at the app root and renamed in, so the watcher never sees a
+temporary file in `views/` or `public/` and takes the wrong refresh lane.
 
 Selectors, file paths and the two title literals are in one marked block at the
 top of the file. Change that block when the scaffold changes.

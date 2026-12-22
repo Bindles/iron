@@ -241,6 +241,39 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot reload state-preserving markup patch from Open Rattle (2026-12-22): the
+<code>hotreload-axum</code> refresh client (<code>crates/hotreload-axum/src/live.js</code>) now
+keeps the HTML it was served as a baseline and patches only the text nodes
+and attributes that changed into the live DOM. Pages with application scripts
+keep the text, attributes and element state those scripts created after an
+unrelated template edit; an asset change, a changed script, a changed
+<code>&lt;head&gt;</code>, a different DOM shape, a changed <code>&lt;template&gt;</code> fragment, a redirect,
+a non-HTML response, or a failed baseline or new fetch still reloads. The
+status adds <code>change</code> (<code>markup</code>, <code>asset</code>, <code>build</code>, <code>style</code>), mirroring Open
+Rattle&#39;s markup/style/reload split from <code>app serve</code>
+(<code>stack/app/src/watch.rs</code>, <code>stack/app/src/run.rs</code>, PR #825, commit
+<code>6ff5c40</code>): <code>iron dev</code> sends <code>markup</code> for a view edit and <code>asset</code> for a
+non-CSS public file, so an asset edit reloads even when the HTML is
+identical; the generic CLI&#39;s <code>--refresh</code> calls <code>bump</code> (<code>asset</code>) and reloads.
+A prior CSS link swap no longer forces a reload on the next template edit,
+and a markup generation that still renders identical HTML reloads to close
+the baseline fetch race. Unlike Rattle, a changed inline script reloads
+instead of being skipped, and Iron keeps its existing status stream, style
+lane, runtime overlay, 8 MiB HTML guard and CSP handling. The browser gate
+writes replacement files at the app root so the watcher does not see a
+temporary file in <code>views/</code> or <code>public/</code> and take the wrong refresh lane.
+<code>crates/hotreload-axum/tests/live_client.test.mjs</code> covers the pure tree patch
+(including <code>&lt;template&gt;</code> and template content); <code>scripts/browser-gate.mjs</code>
+adds real-Chromium steps for script setup, a text-only template patch with
+preserved clicks and marker, an asset-only edit that reloads, a structural
+edit that reloads and resets the script, and a template patch after a CSS
+swap that keeps clicks, marker and scroll. <code>HOT_RELOAD.md</code> records the
+research and behavior. Checks on 2026-12-22:
+<code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code> (7 pass),
+<code>cargo test -p hotreload-axum --lib</code> (49 pass), <code>cargo test -p hotreload-cli</code>
+(14 pass), <code>cargo test -p iron-cli --bin iron dev::</code> (120 pass),
+<code>cargo fmt --all -- --check</code> and the 12-step browser gate in local Chromium
+against a generated <code>iron new</code> app.</li>
 <li>Core Studio Phase 3 (2026-12-21): nine follow-up slices in one tree.<ul>
 <li><strong>Relations (slice 4):</strong> <code>belongs_to Parent &lt;fk&gt; delete cascade|restrict</code>
 and <code>has_many Child</code>, agreed in both directions with cycles refused; missing

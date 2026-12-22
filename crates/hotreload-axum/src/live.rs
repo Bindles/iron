@@ -1,17 +1,19 @@
 //! Browser live refresh and build feedback for an Axum host.
 //!
 //! [`LiveReload`] adds four host routes and injects a small client into
-//! eligible HTML responses. A host calls [`LiveReload::bump`] after a
-//! template refresh, [`LiveReload::styles`] after a stylesheet-only change, or
+//! eligible HTML responses. A host calls [`LiveReload::markup`] after a
+//! template refresh, [`LiveReload::bump`] after a generic or asset refresh,
+//! [`LiveReload::styles`] after a stylesheet-only change, or
 //! [`LiveReload::begin`], [`LiveReload::success`] and [`LiveReload::failure`]
 //! around a rebuild. The client opens an EventSource on
 //! `/__hotreload/events`, so the host pushes build state instead of waiting for
-//! a poll. A successful generation updates a script-free page's body in place
-//! without a navigation (and reloads any page with application scripts), a
-//! stylesheet generation rewrites the same-origin stylesheet links in place,
-//! and a failed build shows the compiler error in an overlay while the old
-//! page keeps serving. A client without EventSource falls back to the status
-//! poll.
+//! a poll. A markup or build generation patches changed body text and
+//! attributes in place without a navigation, so pages with application scripts
+//! keep the state those scripts created; an asset change, a changed script, a
+//! changed `<head>` or a different DOM shape reloads the page. A stylesheet
+//! generation rewrites the same-origin stylesheet links in place, and a failed
+//! build shows the compiler error in an overlay while the old page keeps
+//! serving. A client without EventSource falls back to the status poll.
 //!
 //! The layer is deliberately conservative. It does not touch non-HTML,
 //! compressed, empty, `HEAD`, `1xx`, `204`, `304` or unknown-length responses.
@@ -87,6 +89,29 @@ impl Mode {
     }
 }
 
+/// What changed for a reload generation. `Markup` may patch in place;
+/// `Asset` and `Build` replace the document and run its scripts again;
+/// `Style` swaps stylesheet links.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Change {
+    #[default]
+    Build,
+    Asset,
+    Markup,
+    Style,
+}
+
+impl Change {
+    fn as_str(self) -> &'static str {
+        match self {
+            Change::Build => "build",
+            Change::Asset => "asset",
+            Change::Markup => "markup",
+            Change::Style => "style",
+        }
+    }
+}
+
 /// A snapshot of the development host's build state.
 #[derive(Clone, Debug, Default)]
 struct Status {
@@ -98,6 +123,7 @@ struct Status {
     runtime_error: Option<String>,
     last_build_ms: Option<u64>,
     mode: Mode,
+    change: Change,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -143,6 +169,7 @@ impl LiveReload {
         status.error = None;
         status.runtime_error = None;
         status.mode = Mode::Reload;
+        status.change = Change::Build;
         status.generation = status.generation.saturating_add(1);
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
         self.publish(&status);
@@ -175,16 +202,37 @@ impl LiveReload {
         self.publish(&status);
     }
 
-    /// Mark a successful template or non-CSS asset refresh.
+    /// Mark a generic refresh such as a non-CSS asset change.
     ///
-    /// The browser reloads. A refresh during a build waits: the successful
-    /// build increments the generation, so the page reloads once, not twice.
+    /// The generation increments with `change: asset`, so the browser reloads
+    /// the page and runs its scripts again. A refresh during a build waits:
+    /// the successful build increments the generation, so the page refreshes
+    /// once, not twice.
     pub fn bump(&self) {
         let mut status = self.lock();
         if status.building {
             return;
         }
         status.mode = Mode::Reload;
+        status.change = Change::Asset;
+        status.generation = status.generation.saturating_add(1);
+        self.publish(&status);
+    }
+
+    /// Mark a template or markup refresh.
+    ///
+    /// The generation increments with `mode: reload` and `change: markup`, so
+    /// an open page fetches the new HTML and patches changed text and
+    /// attributes in place, keeping page script state. A changed script, head
+    /// or DOM shape falls back to a reload. A refresh during a build waits, as
+    /// with [`LiveReload::bump`].
+    pub fn markup(&self) {
+        let mut status = self.lock();
+        if status.building {
+            return;
+        }
+        status.mode = Mode::Reload;
+        status.change = Change::Markup;
         status.generation = status.generation.saturating_add(1);
         self.publish(&status);
     }
@@ -204,6 +252,7 @@ impl LiveReload {
             return;
         }
         status.mode = Mode::Styles;
+        status.change = Change::Style;
         status.generation = status.generation.saturating_add(1);
         self.publish(&status);
     }
@@ -376,6 +425,7 @@ fn status_json_value(status: &Status) -> String {
         "runtime_error": status.runtime_error,
         "last_build_ms": status.last_build_ms,
         "mode": status.mode.as_str(),
+        "change": status.change.as_str(),
     })
     .to_string()
 }
@@ -1215,6 +1265,7 @@ mod tests {
         assert_eq!(value["error"], serde_json::Value::Null);
         assert_eq!(value["last_build_ms"], 42);
         assert_eq!(value["mode"], "reload");
+        assert_eq!(value["change"], "build");
         assert_eq!(value["runtime_error"], serde_json::Value::Null);
         assert_eq!(live.generation(), 1);
     }
@@ -1276,6 +1327,44 @@ mod tests {
     }
 
     #[test]
+    fn bump_marks_a_generic_asset_refresh() {
+        let live = LiveReload::new();
+        live.bump();
+
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 1);
+        assert_eq!(value["mode"], "reload");
+        assert_eq!(value["change"], "asset");
+    }
+
+    #[test]
+    fn markup_increments_the_generation_with_a_markup_change() {
+        let live = LiveReload::new();
+        live.markup();
+
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 1);
+        assert_eq!(value["mode"], "reload");
+        assert_eq!(value["change"], "markup");
+        assert_eq!(live.generation(), 1);
+    }
+
+    #[test]
+    fn markup_and_styles_during_a_build_wait_for_the_success() {
+        let live = LiveReload::new();
+        live.begin();
+        live.markup();
+        assert_eq!(live.generation(), 0);
+        live.success(Duration::from_millis(5));
+        assert_eq!(live.generation(), 1);
+        live.begin();
+        live.markup();
+        assert_eq!(live.generation(), 1);
+        live.success(Duration::from_millis(5));
+        assert_eq!(live.generation(), 2);
+    }
+
+    #[test]
     fn styles_increment_the_generation_with_a_style_mode() {
         let live = LiveReload::new();
         live.styles();
@@ -1283,6 +1372,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
         assert_eq!(value["generation"], 1);
         assert_eq!(value["mode"], "styles");
+        assert_eq!(value["change"], "style");
         assert_eq!(live.generation(), 1);
     }
 
@@ -1328,13 +1418,19 @@ mod tests {
         );
         assert_eq!(client_script_hash(), expected);
         assert!(!client_script().to_ascii_lowercase().contains("</script"));
-        // The client contract: read the pushed status, swap styles, swap the
-        // body in place for script-free pages, or fall back to a reload.
+        // The client contract: read the pushed status, swap styles, patch the
+        // changed markup in place and keep script state, or fall back to a
+        // reload for an asset or build change.
         assert!(client_script().contains("EventSource"));
         assert!(client_script().contains("/__hotreload/events"));
         assert!(client_script().contains("status.generation !== seen"));
+        assert!(client_script().contains("status.change === \"markup\""));
         assert!(client_script().contains("swapStyles"));
         assert!(client_script().contains("swapDocument"));
+        assert!(client_script().contains("startBaseline"));
+        assert!(client_script().contains("patchNode"));
+        assert!(client_script().contains("sameScript"));
+        assert!(client_script().contains("TEMPLATE"));
         assert!(client_script().contains("DOMParser"));
         assert!(client_script().contains("__hotreload_scroll"));
         assert!(client_script().contains("window.location.reload()"));

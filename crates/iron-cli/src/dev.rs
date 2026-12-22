@@ -282,14 +282,26 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             mark_serving_if_built(&status, &core_state, generation);
             continue;
         }
-        if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
+        let views = views_changed(&stamp, &next);
+        let assets = assets_changed(&stamp, &next);
+        let styles = styles_changed(&stamp, &next);
+        if assets || (views && styles) {
+            // A non-CSS asset has no markup patch; a template plus a stylesheet
+            // change needs both to show, so a full reload is the safe lane.
             status.bump();
             if proxy.is_some() {
-                println!("Template or public asset changed; the page reloads.");
+                println!("Public asset changed; the page reloads.");
             } else {
-                println!("Template or public asset changed; reload the page to see it.");
+                println!("Public asset changed; reload the page to see it.");
             }
-        } else if styles_changed(&stamp, &next) {
+        } else if views {
+            status.markup();
+            if proxy.is_some() {
+                println!("Template changed; the page patches changed markup in place.");
+            } else {
+                println!("Template changed; reload the page to see it.");
+            }
+        } else if styles {
             status.styles();
             if proxy.is_some() {
                 println!("Stylesheet changed; the page updates its styles without a reload.");
