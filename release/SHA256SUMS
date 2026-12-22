@@ -480,7 +480,7 @@ b6aa78ddcf7b5f27c22babea3d4e19bb70e8d51b1883c9f08c789ff4265b8ffb  crates/iron-cl
 9c92cc56302d0bfb4a7ff0e246414623e5d4afd3781e73c6694ac5febecf7a61  crates/iron-cli/src/deploy.rs
 be6b29fa598010262e16ceb7dddfae3fbab4183f89d54ec818bd4840392894a3  crates/iron-cli/src/describe.rs
 62342a6c2d3b7ef6e3a3161335ea4571717a040f0f55cb9e1d0b1a5d79267759  crates/iron-cli/src/destroy.rs
-6b8bba39189661735fb055fa4a948a59d6a52a01a1d23c0998f4de83e449b78c  crates/iron-cli/src/dev.rs
+78a31b5c1af1c5571a91116157505401bc323bc94381c828a177a15baed4004b  crates/iron-cli/src/dev.rs
 064608d09d2cba429857b4c62c8ce7400275fb7a75a6f1b0440ae4e97eac60e0  crates/iron-cli/src/dev/build.rs
 0489058099e29eb15830fc5437f0fe4cd89ad4a424553d2291dc1e8a2490a09b  crates/iron-cli/src/dev/hot_mapper.rs
 fa2c99f0ad377f19256876e8cb28d5ad18444540c0c0dda66bedb308f7b58614  crates/iron-cli/src/dev/hot_object.rs

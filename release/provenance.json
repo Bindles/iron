@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "b6d5a02632d4c023c7294b33a26cf97cc201c70b",
+    "commit": "325c9540a3c1aea024f5e93b4889643b309bca80",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T23:38:25.816Z",
+  "generated_at_utc": "2026-12-22T23:51:52.559Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -2437,8 +2437,8 @@
     },
     {
       "path": "crates/iron-cli/src/dev.rs",
-      "bytes": 87777,
-      "sha256": "6b8bba39189661735fb055fa4a948a59d6a52a01a1d23c0998f4de83e449b78c"
+      "bytes": 87933,
+      "sha256": "78a31b5c1af1c5571a91116157505401bc323bc94381c828a177a15baed4004b"
     },
     {
       "path": "crates/iron-cli/src/dev/build.rs",
