@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: browser-gate-${{ github.ref }}-${{ matrix.browser }}-${{ github.event_name }}
+  group: browser-gate-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
