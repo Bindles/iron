@@ -14,7 +14,7 @@ path = "src/main.rs"
 iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
 iron-conformance = { version = "1.0.0", path = "../iron-conformance" }
 iron-trace = { version = "1.0.0", path = "../iron-trace" }
-iron-up = { path = "../up" }
+iron-up = { version = "1.0.0", path = "../up" }
 sha2 = "0.10"
 serde_json.workspace = true
 axum = { version = "0.8", features = ["http1", "tokio"] }
