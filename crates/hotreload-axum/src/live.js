@@ -400,9 +400,26 @@
       }
       if (url.origin !== location.origin) return false;
     }
-    // Firefox clamps or resets the scroll position when a stylesheet link is
-    // replaced and the old sheet drops out before the new one applies. Keep
-    // the viewport where it was through the link load and a few frames after.
+    // Keep the old stylesheet active until the replacement has loaded.
+    // Replacing the only tall stylesheet in place collapses the layout for a
+    // moment in Firefox, which clamps scroll to 0 before the new sheet lands.
+    let canReplace = true;
+    try {
+      for (const link of links) {
+        if (
+          !link ||
+          !link.parentNode ||
+          typeof link.parentNode.insertBefore !== "function" ||
+          typeof link.parentNode.removeChild !== "function"
+        ) {
+          canReplace = false;
+          break;
+        }
+      }
+      if (typeof document.createElement !== "function") canReplace = false;
+    } catch (_) {
+      canReplace = false;
+    }
     const view = typeof window !== "undefined" ? window : null;
     const scrollX = view && typeof view.scrollX === "number" ? view.scrollX : 0;
     const scrollY = view && typeof view.scrollY === "number" ? view.scrollY : 0;
@@ -422,13 +439,53 @@
       pendingFrames += 1;
       view.requestAnimationFrame(settleScroll);
     };
-    for (const link of links) {
+    const nextHref = (link) => {
       const url = new URL(link.href, location.href);
       url.searchParams.set("__hotreload", String(generation));
-      if (typeof link.addEventListener === "function") {
-        link.addEventListener("load", keepScroll, { once: true });
+      return url.href;
+    };
+    if (canReplace) {
+      for (const link of links) {
+        const href = nextHref(link);
+        if (link.disabled) {
+          // A disabled sheet has no load event to wait for; swap in place.
+          link.href = href;
+          continue;
+        }
+        let replacement;
+        try {
+          replacement = document.createElement("link");
+          for (const attribute of Array.from(link.attributes || [])) {
+            const name = String(attribute.name || "").toLowerCase();
+            if (name === "href" || name === "integrity" || name === "disabled") continue;
+            replacement.setAttribute(attribute.name, attribute.value);
+          }
+          replacement.setAttribute("href", href);
+          replacement.addEventListener("load", () => {
+            if (link.parentNode) link.parentNode.removeChild(link);
+            keepScroll();
+            settleScroll();
+          }, { once: true });
+          replacement.addEventListener("error", () => {
+            if (replacement.parentNode) replacement.parentNode.removeChild(replacement);
+            reloadPage("style-unavailable", generation);
+          }, { once: true });
+          link.parentNode.insertBefore(replacement, link.nextSibling);
+        } catch (_) {
+          if (replacement && replacement.parentNode) replacement.parentNode.removeChild(replacement);
+          if (typeof link.addEventListener === "function") {
+            link.addEventListener("load", keepScroll, { once: true });
+          }
+          link.href = href;
+        }
       }
-      link.href = url.href;
+    } else {
+      for (const link of links) {
+        if (typeof link.addEventListener === "function") {
+          link.addEventListener("load", keepScroll, { once: true });
+        }
+        link.href = nextHref(link);
+      }
     }
     if (view && typeof view.setTimeout === "function") {
       view.setTimeout(keepScroll, 150);

@@ -92,6 +92,14 @@ class FakeNode {
     this.data = data;
     this.childNodes = [];
     this.attributes = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+  }
+
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const index = this.parentNode.childNodes.indexOf(this);
+    return index < 0 ? null : this.parentNode.childNodes[index + 1] || null;
   }
 
   get tagName() {
@@ -158,8 +166,46 @@ class FakeNode {
   }
 
   appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
     this.childNodes.push(child);
+    child.parentNode = this;
     return child;
+  }
+
+  insertBefore(child, reference) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    const index = reference ? this.childNodes.indexOf(reference) : -1;
+    if (index < 0) this.childNodes.push(child);
+    else this.childNodes.splice(index, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+
+  removeChild(child) {
+    const index = this.childNodes.indexOf(child);
+    if (index >= 0) this.childNodes.splice(index, 1);
+    child.parentNode = null;
+    return child;
+  }
+
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+
+  addEventListener(type, listener, options = {}) {
+    const list = this.listeners.get(type) || [];
+    list.push({ listener, once: Boolean(options && options.once) });
+    this.listeners.set(type, list);
+  }
+
+  dispatchEvent(event) {
+    const list = this.listeners.get(event.type) || [];
+    this.listeners.set(
+      event.type,
+      list.filter((entry) => !entry.once),
+    );
+    for (const entry of list) entry.listener(event);
+    return true;
   }
 
   querySelectorAll(selector) {
@@ -218,7 +264,11 @@ function element(nodeName, attributes = {}, children = []) {
 function clone(node) {
   const copy = new FakeNode(node.nodeType, node.nodeName, node.data);
   copy.attributes = node.attributes.map((attribute) => ({ ...attribute }));
-  copy.childNodes = node.childNodes.map(clone);
+  copy.childNodes = node.childNodes.map((child) => {
+    const cloned = clone(child);
+    cloned.parentNode = copy;
+    return cloned;
+  });
   if (node.content) copy.content = clone(node.content);
   return copy;
 }
@@ -1050,6 +1100,31 @@ describe("stylesheet lane", () => {
     expect(swapStyles(4)).toBe(true);
     expect(link.href).toBe("http://localhost:3000/app.css?__hotreload=4");
     expect(second.href).toBe("http://localhost:3000/print.css?v=2&__hotreload=4");
+  });
+
+  test("the old stylesheet stays active until the replacement loads", () => {
+    setLocation("http://localhost:3000/page");
+    const root = element("HTML");
+    root.createElement = (tag) => element(tag);
+    const link = element("LINK", { rel: "stylesheet", href: "/app.css", media: "screen" });
+    link.href = "/app.css";
+    root.appendChild(link);
+    setDocument(root);
+
+    expect(swapStyles(5)).toBe(true);
+    expect(root.children.length).toBe(2);
+    const replacement = root.children[1];
+    expect(replacement.getAttribute("rel")).toBe("stylesheet");
+    expect(replacement.getAttribute("media")).toBe("screen");
+    expect(replacement.getAttribute("href")).toBe(
+      "http://localhost:3000/app.css?__hotreload=5",
+    );
+    expect(replacement.hasAttribute("integrity")).toBe(false);
+    expect(root.children).toContain(link);
+
+    replacement.dispatchEvent({ type: "load" });
+    expect(root.children).toEqual([replacement]);
+    expect(link.parentNode).toBe(null);
   });
 
   test("shadow roots, cross-origin links, SRI links and link-less pages reload", () => {
