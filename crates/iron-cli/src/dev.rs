@@ -1394,11 +1394,15 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
             };
             let args = quoted_args(&rest[open + 1..close]);
             rest = &rest[close + 1..];
+            // Views live under the controller's own directory, which can
+            // differ from the URL resource name (BlogPostsController with
+            // `resources("posts")` renders `views/blog_posts/`).
+            let view_controller = controller_view_name(controller_type);
             match method {
                 "root" => {
                     if let Some(action) = args.first() {
                         routes.push(ViewRoute {
-                            controller: controller_view_name(controller_type),
+                            controller: view_controller.clone(),
                             action: action.clone(),
                             path: "/".to_string(),
                         });
@@ -1407,7 +1411,7 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
                 "get" | "get_named" => {
                     if let (Some(path), Some(action)) = (args.first(), args.get(1)) {
                         routes.push(ViewRoute {
-                            controller: controller_view_name(controller_type),
+                            controller: view_controller.clone(),
                             action: action.clone(),
                             path: path.clone(),
                         });
@@ -1431,7 +1435,7 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
                     ] {
                         if includes(action) {
                             routes.push(ViewRoute {
-                                controller: name.clone(),
+                                controller: view_controller.clone(),
                                 action: action.to_string(),
                                 path: format!("/{name}{suffix}"),
                             });
@@ -1442,7 +1446,7 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
                     if args.len() >= 3 {
                         let resource = args[0].trim_matches('/');
                         routes.push(ViewRoute {
-                            controller: resource.to_string(),
+                            controller: view_controller.clone(),
                             action: args[2].clone(),
                             path: format!("/{resource}/:id/{}", args[1].trim_matches('/')),
                         });
@@ -1452,7 +1456,7 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
                     if args.len() >= 3 {
                         let resource = args[0].trim_matches('/');
                         routes.push(ViewRoute {
-                            controller: resource.to_string(),
+                            controller: view_controller.clone(),
                             action: args[2].clone(),
                             path: format!("/{resource}/{}", args[1].trim_matches('/')),
                         });
@@ -1953,6 +1957,48 @@ mod tests {
         temp.write("views/posts/index.html.erb", "<ul><li></li></ul>");
         let posts_index = ChangeStamp::scan(&temp.0);
         assert_eq!(changed_view_paths(&temp.0, &show, &posts_index), ["/posts"]);
+    }
+
+    #[test]
+    fn resource_routes_map_views_by_controller_directory_not_resource_name() {
+        let temp = Temp::new("resource-view-scope");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "use crate::controllers::BlogPostsController;\npub fn draw(app: &mut Application) {\n    app.resources::<BlogPostsController>(\"posts\");\n    app.member::<BlogPostsController>(\"posts\", \"preview\", \"preview\");\n    app.collection::<BlogPostsController>(\"posts\", \"archive\", \"archive\");\n}\n",
+        );
+        temp.write("views/blog_posts/index.html.erb", "<ul></ul>");
+        temp.write("views/blog_posts/show.html.erb", "<article></article>");
+        temp.write("views/blog_posts/preview.html.erb", "<p>preview</p>");
+        temp.write("views/blog_posts/archive.html.erb", "<p>archive</p>");
+        temp.write("views/posts/index.html.erb", "<ul>wrong dir</ul>");
+        let base = ChangeStamp::scan(&temp.0);
+
+        temp.write("views/blog_posts/show.html.erb", "<article>two</article>");
+        let show = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &show), ["/posts/:id"]);
+
+        temp.write("views/blog_posts/preview.html.erb", "<p>preview two</p>");
+        let preview = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &show, &preview),
+            ["/posts/:id/preview"]
+        );
+
+        temp.write("views/blog_posts/archive.html.erb", "<p>archive two</p>");
+        let archive = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &preview, &archive),
+            ["/posts/archive"]
+        );
+
+        temp.write("views/posts/index.html.erb", "<ul>wrong dir two</ul>");
+        let wrong = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &archive, &wrong),
+            Vec::<String>::new(),
+            "the resource name is not the controller's view directory"
+        );
     }
 
     #[test]

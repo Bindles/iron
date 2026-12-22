@@ -262,13 +262,13 @@ element covered by a CSP style hash, never <code>&#39;unsafe-inline&#39;</code>.
 browser gate on Chromium, Firefox and WebKit through Playwright 1.55.0
 installed outside the repo, uploads the report, screenshot and server log
 on failure, and runs a generic CLI gate for <code>--markup</code> and <code>--refresh</code>.
-<code>scripts/browser-gate.mjs</code> has 20 named steps and
+<code>scripts/browser-gate.mjs</code> has 21 named steps and
 <code>scripts/hotreload-cli-gate.mjs</code> is new. Checks on 2026-12-22:
 <code>cargo test -p hotreload-axum --lib</code> (56 pass),
-<code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code> (26 pass),
-<code>cargo test -p iron-cli --bin iron dev::</code> (126 pass),
+<code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code> (27 pass),
+<code>cargo test -p iron-cli --bin iron dev::</code> (127 pass),
 <code>cargo test -p hotreload-cli</code> (16 pass), <code>node scripts/browser-gate.mjs</code>
-in Chromium, Firefox and WebKit through Playwright 1.55.0 (all 20 steps
+in Chromium, Firefox and WebKit through Playwright 1.55.0 (all 21 steps
 pass in each browser) and <code>node scripts/hotreload-cli-gate.mjs</code> (2 pass).</li>
 <li>Hot reload state-preserving markup patch from Open Rattle (2026-12-22): the
 <code>hotreload-axum</code> refresh client (<code>crates/hotreload-axum/src/live.js</code>) now

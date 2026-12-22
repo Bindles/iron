@@ -30,13 +30,13 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   browser gate on Chromium, Firefox and WebKit through Playwright 1.55.0
   installed outside the repo, uploads the report, screenshot and server log
   on failure, and runs a generic CLI gate for `--markup` and `--refresh`.
-  `scripts/browser-gate.mjs` has 20 named steps and
+  `scripts/browser-gate.mjs` has 21 named steps and
   `scripts/hotreload-cli-gate.mjs` is new. Checks on 2026-12-22:
   `cargo test -p hotreload-axum --lib` (56 pass),
-  `bun test crates/hotreload-axum/tests/live_client.test.mjs` (26 pass),
-  `cargo test -p iron-cli --bin iron dev::` (126 pass),
+  `bun test crates/hotreload-axum/tests/live_client.test.mjs` (27 pass),
+  `cargo test -p iron-cli --bin iron dev::` (127 pass),
   `cargo test -p hotreload-cli` (16 pass), `node scripts/browser-gate.mjs`
-  in Chromium, Firefox and WebKit through Playwright 1.55.0 (all 20 steps
+  in Chromium, Firefox and WebKit through Playwright 1.55.0 (all 21 steps
   pass in each browser) and `node scripts/hotreload-cli-gate.mjs` (2 pass).
 - Hot reload state-preserving markup patch from Open Rattle (2026-12-22): the
   `hotreload-axum` refresh client (`crates/hotreload-axum/src/live.js`) now

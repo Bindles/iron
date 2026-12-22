@@ -132,7 +132,8 @@ takes the REST action names.
 | `unchanged-markup-noop` | identical markup on a clean baseline is a no-op (no reload, marker stays) |
 | `css-tall-setup` | a tall stylesheet rule makes the page scrollable |
 | `css-swap` | a stylesheet-only edit swaps the link and keeps the marker, clicks and scroll |
-| `asset-reload-form-restore` | the immutable asset edit reloads; the form values, focus, selection, scroll and new asset body return; removed fields are ignored; the password value is never stored |
+| `asset-reload-form-restore` | the immutable asset edit reloads; the form values, focus, selection, scroll and new asset body return; the password value is never stored |
+| `removed-field-ignored` | removing a field from the template reloads cleanly; restore ignores its missing selector and still restores the other fields, focus and selection |
 | `combined-markup-style` | a template and CSS edit in one scan (`markup-style`) shows both while marker, clicks and scroll survive |
 | `inline-style-patch` | an inline `<style>` text edit patches in place and keeps marker, clicks and scroll |
 | `template-content-patch` | `<template>` content patches through `template.content` while page state survives |

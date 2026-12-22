@@ -797,18 +797,23 @@ The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
 `hotreload::Watcher` provide the rebuild loop, and the `hotreload` CLI serves
 any worker without a bespoke host. The CLI also injects a live-refresh client
 into HTML, so Axum, iron, Laravel-Rust and any other worker get an automatic
-browser refresh after a successful swap or a `--refresh` change, and a failed
-build does not refresh. Template edits patch changed text and attributes into
-the live page in place, so page scripts keep their state; a public asset change,
-a changed script, head or DOM shape reloads. `iron dev --refresh` also swaps
-styles for a stylesheet-only change; the generic CLI has no stylesheet lane.
-The client uses a server-sent event stream and falls back to a status poll. A page
-with a Content-Security-Policy is included: one that already allows the client
-and both host connections is unchanged, and another gains only a hash for the
-exact client and narrow paths for the push stream and the fallback poll. The CLI shows the compiler
-error in a browser overlay and keeps the old page serving. `--refresh` watches
-templates and assets and refreshes the page without a rebuild. `--open` opens
-the page after binding, and `--poll` sets the watcher interval for slow
+browser refresh after a successful swap, a `--markup` template edit, a `--css`
+stylesheet edit or a `--refresh` asset change, and a failed build does not
+refresh. `--markup` edits patch changed text, attributes and `<template>`
+content in the live page in place, so page scripts keep their state; a public
+asset change or a changed script, head, shape or guarded inline style reloads
+with a reason code. `iron dev --refresh` also swaps styles, patches inline
+`<style>` text and scopes notices to the changed view routes. The client uses
+a server-sent event stream with a heartbeat and falls back to a status poll when
+the stream is silent. A page with a Content-Security-Policy is included: one
+that already allows the client, overlay style and host connections is
+unchanged, and another gains only hashes for the exact client and overlay style
+(never `'unsafe-inline'`) plus narrow paths for the push stream, status poll
+and report endpoint. The CLI shows the compiler error in a browser overlay and
+keeps the old page serving. `--refresh` watches asset paths and reloads the
+page without a rebuild; `--markup` watches template paths and `--css` watches
+stylesheet paths, and a path may belong to only one lane. `--open` opens the
+page after binding, and `--poll` sets the watcher interval for slow
 filesystems. The `hotreload` watcher hashes files in parallel with a fixed
 four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a

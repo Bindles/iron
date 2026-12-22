@@ -842,19 +842,24 @@ use hotreload_axum::LiveReload;
 let live = LiveReload::new();
 let app = live.clone().wrap(app);
 // After a successful reload or template refresh:
-live.bump();
+live.markup();
 ```
 
 `wrap` adds `/__hotreload/state`, `/__hotreload/status`,
-`/__hotreload/events`, `/__hotreload.js` and the HTML injection. It uses the
-same conservative rules: no HEAD, non-HTML, compressed, empty, unknown-length
-or oversized bodies. A CSP header or meta tag is parsed rather than skipped:
-an already-permissive policy is unchanged, and a stricter one gains only the
-client hash and narrow paths for the push stream and its fallback poll. The CLI
-builds its router and wraps it with the same `LiveReload` layer, so a guard or
-status fix lands once. A custom host calls `begin`, `success` and `failure`
-around its own rebuild, `bump` after a template refresh, or `styles` after a
-stylesheet-only change, and gets the same overlay as the CLI.
+`/__hotreload/events`, `/__hotreload.js`, `POST /__hotreload/report` and the
+HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
+compressed or empty bodies; chunked HTML is buffered up to the configurable
+cap (8 MiB by default, `LiveReload::with_max_html_bytes`). A CSP header or
+meta tag is parsed rather than skipped: an already-permissive policy is
+unchanged, and a stricter one gains only a client hash, an overlay style hash
+(only when inline styles are not already allowed) and narrow paths for the
+push stream, status poll and report endpoint, never `'unsafe-inline'` or a
+wildcard. The CLI builds its router and wraps it with the same `LiveReload`
+layer, so a guard or status fix lands once. A custom host calls `begin`,
+`success` and `failure` around its own rebuild, `markup` or `markup_paths`
+after a template refresh, `markup_styles` for a template plus stylesheet edit,
+`bump` after an asset refresh, or `styles` after a stylesheet-only change, and
+gets the same overlay as the CLI.
 
 ## Axum quick start
 
@@ -1130,7 +1135,7 @@ without a bespoke reload loop.
 |---|---|---|
 | [`hotreload-cabi`](crates/hotreload) | worker and host authors | protocol v1 and v2, the required C symbols and the optional stream call; a new protocol is a new version, not a silent change |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum hosts and workers | `export!` for workers, `HotReload` for the service, `LiveReload` for browser feedback |
-| [`hotreload-cli`](crates/hotreload-cli) | framework users | `--manifest`, `--package`, `--library`, `--watch`, `--refresh`, `--bind`, `--open`, `--poll` |
+| [`hotreload-cli`](crates/hotreload-cli) | framework users | `--manifest`, `--package`, `--library`, `--watch`, `--refresh`, `--markup`, `--css`, `--bind`, `--open`, `--poll` |
 | `hotreload-tower` (planned) | Tower/Hyper hosts | maps one request/response to the four-symbol protocol |
 
 The generic crates must not depend on iron. iron is one adapter and one proof

@@ -526,6 +526,8 @@
       // external script have different child counts, but the reason is the
       // script change, not the tree shape.
       if (name === "SCRIPT") return sameScript(before, after) ? null : "script-changed";
+      // Inline <style> text patches only when the element's attributes match.
+      if (name === "STYLE" && !attributesEqual(before, after)) return "shape-changed";
       if (name === "TEMPLATE") {
         patchAttributes(live, before, after);
         if (live.content && before.content && after.content) {
@@ -613,6 +615,44 @@
       return "no-baseline-stamp";
     }
     if (baselineGeneration !== currentDocumentGeneration) return "baseline-race";
+    return null;
+  }
+
+  // The reload reason for a parsed baseline/new document pair before any DOM
+  // patch runs. Returns null when the pair can be diffed safely.
+  function documentPatchReason(before, after, options) {
+    const settings = options || {};
+    if (
+      !before ||
+      !after ||
+      !before.body ||
+      !after.body ||
+      !before.head ||
+      !after.head ||
+      !before.documentElement ||
+      !after.documentElement
+    ) {
+      return "missing-document";
+    }
+    if (before.documentElement.nodeName !== after.documentElement.nodeName) {
+      return "document-changed";
+    }
+    const beforeStyles = styleTexts(before);
+    const afterStyles = styleTexts(after);
+    const stylesChanged =
+      beforeStyles.length !== afterStyles.length ||
+      beforeStyles.some((text, index) => text !== afterStyles[index]);
+    if (stylesChanged && settings.styleGuard) return "inline-style-csp";
+    const headPlan = planHeadPatch(before.head, after.head);
+    if (!headPlan.ok) return headPlan.reason;
+    if (
+      settings.afterGeneration !== null &&
+      settings.afterGeneration !== undefined &&
+      typeof settings.seen === "number" &&
+      settings.afterGeneration < settings.seen
+    ) {
+      return "baseline-race";
+    }
     return null;
   }
 
@@ -730,6 +770,35 @@
     return !status.paths.some((pattern) => routeMatches(pathname, pattern));
   }
 
+  // What a status change does, and the reload reason when it cannot be
+  // applied in place. This is the single decision table for the client.
+  function changePlan(change, options) {
+    const settings = options || {};
+    const hasDom = settings.hasDom !== false;
+    const hasBaseline = settings.hasBaseline !== false;
+    if (change === "style") {
+      if (settings.styleSwappable === false) return { reload: "style-unavailable" };
+      return { action: "styles" };
+    }
+    if (change === "markup-style") {
+      if (settings.styleSwappable === false) return { reload: "style-unavailable" };
+      if (settings.routeSkipped) return { action: "styles" };
+      if (!hasDom) return { reload: "no-dom" };
+      if (!hasBaseline) return { reload: "no-baseline" };
+      if (settings.baselineReason) return { reload: settings.baselineReason };
+      return { action: "markup-style" };
+    }
+    if (change === "markup" || change === "build") {
+      if (change === "markup" && settings.routeSkipped) return { action: "skip" };
+      if (!hasDom) return { reload: "no-dom" };
+      if (!hasBaseline) return { reload: "no-baseline" };
+      if (settings.baselineReason) return { reload: settings.baselineReason };
+      return { action: "markup" };
+    }
+    if (change === "asset") return { reload: "asset" };
+    return { reload: "unknown-change" };
+  }
+
   function swapDocument(change) {
     const token = ++swapToken;
     if (typeof fetch !== "function" || typeof DOMParser !== "function") {
@@ -752,34 +821,13 @@
         const afterGeneration = rawAfter ? stampOfDocument(rawAfter) : null;
         const before = normalizeDoc(parseHtml(baseline.html));
         const after = normalizeDoc(rawAfter);
-        if (
-          !before ||
-          !after ||
-          !before.body ||
-          !after.body ||
-          !before.head ||
-          !after.head ||
-          !before.documentElement ||
-          !after.documentElement
-        ) {
-          throw { reason: "missing-document" };
-        }
-        if (before.documentElement.nodeName !== after.documentElement.nodeName) {
-          throw { reason: "document-changed" };
-        }
-        const beforeStyles = styleTexts(before);
-        const afterStyles = styleTexts(after);
-        const stylesChanged =
-          beforeStyles.length !== afterStyles.length ||
-          beforeStyles.some((text, index) => text !== afterStyles[index]);
-        if (stylesChanged && styleGuard) {
-          throw { reason: "inline-style-csp" };
-        }
+        const patchReason = documentPatchReason(before, after, {
+          styleGuard,
+          seen,
+          afterGeneration,
+        });
+        if (patchReason) throw { reason: patchReason };
         const headPlan = planHeadPatch(before.head, after.head);
-        if (!headPlan.ok) throw { reason: headPlan.reason };
-        if (afterGeneration !== null && typeof seen === "number" && afterGeneration < seen) {
-          throw { reason: "baseline-race" };
-        }
         const liveStyles = pageStyles();
         if (headPlan.updates.length > 0) {
           const baselineStyles = Array.from(before.head.children || []).filter(
@@ -825,41 +873,27 @@
   function handleChange(status) {
     const generation = status.generation;
     const change = status.change;
-    if (change === "style") {
-      if (swapStyles(generation)) {
-        clearNotice();
-        return;
-      }
+    const needsStyles = change === "style" || change === "markup-style";
+    const styleSwappable = needsStyles ? swapStyles(generation) : undefined;
+    const plan = changePlan(change, {
+      styleSwappable,
+      routeSkipped:
+        change === "markup" || change === "markup-style" ? skipForRoute(status) : false,
+      hasDom: typeof fetch === "function" && typeof DOMParser === "function",
+      hasBaseline: baseline !== null,
+      baselineReason: baseline
+        ? baselineGenerationReason(baseline.generation, documentGeneration)
+        : null,
+    });
+    if (plan.reload) {
       clearNotice();
-      reloadPage("style-unavailable", generation);
-      return;
-    }
-    if (change === "markup-style") {
-      // The stylesheet swap applies to every page; the markup fetch is only
-      // needed where the changed view is used.
-      if (!swapStyles(generation)) {
-        clearNotice();
-        reloadPage("style-unavailable", generation);
-        return;
-      }
-      clearNotice();
-      if (skipForRoute(status)) return;
-      swapDocument(change);
-      return;
-    }
-    if (change === "markup" || change === "build") {
-      clearNotice();
-      if (change === "markup" && skipForRoute(status)) return;
-      swapDocument(change);
-      return;
-    }
-    if (change === "asset") {
-      clearNotice();
-      reloadPage("asset", generation);
+      reloadPage(plan.reload, generation);
       return;
     }
     clearNotice();
-    reloadPage("unknown-change", generation);
+    if (plan.action === "skip" || plan.action === "styles") return;
+    // The stylesheet swap for markup-style already ran before the plan check.
+    swapDocument(change);
   }
 
   function apply(status) {
@@ -1033,8 +1067,6 @@
       const generation = Number(stamp.getAttribute("data-hr-generation"));
       if (Number.isFinite(generation) && generation >= 0) documentGeneration = generation;
       styleGuard = stamp.getAttribute("data-hr-inline-style") === "guarded";
-      const attrWatchdog = Number(stamp.getAttribute("data-hr-watchdog-ms"));
-      if (Number.isFinite(attrWatchdog) && attrWatchdog > 0) watchdogMs = attrWatchdog;
     }
     if (typeof window !== "undefined" && Number(window.__hotreloadWatchdogMs) > 0) {
       watchdogMs = Number(window.__hotreloadWatchdogMs);
@@ -1052,6 +1084,8 @@
       normalizeDoc,
       responseReason,
       baselineGenerationReason,
+      documentPatchReason,
+      changePlan,
       routeMatches,
       createWatchdog,
       captureState,

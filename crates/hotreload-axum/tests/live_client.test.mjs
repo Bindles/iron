@@ -17,6 +17,8 @@ const {
   normalizeDoc,
   responseReason,
   baselineGenerationReason,
+  documentPatchReason,
+  changePlan,
   routeMatches,
   createWatchdog,
   captureState,
@@ -240,6 +242,23 @@ function page(title, buttonText = "Clicked 0 times", count = "0") {
     element("SCRIPT", {}, [text("window.__clicks = 0;")]),
     element("P", { class: "lede" }, [text("A page")]),
   ]);
+}
+
+function htmlDocument({ headChildren = [], bodyChildren = [], rootName = "HTML" } = {}) {
+  const root = element(rootName);
+  const headNode = head(headChildren);
+  const bodyNode = element("BODY");
+  for (const child of bodyChildren) bodyNode.appendChild(child);
+  root.appendChild(headNode);
+  root.appendChild(bodyNode);
+  return {
+    documentElement: root,
+    head: headNode,
+    body: bodyNode,
+    querySelectorAll(selector) {
+      return root.querySelectorAll(selector);
+    },
+  };
 }
 
 function stampDoc(generation, inlineStyle = "open") {
@@ -571,7 +590,7 @@ describe("generation stamps and baseline safety", () => {
 });
 
 describe("reload reasons", () => {
-  test("every reload reason has a stable code and pure decision functions produce theirs", () => {
+  test("every reload reason has a stable code and real decision functions produce all of them", () => {
     const expected = [
       "asset",
       "unknown-change",
@@ -594,30 +613,82 @@ describe("reload reasons", () => {
     expect([...RELOAD_REASONS].sort()).toEqual([...expected].sort());
     expect(new Set(RELOAD_REASONS).size).toBe(RELOAD_REASONS.length);
 
+    const produced = new Set();
+    const record = (reason) => {
+      if (reason) produced.add(reason);
+    };
+
+    // Change plans cover every change lane and its fallbacks.
+    expect(changePlan("markup")).toEqual({ action: "markup" });
+    expect(changePlan("build")).toEqual({ action: "markup" });
+    expect(changePlan("markup", { routeSkipped: true })).toEqual({ action: "skip" });
+    expect(changePlan("style", { styleSwappable: true })).toEqual({ action: "styles" });
+    expect(changePlan("markup-style", { styleSwappable: true })).toEqual({ action: "markup-style" });
+    expect(changePlan("markup-style", { styleSwappable: true, routeSkipped: true })).toEqual({
+      action: "styles",
+    });
+    record(changePlan("asset").reload);
+    record(changePlan("mystery").reload);
+    record(changePlan("style", { styleSwappable: false }).reload);
+    record(changePlan("markup-style", { styleSwappable: false }).reload);
+    record(changePlan("markup", { hasDom: false }).reload);
+    record(changePlan("markup", { hasBaseline: false }).reload);
+    record(changePlan("build", { baselineReason: baselineGenerationReason(null, 3) }).reload);
+    record(changePlan("build", { baselineReason: baselineGenerationReason(2, 1) }).reload);
+    record(changePlan("markup-style", { routeSkipped: false, baselineReason: "baseline-race" }).reload);
+
+    // Fetched responses cover fetch, content-type and redirect fallbacks.
+    record(responseReason(fakeResponse({ ok: false })));
+    record(responseReason(fakeResponse({ contentType: "text/plain" })));
+    record(responseReason(fakeResponse({ url: "http://localhost:3000/elsewhere" })));
+
+    // Parsed document pairs cover missing, changed, head, CSP inline style and
+    // racing baseline fallbacks before any patch runs.
+    const doc = htmlDocument();
+    record(documentPatchReason(null, doc));
+    record(documentPatchReason(doc, htmlDocument({ rootName: "XHTML" })));
+    record(
+      documentPatchReason(
+        doc,
+        htmlDocument({ headChildren: [element("META", { name: "a", content: "1" })] }),
+      ),
+    );
+    record(
+      documentPatchReason(
+        htmlDocument({ bodyChildren: [element("STYLE", { id: "x" }, [text("p{}")])] }),
+        htmlDocument({ bodyChildren: [element("STYLE", { id: "x" }, [text("b{}")])] }),
+        { styleGuard: true },
+      ),
+    );
+    record(documentPatchReason(doc, doc, { seen: 4, afterGeneration: 3 }));
+
+    // Tree patching covers shape, script and template content fallbacks.
     const before = page("Title");
     const live = clone(before);
     expect(patchNode(live, before, page("Other", "x"))).toBeNull();
     const renamed = clone(before);
     renamed.childNodes[0] = element("H2", {}, [text("Title")]);
-    expect(patchNode(live, before, renamed)).toBe("shape-changed");
+    record(patchNode(live, before, renamed));
     const newScript = clone(before);
     newScript.childNodes[2].textContent = "window.__clicks = 1;";
-    expect(patchNode(live, before, newScript)).toBe("script-changed");
-    expect(
+    record(patchNode(live, before, newScript));
+    record(
       patchNode(
         element("TEMPLATE", {}, [text("old")]),
         element("TEMPLATE", {}, [text("old")]),
         element("TEMPLATE", {}, [text("new")]),
       ),
-    ).toBe("template-changed");
-    expect(
-      planHeadPatch(head([element("META", { name: "a", content: "1" })]), head([element("META", { name: "a", content: "2" })])),
-    ).toEqual({ ok: false, reason: "head-changed" });
-    expect(baselineGenerationReason(2, 1)).toBe("baseline-race");
-    expect(baselineGenerationReason(null, 1)).toBe("no-baseline-stamp");
-    expect(responseReason(fakeResponse({ ok: false }))).toBe("fetch-failed");
-    expect(responseReason(fakeResponse({ contentType: "text/plain" }))).toBe("non-html");
-    expect(responseReason(fakeResponse({ url: "http://localhost:3000/elsewhere" }))).toBe("redirected");
+    );
+
+    expect([...produced].sort()).toEqual([...expected].sort());
+  });
+
+  test("an inline style attribute change needs a reload instead of a patch", () => {
+    const before = element("STYLE", { id: "page" }, [text("p { color: red; }")]);
+    const live = clone(before);
+    const changed = element("STYLE", { id: "other" }, [text("p { color: red; }")]);
+    expect(patchNode(live, before, changed)).toBe("shape-changed");
+    expect(patchNode(live, before, element("STYLE", { id: "page" }, [text("p { color: blue; }")]))).toBeNull();
   });
 });
 

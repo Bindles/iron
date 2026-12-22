@@ -2,7 +2,7 @@
 // End-to-end check for the generic `hotreload` CLI markup lane.
 //
 // Builds (or reuses) the example guest worker, starts the `hotreload` binary
-// with --library, --markup, --refresh and --styles, and drives a real browser:
+// with --library, --markup and --refresh, and drives a real browser:
 //   1. a `--markup` template edit patches the page in place: the marker and
 //      the click counter survive, and /__hotreload/status reports change
 //      "markup";

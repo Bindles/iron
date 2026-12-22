@@ -1,32 +1,42 @@
 //! Browser live refresh and build feedback for an Axum host.
 //!
-//! [`LiveReload`] adds four host routes and injects a small client into
-//! eligible HTML responses. A host calls [`LiveReload::markup`] after a
-//! template refresh, [`LiveReload::bump`] after a generic or asset refresh,
-//! [`LiveReload::styles`] after a stylesheet-only change, or
+//! [`LiveReload`] adds five host routes (`/__hotreload/state`,
+//! `/__hotreload/status`, `/__hotreload/events`, `/__hotreload.js` and
+//! `POST /__hotreload/report`) and injects a small client into eligible HTML
+//! responses. A host calls [`LiveReload::markup`] or
+//! [`LiveReload::markup_paths`] after a template refresh,
+//! [`LiveReload::markup_styles`] or [`LiveReload::markup_styles_paths`] for a
+//! template and stylesheet edit together, [`LiveReload::bump`] after a generic
+//! or asset refresh, [`LiveReload::styles`] after a stylesheet-only change, or
 //! [`LiveReload::begin`], [`LiveReload::success`] and [`LiveReload::failure`]
 //! around a rebuild. The client opens an EventSource on
-//! `/__hotreload/events`, so the host pushes build state instead of waiting for
-//! a poll. A markup or build generation patches changed body text and
-//! attributes in place without a navigation, so pages with application scripts
-//! keep the state those scripts created; an asset change, a changed script, a
-//! changed `<head>` or a different DOM shape reloads the page. A stylesheet
-//! generation rewrites the same-origin stylesheet links in place, and a failed
-//! build shows the compiler error in an overlay while the old page keeps
-//! serving. A client without EventSource falls back to the status poll.
+//! `/__hotreload/events` with a 10 s heartbeat; a silent stream trips the 25 s
+//! watchdog and falls back to the status poll. A markup or build generation
+//! patches changed body text, attributes and `<template>` content in place,
+//! and inline `<style>` text when the element count and attributes match, so
+//! pages with application scripts keep their state; an asset change, a changed
+//! script, a changed `<head>` or a different DOM shape reloads the page and
+//! reports a reason code to the report endpoint. A full reload restores safe
+//! form values, focus, selection and scroll. A stylesheet generation rewrites
+//! the same-origin stylesheet links in place, a markup-style generation swaps
+//! styles then patches markup, and a failed build shows the compiler error in
+//! an overlay while the old page keeps serving.
 //!
 //! The layer is deliberately conservative. It does not touch non-HTML,
-//! compressed, empty, `HEAD`, `1xx`, `204`, `304` or unknown-length responses.
-//! A page with a Content-Security-Policy is supported without disabling it.
-//! When its policy already allows the client and both host connections, the
-//! policy is left byte-for-byte unchanged. Otherwise the only additions are one
-//! SHA-256 hash for exactly the refresh client and one `connect-src` path each
-//! for the push stream and the status poll, and only where the existing policy
-//! lacks them. It never adds `'unsafe-inline'`, a host wildcard or a
-//! whole-origin connection. A CSP that
-//! contains a comma (a policy list, or a URL with a comma) and a sandbox
-//! without both `allow-scripts` and `allow-same-origin` are left alone, as are
-//! HTML bodies over 8 MiB or with no `Content-Length`.
+//! compressed, empty, `HEAD`, `1xx`, `204` or `304` responses; chunked HTML is
+//! buffered up to the configurable cap (8 MiB by default,
+//! [`LiveReload::with_max_html_bytes`]). A page with a Content-Security-Policy
+//! is supported without disabling it. When its policy already allows the
+//! client, the overlay style and the host connections, the policy is left
+//! byte-for-byte unchanged. Otherwise the only additions are one SHA-256 hash
+//! for exactly the refresh client, one hash for the overlay stylesheet
+//! `<style>` element (only when inline styles are not already allowed), and
+//! one `connect-src` path each for the push stream, status poll and report
+//! endpoint, only where the existing policy lacks them. It never adds
+//! `'unsafe-inline'` to a stricter policy, a host wildcard or a whole-origin
+//! connection. A CSP that contains a comma (a policy list, or a URL with a
+//! comma) and a sandbox without both `allow-scripts` and `allow-same-origin`
+//! are left alone.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};

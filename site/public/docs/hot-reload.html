@@ -1167,18 +1167,23 @@ feedback with <code>hotreload-axum::LiveReload</code>:</p>
 let live = LiveReload::new();
 let app = live.clone().wrap(app);
 // After a successful reload or template refresh:
-live.bump();
+live.markup();
 </code></pre>
 <p><code>wrap</code> adds <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
-<code>/__hotreload/events</code>, <code>/__hotreload.js</code> and the HTML injection. It uses the
-same conservative rules: no HEAD, non-HTML, compressed, empty, unknown-length
-or oversized bodies. A CSP header or meta tag is parsed rather than skipped:
-an already-permissive policy is unchanged, and a stricter one gains only the
-client hash and narrow paths for the push stream and its fallback poll. The CLI
-builds its router and wraps it with the same <code>LiveReload</code> layer, so a guard or
-status fix lands once. A custom host calls <code>begin</code>, <code>success</code> and <code>failure</code>
-around its own rebuild, <code>bump</code> after a template refresh, or <code>styles</code> after a
-stylesheet-only change, and gets the same overlay as the CLI.</p>
+<code>/__hotreload/events</code>, <code>/__hotreload.js</code>, <code>POST /__hotreload/report</code> and the
+HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
+compressed or empty bodies; chunked HTML is buffered up to the configurable
+cap (8 MiB by default, <code>LiveReload::with_max_html_bytes</code>). A CSP header or
+meta tag is parsed rather than skipped: an already-permissive policy is
+unchanged, and a stricter one gains only a client hash, an overlay style hash
+(only when inline styles are not already allowed) and narrow paths for the
+push stream, status poll and report endpoint, never <code>&#39;unsafe-inline&#39;</code> or a
+wildcard. The CLI builds its router and wraps it with the same <code>LiveReload</code>
+layer, so a guard or status fix lands once. A custom host calls <code>begin</code>,
+<code>success</code> and <code>failure</code> around its own rebuild, <code>markup</code> or <code>markup_paths</code>
+after a template refresh, <code>markup_styles</code> for a template plus stylesheet edit,
+<code>bump</code> after an asset refresh, or <code>styles</code> after a stylesheet-only change, and
+gets the same overlay as the CLI.</p>
 <h2 id="axum-quick-start">Axum quick start</h2>
 <h3 id="1-worker-crate">1. Worker crate</h3>
 <pre><code class="language-toml">[lib]
@@ -1502,7 +1507,7 @@ without a bespoke reload loop.</p>
 <tr>
 <td><code>hotreload-cli</code></td>
 <td>framework users</td>
-<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code></td>
+<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--markup</code>, <code>--css</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code></td>
 </tr>
 <tr>
 <td><code>hotreload-tower</code> (planned)</td>

@@ -1139,6 +1139,52 @@ async function main() {
     void assetStatus;
     done();
 
+    // ------------------------------------------- removed form field
+    done = begin("removed-field-ignored");
+    await page.fill(APP.selectors.gateName, "Grace Hopper");
+    await page.selectOption(APP.selectors.gateColor, "blue");
+    await page.evaluate((selectors) => {
+      const notes = document.querySelector(selectors.gateNotes);
+      notes.focus();
+      notes.setSelectionRange(1, 4);
+    }, APP.selectors);
+    edit(
+      paths.template,
+      (text) => {
+        const field =
+          '  <select id="gate-color" name="color"><option value="red">Red</option><option value="blue">Blue</option></select>\n';
+        if (!text.includes(field)) {
+          throw new GateError("removed-field-ignored", "the template no longer contains the color field");
+        }
+        return text.replace(field, "");
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "removed-field-ignored",
+      (selectors) => ({
+        color: Boolean(document.querySelector(selectors.gateColor)),
+        name: document.querySelector(selectors.gateName)?.value ?? "",
+        notes: document.querySelector(selectors.gateNotes)?.value ?? "",
+        active: document.activeElement?.id ?? "",
+        start: document.querySelector(selectors.gateNotes)?.selectionStart ?? -1,
+        end: document.querySelector(selectors.gateNotes)?.selectionEnd ?? -1,
+      }),
+      (state) =>
+        state.color === false &&
+        state.name === "Grace Hopper" &&
+        state.notes === "Line one and two" &&
+        state.active === "gate-notes" &&
+        state.start === 1 &&
+        state.end === 4,
+      options.stepTimeoutMs,
+      "a removed form field blocked restore of the remaining fields",
+      APP.selectors,
+    );
+    done();
+
     // ------------------------------------------- combined CSS and markup edit
     done = begin("combined-markup-style");
     await page.evaluate(
