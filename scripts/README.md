@@ -116,54 +116,71 @@ first in PATH.
 Runs the generated application in a real browser and proves the promises of
 `iron dev --refresh` with no manual refresh:
 
-| Step | What it does | What it proves |
-|---|---|---|
-| `initial-load` | opens `/` and waits for the heading | the app is up through the refresh proxy and the client was injected |
-| `template-edit` | appends a marker to `views/home/index.html.erb` | a template edit reaches the page |
-| `script-setup` | appends a counter button, an inline page script and a copy element | the page script loads and counts three clicks |
-| `script-template-patch` | changes only the copy element's text | the text patches in place; the click count and page marker survive, so there was no reload |
-| `script-asset-reload` | edits a non-CSS file under `public/` | the page reloads and its script starts over even though the HTML is unchanged |
-| `script-structure-reload` | appends another element | the page reloads; the new element shows and the script starts over |
-| `css-scroll-setup` | appends a tall rule, scrolls to 300 px | the page is scrollable, so the next check means something |
-| `css-swap` | clicks the counter three times, then appends a background rule | the new style applies, the stylesheet link is rewritten, the page object, click count and scroll position survive, so there was no reload |
-| `script-patch-after-css` | changes only the copy element's text again | the text patches in place after a CSS swap; the click count, page marker and scroll position survive |
-| `rust-edit` | changes the title literal in `src/controllers/home_controller.rs` | a Rust edit reaches the page after the child restarts |
-| `compile-error` | appends a syntax error | the overlay appears and the old page keeps serving |
-| `compile-recovery` | restores every file | the overlay clears and the page reloads |
+The gate scaffolds a few extra routes into the generated app before it
+starts: `/about`, `/csp` (`default-src 'none'`), `/csp-open`
+(`default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'`) and the
+immutable-cached `/gate-immutable.js`. The controller additions go in a second
+plain `impl HomeController` block, because the `#[iron::controller]` macro only
+takes the REST action names.
+
+| Step | What it proves |
+|---|---|
+| `initial-load` | `/` is up through the proxy, the client is injected with a generation stamp |
+| `cache-headers` | HTML and an immutable public script both answer `no-store`; the script sends the old body |
+| `script-setup` | the page script, `/gate-immutable.js` and inline `<style>` load; three clicks register |
+| `route-scoped-notice` | a home-view edit sends `paths: ["/"]` so `/about` makes no HTML fetch and stays alive |
+| `unchanged-markup-noop` | identical markup on a clean baseline is a no-op (no reload, marker stays) |
+| `css-tall-setup` | a tall stylesheet rule makes the page scrollable |
+| `css-swap` | a stylesheet-only edit swaps the link and keeps the marker, clicks and scroll |
+| `asset-reload-form-restore` | the immutable asset edit reloads; the form values, focus, selection, scroll and new asset body return; removed fields are ignored; the password value is never stored |
+| `combined-markup-style` | a template and CSS edit in one scan (`markup-style`) shows both while marker, clicks and scroll survive |
+| `inline-style-patch` | an inline `<style>` text edit patches in place and keeps marker, clicks and scroll |
+| `template-content-patch` | `<template>` content patches through `template.content` while page state survives |
+| `script-changed-reload` | an inline script change reloads with reason `script-changed` |
+| `head-changed-reload` | a layout `<head>` change reloads with reason `head-changed` |
+| `shape-changed-reload` | an added element reloads with reason `shape-changed` |
+| `silent-stream-watchdog` | an open but silent EventSource trips the freshness watchdog and the client polls status |
+| `csp-policy` | strict CSP gets one client hash, one overlay style hash and connect paths, never `unsafe-inline`; `/csp-open` keeps its policy unchanged |
+| `csp-strict-inline-style-reload` | a strict CSP inline-style edit reloads safely with reason `no-baseline` |
+| `csp-strict-overlay` | a compile error on the strict-CSP page shows a styled overlay; Copy and Dismiss work; compile recovery clears it |
+| `csp-open-inline-style` | the `style-src 'unsafe-inline'` page patches an inline `<style>` edit in place |
+| `slow-baseline-race` | an immediate edit during a slow baseline fetch converges safely |
+| `dev-log-reload-reasons` | the `iron dev` log shows each reported `Browser reload: <reason> (generation N)` line |
 
 It edits real files, so it restores them in a `finally` block, including on a
 failure. `--keep-edits` leaves them in place for debugging. Replacement files
 are written at the app root and renamed in, so the watcher never sees a
 temporary file in `views/` or `public/` and takes the wrong refresh lane.
 
-Selectors, file paths and the two title literals are in one marked block at the
+Selectors, file paths and the title literals are in one marked block at the
 top of the file. Change that block when the scaffold changes.
 
 ### Run it
 
-It needs an application generated by `iron new`, an `iron` binary, and
-Playwright outside the repository:
+It needs an application generated by `iron new`, an `iron` binary, and a
+pinned Playwright outside the repository:
 
 ```sh
 cargo build -p iron-cli
 target/debug/iron new gate /tmp/gate-app --iron-path "$PWD/crates/iron"
 
-npm --prefix /tmp/gate-tools install playwright
-/tmp/gate-tools/node_modules/.bin/playwright install chromium
+mkdir -p /tmp/gate-tools && cd /tmp/gate-tools && npm init -y
+npm install playwright@1.55.0
+./node_modules/.bin/playwright install chromium firefox webkit
 
-node scripts/browser-gate.mjs \
+cd - && node scripts/browser-gate.mjs \
   --app-dir /tmp/gate-app \
   --iron target/debug/iron \
   --playwright-dir /tmp/gate-tools \
+  --artifacts-dir /tmp/gate-artifacts \
+  --server-log /tmp/gate-artifacts/server.log \
+  --browser chromium \
   --port 3100
 ```
 
-To attach to a server you started yourself:
-
-```sh
-cd /tmp/gate-app && PORT=3100 iron dev --refresh
-node scripts/browser-gate.mjs --app-dir /tmp/gate-app --base-url http://127.0.0.1:3100 --playwright-dir /tmp/gate-tools
-```
+`--browser` accepts `chromium`, `firefox` or `webkit`. To attach to a server
+you started yourself, pass `--base-url http://127.0.0.1:3100` and start it with
+`PORT=3100 iron dev --refresh`.
 
 The script starts `iron dev --refresh` and stops it at the end. On Windows it
 kills the whole process tree, because the app executable holds a file lock that
@@ -171,18 +188,44 @@ would block the next build. On Unix a `SIGKILL` does not let the CLI reap its
 child, so a hard kill can leave the application on its private port; stop the
 CLI with Ctrl+C instead.
 
-Exit status is 0 only when every step passes. A failure prints `FAIL <step>`,
-the last 80 lines of the server log, the live `/__hotreload/status` value and
-a screenshot under `--artifacts-dir`.
+Exit status is 0 only when every step passes. It writes
+`browser-gate-report.json` in `--artifacts-dir` and, on failure, prints
+`FAIL <step>`, the last 80 lines of the server log, the live
+`/__hotreload/status` value and a screenshot. CI runs the gate on Chromium,
+Firefox and WebKit and uploads the report, screenshot and server log on
+failure.
 
 ### Limits
 
 - The overlay carries the tail of the compiler output. The gate checks that
-  the overlay has a non-empty message; it does not assert an exact diagnostic,
-  which rustc may reword between releases.
+  the overlay has a non-empty message and styled layout; it does not assert an
+  exact diagnostic, which rustc may reword between releases.
 - The gate edits `views/home/index.html.erb` and
   `src/controllers/home_controller.rs` by exact text. A scaffold change must
   update the block at the top of the script.
+
+## `hotreload-cli-gate.mjs`
+
+Starts the generic `hotreload` CLI with `--library`, `--watch`, repeatable
+`--markup` and `--refresh` lanes against `examples/hot-reload/guest`, then
+opens `/page` in a real browser:
+
+| Step | What it proves |
+|---|---|
+| `markup-edit-keeps-script-state` | a `--markup` template edit patches in place, keeps marker and clicks, and status `change` is `markup` |
+| `refresh-edit-reloads-with-asset-change` | a `--refresh` asset edit reloads, status `change` is `asset`, and `last_reload.reason` is `asset` |
+
+Build `cargo build -p hotreload-cli -p hotreload-demo-guest` first, then run:
+
+```sh
+node scripts/hotreload-cli-gate.mjs \
+  --playwright-dir /tmp/gate-tools \
+  --artifacts-dir /tmp/cli-gate-artifacts \
+  --browser chromium
+```
+
+Options include `--hotreload PATH`, `--library PATH`, `--browser`, `--timeout`
+and `--keep-temp`. It writes `cli-gate-report.json` and a screenshot on failure.
 
 ## `agent-sync.sh`
 

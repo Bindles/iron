@@ -32,13 +32,13 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use axum::body::{to_bytes, Body};
-use axum::extract::Request;
+use axum::body::{to_bytes, Body, Bytes};
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -49,18 +49,58 @@ use tokio::sync::mpsc;
 const STATE_PATH: &str = "/__hotreload/state";
 const STATUS_PATH: &str = "/__hotreload/status";
 const EVENTS_PATH: &str = "/__hotreload/events";
+const REPORT_PATH: &str = "/__hotreload/report";
 const SCRIPT_PATH: &str = "/__hotreload.js";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 16 * 1024;
+const MAX_REPORT_BYTES: usize = 1024;
+const DEFAULT_HEARTBEAT: Duration = Duration::from_secs(10);
+
+/// Every reason code a browser client may report before a full reload. The
+/// client uses the same set; an unknown code is refused, so the endpoint
+/// cannot be used to fill the status with arbitrary text.
+const RELOAD_REASONS: &[&str] = &[
+    "asset",
+    "unknown-change",
+    "style-unavailable",
+    "no-dom",
+    "no-baseline",
+    "no-baseline-stamp",
+    "baseline-race",
+    "fetch-failed",
+    "non-html",
+    "redirected",
+    "missing-document",
+    "document-changed",
+    "head-changed",
+    "inline-style-csp",
+    "script-changed",
+    "shape-changed",
+    "template-changed",
+];
 
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
+const LIVE_RELOAD_STYLE: &str = include_str!("live.css");
 
-/// The refresh client with line endings normalized, so its CSP hash is the
-/// same on every checkout. HTML parsing normalizes CRLF before the script
-/// runs; hashing the normalized text keeps the allowlist in step with it.
+/// The client stylesheet with line endings normalized, so its CSP hash is the
+/// same on every checkout.
+fn client_style() -> &'static str {
+    static STYLE: OnceLock<String> = OnceLock::new();
+    STYLE.get_or_init(|| LIVE_RELOAD_STYLE.replace("\r\n", "\n"))
+}
+
+/// The refresh client with the style placeholder replaced by the JSON string
+/// of live.css and line endings normalized, so its CSP hash is the same on
+/// every checkout. HTML parsing normalizes CRLF before the script runs;
+/// hashing the normalized text keeps the allowlist in step with it.
 fn client_script() -> &'static str {
     static SCRIPT: OnceLock<String> = OnceLock::new();
-    SCRIPT.get_or_init(|| LIVE_RELOAD_SCRIPT.replace("\r\n", "\n"))
+    SCRIPT.get_or_init(|| {
+        let style = serde_json::to_string(client_style()).unwrap_or_else(|_| "\"\"".to_string());
+        LIVE_RELOAD_SCRIPT
+            .replace("\r\n", "\n")
+            .replace("\"__HOTRELOAD_STYLE__\"", &style)
+    })
 }
 
 /// The CSP hash source for the exact inline client, without the quotes.
@@ -68,6 +108,15 @@ fn client_script_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| {
         let digest = Sha256::digest(client_script().as_bytes());
+        format!("sha256-{}", BASE64.encode(digest))
+    })
+}
+
+/// The CSP hash source for the exact inline client stylesheet, without quotes.
+fn client_style_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| {
+        let digest = Sha256::digest(client_style().as_bytes());
         format!("sha256-{}", BASE64.encode(digest))
     })
 }
@@ -98,6 +147,7 @@ enum Change {
     Build,
     Asset,
     Markup,
+    MarkupStyle,
     Style,
 }
 
@@ -107,9 +157,17 @@ impl Change {
             Change::Build => "build",
             Change::Asset => "asset",
             Change::Markup => "markup",
+            Change::MarkupStyle => "markup-style",
             Change::Style => "style",
         }
     }
+}
+
+/// The last full-reload reason reported by a browser client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReloadReport {
+    pub reason: String,
+    pub generation: u64,
 }
 
 /// A snapshot of the development host's build state.
@@ -124,6 +182,11 @@ struct Status {
     last_build_ms: Option<u64>,
     mode: Mode,
     change: Change,
+    /// URL pathnames whose view changed for the latest markup generation. An
+    /// empty list means every page may have changed.
+    paths: Vec<String>,
+    /// The last fallback reload reported through `/__hotreload/report`.
+    last_reload: Option<ReloadReport>,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -134,6 +197,8 @@ struct Status {
 pub struct LiveReload {
     status: Arc<Mutex<Status>>,
     subscribers: Arc<Mutex<Vec<mpsc::Sender<String>>>>,
+    max_html_bytes: usize,
+    heartbeat: Duration,
 }
 
 impl Default for LiveReload {
@@ -148,7 +213,27 @@ impl LiveReload {
         Self {
             status: Arc::new(Mutex::new(Status::default())),
             subscribers: Arc::new(Mutex::new(Vec::new())),
+            max_html_bytes: MAX_HTML_BYTES,
+            heartbeat: DEFAULT_HEARTBEAT,
         }
+    }
+
+    /// Set the HTML injection cap in bytes. The default is 8 MiB.
+    ///
+    /// An HTML response above the cap is passed through untouched. A chunked
+    /// response is buffered only up to the cap; past it the buffered bytes
+    /// and the rest of the stream are forwarded unchanged.
+    pub fn with_max_html_bytes(mut self, max_html_bytes: usize) -> Self {
+        self.max_html_bytes = max_html_bytes;
+        self
+    }
+
+    /// Set how often a quiet event stream repeats the current status. The
+    /// default is 10 seconds. A client that hears nothing uses its own
+    /// watchdog and falls back to polling.
+    pub fn with_heartbeat_interval(mut self, heartbeat: Duration) -> Self {
+        self.heartbeat = heartbeat;
+        self
     }
 
     /// Mark a build as started and clear the previous error.
@@ -170,6 +255,7 @@ impl LiveReload {
         status.runtime_error = None;
         status.mode = Mode::Reload;
         status.change = Change::Build;
+        status.paths.clear();
         status.generation = status.generation.saturating_add(1);
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
         self.publish(&status);
@@ -215,24 +301,60 @@ impl LiveReload {
         }
         status.mode = Mode::Reload;
         status.change = Change::Asset;
+        status.paths.clear();
         status.generation = status.generation.saturating_add(1);
         self.publish(&status);
     }
 
-    /// Mark a template or markup refresh.
+    /// Mark a template or markup refresh for every page.
     ///
     /// The generation increments with `mode: reload` and `change: markup`, so
     /// an open page fetches the new HTML and patches changed text and
     /// attributes in place, keeping page script state. A changed script, head
-    /// or DOM shape falls back to a reload. A refresh during a build waits, as
-    /// with [`LiveReload::bump`].
+    /// or DOM shape falls back to a reload. Identical markup on a clean
+    /// baseline is a no-op. A refresh during a build waits, as with
+    /// [`LiveReload::bump`].
     pub fn markup(&self) {
+        self.markup_paths(Vec::new());
+    }
+
+    /// Mark a template refresh that affects only `paths` (URL pathnames such
+    /// as `/about`). An empty list means every page may have changed. A page
+    /// outside the list skips the HTML fetch and stays alive.
+    pub fn markup_paths(&self, paths: Vec<String>) {
         let mut status = self.lock();
         if status.building {
             return;
         }
         status.mode = Mode::Reload;
         status.change = Change::Markup;
+        status.paths = sanitize_paths(paths);
+        status.generation = status.generation.saturating_add(1);
+        self.publish(&status);
+    }
+
+    /// Mark a view plus stylesheet refresh in one generation.
+    ///
+    /// The generation increments with `mode: reload` and `change:
+    /// markup-style`: an open page swaps its same-origin stylesheet links in
+    /// place and then patches changed markup, so a template and CSS edit made
+    /// together keeps page state. If the style lane cannot apply, the page
+    /// reloads. A refresh during a build waits, as with [`LiveReload::bump`].
+    pub fn markup_styles(&self) {
+        self.markup_styles_paths(Vec::new());
+    }
+
+    /// Like [`LiveReload::markup_styles`], with the view pathnames whose
+    /// markup changed. Styles still apply to every page; only the markup
+    /// fetch is scoped to `paths`.
+    pub fn markup_styles_paths(&self, paths: Vec<String>) {
+        let mut status = self.lock();
+        if status.building {
+            return;
+        }
+        status.mode = Mode::Reload;
+        status.change = Change::MarkupStyle;
+        status.paths = sanitize_paths(paths);
         status.generation = status.generation.saturating_add(1);
         self.publish(&status);
     }
@@ -253,6 +375,7 @@ impl LiveReload {
         }
         status.mode = Mode::Styles;
         status.change = Change::Style;
+        status.paths.clear();
         status.generation = status.generation.saturating_add(1);
         self.publish(&status);
     }
@@ -260,6 +383,11 @@ impl LiveReload {
     /// The current generation.
     pub fn generation(&self) -> u64 {
         self.lock().generation
+    }
+
+    /// The last full-reload reason reported by a browser client.
+    pub fn last_reload(&self) -> Option<ReloadReport> {
+        self.lock().last_reload.clone()
     }
 
     /// Register one client and snapshot the current status under the same
@@ -295,23 +423,31 @@ impl LiveReload {
     }
 
     /// Serve one EventSource stream: the current status, then every change.
+    /// A quiet stream repeats the current status every `heartbeat`, so a
+    /// client behind a buffering proxy can tell a live stream from a silent
+    /// one and fall back to polling.
     async fn events(&self) -> Response {
         let (sender, receiver) = mpsc::channel::<String>(64);
         let initial = self.subscribe_with_status(sender);
+        let heartbeat = self.heartbeat;
+        let live = self.clone();
+        let interval = tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
+        let updates = futures_util::stream::unfold(receiver, |mut receiver| async move {
+            receiver.recv().await.map(|json| (json, receiver))
+        });
+        let ticks = futures_util::stream::unfold(interval, move |mut interval| {
+            let live = live.clone();
+            async move {
+                interval.tick().await;
+                Some((live.status_json(), interval))
+            }
+        });
+        let merged = futures_util::stream::select(updates, ticks)
+            .map(|json| Ok::<Event, Infallible>(Event::default().data(json)));
         let stream = futures_util::stream::once(async move {
             Ok::<Event, Infallible>(Event::default().data(initial))
         })
-        .chain(futures_util::stream::unfold(
-            receiver,
-            |mut receiver| async move {
-                receiver.recv().await.map(|json| {
-                    (
-                        Ok::<Event, Infallible>(Event::default().data(json)),
-                        receiver,
-                    )
-                })
-            },
-        ));
+        .chain(merged);
         let mut response = Sse::new(stream)
             .keep_alive(KeepAlive::default())
             .into_response();
@@ -333,11 +469,12 @@ impl LiveReload {
 
     /// Add the live-refresh routes and HTML injection to `router`.
     ///
-    /// The four paths are reserved:
+    /// The five paths are reserved:
     ///
     /// * `GET /__hotreload/state` returns the counter with `no-store`.
     /// * `GET /__hotreload/status` returns JSON build state with `no-store`.
     /// * `GET /__hotreload/events` streams build state as Server-Sent Events.
+    /// * `POST /__hotreload/report` records a capped full-reload reason.
     /// * `GET /__hotreload.js` returns the client with `no-store`.
     ///
     /// Existing routes and the fallback are kept. A duplicate reserved route
@@ -380,7 +517,7 @@ impl LiveReload {
             }
         });
         let script = get(|| async {
-            let mut response = Response::new(Body::from(LIVE_RELOAD_SCRIPT));
+            let mut response = Response::new(Body::from(client_script()));
             response.headers_mut().insert(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/javascript; charset=utf-8"),
@@ -395,12 +532,53 @@ impl LiveReload {
             let live = events_live.clone();
             async move { live.events().await }
         });
+        let report_live = self.clone();
+        let report = post(move |request: Request| {
+            let live = report_live.clone();
+            async move { live.accept_report(request).await }
+        });
         router
             .route(STATE_PATH, state)
             .route(STATUS_PATH, status)
             .route(EVENTS_PATH, events)
+            .route(REPORT_PATH, report)
             .route(SCRIPT_PATH, script)
-            .layer(axum::middleware::from_fn(live_reload_middleware))
+            .layer(axum::middleware::from_fn_with_state(
+                self.clone(),
+                live_reload_middleware,
+            ))
+    }
+
+    /// Accept one capped reload report from a browser client.
+    async fn accept_report(&self, request: Request) -> Response {
+        let bytes = match to_bytes(request.into_body(), MAX_REPORT_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                return plain_status(StatusCode::PAYLOAD_TOO_LARGE, "report body is too large")
+            }
+        };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return plain_status(StatusCode::BAD_REQUEST, "report must be JSON");
+        };
+        let Some(reason) = value.get("reason").and_then(|value| value.as_str()) else {
+            return plain_status(StatusCode::BAD_REQUEST, "report needs a reason");
+        };
+        if !RELOAD_REASONS.contains(&reason) {
+            return plain_status(StatusCode::BAD_REQUEST, "unknown reload reason");
+        }
+        let generation = value
+            .get("generation")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0);
+        {
+            let mut status = self.lock();
+            status.last_reload = Some(ReloadReport {
+                reason: reason.to_string(),
+                generation,
+            });
+            self.publish(&status);
+        }
+        plain_status(StatusCode::NO_CONTENT, "")
     }
 
     fn lock(&self) -> MutexGuard<'_, Status> {
@@ -426,8 +604,52 @@ fn status_json_value(status: &Status) -> String {
         "last_build_ms": status.last_build_ms,
         "mode": status.mode.as_str(),
         "change": status.change.as_str(),
+        "paths": status.paths,
+        "last_reload": status.last_reload.as_ref().map(|report| serde_json::json!({
+            "reason": report.reason,
+            "generation": report.generation,
+        })),
     })
     .to_string()
+}
+
+/// Keep only safe URL pathnames for a route-scoped notice. One invalid path
+/// makes the whole notice unscoped, so an affected page is never skipped.
+fn sanitize_paths(paths: Vec<String>) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for path in paths {
+        let path = path.trim();
+        if path.is_empty()
+            || path.len() > 512
+            || !path.starts_with('/')
+            || path
+                .chars()
+                .any(|character| character.is_control() || character.is_whitespace())
+        {
+            return Vec::new();
+        }
+        if !cleaned.iter().any(|existing| existing == path) {
+            cleaned.push(path.to_string());
+        }
+        if cleaned.len() >= 64 {
+            return Vec::new();
+        }
+    }
+    cleaned
+}
+
+/// A small status response for the report endpoint. Always no-store.
+fn plain_status(status: StatusCode, message: &'static str) -> Response {
+    let mut response = Response::new(Body::from(message));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Keep the overlay useful without letting a pathological compiler log fill
@@ -447,7 +669,11 @@ fn truncate_error(mut error: String) -> String {
 
 /// Skip injection for HEAD: its body is empty by definition, and the headers
 /// must describe the GET response.
-async fn live_reload_middleware(request: Request, next: Next) -> Response {
+async fn live_reload_middleware(
+    State(live): State<LiveReload>,
+    request: Request,
+    next: Next,
+) -> Response {
     if request.method() == axum::http::Method::HEAD {
         return next.run(request).await;
     }
@@ -462,7 +688,9 @@ async fn live_reload_middleware(request: Request, next: Next) -> Response {
                 .authority()
                 .map(|authority| authority.as_str().to_string())
         });
-    inject_response(next.run(request).await, host.as_deref()).await
+    let generation = live.generation();
+    let limit = live.max_html_bytes;
+    inject_response(next.run(request).await, host.as_deref(), generation, limit).await
 }
 
 /// Add the live-refresh client to one response.
@@ -472,10 +700,15 @@ async fn live_reload_middleware(request: Request, next: Next) -> Response {
 /// host it uses `'self'` as the `connect-src` fallback when a policy needs the
 /// push stream and its fallback poll allowed.
 pub async fn inject(response: Response) -> Response {
-    inject_response(response, None).await
+    inject_response(response, None, 0, MAX_HTML_BYTES).await
 }
 
-async fn inject_response(response: Response, host: Option<&str>) -> Response {
+async fn inject_response(
+    response: Response,
+    host: Option<&str>,
+    generation: u64,
+    max_html_bytes: usize,
+) -> Response {
     let (mut parts, body) = response.into_parts();
     let is_html = parts
         .headers
@@ -491,22 +724,22 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<usize>().ok());
-    let too_large = length.is_some_and(|length| length > MAX_HTML_BYTES);
-    // Without a length, buffering could turn a large chunked page into a 500.
-    // Leave it alone instead. Axum's `Html` response sets a length.
-    let unknown_length = length.is_none();
-    if !is_html
-        || no_body
-        || too_large
-        || unknown_length
-        || parts.headers.contains_key(header::CONTENT_ENCODING)
-    {
+    let too_large = length.is_some_and(|length| length > max_html_bytes);
+    if !is_html || no_body || too_large || parts.headers.contains_key(header::CONTENT_ENCODING) {
         return Response::from_parts(parts, body);
     }
 
-    let bytes = match to_bytes(body, MAX_HTML_BYTES).await {
-        Ok(bytes) => bytes,
-        Err(error) => return internal_error(format!("could not read the HTML response: {error}")),
+    let bytes = match length {
+        Some(_) => match to_bytes(body, max_html_bytes).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return internal_error(format!("could not read the HTML response: {error}"))
+            }
+        },
+        None => match read_limited_html(body, max_html_bytes).await {
+            Ok(bytes) => Bytes::from(bytes),
+            Err(body) => return Response::from_parts(parts, body),
+        },
     };
     if bytes.is_empty() {
         return Response::from_parts(parts, Body::empty());
@@ -573,9 +806,31 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
         }
     }
 
-    // The client opens the push stream and may fall back to the status route.
-    // Add only those paths (or `'self'`) to an otherwise restricted connect
-    // list; a policy that already allows `'self'` or `*` is not touched.
+    // The overlay and badge use one injected <style> element. When a policy
+    // does not already allow inline styles, add exactly one hash for that
+    // stylesheet; never add 'unsafe-inline'. The client sees the guard in its
+    // script stamp and reloads instead of patching an inline <style> it could
+    // not apply.
+    let style_guarded = header_policies
+        .iter()
+        .chain(meta_policies.iter().map(|meta| &meta.policy))
+        .any(|policy| !policy.allows_inline_style());
+    if style_guarded {
+        let hash = format!("'{}'", client_style_hash());
+        for policy in header_policies
+            .iter_mut()
+            .chain(meta_policies.iter_mut().map(|meta| &mut meta.policy))
+        {
+            if !policy.allows_inline_style() {
+                policy.add_style_hash(&hash);
+            }
+        }
+    }
+
+    // The client opens the push stream, may fall back to the status poll and
+    // reports a reload reason. Add only those paths (or `'self'`) to an
+    // otherwise restricted connect list; a policy that already allows `'self'`
+    // or `*` is not touched.
     for source in connect_sources(host) {
         for policy in header_policies
             .iter_mut()
@@ -616,14 +871,63 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
         }
     }
 
+    let inline_style = if style_guarded { "guarded" } else { "open" };
     let tag = if external {
-        "<script src=\"/__hotreload.js\" defer></script>".to_string()
+        format!(
+            "<script src=\"/__hotreload.js\" data-hr-generation=\"{generation}\" data-hr-inline-style=\"{inline_style}\" defer></script>"
+        )
     } else {
-        format!("<script>{}</script>", client_script())
+        format!(
+            "<script data-hr-generation=\"{generation}\" data-hr-inline-style=\"{inline_style}\">{}</script>",
+            client_script()
+        )
     };
     let output = insert_before_body_end(&rendered, &tag);
     parts.headers.remove(header::CONTENT_LENGTH);
+    parts
+        .headers
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Response::from_parts(parts, Body::from(output))
+}
+
+/// Read a chunked HTML body up to `max` bytes. If the body is larger, return a
+/// body that yields the buffered bytes followed by the untouched rest, so the
+/// response can pass through byte-for-byte. Memory stays bounded by `max`.
+async fn read_limited_html(body: Body, max: usize) -> Result<Vec<u8>, Body> {
+    use futures_util::StreamExt as _;
+    let mut stream = Box::pin(body.into_data_stream());
+    let mut buffered = Vec::new();
+    loop {
+        match stream.next().await {
+            None => return Ok(buffered),
+            Some(Ok(chunk)) => {
+                if buffered.len().saturating_add(chunk.len()) > max {
+                    let tail =
+                        futures_util::stream::once(async move { Ok::<Bytes, axum::Error>(chunk) })
+                            .chain(stream);
+                    let passthrough = if buffered.is_empty() {
+                        tail.boxed()
+                    } else {
+                        let head = Bytes::from(buffered);
+                        futures_util::stream::once(async move { Ok::<Bytes, axum::Error>(head) })
+                            .chain(tail)
+                            .boxed()
+                    };
+                    return Err(Body::from_stream(passthrough));
+                }
+                buffered.extend_from_slice(&chunk);
+            }
+            Some(Err(error)) => {
+                let head = Bytes::from(buffered);
+                let passthrough =
+                    futures_util::stream::once(async move { Ok::<Bytes, axum::Error>(head) })
+                        .chain(futures_util::stream::once(async move {
+                            Err::<Bytes, axum::Error>(error)
+                        }));
+                return Err(Body::from_stream(passthrough));
+            }
+        }
+    }
 }
 
 /// One CSP directive. Directive names are matched case-insensitively.
@@ -708,6 +1012,72 @@ impl Policy {
     fn connect_index(&self) -> Option<usize> {
         self.find("connect-src")
             .or_else(|| self.find("default-src"))
+    }
+
+    fn style_index(&self) -> Option<usize> {
+        self.find("style-src-elem")
+            .or_else(|| self.find("style-src"))
+            .or_else(|| self.find("default-src"))
+    }
+
+    /// The directive a CSP2 browser uses when this policy has `style-src-elem`.
+    fn style_fallback_index(&self) -> Option<usize> {
+        let effective = self.style_index()?;
+        if !self.directives[effective]
+            .name
+            .eq_ignore_ascii_case("style-src-elem")
+        {
+            return None;
+        }
+        self.find("style-src").or_else(|| self.find("default-src"))
+    }
+
+    /// Whether the policy already permits inline style elements. A nonce or
+    /// hash makes `'unsafe-inline'` ignored, so that case still needs the one
+    /// hash for the injected stylesheet.
+    fn allows_inline_style(&self) -> bool {
+        let Some(index) = self.style_index() else {
+            return true;
+        };
+        if !Self::directive_allows_inline(&self.directives[index]) {
+            return false;
+        }
+        if let Some(fallback) = self.style_fallback_index() {
+            if !Self::directive_allows_inline(&self.directives[fallback]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Allow the one injected inline stylesheet, with the same fallback rules
+    /// as the script hash: a `default-src` fallback gets a dedicated
+    /// `style-src` that keeps the old sources, and a `style-src-elem` policy
+    /// also gets the hash in its CSP2 `style-src` fallback.
+    fn add_style_hash(&mut self, hash: &str) {
+        let Some(index) = self.style_index() else {
+            return;
+        };
+        self.add_style_hash_to(index, hash);
+        if let Some(fallback) = self.style_fallback_index() {
+            self.add_style_hash_to(fallback, hash);
+        }
+    }
+
+    fn add_style_hash_to(&mut self, index: usize, hash: &str) {
+        if Self::directive_allows_inline(&self.directives[index]) {
+            return;
+        }
+        if self.find("default-src") == Some(index) {
+            let mut directive = Directive {
+                name: "style-src".to_string(),
+                sources: self.directives[index].sources.clone(),
+            };
+            directive.add_source(hash);
+            self.directives.push(directive);
+        } else {
+            self.directives[index].add_source(hash);
+        }
     }
 
     /// A sandbox without scripts cannot run the client, and one without a
@@ -869,6 +1239,7 @@ fn connect_sources(host: Option<&str>) -> Vec<String> {
         Some(host) if usable_host(host) => vec![
             format!("{host}{EVENTS_PATH}"),
             format!("{host}{STATUS_PATH}"),
+            format!("{host}{REPORT_PATH}"),
         ],
         _ => vec!["'self'".to_string()],
     }
@@ -1203,7 +1574,10 @@ mod tests {
                     "/json",
                     get(|| async {
                         (
-                            [(header::CONTENT_TYPE, "application/json")],
+                            [
+                                (header::CONTENT_TYPE, "application/json"),
+                                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                            ],
                             "{\"ok\":true}",
                         )
                     }),
@@ -1251,6 +1625,19 @@ mod tests {
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_string()
+    }
+
+    fn external_tag(generation: u64, inline_style: &str) -> String {
+        format!(
+            "<script src=\"/__hotreload.js\" data-hr-generation=\"{generation}\" data-hr-inline-style=\"{inline_style}\" defer></script>"
+        )
+    }
+
+    fn inline_tag(generation: u64, inline_style: &str) -> String {
+        format!(
+            "<script data-hr-generation=\"{generation}\" data-hr-inline-style=\"{inline_style}\">{}</script>",
+            client_script()
+        )
     }
 
     #[test]
@@ -1418,22 +1805,40 @@ mod tests {
         );
         assert_eq!(client_script_hash(), expected);
         assert!(!client_script().to_ascii_lowercase().contains("</script"));
+        let expected_style = format!(
+            "sha256-{}",
+            BASE64.encode(Sha256::digest(client_style().as_bytes()))
+        );
+        assert_eq!(client_style_hash(), expected_style);
+        assert!(!client_style().to_ascii_lowercase().contains("</style"));
+        assert!(client_script().contains(&serde_json::to_string(client_style()).unwrap()));
         // The client contract: read the pushed status, swap styles, patch the
         // changed markup in place and keep script state, or fall back to a
         // reload for an asset or build change.
         assert!(client_script().contains("EventSource"));
         assert!(client_script().contains("/__hotreload/events"));
+        assert!(client_script().contains("/__hotreload/report"));
         assert!(client_script().contains("status.generation !== seen"));
-        assert!(client_script().contains("status.change === \"markup\""));
+        assert!(client_script().contains("change === \"markup\""));
+        assert!(client_script().contains("markup-style"));
         assert!(client_script().contains("swapStyles"));
         assert!(client_script().contains("swapDocument"));
         assert!(client_script().contains("startBaseline"));
         assert!(client_script().contains("patchNode"));
         assert!(client_script().contains("sameScript"));
+        assert!(client_script().contains("planHeadPatch"));
+        assert!(client_script().contains("createWatchdog"));
+        assert!(client_script().contains("sessionStorage"));
         assert!(client_script().contains("TEMPLATE"));
         assert!(client_script().contains("DOMParser"));
         assert!(client_script().contains("__hotreload_scroll"));
         assert!(client_script().contains("window.location.reload()"));
+        for reason in RELOAD_REASONS {
+            assert!(
+                client_script().contains(&format!("\"{reason}\"")),
+                "the client has no reload reason {reason}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1447,8 +1852,13 @@ mod tests {
             .get(header::CONTENT_LENGTH)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<usize>().ok());
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store",
+            "an injected page must not be cached"
+        );
         let html = body(response).await;
-        assert!(html.contains("<script src=\"/__hotreload.js\" defer></script>"));
+        assert!(html.contains(&external_tag(0, "open")), "{html}");
         assert!(html.ends_with("</body></html>"));
         if let Some(length) = length {
             assert_eq!(length, html.len(), "Axum must not keep a stale length");
@@ -1458,6 +1868,11 @@ mod tests {
             .oneshot(Request::get("/json").body(Body::empty()).unwrap())
             .await
             .unwrap();
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "public, max-age=31536000, immutable",
+            "a non-HTML response keeps its own cache headers"
+        );
         let json = body(response).await;
         assert_eq!(json, "{\"ok\":true}");
 
@@ -1494,10 +1909,15 @@ mod tests {
             "{csp}"
         );
         assert!(csp.contains("localhost:3000/__hotreload/status"), "{csp}");
+        assert!(csp.contains("localhost:3000/__hotreload/report"), "{csp}");
         assert!(!csp.contains("script-src 'unsafe-inline'"), "{csp}");
         assert!(!csp.contains("script-src *"), "{csp}");
+        assert!(
+            !csp.contains(client_style_hash()),
+            "style-src 'unsafe-inline' already allows the overlay stylesheet: {csp}"
+        );
         let html = body(response).await;
-        assert!(html.contains(&format!("<script>{}</script>", client_script())));
+        assert!(html.contains(&inline_tag(0, "open")), "{html}");
         assert!(
             !html.contains("src=\"/__hotreload.js\""),
             "a strict policy uses the inline client, not the external script tag"
@@ -1505,15 +1925,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_self_csp_is_not_changed() {
+    async fn a_self_csp_gains_only_the_style_hash_and_stays_otherwise_unchanged() {
         let response = get_with_host(
             csp_app("default-src 'self'", "<html><body>secure</body></html>"),
             Some("localhost:3000"),
         )
         .await;
-        assert_eq!(csp_header(&response), "default-src 'self'");
+        assert_eq!(
+            csp_header(&response),
+            format!(
+                "default-src 'self'; style-src 'self' '{}'",
+                client_style_hash()
+            )
+        );
         let html = body(response).await;
-        assert!(html.contains("<script src=\"/__hotreload.js\" defer></script>"));
+        assert!(html.contains(&external_tag(0, "guarded")), "{html}");
+    }
+
+    #[tokio::test]
+    async fn a_policy_that_already_allows_inline_styles_is_not_changed() {
+        let response = get_with_host(
+            csp_app(
+                "default-src 'self'; style-src 'self' 'unsafe-inline'",
+                "<html><body>secure</body></html>",
+            ),
+            Some("localhost:3000"),
+        )
+        .await;
+        assert_eq!(
+            csp_header(&response),
+            "default-src 'self'; style-src 'self' 'unsafe-inline'"
+        );
+        let html = body(response).await;
+        assert!(html.contains(&external_tag(0, "open")), "{html}");
+    }
+
+    #[tokio::test]
+    async fn a_style_src_elem_policy_also_allows_the_csp2_style_fallback() {
+        let response = get_with_host(
+            csp_app(
+                "style-src-elem 'none'; style-src 'self'",
+                "<html><body>styled</body></html>",
+            ),
+            Some("localhost:3000"),
+        )
+        .await;
+        let csp = csp_header(&response);
+        assert!(
+            csp.contains(&format!("style-src-elem '{}'", client_style_hash())),
+            "{csp}"
+        );
+        assert!(
+            csp.contains(&format!("style-src 'self' '{}'", client_style_hash())),
+            "{csp}"
+        );
+        assert!(!csp.contains("unsafe-inline"), "{csp}");
+        let html = body(response).await;
+        assert!(html.contains(&external_tag(0, "guarded")), "{html}");
     }
 
     #[tokio::test]
@@ -1528,7 +1996,7 @@ mod tests {
         .await;
         assert_eq!(csp_header(&response), "script-src 'unsafe-inline'");
         let html = body(response).await;
-        assert!(html.contains(&format!("<script>{}</script>", client_script())));
+        assert!(html.contains(&inline_tag(0, "open")), "{html}");
         assert!(!html.contains("sha256-"));
     }
 
@@ -1548,7 +2016,12 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("localhost:3000/__hotreload/status"), "{html}");
-        assert!(html.contains(&format!("<script>{}</script>", client_script())));
+        assert!(html.contains("localhost:3000/__hotreload/report"), "{html}");
+        assert!(
+            html.contains(&format!("style-src '{}'", client_style_hash())),
+            "{html}"
+        );
+        assert!(html.contains(&inline_tag(0, "guarded")), "{html}");
     }
 
     #[tokio::test]
@@ -1565,7 +2038,7 @@ mod tests {
         let body = body(response).await;
         assert!(body.contains(script), "the script text changed: {body}");
         assert!(body.contains("content='default-src none'"), "{body}");
-        assert!(body.contains("<script src=\"/__hotreload.js\" defer></script>"));
+        assert!(body.contains(&external_tag(0, "open")), "{body}");
     }
 
     #[tokio::test]
@@ -1603,7 +2076,7 @@ mod tests {
             "{csp}"
         );
         let html = body(response).await;
-        assert!(html.contains(&format!("<script>{}</script>", client_script())));
+        assert!(html.contains(&inline_tag(0, "open")), "{html}");
     }
 
     #[tokio::test]
@@ -1639,7 +2112,7 @@ mod tests {
             .unwrap();
         let body = body(inject(response).await).await;
         assert!(body.contains(attribute), "the attribute changed: {body}");
-        assert!(body.contains("<script src=\"/__hotreload.js\" defer></script>"));
+        assert!(body.contains(&external_tag(0, "open")), "{body}");
     }
 
     #[tokio::test]
@@ -1653,6 +2126,7 @@ mod tests {
         assert!(csp.contains("connect-src 'self'"), "{csp}");
         assert!(!csp.contains("*/__hotreload/status"), "{csp}");
         assert!(!csp.contains("*/__hotreload/events"), "{csp}");
+        assert!(!csp.contains("*/__hotreload/report"), "{csp}");
     }
 
     #[tokio::test]
@@ -1713,7 +2187,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn meta_csp_and_unknown_length_are_untouched() {
+    async fn meta_csp_and_chunked_html_get_the_client_and_discussion_text_is_untouched() {
         let html = "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\"></head><body>secure</body></html>";
         let meta = Response::builder()
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -1726,15 +2200,23 @@ mod tests {
             meta.contains(&format!("script-src '{}'", client_script_hash())),
             "{meta}"
         );
+        assert!(
+            meta.contains(&format!("style-src '{}'", client_style_hash())),
+            "{meta}"
+        );
         assert!(meta.contains("connect-src 'self'"), "{meta}");
-        assert!(meta.contains(&format!("<script>{}</script>", client_script())));
+        assert!(meta.contains(&inline_tag(0, "guarded")), "{meta}");
 
+        // Chunked HTML (no Content-Length) is buffered up to the cap and
+        // injected, so a streaming server-rendered page gets live refresh.
         let chunked = Response::builder()
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .body(Body::from("<html><body>chunked</body></html>"))
             .unwrap();
         let chunked = inject(chunked).await;
-        assert_eq!(body(chunked).await, "<html><body>chunked</body></html>");
+        let chunked = body(chunked).await;
+        assert!(chunked.contains(&external_tag(0, "open")), "{chunked}");
+        assert!(chunked.ends_with("</body></html>"), "{chunked}");
 
         let discussion = "<html><body>http-equiv and content-security-policy</body></html>";
         let discussion = Response::builder()
@@ -1743,9 +2225,234 @@ mod tests {
             .body(Body::from(discussion))
             .unwrap();
         let discussion = inject(discussion).await;
-        assert!(body(discussion)
+        assert!(body(discussion).await.contains(&external_tag(0, "open")));
+    }
+
+    #[tokio::test]
+    async fn a_chunked_csp_page_gets_the_client_and_an_oversized_stream_is_untouched() {
+        let stream_app = LiveReload::new().wrap(Router::new().route(
+            "/",
+            get(|| async {
+                let chunks: Vec<Result<Bytes, std::io::Error>> = vec![
+                    Ok(Bytes::from_static(b"<html><body>streamed")),
+                    Ok(Bytes::from_static(b" page")),
+                    Ok(Bytes::from_static(b"</body></html>")),
+                ];
+                let body = Body::from_stream(futures_util::stream::iter(chunks));
+                Response::builder()
+                    .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'")
+                    .body(body)
+                    .unwrap()
+            }),
+        ));
+        let response = get_with_host(stream_app, Some("localhost:3000")).await;
+        let csp = csp_header(&response);
+        assert!(csp.contains("script-src 'sha256-"), "{csp}");
+        assert!(
+            csp.contains(&format!("style-src '{}'", client_style_hash())),
+            "{csp}"
+        );
+        let html = body(response).await;
+        assert!(html.starts_with("<html><body>streamed page"), "{html}");
+        assert!(html.contains(&inline_tag(0, "guarded")), "{html}");
+        assert!(html.ends_with("</body></html>"), "{html}");
+
+        // A chunked body over the cap passes through byte-for-byte, with its
+        // policy and headers untouched and no client injected.
+        let capped = LiveReload::new()
+            .with_max_html_bytes(32)
+            .wrap(Router::new().route(
+                "/",
+                get(|| async {
+                    let chunks: Vec<Result<Bytes, std::io::Error>> = vec![
+                        Ok(Bytes::from_static(b"<html><body>")),
+                        Ok(Bytes::from_static(
+                            b"0123456789012345678901234567890123456789",
+                        )),
+                        Ok(Bytes::from_static(b"</body></html>")),
+                    ];
+                    let body = Body::from_stream(futures_util::stream::iter(chunks));
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                        .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'")
+                        .body(body)
+                        .unwrap()
+                }),
+            ));
+        let response = get_with_host(capped, Some("localhost:3000")).await;
+        assert_eq!(csp_header(&response), "default-src 'none'");
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            String::from_utf8(bytes.to_vec()).unwrap(),
+            "<html><body>0123456789012345678901234567890123456789</body></html>"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_large_html_page_is_untouched_by_default_and_works_with_a_raised_cap() {
+        let html = format!("<html><body>{}x</body></html>", "y".repeat(MAX_HTML_BYTES));
+        let default_live = LiveReload::new();
+        let default_app = default_live.wrap(Router::new().route(
+            "/",
+            get({
+                let html = html.clone();
+                move || {
+                    let html = html.clone();
+                    async move {
+                        Response::builder()
+                            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                            .header(header::CONTENT_LENGTH, html.len())
+                            .body(Body::from(html))
+                            .unwrap()
+                    }
+                }
+            }),
+        ));
+        let response = default_app
+            .oneshot(Request::get("/").body(Body::empty()).unwrap())
             .await
-            .contains("<script src=\"/__hotreload.js\" defer></script>"));
+            .unwrap();
+        let untouched = body(response).await;
+        assert_eq!(untouched.len(), html.len());
+        assert!(!untouched.contains("__hotreload.js"));
+
+        let raised = LiveReload::new().with_max_html_bytes(MAX_HTML_BYTES + 1024);
+        let raised_app = raised.wrap(Router::new().route(
+            "/",
+            get({
+                let html = html.clone();
+                move || {
+                    let html = html.clone();
+                    async move {
+                        Response::builder()
+                            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                            .header(header::CONTENT_LENGTH, html.len())
+                            .body(Body::from(html))
+                            .unwrap()
+                    }
+                }
+            }),
+        ));
+        let response = raised_app
+            .oneshot(Request::get("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let injected = body(response).await;
+        assert!(injected.contains(&external_tag(0, "open")));
+        assert!(injected.len() > html.len());
+    }
+
+    #[tokio::test]
+    async fn the_report_endpoint_is_capped_validated_and_shown_in_status() {
+        let live = LiveReload::new();
+        let app = live.clone().wrap(Router::new());
+        let report = |body: String| {
+            let app = app.clone();
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(REPORT_PATH)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+        let response = report("{\"reason\":\"script-changed\",\"generation\":4}".to_string()).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        assert_eq!(live.last_reload().unwrap().reason, "script-changed");
+        assert_eq!(live.last_reload().unwrap().generation, 4);
+        let status: serde_json::Value = serde_json::from_str(&app_status(&app).await).unwrap();
+        assert_eq!(status["last_reload"]["reason"], "script-changed");
+        assert_eq!(status["last_reload"]["generation"], 4);
+
+        let response = report("{\"reason\":\"made-up\"}".to_string()).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+
+        let response = report("not json".to_string()).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        let huge = format!(
+            "{{\"reason\":\"asset\",\"pad\":\"{}\"}}",
+            "x".repeat(MAX_REPORT_BYTES * 2)
+        );
+        let response = report(huge).await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(live.last_reload().unwrap().reason, "script-changed");
+    }
+
+    async fn app_status(app: &Router) -> String {
+        let response = app
+            .clone()
+            .oneshot(Request::get(STATUS_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        body(response).await
+    }
+
+    #[test]
+    fn markup_styles_sets_the_combined_change_and_scoped_paths() {
+        let live = LiveReload::new();
+        live.markup_styles();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "markup-style");
+        assert_eq!(value["mode"], "reload");
+        assert_eq!(value["paths"], serde_json::json!([]));
+        assert_eq!(value["last_reload"], serde_json::Value::Null);
+
+        live.markup_paths(vec!["/about".to_string(), "/".to_string(), "/".to_string()]);
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "markup");
+        assert_eq!(value["paths"], serde_json::json!(["/about", "/"]));
+
+        live.markup_styles_paths(vec!["/".to_string()]);
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "markup-style");
+        assert_eq!(value["paths"], serde_json::json!(["/"]));
+
+        live.markup_paths(vec!["not-a-path".to_string()]);
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(
+            value["paths"],
+            serde_json::json!([]),
+            "one invalid path makes the notice unscoped"
+        );
+
+        live.bump();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["paths"], serde_json::json!([]));
+        live.styles();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "style");
+        assert_eq!(value["paths"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_event_stream_repeats_the_status_as_a_heartbeat() {
+        let live = LiveReload::new().with_heartbeat_interval(Duration::from_millis(25));
+        let app = live.clone().wrap(Router::new());
+        let response = app
+            .oneshot(Request::get(EVENTS_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let mut body = response.into_body();
+        let initial = next_event_frame(&mut body).await;
+        assert!(initial.contains("\"generation\":0"), "{initial}");
+        let heartbeat = next_event_frame(&mut body).await;
+        assert!(heartbeat.contains("\"generation\":0"), "{heartbeat}");
+        assert!(heartbeat.contains("\"change\":\"build\""), "{heartbeat}");
     }
 
     #[tokio::test]

@@ -310,12 +310,16 @@ never rebound.</p>
 </code></pre>
 <p>It watches the worker&#39;s <code>src/</code> and manifest by default, builds the first
 generation before binding <code>127.0.0.1:3000</code>, and swaps later builds. <code>--bind</code>,
-<code>--release</code>, <code>--open</code>, <code>--poll</code>, repeatable <code>--watch</code> paths and repeatable
-<code>--refresh</code> paths cover the usual development cases. <code>--refresh</code> is for
-templates and assets: it wakes the browser without rebuilding the worker. The host does not know which
-framework produced the worker: Axum, iron and any handler compiled against the
-protocol are the same required symbols, with the stream call when the worker
-opts into v2.</p>
+<code>--release</code>, <code>--open</code>, <code>--poll</code>, repeatable <code>--watch</code> paths, repeatable
+<code>--refresh</code> asset paths, repeatable <code>--markup</code> template paths and repeatable
+<code>--css</code> stylesheet paths cover the usual development cases. <code>--markup</code> calls
+<code>status.markup()</code> and sends the changed paths, so an edit patches the live DOM
+and keeps page state; <code>--refresh</code> stays an asset reload (<code>status.bump()</code>) and
+reloads the page; <code>--css</code> uses the stylesheet lane. A path may appear in only
+one of <code>--watch</code>, <code>--refresh</code>, <code>--markup</code> and <code>--css</code>; overlapping flags are
+refused. The host does not know which framework produced the worker: Axum, iron
+and any handler compiled against the protocol are the same required symbols,
+with the stream call when the worker opts into v2.</p>
 <p>For an externally built worker, including a C library, use <code>--library</code> and
 watch the artifact (or the source tree an external build writes from):</p>
 <pre><code class="language-bash">cargo run -p hotreload-cli -- \
@@ -330,30 +334,62 @@ Point <code>--watch</code> at the artifact, not only at the source: an external 
 write the source before it writes the library, and the artifact is the thing
 the host can actually load.</p>
 <h3 id="browser-refresh-and-build-feedback-for-every-worker-served-by-the-cli">Browser refresh and build feedback, for every worker served by the CLI</h3>
-<p>The generic CLI host injects one client into HTML responses. The client opens
-an EventSource on <code>/__hotreload/events</code>, and the host pushes the build state.
-A successful generation swap or an <code>iron dev</code> template edit fetches the new
-page and patches its changed text and attributes in place, so pages with
-application scripts keep the state those scripts created; a public asset or
-generic CLI <code>--refresh</code> change, a changed script, a changed <code>&lt;head&gt;</code>, a
-different DOM shape, a redirected or non-HTML response or a failed fetch
-reloads the page. A failed build leaves the old page and old generation alone,
-so the browser never refreshes into a compile error. The compiler error appears in an overlay
-instead, and the old page keeps serving. JSON, worker event streams, compressed
-and empty responses are untouched. A page with a Content-Security-Policy is
-refreshed without disabling it: when the policy already allows both the client
-and the two host connections, it is left byte-for-byte unchanged. Otherwise
-the only additions are one SHA-256 hash for exactly that client and one
-<code>connect-src</code> path each for the push stream and its fallback status poll, and
-only where the existing policy lacks them. It never adds <code>&#39;unsafe-inline&#39;</code> to a
-stricter policy, a host wildcard or a whole origin. A CSP that contains a comma
-(a policy list, or a URL with a comma) and a sandbox without both
-<code>allow-scripts</code> and <code>allow-same-origin</code> are left alone, so those pages need a
-manual refresh. HTML with no <code>Content-Length</code>, such as a chunked streaming
-page, is also left alone. The worker implements nothing, and the page does not
-need a framework integration. If EventSource is unavailable or keeps failing,
-the client falls back to the 500 ms status poll.</p>
-<p>The four host routes are reserved:</p>
+<p>The generic CLI host injects one client into HTML responses, including
+chunked HTML with no <code>Content-Length</code> (buffered up to a configurable cap, 8
+MiB by default through <code>LiveReload::with_max_html_bytes</code>). The client opens an
+EventSource on <code>/__hotreload/events</code>; the host sends a heartbeat every 10
+seconds, and the client treats 25 seconds of silence on an open stream as
+stale, closes it and falls back to the 500 ms status poll behind a buffering
+proxy. The host pushes the build state.</p>
+<p>Every served page carries its generation and a clean-baseline stamp, and the
+status carries <code>paths</code>, the changed URL route patterns, so unaffected pages
+skip the HTML fetch entirely (<code>/about</code> ignores a home-view edit). A generation
+change does one of five things:</p>
+<ul>
+<li><code>markup</code>: fetch the new page and patch changed text nodes and attributes in
+place, including <code>&lt;template&gt;</code> content and inline <code>&lt;style&gt;</code> text when the
+element count and attributes match. Identical markup on a clean baseline is
+a no-op, so other open tabs do not reload; if the baseline fetch crossed an
+edit and is not known clean, identical markup reloads safely instead.</li>
+<li><code>markup-style</code>: swap stylesheet links, then patch markup. Reload only if the
+style lane cannot apply.</li>
+<li><code>style</code>: rewrite same-origin stylesheet links with the new generation
+instead of reloading. Cross-origin, SRI and shadow-root stylesheets fall
+back to a reload.</li>
+<li><code>asset</code>: reload the page (public assets, generic CLI <code>--refresh</code>).</li>
+<li><code>build</code>: fetch and patch; reload when a script, <code>&lt;head&gt;</code> or DOM shape changed.</li>
+</ul>
+<p>Before a full reload the client stores safe form values, focus and text
+selection by stable selector (a field with <code>id</code> or <code>name</code>), plus the scroll
+position, and restores them after load. Password, file and hidden inputs are
+skipped and never stored. A failed build leaves the old page and old
+generation alone, so the browser never refreshes into a compile error. The
+compiler error appears in an overlay instead, and the old page keeps serving.
+JSON, worker event streams, compressed and empty responses are untouched.</p>
+<p>A page with a Content-Security-Policy is refreshed without disabling it: when
+the policy already allows both the client and the host connections, it is left
+byte-for-byte unchanged. Otherwise the only additions are one SHA-256 hash for
+exactly that client, one hash for the overlay stylesheet&#39;s <code>&lt;style&gt;</code> element
+(never <code>&#39;unsafe-inline&#39;</code>), and one <code>connect-src</code> path each for the push
+stream, the fallback status poll and the report endpoint, and only where the
+existing policy lacks them. When the policy already allows inline styles, the
+overlay hash is not added and the policy stays unchanged. It never adds
+<code>&#39;unsafe-inline&#39;</code> to a stricter policy, a host wildcard or a whole origin. A
+CSP that contains a comma (a policy list, or a URL with a comma) and a sandbox
+without both <code>allow-scripts</code> and <code>allow-same-origin</code> are left alone, so those
+pages need a manual refresh. When the policy also blocks the page&#39;s own
+baseline fetch, a style-safe change cannot be diffed and falls back to a full
+reload with the <code>no-baseline</code> reason. The worker implements nothing, and the
+page does not need a framework integration. If EventSource is unavailable or
+keeps failing, the client falls back to the 500 ms status poll.</p>
+<p>Every fallback reload reports a reason code to <code>POST /__hotreload/report</code>:
+<code>fetch-failed</code>, <code>no-baseline</code>, <code>redirect</code>, <code>non-html</code>, <code>head-changed</code>,
+<code>script-changed</code>, <code>shape-changed</code>, <code>asset</code>, <code>inline-style-csp</code>,
+<code>stylesheet-unpatchable</code> and the baseline-race codes. The endpoint accepts at
+most 1024 bytes and answers <code>Cache-Control: no-store</code>. The last report appears
+as <code>last_reload: {reason, generation}</code> in the status JSON and as
+<code>Browser reload: &lt;reason&gt; (generation N)</code> in the <code>iron dev</code> log.</p>
+<p>The five host routes are reserved:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -377,18 +413,25 @@ the client falls back to the 500 ms status poll.</p>
 <td><code>GET /__hotreload.js</code></td>
 <td>the refresh client, <code>Cache-Control: no-store</code></td>
 </tr>
+<tr>
+<td><code>POST /__hotreload/report</code></td>
+<td>last browser reload reason, capped at 1024 bytes, <code>Cache-Control: no-store</code></td>
+</tr>
 </tbody></table></div>
 <p>The status object is stable:</p>
-<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;,&quot;change&quot;:&quot;build&quot;}
+<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;,&quot;change&quot;:&quot;markup&quot;,&quot;paths&quot;:[&quot;/&quot;],&quot;last_reload&quot;:{&quot;reason&quot;:&quot;head-changed&quot;,&quot;generation&quot;:2}}
 </code></pre>
 <p><code>generation</code> changes only after a successful swap, a refresh-path change or a
 stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>. <code>change</code> says what caused
 it: <code>build</code> for a successful swap, <code>asset</code> for a generic refresh such as a
-non-CSS public file, <code>markup</code> for an <code>iron dev</code> template edit, and <code>style</code> for
-a stylesheet refresh. The client patches markup in place for <code>markup</code> and
-<code>build</code>; <code>asset</code> reloads the page, and <code>style</code> asks it to rewrite same-origin
-stylesheet links with the new generation instead of reloading. A full reload
-also restores the scroll position through <code>sessionStorage</code>. <code>building</code> is true while Cargo or the loader is working.
+non-CSS public file, <code>markup</code> for an <code>iron dev</code> template edit, <code>markup-style</code>
+for a template and stylesheet edit in one scan, and <code>style</code> for a stylesheet
+refresh. <code>paths</code> holds the URL route patterns of the changed views (<code>/about</code>,
+<code>/posts/:id</code>); an empty list means all pages may have changed. The client
+patches markup in place for <code>markup</code> and <code>build</code>, swaps styles then patches for
+<code>markup-style</code>; <code>asset</code> reloads the page, and <code>style</code> asks it to rewrite
+same-origin stylesheet links with the new generation instead of reloading.
+<code>building</code> is true while Cargo or the loader is working.
 <code>error</code> is the
 compiler or loader message, capped at 16 KiB, or <code>null</code>. <code>last_build_ms</code> is the
 last successful build time. <code>runtime_error</code> is a runtime failure captured by
@@ -400,9 +443,11 @@ successful build swaps in a new generation. The overlay writes the error with <c
 a compiler message cannot inject HTML, and it has Copy, Dismiss and Escape
 controls. A page whose Content-Security-Policy forbids scripts or a same-origin
 context (a sandbox without <code>allow-scripts</code> and <code>allow-same-origin</code>) still gets
-no script and no overlay; that is deliberate. A strict policy that allows the
-hashed client can block the overlay&#39;s inline styling, so the error text may
-appear unstyled; the page still refreshes after a successful build.</p>
+no script and no overlay; that is deliberate. The overlay and badge rules live
+in one injected <code>&lt;style&gt;</code> element whose hash the CSP gains, so a strict policy
+that allows the hashed client shows a styled overlay with working Copy and
+Dismiss buttons while the policy never gains <code>&#39;unsafe-inline&#39;</code>; when inline
+styles are already allowed the policy stays unchanged.</p>
 <p>This is a one-way Server-Sent Events stream, not a WebSocket: it matches the
 direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
@@ -424,20 +469,24 @@ survive a text edit. A structural edit reloads the page.</p>
 <p>Iron&#39;s client uses the same baseline-diff idea with its existing status
 stream: it keeps the HTML it was served, patches only changed text nodes and
 attributes, and leaves script-created text and attributes in place. The
-status adds a <code>change</code> kind (<code>markup</code>, <code>asset</code>, <code>build</code>, <code>style</code>), which mirrors
-Rattle&#39;s split between markup, style and reload events: <code>iron dev</code> sends
-<code>markup</code> for a view edit and <code>asset</code> for a non-CSS public file, so an asset
-edit reloads even when the HTML is identical. It also reloads when a script
-changes (Rattle leaves an inline script untouched), when <code>&lt;template&gt;</code> contents
-or <code>&lt;head&gt;</code> change, when the live DOM shape no longer matches the baseline,
-when the response redirects or is not HTML, or when the baseline or new fetch
-fails. Comparing only the baseline and new <code>&lt;head&gt;</code> means a prior stylesheet
-swap does not force a reload on the next template edit. Iron keeps its own
-content watcher, one JSON status stream, 8 MiB HTML guard, compiler and
-runtime overlays and CSP handling rather than Rattle&#39;s 250 ms polling watcher,
-per-kind SSE events and 4 MiB response cap. <code>scripts/browser-gate.mjs</code> checks
-the script-state patch, asset reload, CSS-then-template patch and structural
-reload in headless Chromium; the pure tree patch has
+status adds <code>change</code> kinds (<code>markup</code>, <code>markup-style</code>, <code>style</code>, <code>asset</code>,
+<code>build</code>), mirroring Rattle&#39;s split between markup, style and reload events:
+<code>iron dev</code> sends <code>markup</code> for a view edit, <code>markup-style</code> when a view and
+stylesheet changed in one scan, and <code>asset</code> for a non-CSS public file, so an
+asset edit reloads even when the HTML is identical. Markup patches now also
+cover <code>&lt;template&gt;</code> content, inline <code>&lt;style&gt;</code> text (when element count and
+attributes match), form/focus/selection restoration across full reloads, and
+route-scoped <code>paths</code> so unaffected pages skip the HTML fetch. A script change
+(Rattle leaves an inline script untouched), a <code>&lt;head&gt;</code> change, a DOM shape
+mismatch, a redirect, a non-HTML response or a failed baseline/new fetch still
+reloads with a named reason. Comparing only the baseline and new <code>&lt;head&gt;</code> means
+a prior stylesheet swap does not force a reload on the next template edit.
+Iron keeps its own content watcher, one JSON status stream, configurable HTML
+cap (8 MiB default) with chunked HTML injection, compiler and runtime overlays
+and CSP handling rather than Rattle&#39;s 250 ms polling watcher, per-kind SSE
+events and 4 MiB response cap. <code>scripts/browser-gate.mjs</code> checks every lane in
+Chromium, Firefox and WebKit, <code>scripts/hotreload-cli-gate.mjs</code> checks the
+generic CLI <code>--markup</code> and <code>--refresh</code> lanes, and the pure tree patch has
 <code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code>.</p>
 <h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
 <p><code>iron dev</code> runs the application as a child process and rebuilds it through

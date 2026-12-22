@@ -241,6 +241,35 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot reload follow-up slices (2026-12-22): a stamped baseline makes identical
+markup on a clean page a no-op and reloads safely when a slow baseline
+crosses an edit; <code>iron dev --refresh</code> scopes changed views to URL route
+patterns (<code>paths</code>) so unaffected pages skip the HTML fetch; the dev proxy
+serves HTML and public files <code>no-store</code>; <code>markup-style</code> applies a template
+and stylesheet edit in one generation; every fallback full reload names a
+reason code and reports it to the capped, <code>no-store</code>
+<code>POST /__hotreload/report</code> endpoint, shown in status <code>last_reload</code> and the
+<code>iron dev</code> <code>Browser reload: ...</code> log line; the generic CLI adds repeatable
+<code>--markup &lt;path&gt;</code> lanes while <code>--refresh</code> stays an asset reload, with
+overlap checks; chunked HTML is injected with bounded buffering and a
+configurable 8 MiB cap (<code>with_max_html_bytes</code>); the EventSource has a 10 s
+heartbeat and a 25 s silent-stream watchdog that falls back to polling;
+safe form values, focus, text selection and scroll are restored after full
+reloads (passwords, files and hidden fields are skipped); <code>&lt;template&gt;</code>
+content and inline <code>&lt;style&gt;</code> text patch in place when the element count and
+attributes match; overlay and badge rules live in one injected <code>&lt;style&gt;</code>
+element covered by a CSP style hash, never <code>&#39;unsafe-inline&#39;</code>. CI runs the
+browser gate on Chromium, Firefox and WebKit through Playwright 1.55.0
+installed outside the repo, uploads the report, screenshot and server log
+on failure, and runs a generic CLI gate for <code>--markup</code> and <code>--refresh</code>.
+<code>scripts/browser-gate.mjs</code> has 20 named steps and
+<code>scripts/hotreload-cli-gate.mjs</code> is new. Checks on 2026-12-22:
+<code>cargo test -p hotreload-axum --lib</code> (56 pass),
+<code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code> (26 pass),
+<code>cargo test -p iron-cli --bin iron dev::</code> (126 pass),
+<code>cargo test -p hotreload-cli</code> (16 pass), <code>node scripts/browser-gate.mjs</code>
+in Chromium, Firefox and WebKit through Playwright 1.55.0 (all 20 steps
+pass in each browser) and <code>node scripts/hotreload-cli-gate.mjs</code> (2 pass).</li>
 <li>Hot reload state-preserving markup patch from Open Rattle (2026-12-22): the
 <code>hotreload-axum</code> refresh client (<code>crates/hotreload-axum/src/live.js</code>) now
 keeps the HTML it was served as a baseline and patches only the text nodes

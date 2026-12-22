@@ -6,37 +6,83 @@
   let currentError = null;
   let source = null;
   let polling = false;
+  let watchdog = null;
+
+  // baseline is the served HTML the live DOM was built from, with the
+  // generation stamp the server injected into it. documentGeneration is the
+  // generation that produced the live DOM.
+  let baseline = null;
+  let documentGeneration = null;
+  let styleGuard = false;
+  let watchdogMs = 25000;
+  let swapToken = 0;
 
   const SCROLL_KEY = "__hotreload_scroll";
+  const STATE_KEY = "__hotreload_state";
+  const STYLE_ID = "__hotreload_style";
+  // The server replaces this quoted marker with the JSON string of live.css,
+  // so the style text element and the CSP style hash always match. Keep the
+  // un-replaced guard split so the replacement cannot rewrite it into
+  // `STYLE_TEXT === STYLE_TEXT`.
+  const STYLE_PLACEHOLDER = "__HOTRELOAD_" + "STYLE__";
+  const STYLE_TEXT = "__HOTRELOAD_STYLE__";
   const BUILD_TITLE = "Build failed — the old page is still serving.";
   const BUILD_NOTE = "Fix the error and save. This page reloads when the build succeeds.";
   const RUNTIME_TITLE = "Runtime error — the server is still serving.";
   const RUNTIME_NOTE = "The page stays loaded while the server keeps running. Fix the error and save to rebuild.";
 
+  // Every reason a generation can reload the page. The server validates a
+  // report against the same set and shows the last reason in its status.
+  const RELOAD_REASONS = [
+    "asset",
+    "unknown-change",
+    "style-unavailable",
+    "no-dom",
+    "no-baseline",
+    "no-baseline-stamp",
+    "baseline-race",
+    "fetch-failed",
+    "non-html",
+    "redirected",
+    "missing-document",
+    "document-changed",
+    "head-changed",
+    "inline-style-csp",
+    "script-changed",
+    "shape-changed",
+    "template-changed",
+  ];
+
+  function ensureStyle() {
+    if (!STYLE_TEXT || STYLE_TEXT === STYLE_PLACEHOLDER) return;
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = STYLE_TEXT;
+    (document.head || document.documentElement).append(style);
+  }
+
   function ensureOverlay() {
     if (overlay) return overlay;
+    ensureStyle();
     overlay = document.createElement("div");
     overlay.id = "__hotreload_error";
     overlay.setAttribute("role", "alert");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(20,20,24,.96);color:#f5f5f5;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:24px;overflow:auto;white-space:pre-wrap;";
     const title = document.createElement("div");
     title.id = "__hotreload_error_title";
     title.textContent = BUILD_TITLE;
-    title.style.cssText = "font:600 16px/1.4 system-ui,sans-serif;margin-bottom:12px;color:#ffb4b4;";
     const body = document.createElement("pre");
     body.id = "__hotreload_error_text";
-    body.style.cssText = "margin:0;padding-right:96px;white-space:pre-wrap;word-break:break-word;";
     const footer = document.createElement("div");
     footer.id = "__hotreload_error_note";
     footer.textContent = BUILD_NOTE;
-    footer.style.cssText = "margin-top:16px;color:#b9b9c2;font:13px/1.5 system-ui,sans-serif;";
     const actions = document.createElement("div");
-    actions.style.cssText = "position:absolute;top:16px;right:16px;display:flex;gap:8px;";
+    actions.id = "__hotreload_error_actions";
     const copy = document.createElement("button");
+    copy.id = "__hotreload_copy";
     copy.type = "button";
     copy.textContent = "Copy";
     copy.setAttribute("aria-label", "Copy error");
-    copy.style.cssText = "background:#2b2b33;color:#fff;border:0;border-radius:6px;padding:6px 10px;font:600 12px system-ui,sans-serif;cursor:pointer;";
     copy.addEventListener("click", () => {
       copyError().then(() => {
         copy.textContent = "Copied";
@@ -44,10 +90,10 @@
       }).catch(() => {});
     });
     const close = document.createElement("button");
+    close.id = "__hotreload_dismiss";
     close.type = "button";
     close.textContent = "Dismiss";
     close.setAttribute("aria-label", "Dismiss error");
-    close.style.cssText = "background:#fff;color:#111;border:0;border-radius:6px;padding:6px 10px;font:600 12px system-ui,sans-serif;cursor:pointer;";
     close.addEventListener("click", () => {
       dismissed = currentError;
       hideError();
@@ -58,19 +104,31 @@
     return overlay;
   }
 
-  function copyError() {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(currentError);
+  function fallbackCopy(text) {
+    try {
+      ensureStyle();
+      const area = document.createElement("textarea");
+      area.id = "__hotreload_copy_area";
+      area.value = text;
+      area.setAttribute("readonly", "");
+      document.documentElement.append(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      return copied ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+    } catch (error) {
+      return Promise.reject(error);
     }
-    const area = document.createElement("textarea");
-    area.value = currentError;
-    area.setAttribute("readonly", "");
-    area.style.cssText = "position:fixed;left:-9999px;top:0;";
-    document.documentElement.append(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    area.remove();
-    return copied ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+  }
+
+  function copyError() {
+    const text = currentError || "";
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      // A denied clipboard permission falls back to the selection copy, so
+      // the Copy button also works in a strict-CSP or headless browser.
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    }
+    return fallbackCopy(text);
   }
 
   function showError(error, titleText, noteText) {
@@ -91,8 +149,9 @@
 
   function showBadge(text) {
     if (!badge) {
+      ensureStyle();
       badge = document.createElement("div");
-      badge.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483646;background:#111;color:#fff;font:12px/1.4 system-ui,sans-serif;padding:6px 10px;border-radius:999px;opacity:.85;";
+      badge.id = "__hotreload_badge";
       document.documentElement.append(badge);
     }
     badge.textContent = text;
@@ -125,30 +184,281 @@
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Form, focus and selection snapshot for full reloads. Only safe fields with
+  // a stable selector are kept: passwords, files and hidden inputs never are.
+  // -------------------------------------------------------------------------
+
+  function cssEscape(value) {
+    if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") {
+      return CSS.escape(String(value));
+    }
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, (character) => `\\${character}`);
+  }
+
+  function attrEscape(value) {
+    return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  function safeField(element) {
+    if (!element || element.nodeType !== 1) return false;
+    const tag = String(element.tagName || "").toUpperCase();
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag !== "INPUT") return false;
+    const type = String(element.type || "text").toLowerCase();
+    return !["password", "file", "hidden", "submit", "button", "reset", "image"].includes(type);
+  }
+
+  function uniqueSelector(element, root) {
+    if (!element || element.nodeType !== 1) return null;
+    const doc = root || document;
+    const tag = String(element.tagName || "").toLowerCase();
+    if (!tag) return null;
+    if (element.id) {
+      const selector = `#${cssEscape(element.id)}`;
+      try {
+        if (doc.querySelectorAll(selector).length === 1) return selector;
+      } catch (_) {
+        // A selector the browser will not parse is not stable.
+      }
+    }
+    const name = element.getAttribute && element.getAttribute("name");
+    if (!name) return null;
+    let selector = `${tag}[name="${attrEscape(name)}"]`;
+    if (tag === "input") {
+      const type = String(element.type || "text").toLowerCase();
+      if (type === "radio" || type === "checkbox") {
+        selector += `[value="${attrEscape(element.getAttribute("value") || "")}"]`;
+      }
+    }
+    try {
+      if (doc.querySelectorAll(selector).length === 1) return selector;
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  function captureState(root) {
+    const doc = root || document;
+    const snapshot = { fields: [] };
+    let nodes = [];
+    try {
+      nodes = Array.from(doc.querySelectorAll("input, textarea, select"));
+    } catch (_) {
+      nodes = [];
+    }
+    for (const element of nodes) {
+      if (!safeField(element)) continue;
+      const selector = uniqueSelector(element, doc);
+      if (!selector) continue;
+      const tag = String(element.tagName || "").toUpperCase();
+      const type = String(element.type || "").toLowerCase();
+      try {
+        if (tag === "SELECT") {
+          if (element.multiple) {
+            const values = Array.from(element.options || [])
+              .filter((option) => option.selected)
+              .map((option) => option.value);
+            snapshot.fields.push({ s: selector, k: "multi", v: values });
+          } else {
+            snapshot.fields.push({ s: selector, k: "select", v: String(element.value ?? "") });
+          }
+        } else if (tag === "INPUT" && (type === "checkbox" || type === "radio")) {
+          snapshot.fields.push({ s: selector, k: type, v: Boolean(element.checked) });
+        } else {
+          snapshot.fields.push({ s: selector, k: "value", v: String(element.value ?? "") });
+        }
+      } catch (_) {
+        // One unreadable field must not lose the others.
+      }
+    }
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active.nodeType === 1) {
+      const selector = uniqueSelector(active, doc);
+      if (selector) {
+        snapshot.focus = selector;
+        if (typeof active.selectionStart === "number" && typeof active.selectionEnd === "number") {
+          snapshot.selection = {
+            start: active.selectionStart,
+            end: active.selectionEnd,
+            direction: active.selectionDirection || "none",
+          };
+        }
+      }
+    }
+    return snapshot;
+  }
+
+  function restoreState(snapshot, root) {
+    const doc = root || document;
+    if (!snapshot || typeof snapshot !== "object") return;
+    const fields = Array.isArray(snapshot.fields) ? snapshot.fields : [];
+    for (const field of fields) {
+      if (!field || typeof field.s !== "string") continue;
+      let element = null;
+      try {
+        element = doc.querySelector(field.s);
+      } catch (_) {
+        element = null;
+      }
+      if (!element || !safeField(element)) continue;
+      try {
+        if (field.k === "value") {
+          element.value = field.v;
+        } else if (field.k === "checkbox" || field.k === "radio") {
+          element.checked = Boolean(field.v);
+        } else if (field.k === "select") {
+          element.value = field.v;
+        } else if (field.k === "multi" && element.options) {
+          const wanted = new Set(Array.isArray(field.v) ? field.v : []);
+          for (const option of Array.from(element.options)) {
+            option.selected = wanted.has(option.value);
+          }
+        }
+      } catch (_) {
+        // A removed or changed field is ignored.
+      }
+    }
+    if (snapshot.focus) {
+      let element = null;
+      try {
+        element = doc.querySelector(snapshot.focus);
+      } catch (_) {
+        element = null;
+      }
+      if (element && typeof element.focus === "function") {
+        try {
+          element.focus({ preventScroll: true });
+        } catch (_) {
+          try {
+            element.focus();
+          } catch (_) {
+            // Focus is best effort.
+          }
+        }
+        if (snapshot.selection && typeof element.setSelectionRange === "function") {
+          try {
+            element.setSelectionRange(
+              snapshot.selection.start,
+              snapshot.selection.end,
+              snapshot.selection.direction,
+            );
+          } catch (_) {
+            // Selection is best effort.
+          }
+        }
+      }
+    }
+  }
+
+  function rememberReloadState() {
+    try {
+      sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || window.pageYOffset || 0));
+      sessionStorage.setItem(STATE_KEY, JSON.stringify(captureState(document)));
+    } catch (_) {
+      // Storage can be blocked; a reload without a restore is still correct.
+    }
+  }
+
+  function restoreReloadState() {
+    try {
+      const raw = sessionStorage.getItem(STATE_KEY);
+      sessionStorage.removeItem(STATE_KEY);
+      if (raw) restoreState(JSON.parse(raw), document);
+    } catch (_) {
+      // A broken snapshot must not stop the page from working.
+    }
+    restoreScroll();
+  }
+
+  // -------------------------------------------------------------------------
+  // Stylesheet lane and inline style helpers
+  // -------------------------------------------------------------------------
+
   // Rewrite same-origin stylesheet links with a cache-busting generation
-  // query. A page with no usable stylesheet falls back to a full reload.
+  // query. Any shadow root, cross-origin link or SRI link cannot be
+  // cache-busted safely, so the whole style lane falls back to a reload.
   function swapStyles(generation) {
     let links;
     try {
-      links = Array.from(document.querySelectorAll('link[rel~="stylesheet"][href]')).filter((link) => {
-        if (link.hasAttribute("integrity")) return false;
-        try {
-          return new URL(link.href, location.href).origin === location.origin;
-        } catch (_) {
-          return false;
-        }
-      });
+      for (const element of Array.from(document.querySelectorAll("*"))) {
+        if (element.shadowRoot) return false;
+      }
+      links = Array.from(document.querySelectorAll('link[rel~="stylesheet"][href]'));
     } catch (_) {
       return false;
     }
     if (links.length === 0) return false;
     for (const link of links) {
+      if (link.hasAttribute("integrity")) return false;
+      let url;
+      try {
+        url = new URL(link.href, location.href);
+      } catch (_) {
+        return false;
+      }
+      if (url.origin !== location.origin) return false;
+    }
+    // Firefox clamps or resets the scroll position when a stylesheet link is
+    // replaced and the old sheet drops out before the new one applies. Keep
+    // the viewport where it was through the link load and a few frames after.
+    const view = typeof window !== "undefined" ? window : null;
+    const scrollX = view && typeof view.scrollX === "number" ? view.scrollX : 0;
+    const scrollY = view && typeof view.scrollY === "number" ? view.scrollY : 0;
+    const keepScroll = () => {
+      if (!view || typeof view.scrollTo !== "function") return;
+      if (view.scrollX === scrollX && view.scrollY === scrollY) return;
+      try {
+        view.scrollTo(scrollX, scrollY);
+      } catch (_) {
+        // A browser that refuses the restore keeps its own scroll position.
+      }
+    };
+    let pendingFrames = 0;
+    const settleScroll = () => {
+      keepScroll();
+      if (!view || typeof view.requestAnimationFrame !== "function" || pendingFrames >= 4) return;
+      pendingFrames += 1;
+      view.requestAnimationFrame(settleScroll);
+    };
+    for (const link of links) {
       const url = new URL(link.href, location.href);
       url.searchParams.set("__hotreload", String(generation));
+      if (typeof link.addEventListener === "function") {
+        link.addEventListener("load", keepScroll, { once: true });
+      }
       link.href = url.href;
     }
+    if (view && typeof view.setTimeout === "function") {
+      view.setTimeout(keepScroll, 150);
+    }
+    settleScroll();
     return true;
   }
+
+  // Live page style elements, excluding the client's own overlay stylesheet.
+  function pageStyles() {
+    try {
+      return Array.from(document.head.children).filter(
+        (element) => element.tagName === "STYLE" && element.id !== STYLE_ID,
+      );
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function styleTexts(doc) {
+    try {
+      return Array.from(doc.querySelectorAll("style")).map((element) => element.textContent || "");
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // State-preserving markup patch
+  // -------------------------------------------------------------------------
 
   // Copy only the attributes that changed between the last two snapshots of
   // the served HTML. Attributes a page script added or removed stay as they
@@ -167,135 +477,284 @@
     }
   }
 
+  function attributesEqual(left, right) {
+    if (!left || !right) return false;
+    const leftAttributes = Array.from(left.attributes || []);
+    const rightAttributes = Array.from(right.attributes || []);
+    if (leftAttributes.length !== rightAttributes.length) return false;
+    return leftAttributes.every((attribute) => right.getAttribute(attribute.name) === attribute.value);
+  }
+
   // A changed script must run again, so it needs a real reload. An unchanged
   // script stays in the live document and keeps the state it created.
   function sameScript(before, after) {
     if ((before.textContent || "") !== (after.textContent || "")) return false;
-    const beforeAttributes = Array.from(before.attributes || []);
-    const afterAttributes = Array.from(after.attributes || []);
-    if (beforeAttributes.length !== afterAttributes.length) return false;
-    return beforeAttributes.every(
-      (attribute) => after.getAttribute(attribute.name) === attribute.value,
-    );
+    return attributesEqual(before, after);
   }
 
-  // Patch a changed served HTML tree into the live DOM. Text and attributes
-  // change only where the old and new HTML differ, so text and attributes a
-  // script changed survive an unrelated template edit. A different node type,
-  // element name or child count in the live DOM or between the old and new
-  // HTML returns false, and the caller reloads. An unchanged script element is
-  // kept; a changed script returns false so the new script runs after reload.
+  // Patch a changed served HTML tree into the live DOM. Returns null on
+  // success, or the reload reason that makes the patch unsafe. Text and
+  // attributes change only where the old and new HTML differ, so text and
+  // attributes a script changed survive an unrelated template edit. A
+  // different node type, element name or child count in the live DOM or
+  // between the old and new HTML needs a reload. An unchanged script element
+  // is kept; a changed script returns script-changed so the new script runs
+  // after reload. A <template> owns a content fragment, so its content is
+  // patched with the same tree diff; a template without a content fragment
+  // falls back to template-changed when its markup differs.
   function patchNode(live, before, after) {
-    if (!live || !before || !after) return false;
+    if (!live || !before || !after) return "shape-changed";
     if (
       live.nodeType !== before.nodeType ||
       live.nodeName !== before.nodeName ||
-      live.childNodes.length !== before.childNodes.length ||
       before.nodeType !== after.nodeType ||
-      before.nodeName !== after.nodeName ||
-      before.childNodes.length !== after.childNodes.length
+      before.nodeName !== after.nodeName
     ) {
-      return false;
+      return "shape-changed";
     }
     if (before.nodeType === 3) {
       if (before.data !== after.data) live.data = after.data;
-      return true;
+      return null;
     }
     if (before.nodeType === 8) {
       if (before.data !== after.data) live.data = after.data;
-      return true;
+      return null;
     }
     if (before.nodeType === 1) {
       const name = String(before.nodeName).toUpperCase();
-      if (name === "SCRIPT") return sameScript(before, after);
-      // A <template> owns a content fragment that childNodes does not expose.
-      // Reusing the live template would silently drop a changed fragment, so
-      // any changed template contents reload the page.
-      if (name === "TEMPLATE") return before.innerHTML === after.innerHTML;
-      patchAttributes(live, before, after);
-    }
-    for (let index = 0; index < before.childNodes.length; index += 1) {
-      if (!patchNode(live.childNodes[index], before.childNodes[index], after.childNodes[index])) {
-        return false;
+      // A script is compared before its children: an inline script and an
+      // external script have different child counts, but the reason is the
+      // script change, not the tree shape.
+      if (name === "SCRIPT") return sameScript(before, after) ? null : "script-changed";
+      if (name === "TEMPLATE") {
+        patchAttributes(live, before, after);
+        if (live.content && before.content && after.content) {
+          return patchNode(live.content, before.content, after.content);
+        }
+        return before.innerHTML === after.innerHTML ? null : "template-changed";
       }
     }
-    return true;
-  }
-
-  // Everything in <head> except <title> (which is patched separately) must
-  // match; a changed meta tag, stylesheet link, style or script needs a real
-  // reload.
-  function headSignature(root) {
-    const parts = [];
-    for (const child of Array.from(root.children)) {
-      if (child.tagName !== "TITLE") parts.push(child.outerHTML);
+    if (
+      live.childNodes.length !== before.childNodes.length ||
+      before.childNodes.length !== after.childNodes.length
+    ) {
+      return "shape-changed";
     }
-    return parts.join("");
+    if (before.nodeType === 1) patchAttributes(live, before, after);
+    for (let index = 0; index < before.childNodes.length; index += 1) {
+      const reason = patchNode(live.childNodes[index], before.childNodes[index], after.childNodes[index]);
+      if (reason) return reason;
+    }
+    return null;
   }
 
-  // Patch changed markup into the live page in place, so the new HTML shows
-  // without a navigation, the EventSource stays open and scripts keep their
-  // state. A changed <head>, a different DOM shape, a changed script, a
-  // redirected or non-HTML response, or a failed fetch falls back to a full
-  // reload, which runs every script exactly as before.
-  let shown = null;
-  let swapToken = 0;
+  // The injection stamp identifies the generation that produced an HTML
+  // response. Removing it lets two responses from different generations be
+  // compared and patched as plain markup.
+  function stampOfDocument(doc) {
+    try {
+      const element = doc.querySelector("script[data-hr-generation]");
+      if (!element) return null;
+      const value = Number(element.getAttribute("data-hr-generation"));
+      return Number.isFinite(value) && value >= 0 ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
-  function reloadPage() {
-    // Save scroll before the navigation replaces the document.
-    rememberScroll();
-    window.location.reload();
+  function normalizeDoc(doc) {
+    if (!doc) return doc;
+    try {
+      for (const element of Array.from(doc.querySelectorAll("script[data-hr-generation]"))) {
+        element.removeAttribute("data-hr-generation");
+      }
+    } catch (_) {
+      // A malformed document is handled by the caller's shape checks.
+    }
+    return doc;
+  }
+
+  // Everything in <head> except <title> and <style> must match exactly. A
+  // changed <style> text is allowed to patch in place when the element count
+  // and attributes match; every other head edit needs a reload.
+  function planHeadPatch(beforeHead, afterHead) {
+    const before = Array.from(beforeHead.children || []);
+    const after = Array.from(afterHead.children || []);
+    const beforeStrict = before.filter((element) => element.tagName !== "TITLE" && element.tagName !== "STYLE");
+    const afterStrict = after.filter((element) => element.tagName !== "TITLE" && element.tagName !== "STYLE");
+    if (beforeStrict.length !== afterStrict.length) return { ok: false, reason: "head-changed" };
+    for (let index = 0; index < beforeStrict.length; index += 1) {
+      if (beforeStrict[index].outerHTML !== afterStrict[index].outerHTML) {
+        return { ok: false, reason: "head-changed" };
+      }
+    }
+    const beforeStyles = before.filter((element) => element.tagName === "STYLE");
+    const afterStyles = after.filter((element) => element.tagName === "STYLE");
+    if (beforeStyles.length !== afterStyles.length) return { ok: false, reason: "head-changed" };
+    const updates = [];
+    for (let index = 0; index < beforeStyles.length; index += 1) {
+      if (!attributesEqual(beforeStyles[index], afterStyles[index])) {
+        return { ok: false, reason: "head-changed" };
+      }
+      const beforeText = beforeStyles[index].textContent || "";
+      const afterText = afterStyles[index].textContent || "";
+      if (beforeText !== afterText) updates.push({ index, text: afterText });
+    }
+    return { ok: true, updates };
+  }
+
+  function baselineGenerationReason(baselineGeneration, currentDocumentGeneration) {
+    if (
+      baselineGeneration === null ||
+      baselineGeneration === undefined ||
+      currentDocumentGeneration === null ||
+      currentDocumentGeneration === undefined
+    ) {
+      return "no-baseline-stamp";
+    }
+    if (baselineGeneration !== currentDocumentGeneration) return "baseline-race";
+    return null;
+  }
+
+  function responseReason(response, pageUrl) {
+    if (!response || !response.ok) return "fetch-failed";
+    const type = ((response.headers && response.headers.get && response.headers.get("content-type")) || "").toLowerCase();
+    if (!type.includes("text/html")) return "non-html";
+    let final;
+    let page;
+    try {
+      final = new URL(response.url || pageUrl, pageUrl);
+      page = new URL(pageUrl, pageUrl);
+    } catch (_) {
+      return "redirected";
+    }
+    if (final.origin !== page.origin || final.pathname !== page.pathname || final.search !== page.search) {
+      return "redirected";
+    }
+    return null;
+  }
+
+  function parseHtml(html) {
+    if (typeof DOMParser !== "function") return null;
+    try {
+      return new DOMParser().parseFromString(html, "text/html");
+    } catch (_) {
+      return null;
+    }
   }
 
   function fetchHtml() {
-    return fetch(location.href, { cache: "no-store", credentials: "same-origin" }).then((response) => {
-      const type = (response.headers.get("content-type") || "").toLowerCase();
-      if (!response.ok || !type.includes("text/html")) throw new Error("not html");
-      const final = new URL(response.url || location.href, location.href);
-      if (
-        final.origin !== location.origin ||
-        final.pathname !== location.pathname ||
-        final.search !== location.search
-      ) {
-        throw new Error("redirected response needs reload");
-      }
-      return response.text();
-    });
+    if (typeof fetch !== "function") return Promise.reject({ reason: "no-dom" });
+    return fetch(location.href, { cache: "no-store", credentials: "same-origin" }).then(
+      (response) => {
+        const reason = responseReason(response, location.href);
+        if (reason) return Promise.reject({ reason });
+        return response.text().then(
+          (html) => html,
+          () => Promise.reject({ reason: "fetch-failed" }),
+        );
+      },
+      () => Promise.reject({ reason: "fetch-failed" }),
+    );
   }
 
   function startBaseline() {
     if (typeof fetch !== "function") return;
     fetchHtml()
       .then((html) => {
-        if (shown === null) shown = html;
+        if (baseline !== null) return;
+        const parsed = parseHtml(html);
+        const generation = parsed ? stampOfDocument(parsed) : null;
+        baseline = { html, generation };
       })
       .catch(() => {});
+  }
+
+  function reportReload(reason, generation) {
+    if (!reason) return;
+    const payload = JSON.stringify({
+      reason,
+      generation: typeof generation === "number" ? generation : 0,
+    });
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function" && typeof Blob === "function") {
+        const blob = new Blob([payload], { type: "application/json" });
+        if (navigator.sendBeacon("/__hotreload/report", blob)) return;
+      }
+    } catch (_) {
+      // Fall through to a keepalive fetch.
+    }
+    try {
+      if (typeof fetch === "function") {
+        fetch("/__hotreload/report", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: payload,
+          cache: "no-store",
+          keepalive: true,
+        }).catch(() => {});
+      }
+    } catch (_) {
+      // Reporting is best effort; the reload still happens.
+    }
+  }
+
+  function reloadPage(reason, generation) {
+    if (reason) reportReload(reason, generation);
+    rememberReloadState();
+    window.location.reload();
+  }
+
+  // Does a scoped notice pathname pattern match the current page? A literal
+  // segment matches itself, `:name` matches one segment and `*name` matches
+  // the rest of the path, so `/posts/:id` covers `/posts/42`.
+  function routeMatches(pathname, pattern) {
+    if (typeof pattern !== "string" || !pattern.startsWith("/")) return false;
+    const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+    const patternPath = pattern.length > 1 ? pattern.replace(/\/+$/, "") : pattern;
+    const pathParts = cleanPath.split("/").filter(Boolean);
+    const patternParts = patternPath.split("/").filter(Boolean);
+    for (let index = 0; index < patternParts.length; index += 1) {
+      const part = patternParts[index];
+      if (part.startsWith("*")) return true;
+      if (index >= pathParts.length) return false;
+      if (part.startsWith(":")) continue;
+      if (part !== pathParts[index]) return false;
+    }
+    return pathParts.length === patternParts.length;
+  }
+
+  function skipForRoute(status) {
+    if (!status || !Array.isArray(status.paths) || status.paths.length === 0) return false;
+    const pathname = typeof location !== "undefined" ? location.pathname : "/";
+    return !status.paths.some((pattern) => routeMatches(pathname, pattern));
   }
 
   function swapDocument(change) {
     const token = ++swapToken;
     if (typeof fetch !== "function" || typeof DOMParser !== "function") {
-      reloadPage();
+      reloadPage("no-dom", seen);
       return;
     }
-    // A patch needs the old served HTML. If the baseline has not arrived yet
-    // (or failed), reload instead of guessing from the live DOM.
-    if (shown === null) {
-      reloadPage();
+    if (baseline === null) {
+      reloadPage("no-baseline", seen);
+      return;
+    }
+    const dirty = baselineGenerationReason(baseline.generation, documentGeneration);
+    if (dirty) {
+      reloadPage(dirty, seen);
       return;
     }
     fetchHtml()
       .then((html) => {
         if (token !== swapToken) return;
-        // A markup generation whose baseline fetch crossed the edit can return
-        // the new HTML as its baseline; reloading closes that race. A markup
-        // edit that still renders identical HTML reloads too, which is safe.
-        if (change === "markup" && html === shown) {
-          throw new Error("markup needs reload");
-        }
-        const before = new DOMParser().parseFromString(shown, "text/html");
-        const after = new DOMParser().parseFromString(html, "text/html");
+        const rawAfter = parseHtml(html);
+        const afterGeneration = rawAfter ? stampOfDocument(rawAfter) : null;
+        const before = normalizeDoc(parseHtml(baseline.html));
+        const after = normalizeDoc(rawAfter);
         if (
+          !before ||
+          !after ||
           !before.body ||
           !after.body ||
           !before.head ||
@@ -303,60 +762,149 @@
           !before.documentElement ||
           !after.documentElement
         ) {
-          throw new Error("missing document");
+          throw { reason: "missing-document" };
         }
-        // Compare the old and new served head only: a live stylesheet swap
-        // legitimately rewrites a link, and another template edit must not
-        // force a reload because of that earlier style lane.
-        if (headSignature(before.head) !== headSignature(after.head)) {
-          throw new Error("head change needs reload");
+        if (before.documentElement.nodeName !== after.documentElement.nodeName) {
+          throw { reason: "document-changed" };
         }
-        if (document.documentElement.nodeName !== after.documentElement.nodeName) {
-          throw new Error("document element changed");
+        const beforeStyles = styleTexts(before);
+        const afterStyles = styleTexts(after);
+        const stylesChanged =
+          beforeStyles.length !== afterStyles.length ||
+          beforeStyles.some((text, index) => text !== afterStyles[index]);
+        if (stylesChanged && styleGuard) {
+          throw { reason: "inline-style-csp" };
+        }
+        const headPlan = planHeadPatch(before.head, after.head);
+        if (!headPlan.ok) throw { reason: headPlan.reason };
+        if (afterGeneration !== null && typeof seen === "number" && afterGeneration < seen) {
+          throw { reason: "baseline-race" };
+        }
+        const liveStyles = pageStyles();
+        if (headPlan.updates.length > 0) {
+          const baselineStyles = Array.from(before.head.children || []).filter(
+            (element) => element.tagName === "STYLE",
+          ).length;
+          if (liveStyles.length !== baselineStyles) {
+            throw { reason: "head-changed" };
+          }
+        }
+        const sameTitle = before.title === after.title;
+        const sameRootAttributes = attributesEqual(before.documentElement, after.documentElement);
+        const sameBody = (before.body.innerHTML || "") === (after.body.innerHTML || "");
+        if (sameTitle && sameRootAttributes && sameBody && headPlan.updates.length === 0) {
+          // The baseline was clean and the served markup is identical: this
+          // page did not change, so keep it alive without a navigation.
+          baseline = { html, generation: afterGeneration };
+          if (afterGeneration !== null) documentGeneration = afterGeneration;
+          return;
         }
         patchAttributes(document.documentElement, before.documentElement, after.documentElement);
-        if (before.title !== after.title) document.title = after.title;
-        if (!patchNode(document.body, before.body, after.body)) {
-          throw new Error("markup shape needs reload");
+        if (!sameTitle) document.title = after.title;
+        const reason = patchNode(document.body, before.body, after.body);
+        if (reason) throw { reason };
+        for (const update of headPlan.updates) {
+          if (liveStyles[update.index]) liveStyles[update.index].textContent = update.text;
         }
-        shown = html;
+        baseline = { html, generation: afterGeneration };
+        if (afterGeneration !== null) documentGeneration = afterGeneration;
       })
-      .catch(() => {
+      .catch((error) => {
         if (token !== swapToken) return;
-        reloadPage();
+        const reason = error && typeof error.reason === "string" ? error.reason : "fetch-failed";
+        reloadPage(reason, seen);
       });
+  }
+
+  function clearNotice() {
+    hideError();
+    dismissed = null;
+    hideBadge();
+  }
+
+  function handleChange(status) {
+    const generation = status.generation;
+    const change = status.change;
+    if (change === "style") {
+      if (swapStyles(generation)) {
+        clearNotice();
+        return;
+      }
+      clearNotice();
+      reloadPage("style-unavailable", generation);
+      return;
+    }
+    if (change === "markup-style") {
+      // The stylesheet swap applies to every page; the markup fetch is only
+      // needed where the changed view is used.
+      if (!swapStyles(generation)) {
+        clearNotice();
+        reloadPage("style-unavailable", generation);
+        return;
+      }
+      clearNotice();
+      if (skipForRoute(status)) return;
+      swapDocument(change);
+      return;
+    }
+    if (change === "markup" || change === "build") {
+      clearNotice();
+      if (change === "markup" && skipForRoute(status)) return;
+      swapDocument(change);
+      return;
+    }
+    if (change === "asset") {
+      clearNotice();
+      reloadPage("asset", generation);
+      return;
+    }
+    clearNotice();
+    reloadPage("unknown-change", generation);
   }
 
   function apply(status) {
     if (!status || typeof status !== "object") return;
-    if (seen === null) seen = status.generation;
+    if (seen === null) {
+      seen = status.generation;
+      if (status.error) {
+        showError(status.error, BUILD_TITLE, BUILD_NOTE);
+        hideBadge();
+        return;
+      }
+      if (status.runtime_error) {
+        showError(status.runtime_error, RUNTIME_TITLE, RUNTIME_NOTE);
+        hideBadge();
+        return;
+      }
+      if (
+        typeof status.generation === "number" &&
+        documentGeneration !== null &&
+        status.generation !== documentGeneration
+      ) {
+        // The page was served before the current generation. Converge through
+        // the normal change path instead of missing the edit.
+        handleChange(status);
+        return;
+      }
+      if (status.building) {
+        const last = status.last_build_ms === null || status.last_build_ms === undefined ? "" : ` (last ${status.last_build_ms} ms)`;
+        showBadge(`Rebuilding…${last}`);
+      } else {
+        hideBadge();
+      }
+      return;
+    }
     if (status.error) {
       showError(status.error, BUILD_TITLE, BUILD_NOTE);
       hideBadge();
       return;
     }
     if (status.generation !== seen) {
-      const generation = status.generation;
-      seen = generation;
-      if (status.mode === "styles" && swapStyles(generation)) {
-        hideError();
-        dismissed = null;
-        hideBadge();
-        return;
-      }
-      hideError();
-      dismissed = null;
-      hideBadge();
-      if (status.change === "markup" || status.change === "build") {
-        swapDocument(status.change);
-      } else {
-        reloadPage();
-      }
+      seen = status.generation;
+      handleChange(status);
       return;
     }
     if (status.runtime_error) {
-      // A panic or failed request: the page stays up and the overlay shows
-      // the error. A new message reopens the overlay after a dismissal.
       showError(status.runtime_error, RUNTIME_TITLE, RUNTIME_NOTE);
       hideBadge();
       return;
@@ -371,9 +919,41 @@
     }
   }
 
+  // A stream that stays open but silent behind a buffering proxy must not
+  // stop refreshes. The watchdog closes it and the status poll takes over.
+  function createWatchdog(timeoutMs, setTimer, clearTimer, onStale) {
+    let timer = null;
+    let stopped = false;
+    function stopTimer() {
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+    }
+    function touch() {
+      stopTimer();
+      if (stopped) return;
+      timer = setTimer(() => {
+        timer = null;
+        if (!stopped) onStale();
+      }, timeoutMs);
+    }
+    return {
+      touch,
+      stop() {
+        stopped = true;
+        stopTimer();
+      },
+    };
+  }
+
   function startPolling() {
     if (polling) return;
     polling = true;
+    if (watchdog) {
+      watchdog.stop();
+      watchdog = null;
+    }
     const poll = async () => {
       try {
         const response = await fetch("/__hotreload/status", { cache: "no-store" });
@@ -392,28 +972,96 @@
       return;
     }
     let failures = 0;
-    source = new EventSource("/__hotreload/events");
-    source.onopen = () => {
+    let eventSource;
+    try {
+      eventSource = new EventSource("/__hotreload/events");
+    } catch (_) {
+      startPolling();
+      return;
+    }
+    source = eventSource;
+    watchdog = createWatchdog(
+      watchdogMs,
+      (callback, delay) => window.setTimeout(callback, delay),
+      (timer) => window.clearTimeout(timer),
+      () => {
+        try {
+          eventSource.close();
+        } catch (_) {
+          // Closing an already closed stream is fine.
+        }
+        source = null;
+        startPolling();
+      },
+    );
+    watchdog.touch();
+    eventSource.onopen = () => {
       failures = 0;
+      if (watchdog) watchdog.touch();
     };
-    source.onmessage = (event) => {
+    eventSource.onmessage = (event) => {
+      if (watchdog) watchdog.touch();
       try {
         apply(JSON.parse(event.data));
       } catch (_) {
         // Ignore a malformed event and keep the stream open.
       }
     };
-    source.onerror = () => {
+    eventSource.onerror = () => {
       failures += 1;
-      if (source.readyState === EventSource.CLOSED || failures > 3) {
-        source.close();
+      const closed = eventSource.readyState === 2 || (typeof EventSource === "function" && eventSource.readyState === EventSource.CLOSED);
+      if (closed || failures > 3) {
+        try {
+          eventSource.close();
+        } catch (_) {
+          // Closing an already closed stream is fine.
+        }
+        source = null;
         startPolling();
       }
     };
   }
 
+  function readClientConfig() {
+    let stamp = null;
+    try {
+      stamp = document.querySelector("script[data-hr-generation]");
+    } catch (_) {
+      stamp = null;
+    }
+    if (stamp) {
+      const generation = Number(stamp.getAttribute("data-hr-generation"));
+      if (Number.isFinite(generation) && generation >= 0) documentGeneration = generation;
+      styleGuard = stamp.getAttribute("data-hr-inline-style") === "guarded";
+      const attrWatchdog = Number(stamp.getAttribute("data-hr-watchdog-ms"));
+      if (Number.isFinite(attrWatchdog) && attrWatchdog > 0) watchdogMs = attrWatchdog;
+    }
+    if (typeof window !== "undefined" && Number(window.__hotreloadWatchdogMs) > 0) {
+      watchdogMs = Number(window.__hotreloadWatchdogMs);
+    }
+  }
+
   if (typeof module === "object" && module && module.exports) {
-    module.exports = { patchAttributes, patchNode, sameScript };
+    module.exports = {
+      patchAttributes,
+      patchNode,
+      sameScript,
+      attributesEqual,
+      planHeadPatch,
+      stampOfDocument,
+      normalizeDoc,
+      responseReason,
+      baselineGenerationReason,
+      routeMatches,
+      createWatchdog,
+      captureState,
+      restoreState,
+      uniqueSelector,
+      safeField,
+      swapStyles,
+      RELOAD_REASONS,
+      STYLE_TEXT,
+    };
     return;
   }
 
@@ -424,7 +1072,8 @@
     }
   });
 
-  restoreScroll();
+  readClientConfig();
+  restoreReloadState();
   startBaseline();
   connect();
 })();

@@ -86,12 +86,18 @@ Returns the same object as `GET /__hotreload/status`:
   "runtime_error": null,
   "last_build_ms": 182,
   "mode": "reload",
-  "change": "build"
+  "change": "markup",
+  "paths": ["/", "/posts/:id"],
+  "last_reload": { "reason": "asset", "generation": 2 }
 }
 ```
 
 `mode` is `"reload"` or `"styles"`. `change` is `"build"`, `"asset"`,
-`"markup"` or `"style"`. A status handle is tracked even when
+`"markup"`, `"markup-style"` or `"style"`. `paths` lists the URL route
+patterns (with `:param` and `*wildcard` segments) whose view changed; an empty
+list means every page may have changed. `last_reload` records the last full
+browser reload reported through `POST /__hotreload/report`, or `null` before
+the first one. A status handle is tracked even when
 `iron dev` runs without `--refresh`; build starts, successes, failures,
 template/style refreshes and runtime panics update it in both modes. With
 `--refresh`, the browser refresh proxy and the bridge share the same handle.

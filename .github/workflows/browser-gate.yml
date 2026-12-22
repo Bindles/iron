@@ -10,17 +10,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: browser-gate-${{ github.ref }}
+  group: browser-gate-${{ github.ref }}-${{ matrix.browser }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  PLAYWRIGHT_VERSION: "1.55.0"
 
 jobs:
   hot-reload-browser:
-    name: Generated project reloads in a browser
+    name: Generated project reloads (${{ matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -37,8 +42,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gate-tools"
           cd "$RUNNER_TEMP/gate-tools"
           npm init -y
-          npm install "playwright@^1.55.0"
-          ./node_modules/.bin/playwright install --with-deps chromium
+          npm install "playwright@${PLAYWRIGHT_VERSION}"
+          ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
       - name: Generate an application from the scaffold
         run: |
           target/debug/iron new gate "$RUNNER_TEMP/gate-app" --iron-path "$GITHUB_WORKSPACE/crates/iron"
@@ -51,11 +56,49 @@ jobs:
             --playwright-dir "$RUNNER_TEMP/gate-tools" \
             --artifacts-dir "$RUNNER_TEMP/gate-artifacts" \
             --server-log "$RUNNER_TEMP/gate-artifacts/server.log" \
+            --browser "${{ matrix.browser }}" \
             --port 3100
-      - name: Upload the failure screenshot and server log
+      - name: Upload the report, screenshot and server log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-gate-artifacts
+          name: browser-gate-${{ matrix.browser }}-artifacts
           path: ${{ runner.temp }}/gate-artifacts
+          if-no-files-found: ignore
+
+  hotreload-cli-browser:
+    name: Generic hotreload CLI markup lane (chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build the hotreload CLI and the example guest worker
+        run: cargo build -p hotreload-cli -p hotreload-demo-guest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@${PLAYWRIGHT_VERSION}"
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run the generic CLI gate
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli-gate-artifacts"
+          node scripts/hotreload-cli-gate.mjs \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --artifacts-dir "$RUNNER_TEMP/cli-gate-artifacts" \
+            --browser chromium
+      - name: Upload the report and screenshot on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotreload-cli-gate-artifacts
+          path: ${{ runner.temp }}/cli-gate-artifacts
           if-no-files-found: ignore

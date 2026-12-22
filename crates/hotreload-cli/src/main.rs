@@ -9,20 +9,25 @@
 //! ## Browser refresh
 //!
 //! The host injects a small client into eligible HTML responses. The client
-//! opens a no-store server-sent event stream; if EventSource is unavailable it
-//! falls back to the status endpoint. A successful generation swap or a
-//! `--refresh` path change reloads the page. A custom host can call
-//! `LiveReload::styles` for an in-place stylesheet swap; the generic CLI's
-//! refresh path reloads. A failed build does not change the generation, so the old
-//! page keeps serving; the compiler error appears in an overlay instead.
-//! Non-HTML, compressed, empty and unknown-length responses are not touched. A
-//! page with a Content-Security-Policy is refreshed without disabling it: a
-//! policy that already allows the client and both host connections is left
-//! unchanged, and otherwise the client is inlined with one SHA-256 hash for
-//! exactly that client and narrow `connect-src` paths for the push stream and
-//! its fallback poll. No `'unsafe-inline'`, wildcard or whole origin is added.
-//! This is host-side behavior: a worker does not need to know that it is being
-//! live-reloaded.
+//! opens a no-store server-sent event stream; if EventSource is unavailable,
+//! keeps failing, or stays open and silent behind a buffering proxy, it falls
+//! back to the status endpoint. A successful generation swap patches changed
+//! markup in place. `--markup` paths call `status.markup()` so template edits
+//! on a custom Axum host keep page state; `--css` paths swap stylesheet links;
+//! `--refresh` paths keep the asset reload lane and reload the page. A failed
+//! build does not change the generation, so the old page keeps serving; the
+//! compiler error appears in an overlay instead. HTML that streams without a
+//! Content-Length is buffered up to the 8 MiB cap and injected; larger pages
+//! are left alone unless the host raises `LiveReload::with_max_html_bytes`.
+//! Non-HTML, compressed and empty responses are not touched. A page with a
+//! Content-Security-Policy is refreshed without disabling it: a policy that
+//! already allows the client and both host connections is left unchanged, and
+//! otherwise the client is inlined with one SHA-256 hash for exactly that
+//! client, the overlay stylesheet is allowed by one style hash only where the
+//! policy lacks inline styles, and narrow `connect-src` paths are added for
+//! the push stream, its fallback poll and the report endpoint. No
+//! `'unsafe-inline'`, wildcard or whole origin is added. This is host-side
+//! behavior: a worker does not need to know that it is being live-reloaded.
 
 use std::error::Error;
 use std::fmt;
@@ -35,6 +40,17 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use hotreload::{CargoBuilder, Fingerprint, Profile, Reloader, Watcher};
 use hotreload_axum::{HotReload, LiveReload};
+
+/// The lane a refresh-only watcher drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lane {
+    /// `--refresh`: a public asset change reloads the browser.
+    Reload,
+    /// `--css`: a stylesheet change swaps links in place.
+    Styles,
+    /// `--markup`: a template change patches markup in place.
+    Markup,
+}
 
 /// How long the tree must stay still before one change counts as settled.
 ///
@@ -67,6 +83,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     reject_overlap("--refresh", &options.refresh, &watch_paths)?;
     reject_overlap("--css", &options.css, &watch_paths)?;
     reject_overlap("--css", &options.css, &options.refresh)?;
+    reject_overlap("--markup", &options.markup, &watch_paths)?;
+    reject_overlap("--markup", &options.markup, &options.refresh)?;
+    reject_overlap("--markup", &options.markup, &options.css)?;
 
     // Take the baseline before the first build. An edit made while cargo is
     // compiling is then a change the watcher reports, not part of its initial
@@ -82,6 +101,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         None
     } else {
         Some(Watcher::new(options.css.clone()))
+    };
+    let markup_watcher = if options.markup.is_empty() {
+        None
+    } else {
+        Some(Watcher::new(options.markup.clone()))
     };
 
     let (dylib, builder) = if let Some(library) = &options.library {
@@ -125,11 +149,19 @@ fn run() -> Result<(), Box<dyn Error>> {
     });
     if let Some(refresh) = refresh_watcher {
         let status_for_refresh = status.clone();
-        std::thread::spawn(move || refresh_loop(refresh, status_for_refresh, poll, settle, false));
+        std::thread::spawn(move || {
+            refresh_loop(refresh, status_for_refresh, poll, settle, Lane::Reload)
+        });
     }
     if let Some(css) = css_watcher {
         let status_for_css = status.clone();
-        std::thread::spawn(move || refresh_loop(css, status_for_css, poll, settle, true));
+        std::thread::spawn(move || refresh_loop(css, status_for_css, poll, settle, Lane::Styles));
+    }
+    if let Some(markup) = markup_watcher {
+        let status_for_markup = status.clone();
+        std::thread::spawn(move || {
+            refresh_loop(markup, status_for_markup, poll, settle, Lane::Markup)
+        });
     }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -357,32 +389,42 @@ fn build_until_current<H: Host>(host: &mut H, current: &mut Fingerprint, generat
     }
 }
 
-/// Reload or swap styles when a refresh-only path changes. Neither lane
-/// rebuilds or swaps the worker.
+/// Publish a markup, style or asset refresh when a refresh-only path changes.
+/// No lane rebuilds or swaps the worker.
 fn refresh_loop(
     mut watcher: Watcher,
     status: LiveReload,
     poll: Duration,
     settle: Duration,
-    styles: bool,
+    lane: Lane,
 ) {
     loop {
         let changed = watcher.wait_settled(poll, settle);
-        publish_refresh(&status, styles, changed.files());
+        publish_refresh(&status, lane, changed.files());
     }
 }
 
-/// Publish one refresh. A stylesheet change asks the browser to swap links in
-/// place; anything else reloads the page.
-fn publish_refresh(status: &LiveReload, styles: bool, files: usize) {
-    if styles {
-        status.styles();
-        println!(
-            "Styles: {files} file(s) changed; the browser swaps stylesheets without a reload."
-        );
-    } else {
-        status.bump();
-        println!("Refresh: {files} file(s) changed; browser reloads without a worker rebuild.");
+/// Publish one refresh: `--markup` asks the browser to patch changed markup in
+/// place, `--css` swaps stylesheet links in place, and `--refresh` keeps the
+/// asset lane that reloads the page.
+fn publish_refresh(status: &LiveReload, lane: Lane, files: usize) {
+    match lane {
+        Lane::Styles => {
+            status.styles();
+            println!(
+                "Styles: {files} file(s) changed; the browser swaps stylesheets without a reload."
+            );
+        }
+        Lane::Markup => {
+            status.markup();
+            println!(
+                "Markup: {files} file(s) changed; the browser patches changed markup without a reload."
+            );
+        }
+        Lane::Reload => {
+            status.bump();
+            println!("Refresh: {files} file(s) changed; browser reloads without a worker rebuild.");
+        }
     }
 }
 
@@ -419,6 +461,7 @@ struct Options {
     watch: Vec<PathBuf>,
     refresh: Vec<PathBuf>,
     css: Vec<PathBuf>,
+    markup: Vec<PathBuf>,
     open: bool,
     poll_ms: u64,
     help: bool,
@@ -435,6 +478,7 @@ impl Options {
         let mut watch = Vec::new();
         let mut refresh = Vec::new();
         let mut css = Vec::new();
+        let mut markup = Vec::new();
         let mut open = false;
         let mut poll_ms = DEFAULT_POLL_MS;
         let mut help = false;
@@ -459,6 +503,9 @@ impl Options {
                     refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
                 }
                 "--css" => css.push(PathBuf::from(args.next().ok_or("--css needs a path")?)),
+                "--markup" => {
+                    markup.push(PathBuf::from(args.next().ok_or("--markup needs a path")?))
+                }
                 "--open" => open = true,
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
@@ -482,6 +529,7 @@ impl Options {
                 watch,
                 refresh,
                 css,
+                markup,
                 open,
                 poll_ms,
                 help,
@@ -506,6 +554,7 @@ impl Options {
                 watch,
                 refresh,
                 css,
+                markup,
                 open,
                 poll_ms,
                 help,
@@ -525,6 +574,7 @@ impl Options {
             watch,
             refresh,
             css,
+            markup,
             open,
             poll_ms,
             help,
@@ -574,7 +624,9 @@ Options:
   --watch <path>     file or directory to rebuild the worker from; repeatable
                      (default: the manifest and its src/ directory)
   --refresh <path>   file or directory that reloads the browser without
-                     rebuilding the worker; repeatable (templates, images)
+                     rebuilding the worker; repeatable (images, public assets)
+  --markup <path>    template or markup file or directory that patches changed
+                     markup in place and keeps page state; repeatable
   --css <path>       stylesheet file or directory that swaps links in place
                      without a rebuild or a page reload; repeatable
   --open             open the page in the default browser after binding
@@ -590,13 +642,16 @@ hot_reload_dispatch and hot_reload_free. `hotreload-axum::export!` does this
 for an Axum router; `hotreload::export_handler!` does it for a sync handler;
 include/hotreload.h describes the C contract.
 
-HTML pages get a small automatic refresh client. It reloads after a
-successful generation swap and does not refresh after a failed build. A
-failed build appears in an overlay instead. A --refresh change reloads the
-page; a --css change swaps stylesheet links and keeps form state and scroll.
-A save during a build is coalesced, so one burst costs at most two builds
-and only the newest generation reaches the browser. The status endpoint is
-/__hotreload/status; /__hotreload/state stays a plain generation counter."
+HTML pages get a small automatic refresh client. After a successful
+generation swap it patches changed markup in place; a changed script, head or
+shape reloads the page, and form values, focus, selection and scroll return
+after the reload. A failed build appears in an overlay instead and does not
+refresh. A --markup change patches markup and keeps page state; a --css
+change swaps stylesheet links and keeps page state; a --refresh change
+reloads the page. A save during a build is coalesced, so one burst costs at
+most two builds and only the newest generation reaches the browser. The
+status endpoint is /__hotreload/status; /__hotreload/state stays a plain
+generation counter; /__hotreload/report records the last full-reload reason."
 }
 
 #[cfg(test)]
@@ -761,17 +816,97 @@ mod tests {
     #[test]
     fn a_css_change_uses_the_style_lane_and_a_refresh_reloads() {
         let status = LiveReload::new();
-        publish_refresh(&status, true, 1);
+        publish_refresh(&status, Lane::Styles, 1);
         assert!(
             status.status_json().contains("\"mode\":\"styles\""),
             "style lane: {}",
             status.status_json()
         );
         let generation = status.generation();
-        publish_refresh(&status, false, 1);
+        publish_refresh(&status, Lane::Reload, 1);
         assert!(status.status_json().contains("\"mode\":\"reload\""));
         assert!(status.status_json().contains("\"change\":\"asset\""));
         assert_eq!(status.generation(), generation + 1);
+    }
+
+    #[test]
+    fn a_markup_path_uses_the_markup_lane_and_keeps_refresh_as_an_asset_reload() {
+        let temp = tempfile_dir();
+        let manifest = temp.join("Cargo.toml");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        let options = parse(&[
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--package",
+            "guest",
+            "--markup",
+            "views",
+            "--markup",
+            "templates",
+            "--refresh",
+            "public/images",
+            "--css",
+            "public/app.css",
+        ])
+        .unwrap();
+        assert_eq!(
+            options.markup,
+            [PathBuf::from("views"), PathBuf::from("templates")]
+        );
+        assert_eq!(options.refresh, [PathBuf::from("public/images")]);
+        assert_eq!(options.css, [PathBuf::from("public/app.css")]);
+        assert!(
+            !options.watch_paths().contains(&PathBuf::from("views")),
+            "a template must not rebuild the worker"
+        );
+        assert!(usage().contains("--markup <path>"));
+        assert!(usage().contains("--refresh <path>"));
+
+        let status = LiveReload::new();
+        publish_refresh(&status, Lane::Markup, 2);
+        let json = status.status_json();
+        assert!(json.contains("\"change\":\"markup\""), "{json}");
+        assert!(json.contains("\"mode\":\"reload\""), "{json}");
+        assert!(json.contains("\"generation\":1"), "{json}");
+        let generation = status.generation();
+
+        publish_refresh(&status, Lane::Reload, 1);
+        let json = status.status_json();
+        assert!(json.contains("\"change\":\"asset\""), "{json}");
+        assert!(
+            json.contains(&format!("\"generation\":{}", generation + 1)),
+            "{json}"
+        );
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn markup_refresh_and_css_paths_must_not_overlap() {
+        let error = reject_overlap(
+            "--markup",
+            &[PathBuf::from("src/views")],
+            &[PathBuf::from("src")],
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("overlaps watched path"));
+        assert!(reject_overlap(
+            "--markup",
+            &[PathBuf::from("src/views")],
+            &[PathBuf::from("src")]
+        )
+        .is_err());
+        assert!(reject_overlap(
+            "--markup",
+            &[PathBuf::from("views")],
+            &[PathBuf::from("public/images")]
+        )
+        .is_ok());
+        assert!(reject_overlap(
+            "--markup",
+            &[PathBuf::from("public/app.css")],
+            &[PathBuf::from("public/app.css")]
+        )
+        .is_err());
     }
 
     #[test]

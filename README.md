@@ -2593,9 +2593,13 @@ described in [`DEV_MCP.md`](DEV_MCP.md). It loads `.env` into the child process 
 existing environment variable wins) so a changed `IRON_DATABASE` reaches
 `Config::from_env`. Rust, config, `.env` and manifest changes restart the child;
 view and compiled-asset changes are hot-reloaded and do not restart it. Add
-`--refresh` to put a loopback proxy in front of the child: a template or asset
-edit, or a successful restart, reloads the page,
-and a failed build shows the compiler error in an overlay. Without the flag no
+`--refresh` to put a loopback proxy in front of the child: a template edit
+patches the live page in place (only the pages whose view changed fetch new
+HTML), a stylesheet-only edit swaps the stylesheet link, a template plus
+stylesheet edit swaps then patches, an asset edit or a successful restart
+reloads the page, and a failed build shows the compiler error in a styled
+overlay. A full reload saves and restores safe form values, focus, selection
+and scroll; password, file and hidden fields are skipped. Without the flag no
 proxy runs and the application response is unchanged; production never imports
 the refresh client. `iron assets:clobber` removes the compiled
 `public/assets` directory and never the sources.

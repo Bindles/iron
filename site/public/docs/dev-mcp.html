@@ -321,11 +321,17 @@ error <code>-32602</code>; malformed JSON returns <code>-32700</code>; an unknow
   &quot;runtime_error&quot;: null,
   &quot;last_build_ms&quot;: 182,
   &quot;mode&quot;: &quot;reload&quot;,
-  &quot;change&quot;: &quot;build&quot;
+  &quot;change&quot;: &quot;markup&quot;,
+  &quot;paths&quot;: [&quot;/&quot;, &quot;/posts/:id&quot;],
+  &quot;last_reload&quot;: { &quot;reason&quot;: &quot;asset&quot;, &quot;generation&quot;: 2 }
 }
 </code></pre>
 <p><code>mode</code> is <code>&quot;reload&quot;</code> or <code>&quot;styles&quot;</code>. <code>change</code> is <code>&quot;build&quot;</code>, <code>&quot;asset&quot;</code>,
-<code>&quot;markup&quot;</code> or <code>&quot;style&quot;</code>. A status handle is tracked even when
+<code>&quot;markup&quot;</code>, <code>&quot;markup-style&quot;</code> or <code>&quot;style&quot;</code>. <code>paths</code> lists the URL route
+patterns (with <code>:param</code> and <code>*wildcard</code> segments) whose view changed; an empty
+list means every page may have changed. <code>last_reload</code> records the last full
+browser reload reported through <code>POST /__hotreload/report</code>, or <code>null</code> before
+the first one. A status handle is tracked even when
 <code>iron dev</code> runs without <code>--refresh</code>; build starts, successes, failures,
 template/style refreshes and runtime panics update it in both modes. With
 <code>--refresh</code>, the browser refresh proxy and the bridge share the same handle.</p>

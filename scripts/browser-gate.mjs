@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Browser gate for the generated project.
 //
-// One run proves four promises of `iron dev --refresh` in a real browser:
-//   1. a template edit reaches the page with no manual refresh;
-//   2. a stylesheet edit swaps in place: the page object, the marker and the
-//      scroll position survive, and the stylesheet link is rewritten;
-//   3. a Rust edit reaches the page after the child restarts;
-//   4. a compile error shows the build overlay while the old page keeps
-//      serving, and the overlay clears when the error is fixed.
+// One run proves the live-refresh promises of `iron dev --refresh` in a real
+// browser: stamped baselines, route-scoped notices, unchanged-page no-ops,
+// combined CSS + markup edits, cache-safe reloads, CSP-safe overlays and
+// inline style patches, reload reason reporting, form/focus/selection
+// restore, `<template>` content patching, the silent-stream watchdog fallback
+// and the build-error overlay.
 //
 // Usage, against a server you already started:
 //   node scripts/browser-gate.mjs --app-dir /path/to/app --base-url http://127.0.0.1:3100
@@ -18,11 +17,13 @@
 // Playwright is not a repository dependency. Install it somewhere and point
 // `--playwright-dir` at the directory that contains `node_modules`:
 //   npm --prefix /tmp/gate-tools install playwright
-//   /tmp/gate-tools/node_modules/.bin/playwright install chromium
+//   /tmp/gate-tools/node_modules/.bin/playwright install chromium firefox webkit
 //
-// Exit status is 0 only when all four checks pass. A failure prints the step,
-// the last lines of the server log and the observed state, and writes a
-// screenshot.
+// The gate edits the generated app before the server starts to add /about,
+// /csp, /csp-open and an immutable-cached /gate-immutable.js route, then
+// restores every file it changed. Exit status is 0 only when every step
+// passes. A failure prints the step and server log, writes a screenshot and
+// always writes browser-gate-report.json under --artifacts-dir.
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -45,58 +46,196 @@ import { pathToFileURL } from "node:url";
 // ---------------------------------------------------------------------------
 const APP = {
   route: "/",
+  aboutRoute: "/about",
+  cspRoute: "/csp",
+  cspOpenRoute: "/csp-open",
   template: "views/home/index.html.erb",
+  aboutTemplate: "views/home/about.html.erb",
+  cspTemplate: "views/home/csp.html.erb",
+  cspOpenTemplate: "views/home/csp_open.html.erb",
+  layout: "views/layouts/application.html.erb",
   controller: "src/controllers/home_controller.rs",
+  routes: "src/routes.rs",
   stylesheet: "public/app.css",
+  assetReloadPath: "public/gate-asset.txt",
+  immutableAssetPath: "public/gate-immutable.js",
   // The generated controller assigns this exact literal to `title`.
   titleLiteral: '"Welcome to {}"',
   rustTitleLiteral: '"Gate RUST {}"',
   templateSnippet: '\n<p id="gate-template">template-edit-ok</p>\n',
-  // A page script and a copy element. The copy edit keeps the same shape, so
-  // the live page patches the text and keeps the counter's three clicks and
-  // the marker; the structural edit reloads the page and resets both.
+  // A page script, form, inline style and template element. Inserted in one
+  // edit, which changes the body shape and reloads; later edits patch in
+  // place and keep the state this sets up.
   scriptSnippet:
-    '\n<button id="gate-count" type="button">Clicked 0 times</button>\n' +
-    '<script>\n' +
-    '  (() => {\n' +
-    '    let clicks = 0;\n' +
+    '\n<script src="/gate-immutable.js"></script>\n' +
+    '<button id="gate-count" type="button">Clicked 0 times</button>\n' +
+    "<script>\n" +
+    "  (() => {\n" +
+    "    let clicks = 0;\n" +
     '    const button = document.getElementById("gate-count");\n' +
-    '    button.addEventListener("click", () => {\n' +
-    '      clicks += 1;\n' +
+    "    button.addEventListener(\"click\", () => {\n" +
+    "      clicks += 1;\n" +
     '      button.textContent = "Clicked " + clicks + " times";\n' +
-    '    });\n' +
-    '  })();\n' +
-    '</script>\n' +
-    '<p id="gate-copy">before</p>\n',
+    "    });\n" +
+    "  })();\n" +
+    "</script>\n" +
+    '<p id="gate-copy">before</p>\n' +
+    '<form id="gate-form">\n' +
+    '  <input id="gate-name" name="name" type="text">\n' +
+    '  <textarea id="gate-notes" name="notes"></textarea>\n' +
+    '  <select id="gate-color" name="color"><option value="red">Red</option><option value="blue">Blue</option></select>\n' +
+    '  <label><input id="gate-agree" name="agree" type="checkbox"> Agree</label>\n' +
+    '  <input id="gate-password" name="password" type="password">\n' +
+    '  <input id="gate-hidden" name="csrf" type="hidden" value="hidden-default">\n' +
+    '  <input id="gate-file" name="file" type="file">\n' +
+    "</form>\n" +
+    '<style id="gate-inline">.gate-inline-box { color: rgb(10, 20, 30); }</style>\n' +
+    '<p id="gate-inline-box" class="gate-inline-box">inline</p>\n' +
+    '<template id="gate-tpl"><p id="gate-tpl-text">tpl one</p></template>\n',
   copyBefore: '<p id="gate-copy">before</p>',
   copyAfter: '<p id="gate-copy">after</p>',
-  copyAfterCss: '<p id="gate-copy">after css</p>',
+  copyAfterCombined: '<p id="gate-copy">after combined</p>',
+  copyAfterSlow: '<p id="gate-copy">slow baseline</p>',
   structuralSnippet: '\n<p id="gate-added">added</p>\n',
-  // A non-CSS public asset. Editing it changes no HTML, so it proves the asset
-  // lane reloads the page instead of silently patching an identical document.
-  assetReloadPath: "public/gate-asset.txt",
+  inlineBefore: ".gate-inline-box { color: rgb(10, 20, 30); }",
+  inlineAfter: ".gate-inline-box { color: rgb(30, 20, 10); }",
+  scriptBefore: "let clicks = 0;",
+  scriptAfter: "let clicks = 100;",
+  tplBefore: '<p id="gate-tpl-text">tpl one</p>',
+  tplAfter: '<p id="gate-tpl-text">tpl two</p>',
+  aboutCopyBefore: '<p id="about-copy">about before</p>',
+  aboutCopyAfter: '<p id="about-copy">about after</p>',
+  cspInlineBefore: "#csp-target { color: rgb(10, 20, 30); }",
+  cspInlineAfter: "#csp-target { color: rgb(30, 20, 10); }",
+  cspOpenInlineBefore: "#csp-open-target { color: rgb(10, 20, 30); }",
+  cspOpenInlineAfter: "#csp-open-target { color: rgb(30, 20, 10); }",
+  immutableV1: 'window.__gateImmutable = "v1";\n',
+  immutableV2: 'window.__gateImmutable = "v2";\n',
+  formValues: {
+    name: "Ada Lovelace",
+    notes: "Line one and two",
+    color: "blue",
+    password: "hunter2-secret",
+  },
   // Two style edits: the first makes the page tall enough to scroll, the
   // second is the swap that must keep the marker and the scroll position.
-  tallSnippet: "\n/* browser-gate: make the page tall enough to hold a scroll. */\nbody { min-height: 300vh; }\n",
+  tallSnippet:
+    "\n/* browser-gate: make the page tall enough to hold a scroll. */\nbody { min-height: 300vh; }\n",
   colorSnippet:
     "\n/* browser-gate: a style-only swap must not reload the page. */\nbody { background-color: rgb(1, 2, 3) !important; }\n",
+  combinedSnippet:
+    "\n/* browser-gate: a combined template and style edit. */\nbody { background-color: rgb(4, 5, 6) !important; }\n",
   brokenSnippet: "\nfn gate_broken( {\n",
   selectors: {
     heading: "h1",
     overlay: "#__hotreload_error",
     overlayText: "#__hotreload_error_text",
+    copyButton: "#__hotreload_copy",
+    dismissButton: "#__hotreload_dismiss",
     swappedLink: 'link[rel~="stylesheet"][href*="__hotreload"]',
     clientScript: 'script[src="/__hotreload.js"]',
-    gateTemplate: '#gate-template',
-    gateCount: '#gate-count',
-    gateCopy: '#gate-copy',
-    gateAdded: '#gate-added',
+    inlineClientScript: 'script[data-hr-inline-style="guarded"]',
+    gateTemplate: "#gate-template",
+    gateCount: "#gate-count",
+    gateCopy: "#gate-copy",
+    gateAdded: "#gate-added",
+    gateName: "#gate-name",
+    gateNotes: "#gate-notes",
+    gateColor: "#gate-color",
+    gateAgree: "#gate-agree",
+    gatePassword: "#gate-password",
+    gateHidden: "#gate-hidden",
+    gateInlineBox: "#gate-inline-box",
+    gateTpl: "#gate-tpl",
+    gateTplText: "#gate-tpl-text",
+    aboutCopy: "#about-copy",
+    aboutCount: "#about-count",
+    cspTarget: "#csp-target",
+    cspOpenTarget: "#csp-open-target",
   },
   // Text the layout always renders, so "the page is up" has one definition.
   readyText: "Welcome to",
   rustText: "Gate RUST",
 };
 // ---------------------------------------------------------------------------
+
+const ABOUT_VIEW = `<section class="hero">
+  <h1>About page</h1>
+  <p id="about-copy">about before</p>
+  <button id="about-count" type="button">About 0</button>
+  <script>
+    (() => {
+      let count = 0;
+      const button = document.getElementById("about-count");
+      button.addEventListener("click", () => {
+        count += 1;
+        button.textContent = "About " + count;
+      });
+    })();
+  </script>
+</section>
+`;
+
+const CSP_VIEW = `<section>
+  <h1>CSP page</h1>
+  <style id="csp-inline">#csp-target { color: rgb(10, 20, 30); }</style>
+  <p id="csp-target">csp target</p>
+</section>
+`;
+
+// `connect-src 'self'` lets the client fetch the page baseline, so an inline
+// style edit patches in place instead of needing the CSP reload fallback.
+const CSP_OPEN_VIEW = `<section>
+  <h1>CSP open page</h1>
+  <style id="csp-open-inline">#csp-open-target { color: rgb(10, 20, 30); }</style>
+  <p id="csp-open-target">csp open target</p>
+</section>
+`;
+
+const CONTROLLER_ADDITIONS = `    }
+
+    async fn action(&mut self, name: &str) -> Result<Response> {
+        match name {
+            "about" => self.about().await,
+            "csp" => self.csp().await,
+            "csp_open" => self.csp_open().await,
+            "gate_asset" => self.gate_asset().await,
+            other => Err(self.unimplemented(other)),
+        }
+    }
+}
+
+impl HomeController {
+    async fn about(&mut self) -> Result<Response> {
+        self.ctx.assign("title", json!("About this app"));
+        self.ctx.render()
+    }
+
+    async fn csp(&mut self) -> Result<Response> {
+        self.ctx.assign("title", json!("CSP page"));
+        Ok(self
+            .ctx
+            .render()?
+            .with_header("Content-Security-Policy", "default-src 'none'"))
+    }
+
+    async fn csp_open(&mut self) -> Result<Response> {
+        self.ctx.assign("title", json!("CSP open page"));
+        Ok(self.ctx.render()?.with_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'",
+        ))
+    }
+
+    async fn gate_asset(&mut self) -> Result<Response> {
+        let body = std::fs::read_to_string("public/gate-immutable.js").unwrap_or_default();
+        Ok(Response::ok()
+            .with_header("Content-Type", "application/javascript; charset=utf-8")
+            .with_header("Cache-Control", "public, max-age=31536000, immutable")
+            .with_body(body))
+    }
+}
+`;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -121,6 +260,7 @@ function parseArgs(argv) {
     stepTimeoutMs: 5 * 60 * 1000,
     playwrightDir: ".",
     artifactsDir: ".",
+    browser: "chromium",
     serverLog: null,
     keepEdits: false,
   };
@@ -159,6 +299,9 @@ function parseArgs(argv) {
       case "--artifacts-dir":
         options.artifactsDir = value();
         break;
+      case "--browser":
+        options.browser = value();
+        break;
       case "--server-log":
         options.serverLog = value();
         break;
@@ -173,10 +316,11 @@ function parseArgs(argv) {
             "  --base-url URL       attach to a running `iron dev --refresh` server\n" +
             "  --iron PATH          the iron binary to start when --base-url is absent\n" +
             "  --port N             port for the server this script starts (default 3100)\n" +
+            "  --browser NAME       chromium (default), firefox or webkit\n" +
             "  --timeout MS         total budget for the first page to appear\n" +
-            "  --step-timeout MS    budget for each edit to reach the page\n" +
+            "  --step-timeout MS    budget for each step\n" +
             "  --playwright-dir DIR directory holding node_modules/playwright\n" +
-            "  --artifacts-dir DIR  where the failure screenshot is written\n" +
+            "  --artifacts-dir DIR  where the report and failure screenshot are written\n" +
             "  --server-log FILE    also append the server output to FILE\n" +
             "  --keep-edits         do not restore the edited files\n",
         );
@@ -186,16 +330,22 @@ function parseArgs(argv) {
         throw new GateError("args", `unknown argument ${flag}`);
     }
   }
+  if (!["chromium", "firefox", "webkit"].includes(options.browser)) {
+    throw new GateError("args", "--browser must be chromium, firefox or webkit");
+  }
   if (!Number.isFinite(options.port) || options.port <= 0) {
     throw new GateError("args", "--port must be a positive number");
   }
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
     throw new GateError("args", "--timeout must be a positive number");
   }
+  if (!Number.isFinite(options.stepTimeoutMs) || options.stepTimeoutMs <= 0) {
+    throw new GateError("args", "--step-timeout must be a positive number");
+  }
   return options;
 }
 
-async function loadPlaywright(directory) {
+async function loadPlaywright(directory, browserName) {
   const require = createRequire(resolve(directory, "gate-loader.cjs"));
   let entry;
   try {
@@ -208,13 +358,13 @@ async function loadPlaywright(directory) {
         directory +
         " install playwright && " +
         directory +
-        "/node_modules/.bin/playwright install chromium",
+        "/node_modules/.bin/playwright install chromium firefox webkit",
     );
   }
   const module = await import(pathToFileURL(entry).href);
   const playwright = module.chromium ? module : (module.default ?? module);
-  if (!playwright.chromium) {
-    throw new GateError("playwright", `the module at ${entry} has no chromium export`);
+  if (!playwright[browserName]) {
+    throw new GateError("playwright", `the module at ${entry} has no ${browserName} export`);
   }
   return playwright;
 }
@@ -277,21 +427,21 @@ function startServer(options, log) {
   return child;
 }
 
-async function waitForHttp(url, timeoutMs) {
+async function waitForHttp(url, timeoutMs, needle = "__hotreload.js") {
   const deadline = Date.now() + timeoutMs;
   let last = "no response";
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url, { redirect: "manual" });
       const body = await response.text();
-      if (response.status === 200 && body.includes("__hotreload.js")) return;
+      if (response.status === 200 && body.includes(needle)) return;
       last = `HTTP ${response.status}`;
     } catch (error) {
       last = error.message;
     }
     await sleep(500);
   }
-  throw new GateError("server", `${url} did not serve the app with the refresh client (${last})`);
+  throw new GateError("server", `${url} did not serve the expected page (${last})`);
 }
 
 // Run one probe in the page until it returns an accepted value. A navigation
@@ -315,12 +465,6 @@ async function waitFor(page, step, probe, accept, timeoutMs, describe, arg) {
     ? ` Last error: ${lastError.message.split("\n")[0]}`
     : ` Last value: ${JSON.stringify(lastValue)}`;
   throw new GateError(step, `${describe}.${suffix}`);
-}
-
-function gateStep(name) {
-  const started = Date.now();
-  console.log(`STEP ${name}`);
-  return () => console.log(`PASS ${name} (${Date.now() - started} ms)`);
 }
 
 function restoreEdits(saved, scratch) {
@@ -369,13 +513,77 @@ function edit(file, transform, saved, scratch) {
   }
 }
 
+function baseUrlOf(options) {
+  return options.baseUrl ?? `http://127.0.0.1:${options.port}`;
+}
+
 async function readStatus(options) {
-  if (!options.baseUrl) return null;
   try {
-    const response = await fetch(`${options.baseUrl}/__hotreload/status`);
+    const response = await fetch(`${baseUrlOf(options)}/__hotreload/status`, {
+      cache: "no-store",
+    });
     return await response.json();
   } catch (error) {
     return { error: error.message };
+  }
+}
+
+async function waitForStatus(options, predicate, timeoutMs, describe) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await readStatus(options);
+    if (predicate(last)) return last;
+    await sleep(100);
+  }
+  throw new GateError("status", `${describe}. Last status: ${JSON.stringify(last)}`);
+}
+
+function ensureScaffold(paths, saved, created, scratch) {
+  if (!readFileSync(paths.routes, "utf8").includes('"/about"')) {
+    edit(
+      paths.routes,
+      (text) => {
+        const anchor = '    app.root::<HomeController>("index");';
+        if (!text.includes(anchor)) {
+          throw new GateError("scaffold", "routes.rs no longer contains the root route");
+        }
+        return text.replace(
+          anchor,
+          `${anchor}\n` +
+            '    app.get::<HomeController>("/about", "about");\n' +
+            '    app.get::<HomeController>("/csp", "csp");\n' +
+            '    app.get::<HomeController>("/csp-open", "csp_open");\n' +
+            '    app.get::<HomeController>("/gate-immutable.js", "gate_asset");',
+        );
+      },
+      saved,
+      scratch,
+    );
+  }
+  if (!readFileSync(paths.controller, "utf8").includes("async fn about")) {
+    edit(
+      paths.controller,
+      (text) => {
+        const anchor = "        self.ctx.render()\n    }\n}\n";
+        if (!text.includes(anchor)) {
+          throw new GateError("scaffold", "the controller no longer has the index method");
+        }
+        return text.replace(anchor, `        self.ctx.render()\n${CONTROLLER_ADDITIONS}`);
+      },
+      saved,
+      scratch,
+    );
+  }
+  for (const [file, contents] of [
+    [paths.aboutTemplate, ABOUT_VIEW],
+    [paths.cspTemplate, CSP_VIEW],
+    [paths.cspOpenTemplate, CSP_OPEN_VIEW],
+  ]) {
+    if (!existsSync(file)) {
+      writeFileSync(file, contents);
+      created.add(file);
+    }
   }
 }
 
@@ -385,6 +593,7 @@ async function main() {
   const log = [];
   const saved = new Map();
   const created = new Set();
+  const steps = [];
   let server = null;
   let browser = null;
   let page = null;
@@ -392,35 +601,97 @@ async function main() {
 
   const paths = {
     template: resolve(appDir, APP.template),
+    aboutTemplate: resolve(appDir, APP.aboutTemplate),
+    cspTemplate: resolve(appDir, APP.cspTemplate),
+    cspOpenTemplate: resolve(appDir, APP.cspOpenTemplate),
+    layout: resolve(appDir, APP.layout),
     controller: resolve(appDir, APP.controller),
+    routes: resolve(appDir, APP.routes),
     stylesheet: resolve(appDir, APP.stylesheet),
     asset: resolve(appDir, APP.assetReloadPath),
+    immutable: resolve(appDir, APP.immutableAssetPath),
   };
-  for (const name of ["template", "controller", "stylesheet"]) {
+  for (const name of ["template", "layout", "controller", "routes", "stylesheet"]) {
     const path = paths[name];
     if (!existsSync(path)) {
       throw new GateError("scaffold", `missing ${name} at ${path}; is --app-dir a generated app?`);
     }
   }
 
+  const begin = (name) => {
+    const entry = { name, ok: false, ms: 0, started: Date.now() };
+    steps.push(entry);
+    console.log(`STEP ${name}`);
+    return () => {
+      entry.ok = true;
+      entry.ms = Date.now() - entry.started;
+      console.log(`PASS ${name} (${entry.ms} ms)`);
+    };
+  };
+
   try {
-    const playwright = await loadPlaywright(resolve(options.playwrightDir));
-    // Create the asset before the server takes its baseline, so it is stable
-    // until the asset-reload step edits it.
+    const playwright = await loadPlaywright(resolve(options.playwrightDir), options.browser);
+    ensureScaffold(paths, saved, created, appDir);
     writeFileSync(paths.asset, "v1\n");
     created.add(paths.asset);
+    writeFileSync(paths.immutable, APP.immutableV1);
+    created.add(paths.immutable);
     if (!options.baseUrl) {
       console.log(`Starting iron dev --refresh in ${appDir}`);
       server = startServer(options, log);
     }
-    const baseUrl = options.baseUrl ?? `http://127.0.0.1:${options.port}`;
+    const baseUrl = baseUrlOf(options);
     await waitForHttp(`${baseUrl}${APP.route}`, options.timeoutMs);
+    if (options.baseUrl) {
+      await waitForHttp(`${baseUrl}${APP.aboutRoute}`, options.timeoutMs);
+      await waitForHttp(`${baseUrl}${APP.cspRoute}`, options.timeoutMs, "data-hr-inline-style");
+    }
 
-    browser = await playwright.chromium.launch({ headless: true });
-    page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    browser = await playwright[options.browser].launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // Clipboard permission is available in Chromium; WebKit rejects the
+    // permission name. Firefox and WebKit use the client's selection copy
+    // fallback instead.
+    if (options.browser === "chromium") {
+      try {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      } catch {
+        // The selection copy fallback still runs without the grant.
+      }
+    }
+    page = await context.newPage();
     page.setDefaultTimeout(10_000);
+    const storedWrites = [];
+    await page.exposeFunction("__gateRecordStored", (key, value) => {
+      storedWrites.push({ key, value });
+    });
+    await page.addInitScript(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        try {
+          if (typeof window.__gateRecordStored === "function") {
+            window.__gateRecordStored(String(key), String(value));
+          }
+        } catch {
+          // Recording must never break the page's own storage write.
+        }
+        return original.call(this, key, value);
+      };
+    });
+    const pageRequests = [];
+    page.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        pageRequests.push({ pathname: url.pathname, type: request.resourceType() });
+      } catch {
+        // A malformed URL cannot be counted.
+      }
+    });
+    const countRequests = (pathname) =>
+      pageRequests.filter((entry) => entry.pathname === pathname).length;
 
-    let done = gateStep("initial-load");
+    // ---------------------------------------------------------------- setup
+    let done = begin("initial-load");
     await page.goto(`${baseUrl}${APP.route}`, { waitUntil: "domcontentloaded" });
     await waitFor(
       page,
@@ -438,27 +709,41 @@ async function main() {
     if (!injected) {
       throw new GateError("initial-load", "the refresh client was not injected");
     }
+    const stamp = await page.evaluate(
+      (selector) => document.querySelector(selector)?.getAttribute("data-hr-generation"),
+      APP.selectors.clientScript,
+    );
+    if (stamp === null) {
+      throw new GateError("initial-load", "the injected client has no generation stamp");
+    }
     done();
 
-    done = gateStep("template-edit");
-    edit(
-      paths.template,
-      (text) => `${text}\n${APP.templateSnippet}`,
-      saved,
-      appDir,
-    );
-    await waitFor(
-      page,
-      "template-edit",
-      (selectors) => document.querySelector(selectors.gateTemplate)?.textContent ?? "",
-      (text) => text.includes("template-edit-ok"),
-      options.stepTimeoutMs,
-      "a template edit did not reach the page without a manual refresh",
-      APP.selectors,
-    );
+    done = begin("cache-headers");
+    const pageResponse = await fetch(`${baseUrl}${APP.route}`, { cache: "no-store" });
+    const pageHtml = await pageResponse.text();
+    if (pageResponse.headers.get("cache-control") !== "no-store") {
+      throw new GateError(
+        "cache-headers",
+        `HTML cache-control is ${pageResponse.headers.get("cache-control")}`,
+      );
+    }
+    if (!pageHtml.includes("data-hr-generation=")) {
+      throw new GateError("cache-headers", "HTML has no generation stamp");
+    }
+    const immutableResponse = await fetch(`${baseUrl}/gate-immutable.js`);
+    const immutableBody = await immutableResponse.text();
+    if (immutableResponse.headers.get("cache-control") !== "no-store") {
+      throw new GateError(
+        "cache-headers",
+        `immutable asset cache-control is ${immutableResponse.headers.get("cache-control")}`,
+      );
+    }
+    if (!immutableBody.includes("v1")) {
+      throw new GateError("cache-headers", "immutable asset body is not v1");
+    }
     done();
 
-    done = gateStep("script-setup");
+    done = begin("script-setup");
     edit(
       paths.template,
       (text) => `${text}\n${APP.scriptSnippet}`,
@@ -471,10 +756,18 @@ async function main() {
       (selectors) => ({
         button: document.querySelector(selectors.gateCount)?.textContent ?? "",
         copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        immutable: window.__gateImmutable ?? null,
+        inlineColor: document.querySelector(selectors.gateInlineBox)
+          ? getComputedStyle(document.querySelector(selectors.gateInlineBox)).color
+          : "",
       }),
-      (state) => state.button === "Clicked 0 times" && state.copy === "before",
+      (state) =>
+        state.button === "Clicked 0 times" &&
+        state.copy === "before" &&
+        state.immutable === "v1" &&
+        state.inlineColor === "rgb(10, 20, 30)",
       options.stepTimeoutMs,
-      "the page script and copy element did not load",
+      "the page script, immutable asset and inline style did not load",
       APP.selectors,
     );
     for (let click = 0; click < 3; click += 1) {
@@ -494,15 +787,54 @@ async function main() {
     });
     done();
 
-    done = gateStep("script-template-patch");
+    // ------------------------------------------------- route scope and no-op
+    done = begin("route-scoped-notice");
+    const aboutPage = await context.newPage();
+    aboutPage.setDefaultTimeout(10_000);
+    const aboutRequests = [];
+    aboutPage.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === APP.aboutRoute) aboutRequests.push(request.resourceType());
+      } catch {
+        // Ignore malformed URLs.
+      }
+    });
+    await aboutPage.goto(`${baseUrl}${APP.aboutRoute}`, { waitUntil: "domcontentloaded" });
+    await waitFor(
+      aboutPage,
+      "route-scoped-notice",
+      (selectors) => document.querySelector(selectors.aboutCopy)?.textContent ?? "",
+      (text) => text === "about before",
+      options.stepTimeoutMs,
+      "the about page did not render",
+      APP.selectors,
+    );
+    const baselineDeadline = Date.now() + 10_000;
+    while (aboutRequests.length < 2 && Date.now() < baselineDeadline) await sleep(100);
+    if (aboutRequests.length < 2) {
+      throw new GateError("route-scoped-notice", "the about page never fetched its baseline");
+    }
+    await aboutPage.evaluate(() => {
+      window.__aboutMarker = "alive";
+    });
+    await aboutPage.click(APP.selectors.aboutCount);
+    await aboutPage.click(APP.selectors.aboutCount);
+    await waitFor(
+      aboutPage,
+      "route-scoped-notice",
+      (selectors) => document.querySelector(selectors.aboutCount)?.textContent ?? "",
+      (text) => text === "About 2",
+      options.stepTimeoutMs,
+      "the about page script did not count",
+      APP.selectors,
+    );
+    const aboutRequestsBefore = aboutRequests.length;
     edit(
       paths.template,
       (text) => {
         if (!text.includes(APP.copyBefore)) {
-          throw new GateError(
-            "script-template-patch",
-            `the template no longer contains ${APP.copyBefore}`,
-          );
+          throw new GateError("route-scoped-notice", `the template no longer contains ${APP.copyBefore}`);
         }
         return text.replace(APP.copyBefore, APP.copyAfter);
       },
@@ -511,7 +843,7 @@ async function main() {
     );
     await waitFor(
       page,
-      "script-template-patch",
+      "route-scoped-notice",
       (selectors) => ({
         copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
         count: document.querySelector(selectors.gateCount)?.textContent ?? "",
@@ -525,59 +857,102 @@ async function main() {
       "a text-only template edit reloaded the page or lost the script state",
       APP.selectors,
     );
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.change === "markup" &&
+        Array.isArray(status.paths) &&
+        status.paths.includes(APP.route) &&
+        !status.paths.includes(APP.aboutRoute),
+      options.stepTimeoutMs,
+      "the markup notice was not scoped to the home route",
+    );
+    await sleep(700);
+    const aboutState = await aboutPage.evaluate(
+      (selectors) => ({
+        marker: window.__aboutMarker ?? null,
+        count: document.querySelector(selectors.aboutCount)?.textContent ?? "",
+        copy: document.querySelector(selectors.aboutCopy)?.textContent ?? "",
+      }),
+      APP.selectors,
+    );
+    if (
+      aboutState.marker !== "alive" ||
+      aboutState.count !== "About 2" ||
+      aboutState.copy !== "about before"
+    ) {
+      throw new GateError(
+        "route-scoped-notice",
+        `the unaffected about page changed or reloaded: ${JSON.stringify(aboutState)}`,
+      );
+    }
+    if (aboutRequests.length !== aboutRequestsBefore) {
+      throw new GateError(
+        "route-scoped-notice",
+        `the unaffected about page fetched HTML again (${aboutRequestsBefore} -> ${aboutRequests.length})`,
+      );
+    }
     done();
 
-    done = gateStep("script-asset-reload");
-    edit(
-      paths.asset,
-      (text) => `${text}v2\n`,
-      saved,
-      appDir,
+    done = begin("unchanged-markup-noop");
+    const statusBeforeNoop = await readStatus(options);
+    const homeRequestsBeforeNoop = countRequests(APP.route);
+    const unusedView = resolve(appDir, "views/home/gate-unused.html.erb");
+    // A unique body means a stale file left by an interrupted run still
+    // changes the view fingerprint when this step writes it.
+    writeFileSync(unusedView, `<p>unused ${randomUUID()}</p>\n`);
+    created.add(unusedView);
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.generation > statusBeforeNoop.generation &&
+        status.change === "markup" &&
+        Array.isArray(status.paths) &&
+        status.paths.length === 0,
+      options.stepTimeoutMs,
+      "a new unused view did not produce an unscoped markup generation",
     );
-    await waitFor(
-      page,
-      "script-asset-reload",
+    await sleep(900);
+    const noopState = await page.evaluate(
       (selectors) => ({
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
         copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
-        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
-        marker: window.__hotreloadGateMarker ?? null,
       }),
-      (state) =>
-        state.copy === "after" &&
-        state.count === "Clicked 0 times" &&
-        state.marker === null,
-      options.stepTimeoutMs,
-      "a public asset edit did not reload the page and reset its script",
       APP.selectors,
     );
-    done();
-
-    done = gateStep("script-structure-reload");
-    edit(
-      paths.template,
-      (text) => `${text}\n${APP.structuralSnippet}`,
-      saved,
-      appDir,
-    );
-    await waitFor(
-      page,
-      "script-structure-reload",
+    if (
+      noopState.marker !== "alive" ||
+      noopState.count !== "Clicked 3 times" ||
+      noopState.copy !== "after"
+    ) {
+      throw new GateError("unchanged-markup-noop", `an unchanged page reloaded: ${JSON.stringify(noopState)}`);
+    }
+    if (countRequests(APP.route) <= homeRequestsBeforeNoop) {
+      throw new GateError(
+        "unchanged-markup-noop",
+        "the markup notice did not fetch the page HTML for comparison",
+      );
+    }
+    const aboutNoop = await aboutPage.evaluate(
       (selectors) => ({
-        added: document.querySelector(selectors.gateAdded)?.textContent ?? "",
-        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
-        marker: window.__hotreloadGateMarker ?? null,
+        marker: window.__aboutMarker ?? null,
+        count: document.querySelector(selectors.aboutCount)?.textContent ?? "",
       }),
-      (state) =>
-        state.added === "added" &&
-        state.count === "Clicked 0 times" &&
-        state.marker === null,
-      options.stepTimeoutMs,
-      "a structural template edit did not reload the page and reset its script",
       APP.selectors,
     );
+    if (aboutNoop.marker !== "alive" || aboutNoop.count !== "About 2") {
+      throw new GateError(
+        "unchanged-markup-noop",
+        `an unchanged about page reloaded: ${JSON.stringify(aboutNoop)}`,
+      );
+    }
     done();
 
-    done = gateStep("css-scroll-setup");
+    // ------------------------------------------------------------ style lane
+    done = begin("css-tall-setup");
     edit(
       paths.stylesheet,
       (text) => `${text}\n${APP.tallSnippet}`,
@@ -586,7 +961,7 @@ async function main() {
     );
     await waitFor(
       page,
-      "css-scroll-setup",
+      "css-tall-setup",
       () => document.documentElement.scrollHeight / window.innerHeight,
       (ratio) => ratio > 2,
       options.stepTimeoutMs,
@@ -597,30 +972,25 @@ async function main() {
     });
     await waitFor(
       page,
-      "css-scroll-setup",
+      "css-tall-setup",
       () => Math.round(window.scrollY),
       (position) => position > 200,
       options.stepTimeoutMs,
       "the page did not scroll, so the scroll check would be meaningless",
     );
-    done();
-
-    done = gateStep("css-swap");
-    // A reload clears this marker. Its survival proves the page object lived.
-    await page.evaluate((selector) => {
-      window.__hotreloadGateMarker = "alive";
-      const button = document.querySelector(selector);
-      for (let click = 0; click < 3; click += 1) button.click();
-    }, APP.selectors.gateCount);
-    await waitFor(
-      page,
-      "css-swap",
-      (selectors) => document.querySelector(selectors.gateCount)?.textContent ?? "",
-      (text) => text === "Clicked 3 times",
-      options.stepTimeoutMs,
-      "the page script did not count three clicks before the style swap",
+    const tallState = await page.evaluate(
+      (selectors) => ({
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+      }),
       APP.selectors,
     );
+    if (tallState.marker !== "alive" || tallState.count !== "Clicked 3 times") {
+      throw new GateError("css-tall-setup", "the stylesheet edit reloaded the page");
+    }
+    done();
+
+    done = begin("css-swap");
     edit(
       paths.stylesheet,
       (text) => `${text}\n${APP.colorSnippet}`,
@@ -635,90 +1005,659 @@ async function main() {
       options.stepTimeoutMs,
       "the new stylesheet did not apply",
     );
-    const state = await page.evaluate(
+    const cssState = await page.evaluate(
       (selectors) => ({
         marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
         swapped: Boolean(document.querySelector(selectors.swappedLink)),
         scroll: Math.round(window.scrollY),
       }),
       APP.selectors,
     );
-    if (state.marker !== "alive") {
+    if (cssState.marker !== "alive" || cssState.count !== "Clicked 3 times") {
       throw new GateError("css-swap", "the page reloaded instead of swapping styles in place");
     }
-    if (!state.swapped) {
+    if (!cssState.swapped) {
       throw new GateError("css-swap", "no stylesheet link was rewritten with a cache-busting query");
     }
-    if (state.scroll <= 200) {
+    if (cssState.scroll <= 200) {
       throw new GateError(
         "css-swap",
-        `the scroll position was lost (scrollY ${state.scroll}); the page object survived but the viewport moved`,
+        `the scroll position was lost (scrollY ${cssState.scroll}); the page object survived but the viewport moved`,
       );
     }
     done();
 
-    done = gateStep("script-patch-after-css");
-    edit(
-      paths.template,
-      (text) => {
-        if (!text.includes(APP.copyAfter)) {
-          throw new GateError(
-            "script-patch-after-css",
-            `the template no longer contains ${APP.copyAfter}`,
-          );
-        }
-        return text.replace(APP.copyAfter, APP.copyAfterCss);
-      },
-      saved,
-      appDir,
-    );
+    // ----------------------------------- asset reload, form state and cache
+    done = begin("asset-reload-form-restore");
+    await page.fill(APP.selectors.gateName, APP.formValues.name);
+    await page.fill(APP.selectors.gateNotes, APP.formValues.notes);
+    await page.selectOption(APP.selectors.gateColor, APP.formValues.color);
+    await page.check(APP.selectors.gateAgree);
+    await page.fill(APP.selectors.gatePassword, APP.formValues.password);
+    await page.evaluate((selectors) => {
+      document.querySelector(selectors.gateHidden).value = "hidden-secret";
+      const notes = document.querySelector(selectors.gateNotes);
+      notes.focus();
+      notes.setSelectionRange(2, 6);
+      window.scrollTo(0, 300);
+    }, APP.selectors);
     await waitFor(
       page,
-      "script-patch-after-css",
+      "asset-reload-form-restore",
       (selectors) => ({
-        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
-        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
-        marker: window.__hotreloadGateMarker ?? null,
+        active: document.activeElement?.id ?? "",
+        start: document.querySelector(selectors.gateNotes)?.selectionStart ?? -1,
+        end: document.querySelector(selectors.gateNotes)?.selectionEnd ?? -1,
         scroll: Math.round(window.scrollY),
       }),
       (state) =>
-        state.copy === "after css" &&
-        state.count === "Clicked 3 times" &&
-        state.marker === "alive" &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
         state.scroll > 200,
       options.stepTimeoutMs,
-      "a template patch after a CSS swap did not keep script state and scroll",
+      "the form was not ready before the asset reload",
       APP.selectors,
     );
+    const storedBefore = storedWrites.length;
+    edit(paths.immutable, () => APP.immutableV2, saved, appDir);
+    await waitFor(
+      page,
+      "asset-reload-form-restore",
+      (selectors) => ({
+        immutable: window.__gateImmutable ?? null,
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        name: document.querySelector(selectors.gateName)?.value ?? "",
+        notes: document.querySelector(selectors.gateNotes)?.value ?? "",
+        color: document.querySelector(selectors.gateColor)?.value ?? "",
+        agree: Boolean(document.querySelector(selectors.gateAgree)?.checked),
+        password: document.querySelector(selectors.gatePassword)?.value ?? "",
+        hidden: document.querySelector(selectors.gateHidden)?.value ?? "",
+        active: document.activeElement?.id ?? "",
+        start: document.querySelector(selectors.gateNotes)?.selectionStart ?? -1,
+        end: document.querySelector(selectors.gateNotes)?.selectionEnd ?? -1,
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) =>
+        state.immutable === "v2" &&
+        state.marker === null &&
+        state.count === "Clicked 0 times" &&
+        state.name === APP.formValues.name &&
+        state.notes === APP.formValues.notes &&
+        state.color === APP.formValues.color &&
+        state.agree === true &&
+        state.password === "" &&
+        state.hidden === "hidden-default" &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "the asset reload did not run the new code or restore the safe form state",
+      APP.selectors,
+    );
+    const assetStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.last_reload &&
+        status.last_reload.reason === "asset" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the asset reload reason was not reported",
+    );
+    await sleep(150);
+    const stateWrites = storedWrites
+      .slice(storedBefore)
+      .filter((entry) => entry.key === "__hotreload_state");
+    if (stateWrites.length === 0) {
+      throw new GateError(
+        "asset-reload-form-restore",
+        "the client did not store a form snapshot before the reload",
+      );
+    }
+    const storedState = stateWrites[stateWrites.length - 1].value;
+    if (
+      !storedState.includes(APP.formValues.name) ||
+      !storedState.includes(APP.formValues.notes)
+    ) {
+      throw new GateError(
+        "asset-reload-form-restore",
+        "the stored snapshot is missing safe field values",
+      );
+    }
+    for (const secret of [APP.formValues.password, "hidden-secret"]) {
+      if (storedState.includes(secret)) {
+        throw new GateError(
+          "asset-reload-form-restore",
+          `the stored snapshot contains a secret: ${secret}`,
+        );
+      }
+    }
+    void assetStatus;
     done();
 
-    done = gateStep("rust-edit");
+    // ------------------------------------------- combined CSS and markup edit
+    done = begin("combined-markup-style");
+    await page.evaluate(
+      (selectors) => {
+        window.__hotreloadGateMarker = "alive";
+        const button = document.querySelector(selectors.gateCount);
+        for (let click = 0; click < 3; click += 1) button.click();
+        window.scrollTo(0, 300);
+      },
+      APP.selectors,
+    );
+    await waitFor(
+      page,
+      "combined-markup-style",
+      (selectors) => ({
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) => state.count === "Clicked 3 times" && state.scroll > 200,
+      options.stepTimeoutMs,
+      "the page was not ready for the combined edit",
+      APP.selectors,
+    );
+    const statusBeforeCombined = await readStatus(options);
+    const templateOriginal = readFileSync(paths.template, "utf8");
+    const cssOriginal = readFileSync(paths.stylesheet, "utf8");
+    if (!saved.has(paths.template)) saved.set(paths.template, templateOriginal);
+    if (!saved.has(paths.stylesheet)) saved.set(paths.stylesheet, cssOriginal);
+    if (!templateOriginal.includes(APP.copyAfter)) {
+      throw new GateError(
+        "combined-markup-style",
+        `the template no longer contains ${APP.copyAfter}`,
+      );
+    }
+    // Write both temporary files first, then rename both back-to-back so the
+    // watcher's scan sees the template and stylesheet in one generation.
+    const templateTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
+    const cssTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
+    writeFileSync(templateTemp, templateOriginal.replace(APP.copyAfter, APP.copyAfterCombined));
+    writeFileSync(cssTemp, `${cssOriginal}\n${APP.combinedSnippet}`);
+    renameSync(templateTemp, paths.template);
+    renameSync(cssTemp, paths.stylesheet);
+    await waitFor(
+      page,
+      "combined-markup-style",
+      (selectors) => ({
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        color: getComputedStyle(document.body).backgroundColor,
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) =>
+        state.copy === "after combined" &&
+        state.color === "rgb(4, 5, 6)" &&
+        state.marker === "alive" &&
+        state.count === "Clicked 3 times" &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "a combined template and stylesheet edit did not apply both changes while keeping page state",
+      APP.selectors,
+    );
+    const combinedStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.change === "markup-style" &&
+        status.generation > statusBeforeCombined.generation,
+      options.stepTimeoutMs,
+      "the combined edit was not one markup-style generation",
+    );
+    if (combinedStatus.generation !== statusBeforeCombined.generation + 1) {
+      throw new GateError(
+        "combined-markup-style",
+        `the combined edit produced ${combinedStatus.generation - statusBeforeCombined.generation} generations instead of one`,
+      );
+    }
+    done();
+
+    // ---------------------------------------- inline style and template patch
+    done = begin("inline-style-patch");
+    const beforeInline = await page.evaluate(
+      (selectors) => ({
+        color: getComputedStyle(document.querySelector(selectors.gateInlineBox)).color,
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      APP.selectors,
+    );
+    if (
+      beforeInline.color !== "rgb(10, 20, 30)" ||
+      beforeInline.marker !== "alive" ||
+      beforeInline.count !== "Clicked 3 times" ||
+      beforeInline.scroll <= 200
+    ) {
+      throw new GateError(
+        "inline-style-patch",
+        `unexpected state before the inline style edit: ${JSON.stringify(beforeInline)}`,
+      );
+    }
     edit(
-      paths.controller,
+      paths.template,
       (text) => {
-        if (!text.includes(APP.titleLiteral)) {
-          throw new GateError(
-            "rust-edit",
-            `the controller no longer contains ${APP.titleLiteral}`,
-          );
+        if (!text.includes(APP.inlineBefore)) {
+          throw new GateError("inline-style-patch", `the template no longer contains ${APP.inlineBefore}`);
         }
-        return text.replace(APP.titleLiteral, APP.rustTitleLiteral);
+        return text.replace(APP.inlineBefore, APP.inlineAfter);
       },
       saved,
       appDir,
     );
     await waitFor(
       page,
-      "rust-edit",
-      (selectors) => document.querySelector(selectors.heading)?.textContent ?? "",
-      (text) => text.includes(APP.rustText),
+      "inline-style-patch",
+      (selectors) => ({
+        color: getComputedStyle(document.querySelector(selectors.gateInlineBox)).color,
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) =>
+        state.color === "rgb(30, 20, 10)" &&
+        state.marker === "alive" &&
+        state.count === "Clicked 3 times" &&
+        state.scroll > 200,
       options.stepTimeoutMs,
-      "a Rust edit did not reach the page; the child may not have restarted",
+      "an inline style edit reloaded the page or lost state",
+      APP.selectors,
+    );
+    await waitForStatus(
+      options,
+      (status) => status && status.change === "markup" && status.generation > combinedStatus.generation,
+      options.stepTimeoutMs,
+      "the inline style edit did not produce a markup generation",
+    );
+    done();
+
+    done = begin("template-content-patch");
+    await page.evaluate(
+      (selectors) => {
+        const text = document.querySelector(selectors.gateTpl).content.querySelector(selectors.gateTplText);
+        text.dataset.state = "kept";
+        window.__hotreloadGateMarker = "alive";
+        const button = document.querySelector(selectors.gateCount);
+        button.click();
+        button.click();
+        button.click();
+      },
+      APP.selectors,
+    );
+    const tplBefore = await page.evaluate(
+      (selectors) => ({
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      APP.selectors,
+    );
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.tplBefore)) {
+          throw new GateError("template-content-patch", `the template no longer contains ${APP.tplBefore}`);
+        }
+        return text.replace(APP.tplBefore, APP.tplAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "template-content-patch",
+      (selectors) => ({
+        text: document.querySelector(selectors.gateTpl)?.content.querySelector(selectors.gateTplText)?.textContent ?? "",
+        state: document.querySelector(selectors.gateTpl)?.content.querySelector(selectors.gateTplText)?.dataset.state ?? null,
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+      }),
+      (state) =>
+        state.text === "tpl two" &&
+        state.state === "kept" &&
+        state.marker === "alive" &&
+        state.count === tplBefore.count &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "a template content edit reloaded the page or lost template state",
       APP.selectors,
     );
     done();
 
-    done = gateStep("compile-error");
+    // --------------------------------------------------- reload reason codes
+    done = begin("script-changed-reload");
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.scriptBefore)) {
+          throw new GateError("script-changed-reload", `the template no longer contains ${APP.scriptBefore}`);
+        }
+        return text.replace(APP.scriptBefore, APP.scriptAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "script-changed-reload",
+      (selectors) => ({
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+      }),
+      (state) =>
+        state.marker === null &&
+        state.count === "Clicked 0 times" &&
+        state.copy === "after combined",
+      options.stepTimeoutMs,
+      "a changed script did not reload the page",
+      APP.selectors,
+    );
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.last_reload &&
+        status.last_reload.reason === "script-changed" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the script reload reason was not reported",
+    );
+    done();
+
+    done = begin("head-changed-reload");
+    await page.evaluate(() => {
+      window.__hotreloadGateMarker = "alive";
+    });
+    edit(
+      paths.layout,
+      (text) => {
+        if (!text.includes("</head>")) {
+          throw new GateError("head-changed-reload", "the layout has no </head>");
+        }
+        return text.replace("</head>", '  <meta name="gate-head" content="changed">\n</head>');
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "head-changed-reload",
+      () => ({
+        meta: document.querySelector('meta[name="gate-head"]')?.getAttribute("content") ?? null,
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) => state.meta === "changed" && state.marker === null,
+      options.stepTimeoutMs,
+      "a head change did not reload the page",
+      APP.selectors,
+    );
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.last_reload &&
+        status.last_reload.reason === "head-changed" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the head reload reason was not reported",
+    );
+    done();
+
+    done = begin("shape-changed-reload");
+    await page.evaluate(() => {
+      window.__hotreloadGateMarker = "alive";
+    });
+    edit(
+      paths.template,
+      (text) => `${text}\n${APP.structuralSnippet}`,
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "shape-changed-reload",
+      (selectors) => ({
+        added: document.querySelector(selectors.gateAdded)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) => state.added === "added" && state.marker === null,
+      options.stepTimeoutMs,
+      "a structural template edit did not reload the page",
+      APP.selectors,
+    );
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.last_reload &&
+        status.last_reload.reason === "shape-changed" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the shape reload reason was not reported",
+    );
+    done();
+
+    // --------------------------------------- silent stream falls back to poll
+    done = begin("silent-stream-watchdog");
+    const silentContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await silentContext.addInitScript(() => {
+      window.__hotreloadWatchdogMs = 400;
+      window.__silentStreams = 0;
+      window.EventSource = class {
+        constructor(url) {
+          this.url = url;
+          this.readyState = 1;
+          window.__silentStreams += 1;
+        }
+        close() {
+          this.readyState = 2;
+        }
+      };
+    });
+    const silentPage = await silentContext.newPage();
+    silentPage.setDefaultTimeout(10_000);
+    const silentPolls = [];
+    silentPage.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === "/__hotreload/status") silentPolls.push(url.pathname);
+      } catch {
+        // Ignore malformed URLs.
+      }
+    });
+    await silentPage.goto(`${baseUrl}${APP.aboutRoute}`, { waitUntil: "domcontentloaded" });
+    await waitFor(
+      silentPage,
+      "silent-stream-watchdog",
+      (selectors) => document.querySelector(selectors.aboutCopy)?.textContent ?? "",
+      (text) => text === "about before",
+      options.stepTimeoutMs,
+      "the about page did not render in the silent-stream check",
+      APP.selectors,
+    );
+    await silentPage.evaluate(() => {
+      window.__aboutMarker = "alive";
+    });
+    await silentPage.click(APP.selectors.aboutCount);
+    await silentPage.click(APP.selectors.aboutCount);
+    edit(
+      paths.aboutTemplate,
+      (text) => {
+        if (!text.includes(APP.aboutCopyBefore)) {
+          throw new GateError("silent-stream-watchdog", `the about view no longer contains ${APP.aboutCopyBefore}`);
+        }
+        return text.replace(APP.aboutCopyBefore, APP.aboutCopyAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      silentPage,
+      "silent-stream-watchdog",
+      (selectors) => ({
+        copy: document.querySelector(selectors.aboutCopy)?.textContent ?? "",
+        marker: window.__aboutMarker ?? null,
+        count: document.querySelector(selectors.aboutCount)?.textContent ?? "",
+        streams: window.__silentStreams ?? 0,
+      }),
+      (state) =>
+        state.copy === "about after" &&
+        state.marker === "alive" &&
+        state.count === "About 2" &&
+        state.streams === 1,
+      options.stepTimeoutMs,
+      "the silent event stream did not fall back to polling and patch the page",
+      APP.selectors,
+    );
+    if (silentPolls.length === 0) {
+      throw new GateError("silent-stream-watchdog", "the client never polled the status endpoint after the silent stream");
+    }
+    await silentContext.close();
+    done();
+
+    // --------------------------------------------------------------- CSP page
+    done = begin("csp-policy");
+    const strictResponse = await fetch(`${baseUrl}${APP.cspRoute}`);
+    const strictCsp = strictResponse.headers.get("content-security-policy") ?? "";
+    const strictHtml = await strictResponse.text();
+    if (!strictCsp.includes("script-src 'sha256-")) {
+      throw new GateError("csp-policy", `strict CSP has no script hash: ${strictCsp}`);
+    }
+    const strictStyleDirectives = strictCsp
+      .split(";")
+      .map((part) => part.trim())
+      .filter((part) => part.startsWith("style-src"));
+    const strictStyleHashes = strictStyleDirectives.join(" ").match(/sha256-/g) ?? [];
+    if (strictStyleDirectives.length !== 1 || strictStyleHashes.length !== 1) {
+      throw new GateError("csp-policy", `strict CSP must gain exactly one style hash: ${strictCsp}`);
+    }
+    if (strictStyleDirectives[0].includes("unsafe-inline")) {
+      throw new GateError("csp-policy", `strict CSP gained unsafe-inline: ${strictCsp}`);
+    }
+    for (const path of ["/__hotreload/events", "/__hotreload/status", "/__hotreload/report"]) {
+      if (!strictCsp.includes("connect-src") || !strictCsp.includes(path)) {
+        throw new GateError("csp-policy", `strict CSP is missing connect path ${path}: ${strictCsp}`);
+      }
+    }
+    if (!strictHtml.includes('data-hr-inline-style="guarded"')) {
+      throw new GateError("csp-policy", "strict CSP page did not use the guarded inline client");
+    }
+    if (strictHtml.includes('src="/__hotreload.js"')) {
+      throw new GateError("csp-policy", "strict CSP page used the external client script");
+    }
+    const openResponse = await fetch(`${baseUrl}${APP.cspOpenRoute}`);
+    const openCsp = openResponse.headers.get("content-security-policy") ?? "";
+    const openStyleDirectives = openCsp
+      .split(";")
+      .map((part) => part.trim())
+      .filter((part) => part.startsWith("style-src"));
+    if (openStyleDirectives.length !== 1 || openStyleDirectives[0] !== "style-src 'unsafe-inline'") {
+      throw new GateError(
+        "csp-policy",
+        `a policy that already allows inline styles changed its style-src: ${openCsp}`,
+      );
+    }
+    if (openCsp.includes("style-src 'sha256-")) {
+      throw new GateError("csp-policy", `an open style policy gained a style hash: ${openCsp}`);
+    }
+    if (!openCsp.includes("script-src 'sha256-")) {
+      throw new GateError("csp-policy", `open style CSP has no script hash: ${openCsp}`);
+    }
+    if (!openCsp.includes("connect-src 'self'")) {
+      throw new GateError("csp-policy", `open style CSP changed its connect-src: ${openCsp}`);
+    }
+    done();
+
+    done = begin("csp-strict-inline-style-reload");
+    await page.goto(`${baseUrl}${APP.cspRoute}`, { waitUntil: "domcontentloaded" });
+    await waitFor(
+      page,
+      "csp-strict-inline-style-reload",
+      (selectors) => document.querySelector(selectors.cspTarget)?.textContent ?? "",
+      (text) => text === "csp target",
+      options.stepTimeoutMs,
+      "the strict CSP page did not render",
+      APP.selectors,
+    );
+    const cspClient = await page.evaluate(() => ({
+      inline: Boolean(document.querySelector('script[data-hr-inline-style="guarded"]')),
+      external: Boolean(document.querySelector('script[src="/__hotreload.js"]')),
+    }));
+    if (!cspClient.inline || cspClient.external) {
+      throw new GateError(
+        "csp-strict-inline-style-reload",
+        `the strict CSP page did not use the guarded inline client: ${JSON.stringify(cspClient)}`,
+      );
+    }
+    await page.evaluate(() => {
+      window.__hotreloadGateMarker = "alive";
+    });
+    edit(
+      paths.cspTemplate,
+      (text) => {
+        if (!text.includes(APP.cspInlineBefore)) {
+          throw new GateError("csp-strict-inline-style-reload", `the CSP view no longer contains ${APP.cspInlineBefore}`);
+        }
+        return text.replace(APP.cspInlineBefore, APP.cspInlineAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "csp-strict-inline-style-reload",
+      (selectors) => ({
+        marker: window.__hotreloadGateMarker ?? null,
+        target: document.querySelector(selectors.cspTarget)?.textContent ?? "",
+      }),
+      (state) => state.marker === null && state.target === "csp target",
+      options.stepTimeoutMs,
+      "an inline style edit on a strict CSP page did not reload safely",
+      APP.selectors,
+    );
+    const cspReloadStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.last_reload &&
+        status.last_reload.reason === "no-baseline" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the strict CSP inline style reload reason was not reported",
+    );
+    const strictAfter = (await fetch(`${baseUrl}${APP.cspRoute}`)).headers.get(
+      "content-security-policy",
+    ) ?? "";
+    if (strictAfter.includes("unsafe-inline")) {
+      throw new GateError(
+        "csp-strict-inline-style-reload",
+        `the CSP was weakened after the inline style edit: ${strictAfter}`,
+      );
+    }
+    const styleHashesAfter = (
+      strictAfter
+        .split(";")
+        .map((part) => part.trim())
+        .filter((part) => part.startsWith("style-src"))
+        .join(" ")
+        .match(/sha256-/g) ?? []
+    ).length;
+    if (styleHashesAfter !== 1) {
+      throw new GateError(
+        "csp-strict-inline-style-reload",
+        `the CSP style hash count changed: ${strictAfter}`,
+      );
+    }
+    done();
+
+    done = begin("csp-strict-overlay");
     edit(
       paths.controller,
       (text) => `${text}\n${APP.brokenSnippet}`,
@@ -727,56 +1666,247 @@ async function main() {
     );
     await waitFor(
       page,
-      "compile-error",
+      "csp-strict-overlay",
       (selectors) => {
         const overlay = document.querySelector(selectors.overlay);
+        if (!overlay) return { visible: false };
+        const style = getComputedStyle(overlay);
+        const copy = document.querySelector(selectors.copyButton);
+        const dismiss = document.querySelector(selectors.dismissButton);
         return {
-          visible: Boolean(overlay && overlay.isConnected),
+          visible: overlay.isConnected,
+          position: style.position,
+          background: style.backgroundColor,
+          zIndex: style.zIndex,
           text: document.querySelector(selectors.overlayText)?.textContent ?? "",
-          heading: document.querySelector(selectors.heading)?.textContent ?? "",
+          copyVisible: Boolean(copy && copy.offsetParent !== null),
+          dismissVisible: Boolean(dismiss && dismiss.offsetParent !== null),
+          copyCursor: copy ? getComputedStyle(copy).cursor : "",
+          dismissCursor: dismiss ? getComputedStyle(dismiss).cursor : "",
         };
       },
-      (state) => state.visible,
+      (state) =>
+        state.visible &&
+        state.position === "fixed" &&
+        state.background !== "rgba(0, 0, 0, 0)" &&
+        state.text.trim().length > 0 &&
+        state.copyVisible &&
+        state.dismissVisible &&
+        state.copyCursor === "pointer" &&
+        state.dismissCursor === "pointer",
       options.stepTimeoutMs,
-      "a failed build did not show the overlay",
+      "the strict CSP error overlay is missing or unstyled",
       APP.selectors,
     );
-    const failed = await page.evaluate(
+    await page.click(APP.selectors.copyButton);
+    await waitFor(
+      page,
+      "csp-strict-overlay",
+      (selectors) => document.querySelector(selectors.copyButton)?.textContent ?? "",
+      (text) => text === "Copied",
+      5000,
+      "the Copy button did not copy the error",
+      APP.selectors,
+    );
+    await page.click(APP.selectors.dismissButton);
+    await waitFor(
+      page,
+      "csp-strict-overlay",
+      (selectors) => Boolean(document.querySelector(selectors.overlay)),
+      (visible) => visible === false,
+      5000,
+      "the Dismiss button did not remove the overlay",
+      APP.selectors,
+    );
+    edit(
+      paths.controller,
+      (text) => {
+        if (!text.includes(APP.brokenSnippet)) {
+          throw new GateError("csp-strict-overlay", "the broken snippet is missing from the controller");
+        }
+        return text.replace(APP.brokenSnippet, "");
+      },
+      saved,
+      appDir,
+    );
+    await waitForStatus(
+      options,
+      (status) => status && !status.error && status.generation > cspReloadStatus.generation,
+      options.stepTimeoutMs,
+      "the app did not recover after the compile error was fixed",
+    );
+    await waitFor(
+      page,
+      "csp-strict-overlay",
       (selectors) => ({
-        text: document.querySelector(selectors.overlayText)?.textContent ?? "",
-        heading: document.querySelector(selectors.heading)?.textContent ?? "",
+        overlay: Boolean(document.querySelector(selectors.overlay)),
+        target: document.querySelector(selectors.cspTarget)?.textContent ?? "",
       }),
+      (state) => !state.overlay && state.target === "csp target",
+      options.stepTimeoutMs,
+      "the strict CSP page did not clear the error state after recovery",
       APP.selectors,
     );
-    if (!failed.text.trim()) {
-      throw new GateError("compile-error", "the overlay appeared but carries no message");
+    done();
+
+    done = begin("csp-open-inline-style");
+    await page.goto(`${baseUrl}${APP.cspOpenRoute}`, { waitUntil: "domcontentloaded" });
+    await waitFor(
+      page,
+      "csp-open-inline-style",
+      (selectors) => ({
+        text: document.querySelector(selectors.cspOpenTarget)?.textContent ?? "",
+        color: document.querySelector(selectors.cspOpenTarget)
+          ? getComputedStyle(document.querySelector(selectors.cspOpenTarget)).color
+          : "",
+      }),
+      (state) => state.text === "csp open target" && state.color === "rgb(10, 20, 30)",
+      options.stepTimeoutMs,
+      "the open-style CSP page did not render its inline style",
+      APP.selectors,
+    );
+    // connect-src 'self' lets the baseline fetch run, so wait for it before
+    // editing; the inline style lane can then patch in place.
+    const openBaselineDeadline = Date.now() + 10_000;
+    while (countRequests(APP.cspOpenRoute) < 2 && Date.now() < openBaselineDeadline) {
+      await sleep(100);
     }
-    if (!failed.heading.includes(APP.rustText)) {
+    if (countRequests(APP.cspOpenRoute) < 2) {
+      throw new GateError("csp-open-inline-style", "the open-style CSP page never fetched its baseline");
+    }
+    await page.evaluate(() => {
+      window.__hotreloadGateMarker = "alive";
+    });
+    edit(
+      paths.cspOpenTemplate,
+      (text) => {
+        if (!text.includes(APP.cspOpenInlineBefore)) {
+          throw new GateError("csp-open-inline-style", `the CSP open view no longer contains ${APP.cspOpenInlineBefore}`);
+        }
+        return text.replace(APP.cspOpenInlineBefore, APP.cspOpenInlineAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "csp-open-inline-style",
+      (selectors) => ({
+        color: getComputedStyle(document.querySelector(selectors.cspOpenTarget)).color,
+        marker: window.__hotreloadGateMarker ?? null,
+      }),
+      (state) => state.color === "rgb(30, 20, 10)" && state.marker === "alive",
+      options.stepTimeoutMs,
+      "an inline style edit on a CSP page that allows inline styles reloaded or did not apply",
+      APP.selectors,
+    );
+    const openAfter = (await fetch(`${baseUrl}${APP.cspOpenRoute}`)).headers.get(
+      "content-security-policy",
+    ) ?? "";
+    const openStyleAfter = openAfter
+      .split(";")
+      .map((part) => part.trim())
+      .filter((part) => part.startsWith("style-src"));
+    if (
+      openStyleAfter.length !== 1 ||
+      openStyleAfter[0] !== "style-src 'unsafe-inline'" ||
+      openAfter.includes("style-src 'sha256-")
+    ) {
       throw new GateError(
-        "compile-error",
-        `the old page did not keep serving; heading is ${JSON.stringify(failed.heading)}`,
+        "csp-open-inline-style",
+        `the open style policy was weakened or changed: ${openAfter}`,
       );
     }
     done();
 
-    done = gateStep("compile-recovery");
-    restoreEdits(saved, appDir);
-    saved.clear();
-    await waitFor(
-      page,
-      "compile-recovery",
-      (selectors) => ({
-        overlay: Boolean(document.querySelector(selectors.overlay)),
-        heading: document.querySelector(selectors.heading)?.textContent ?? "",
-      }),
-      (state) => !state.overlay && state.heading.includes(APP.readyText),
-      options.stepTimeoutMs,
-      "the overlay did not clear or the page did not reload after the fix",
-      APP.selectors,
+    // ------------------------------------------------- slow baseline race
+    done = begin("slow-baseline-race");
+    const slowContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const slowPage = await slowContext.newPage();
+    slowPage.setDefaultTimeout(10_000);
+    let slowRequests = 0;
+    let baselineStartedResolve;
+    const baselineStarted = new Promise((resolvePromise) => {
+      baselineStartedResolve = resolvePromise;
+    });
+    let releaseBaseline;
+    const baselineGate = new Promise((resolvePromise) => {
+      releaseBaseline = resolvePromise;
+    });
+    await slowPage.route(`${baseUrl}${APP.route}`, async (route) => {
+      slowRequests += 1;
+      if (slowRequests === 2) {
+        baselineStartedResolve();
+        await baselineGate;
+      }
+      try {
+        await route.continue();
+      } catch {
+        // A navigation can abort the held baseline request; that is expected.
+      }
+    });
+    await slowPage.goto(`${baseUrl}${APP.route}`, { waitUntil: "domcontentloaded" });
+    await baselineStarted;
+    // The baseline fetch is held open; edit the view now.
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfterCombined)) {
+          throw new GateError("slow-baseline-race", `the template no longer contains ${APP.copyAfterCombined}`);
+        }
+        return text.replace(APP.copyAfterCombined, APP.copyAfterSlow);
+      },
+      saved,
+      appDir,
     );
+    const releaseTimer = setTimeout(() => releaseBaseline(), 5000);
+    try {
+      await waitFor(
+        slowPage,
+        "slow-baseline-race",
+        (selectors) => document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        (text) => text === "slow baseline",
+        options.stepTimeoutMs,
+        "an edit during a slow baseline did not converge",
+        APP.selectors,
+      );
+    } finally {
+      clearTimeout(releaseTimer);
+      releaseBaseline();
+    }
+    await slowContext.close();
+    done();
+
+    // -------------------------------------------------------- dev log reasons
+    done = begin("dev-log-reload-reasons");
+    if (server) {
+      const reasons = ["asset", "script-changed", "head-changed", "shape-changed"];
+      const deadline = Date.now() + 5000;
+      let logText = log.join("\n");
+      while (
+        Date.now() < deadline &&
+        !reasons.every((reason) => logText.includes(`Browser reload: ${reason}`))
+      ) {
+        await sleep(100);
+        logText = log.join("\n");
+      }
+      for (const reason of reasons) {
+        if (!logText.includes(`Browser reload: ${reason}`)) {
+          throw new GateError(
+            "dev-log-reload-reasons",
+            `the iron dev log has no reload line for ${reason}`,
+          );
+        }
+      }
+    }
     done();
   } catch (error) {
     failure = error;
+    const current = steps[steps.length - 1];
+    if (current && !current.ok) {
+      current.error = error.message;
+      current.ms = Date.now() - current.started;
+    }
   } finally {
     if (!options.keepEdits && saved.size > 0) {
       restoreEdits(saved, appDir);
@@ -793,29 +1923,57 @@ async function main() {
     if (page && failure) {
       try {
         mkdirSync(resolve(options.artifactsDir), { recursive: true });
-        const screenshot = resolve(options.artifactsDir, "browser-gate-failure.png");
+        const screenshot = resolve(
+          options.artifactsDir,
+          `browser-gate-${options.browser}-failure.png`,
+        );
         await page.screenshot({ path: screenshot, fullPage: false });
         console.error(`screenshot: ${screenshot}`);
-        const status = await readStatus(options);
-        if (status) console.error(`status: ${JSON.stringify(status)}`);
       } catch {
         // Diagnostics must never replace the real failure.
       }
     }
+    let status = null;
+    try {
+      status = await readStatus(options);
+    } catch {
+      status = null;
+    }
+    if (failure) {
+      console.error(`status: ${JSON.stringify(status)}`);
+    }
     if (browser) await browser.close().catch(() => {});
     stopServer(server);
-  }
-
-  if (failure) {
-    console.error(`\nFAIL ${failure.step ?? "gate"}: ${failure.message}`);
-    if (log.length > 0) {
-      console.error("\n--- iron dev (last lines) ---");
-      for (const line of log.slice(-80)) console.error(line);
+    const report = {
+      browser: options.browser,
+      ok: !failure,
+      failedStep: failure?.step ?? null,
+      error: failure?.message ?? null,
+      steps,
+      status,
+      serverLogTail: log.slice(-80),
+      timestamp: new Date().toISOString(),
+    };
+    try {
+      mkdirSync(resolve(options.artifactsDir), { recursive: true });
+      writeFileSync(
+        resolve(options.artifactsDir, "browser-gate-report.json"),
+        JSON.stringify(report, null, 2),
+      );
+    } catch {
+      // The report is diagnostics; it must not hide the gate result.
     }
-    process.exit(1);
+    if (failure) {
+      console.error(`\nFAIL ${failure.step ?? "gate"}: ${failure.message}`);
+      if (log.length > 0) {
+        console.error("\n--- iron dev (last lines) ---");
+        for (const line of log.slice(-80)) console.error(line);
+      }
+      process.exit(1);
+    }
   }
   console.log(
-    "\nPASS browser gate: template, script state, asset reload, stylesheet, Rust edit and compiler overlay",
+    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content and watchdog",
   );
   process.exit(0);
 }

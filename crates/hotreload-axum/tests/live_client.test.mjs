@@ -1,14 +1,87 @@
-// Unit tests for the refresh client's state-preserving DOM patch. The client
-// exports its pure tree functions when loaded as a CommonJS module; in a
-// browser the same file runs the EventSource and overlay code instead.
+// Unit tests for the refresh client's pure logic: state-preserving DOM patch,
+// inline style planning, baseline generation checks, reload reasons, the SSE
+// freshness watchdog and the form/focus snapshot. The client exports these
+// functions when loaded as a CommonJS module; in a browser the same file runs
+// the EventSource and overlay code instead.
 
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { patchAttributes, patchNode, sameScript } = require("../src/live.js");
+const {
+  patchAttributes,
+  patchNode,
+  sameScript,
+  attributesEqual,
+  planHeadPatch,
+  stampOfDocument,
+  normalizeDoc,
+  responseReason,
+  baselineGenerationReason,
+  routeMatches,
+  createWatchdog,
+  captureState,
+  restoreState,
+  uniqueSelector,
+  safeField,
+  swapStyles,
+  RELOAD_REASONS,
+  STYLE_TEXT,
+} = require("../src/live.js");
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
+const COMMENT_NODE = 8;
+const DOCUMENT_FRAGMENT_NODE = 11;
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeAttribute(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+function matchesSelector(node, selector) {
+  if (node.nodeType !== ELEMENT_NODE) return false;
+  if (selector === "*") return true;
+  let rest = selector;
+  const tag = rest.match(/^[a-zA-Z][a-zA-Z0-9-]*/);
+  if (tag) {
+    if (node.nodeName.toUpperCase() !== tag[0].toUpperCase()) return false;
+    rest = rest.slice(tag[0].length);
+  }
+  while (rest.length > 0) {
+    if (rest[0] === "#") {
+      const match = rest.match(/^#([a-zA-Z0-9_-]+)/);
+      if (!match || node.getAttribute("id") !== match[1]) return false;
+      rest = rest.slice(match[0].length);
+    } else if (rest[0] === ".") {
+      const match = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+      if (!match) return false;
+      const classes = String(node.getAttribute("class") || "").split(/\s+/);
+      if (!classes.includes(match[1])) return false;
+      rest = rest.slice(match[0].length);
+    } else if (rest[0] === "[") {
+      const match = rest.match(/^\[([a-zA-Z0-9_-]+)(?:([~^$*|]?=)"((?:[^"\\]|\\.)*)")?\]/);
+      if (!match) return false;
+      const name = match[1];
+      const operator = match[2];
+      const wanted =
+        match[3] === undefined ? undefined : match[3].replace(/\\(.)/g, "$1");
+      if (!node.hasAttribute(name)) return false;
+      const actual = String(node.getAttribute(name));
+      if (operator === "=" && actual !== wanted) return false;
+      if (operator === "~=" && !actual.split(/\s+/).includes(wanted)) return false;
+      rest = rest.slice(match[0].length);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
 
 class FakeNode {
   constructor(nodeType, nodeName, data = "") {
@@ -19,17 +92,41 @@ class FakeNode {
     this.attributes = [];
   }
 
+  get tagName() {
+    return this.nodeType === ELEMENT_NODE ? this.nodeName : undefined;
+  }
+
+  get id() {
+    return this.getAttribute("id") || "";
+  }
+
+  set id(value) {
+    this.setAttribute("id", value);
+  }
+
+  get children() {
+    return this.childNodes.filter((child) => child.nodeType === ELEMENT_NODE);
+  }
+
   get textContent() {
-    if (this.nodeType === TEXT_NODE) return this.data;
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) return this.data;
     return this.childNodes.map((child) => child.textContent).join("");
   }
 
   set textContent(value) {
     if (this.nodeType === TEXT_NODE) {
-      this.data = value;
+      this.data = String(value);
       return;
     }
-    this.childNodes = [text(value)];
+    this.childNodes = value === "" || value === null || value === undefined ? [] : [text(String(value))];
+  }
+
+  get innerHTML() {
+    return this.childNodes.map((child) => serialize(child)).join("");
+  }
+
+  get outerHTML() {
+    return serialize(this);
   }
 
   getAttribute(name) {
@@ -62,6 +159,39 @@ class FakeNode {
     this.childNodes.push(child);
     return child;
   }
+
+  querySelectorAll(selector) {
+    const selectors = String(selector)
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const found = [];
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === ELEMENT_NODE && selectors.some((part) => matchesSelector(child, part))) {
+          found.push(child);
+        }
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
+
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+}
+
+function serialize(node) {
+  if (node.nodeType === TEXT_NODE) return escapeHtml(node.data);
+  if (node.nodeType === COMMENT_NODE) return `<!--${node.data}-->`;
+  if (node.nodeType === DOCUMENT_FRAGMENT_NODE) return node.innerHTML;
+  const tag = node.nodeName.toLowerCase();
+  const attributes = node.attributes
+    .map((attribute) => ` ${attribute.name}="${escapeAttribute(attribute.value)}"`)
+    .join("");
+  return `<${tag}${attributes}>${node.innerHTML}</${tag}>`;
 }
 
 function text(data) {
@@ -73,8 +203,12 @@ function element(nodeName, attributes = {}, children = []) {
   for (const [name, value] of Object.entries(attributes)) {
     node.setAttribute(name, value);
   }
+  if (node.nodeName === "INPUT") {
+    node.type = String(attributes.type || "text").toLowerCase();
+  }
   for (const child of children) {
-    node.appendChild(child);
+    if (typeof child === "string") node.appendChild(text(child));
+    else node.appendChild(child);
   }
   return node;
 }
@@ -83,7 +217,20 @@ function clone(node) {
   const copy = new FakeNode(node.nodeType, node.nodeName, node.data);
   copy.attributes = node.attributes.map((attribute) => ({ ...attribute }));
   copy.childNodes = node.childNodes.map(clone);
+  if (node.content) copy.content = clone(node.content);
   return copy;
+}
+
+function fragment(children) {
+  const node = new FakeNode(DOCUMENT_FRAGMENT_NODE, "#document-fragment");
+  for (const child of children) node.appendChild(child);
+  return node;
+}
+
+function templateElement(children, attributes = {}) {
+  const template = element("TEMPLATE", attributes);
+  template.content = fragment(children);
+  return template;
 }
 
 function page(title, buttonText = "Clicked 0 times", count = "0") {
@@ -93,6 +240,38 @@ function page(title, buttonText = "Clicked 0 times", count = "0") {
     element("SCRIPT", {}, [text("window.__clicks = 0;")]),
     element("P", { class: "lede" }, [text("A page")]),
   ]);
+}
+
+function stampDoc(generation, inlineStyle = "open") {
+  const root = element("HTML");
+  root.appendChild(element("HEAD"));
+  const body = element("BODY");
+  body.appendChild(
+    element("SCRIPT", {
+      "data-hr-generation": String(generation),
+      "data-hr-inline-style": inlineStyle,
+    }),
+  );
+  root.appendChild(body);
+  return root;
+}
+
+function head(elements) {
+  const node = element("HEAD");
+  for (const child of elements) node.appendChild(child);
+  return node;
+}
+
+function fakeResponse({ ok = true, url = "http://localhost:3000/page", contentType = "text/html; charset=utf-8" } = {}) {
+  return {
+    ok,
+    url,
+    headers: {
+      get(name) {
+        return String(name).toLowerCase() === "content-type" ? contentType : null;
+      },
+    },
+  };
 }
 
 describe("state-preserving markup patch", () => {
@@ -107,7 +286,7 @@ describe("state-preserving markup patch", () => {
     liveButton.setAttribute("data-script", "kept");
     live.setAttribute("data-ready", "true");
 
-    expect(patchNode(live, before, after)).toBe(true);
+    expect(patchNode(live, before, after)).toBeNull();
     expect(live.childNodes[0]).toBe(liveHeading);
     expect(liveHeading.textContent).toBe("New title");
     expect(live.childNodes[1]).toBe(liveButton);
@@ -133,7 +312,7 @@ describe("state-preserving markup patch", () => {
     live.setAttribute("title", "script title");
     live.setAttribute("data-script", "kept");
 
-    expect(patchNode(live, before, after)).toBe(true);
+    expect(patchNode(live, before, after)).toBeNull();
     expect(live.getAttribute("class")).toBe("new");
     expect(live.getAttribute("title")).toBe("script title");
     expect(live.hasAttribute("data-old")).toBe(false);
@@ -141,61 +320,116 @@ describe("state-preserving markup patch", () => {
     expect(live.getAttribute("data-script")).toBe("kept");
   });
 
-  test("a changed element type or child count needs a reload", () => {
+  test("a changed element type or child count reports shape-changed", () => {
     const before = page("Title");
-    expect(patchNode(clone(before), before, page("Title"))).toBe(true);
+    expect(patchNode(clone(before), before, page("Title"))).toBeNull();
 
     const added = clone(before);
     added.appendChild(element("P", {}, [text("new")]));
-    expect(patchNode(clone(before), before, added)).toBe(false);
+    expect(patchNode(clone(before), before, added)).toBe("shape-changed");
 
     const removed = clone(before);
     removed.childNodes.pop();
-    expect(patchNode(clone(before), before, removed)).toBe(false);
+    expect(patchNode(clone(before), before, removed)).toBe("shape-changed");
 
     const renamed = clone(before);
     renamed.childNodes[0] = element("H2", {}, [text("Title")]);
-    expect(patchNode(clone(before), before, renamed)).toBe(false);
+    expect(patchNode(clone(before), before, renamed)).toBe("shape-changed");
+
+    expect(patchNode(null, before, afterWith(before))).toBe("shape-changed");
   });
 
-  test("a live DOM whose shape changed needs a reload", () => {
+  test("a live DOM whose shape changed reports shape-changed", () => {
     const before = page("Title");
     const after = page("Title");
     const live = clone(before);
     live.appendChild(element("DIV", { id: "script-added" }, [text("added")]));
-    expect(patchNode(live, before, after)).toBe(false);
+    expect(patchNode(live, before, after)).toBe("shape-changed");
   });
 
-  test("an unchanged script stays; a changed script needs a reload", () => {
+  test("an unchanged script stays; a changed script reports script-changed", () => {
     const before = page("Title");
     const live = clone(before);
     const liveScript = live.childNodes[2];
     const after = page("Title");
-    expect(patchNode(live, before, after)).toBe(true);
+    expect(patchNode(live, before, after)).toBeNull();
     expect(live.childNodes[2]).toBe(liveScript);
 
     const newText = clone(after);
     newText.childNodes[2].textContent = "window.__clicks = 10;";
-    expect(patchNode(live, before, newText)).toBe(false);
+    expect(patchNode(live, before, newText)).toBe("script-changed");
 
     const newSource = clone(after);
     newSource.childNodes[2] = element("SCRIPT", { src: "/app.js" });
     expect(sameScript(after.childNodes[2], newSource.childNodes[2])).toBe(false);
-    expect(patchNode(live, before, newSource)).toBe(false);
+    expect(patchNode(live, before, newSource)).toBe("script-changed");
+
+    const newAttribute = clone(after);
+    newAttribute.childNodes[2].setAttribute("data-extra", "1");
+    expect(patchNode(live, before, newAttribute)).toBe("script-changed");
+    expect(sameScript(after.childNodes[2], clone(after).childNodes[2])).toBe(true);
   });
 
-  test("changed template contents need a reload and unchanged template contents stay", () => {
-    const before = element("TEMPLATE");
-    before.innerHTML = "<p>before</p>";
-    const same = element("TEMPLATE");
-    same.innerHTML = "<p>before</p>";
-    const changed = element("TEMPLATE");
-    changed.innerHTML = "<p>after</p>";
+  test("<template> content is patched with the same tree diff and keeps state", () => {
+    const before = templateElement([
+      element("P", { class: "row" }, [text("before")]),
+      element("SPAN", {}, [text("kept")]),
+    ]);
+    const after = templateElement([
+      element("P", { class: "row changed" }, [text("after")]),
+      element("SPAN", {}, [text("kept")]),
+    ]);
     const live = clone(before);
-    live.innerHTML = before.innerHTML;
+    const liveTemplate = live;
+    const liveFirst = live.content.childNodes[0];
+    const liveText = live.content.childNodes[0].childNodes[0];
+    liveFirst.setAttribute("data-script", "kept");
+    liveText.data = "script text";
 
-    expect(patchNode(live, before, same)).toBe(true);
-    expect(patchNode(live, before, changed)).toBe(false);
+    expect(patchNode(live, before, after)).toBeNull();
+    expect(live).toBe(liveTemplate);
+    expect(live.content.childNodes[0]).toBe(liveFirst);
+    expect(live.content.childNodes[0].getAttribute("class")).toBe("row changed");
+    expect(live.content.childNodes[0].getAttribute("data-script")).toBe("kept");
+    // The text node keeps its identity; the template diff replaces its text
+    // because this is a real template text change, not a script-only edit.
+    expect(live.content.childNodes[0].childNodes[0]).toBe(liveText);
+    expect(live.content.childNodes[0].childNodes[0].data).toBe("after");
+    expect(live.content.childNodes[1].textContent).toBe("kept");
+
+    const added = templateElement([
+      element("P", {}, [text("before")]),
+      element("SPAN", {}, [text("kept")]),
+      element("B", {}, [text("new")]),
+    ]);
+    expect(patchNode(live, before, added)).toBe("shape-changed");
+
+    const scriptBefore = templateElement([
+      element("P", {}, [text("before")]),
+      element("SCRIPT", {}, [text("run()")]),
+    ]);
+    const scriptLive = clone(scriptBefore);
+    const scriptAfter = templateElement([
+      element("P", {}, [text("before")]),
+      element("SCRIPT", {}, [text("runTwice()")]),
+    ]);
+    expect(patchNode(scriptLive, scriptBefore, scriptAfter)).toBe("script-changed");
+
+    const renamed = templateElement([
+      element("P", {}, [text("before")]),
+      element("DIV", {}, [text("kept")]),
+    ]);
+    expect(patchNode(live, before, renamed)).toBe("shape-changed");
+  });
+
+  test("a template without a content fragment needs a reload only when its markup changed", () => {
+    const before = element("TEMPLATE", {}, [element("P", {}, [text("before")])]);
+    const same = element("TEMPLATE", {}, [element("P", {}, [text("before")])]);
+    const changed = element("TEMPLATE", {}, [element("P", {}, [text("after")])]);
+    const live = clone(before);
+
+    expect(patchNode(live, before, same)).toBeNull();
+    expect(patchNode(live, before, changed)).toBe("template-changed");
   });
 
   test("document element attributes follow template changes without removing script attributes", () => {
@@ -209,5 +443,587 @@ describe("state-preserving markup patch", () => {
     expect(live.hasAttribute("class")).toBe(false);
     expect(live.getAttribute("data-theme")).toBe("light");
     expect(live.getAttribute("data-script")).toBe("kept");
+    expect(attributesEqual(before, clone(before))).toBe(true);
+    expect(attributesEqual(before, after)).toBe(false);
+  });
+});
+
+function afterWith(before) {
+  return clone(before);
+}
+
+describe("head plan and inline styles", () => {
+  test("an unchanged head has no updates", () => {
+    const before = head([
+      element("META", { charset: "utf-8" }),
+      element("TITLE", {}, [text("Before")]),
+      element("STYLE", {}, [text("body { color: red; }")]),
+    ]);
+    const after = head([
+      element("META", { charset: "utf-8" }),
+      element("TITLE", {}, [text("After")]),
+      element("STYLE", {}, [text("body { color: red; }")]),
+    ]);
+    expect(planHeadPatch(before, after)).toEqual({ ok: true, updates: [] });
+  });
+
+  test("an inline style text change with matching count and attributes patches in place", () => {
+    const before = head([
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", { id: "critical" }, [text("p { color: red; }")]),
+      element("STYLE", {}, [text("a { color: blue; }")]),
+    ]);
+    const after = head([
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", { id: "critical" }, [text("p { color: green; }")]),
+      element("STYLE", {}, [text("a { color: blue; }")]),
+    ]);
+    expect(planHeadPatch(before, after)).toEqual({
+      ok: true,
+      updates: [{ index: 0, text: "p { color: green; }" }],
+    });
+  });
+
+  test("a style count or attribute change needs head-changed", () => {
+    const base = head([
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", { id: "critical" }, [text("p { color: red; }")]),
+    ]);
+    const attributeChanged = head([
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", { id: "critical", media: "print" }, [text("p { color: red; }")]),
+    ]);
+    const countChanged = head([
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", { id: "critical" }, [text("p { color: red; }")]),
+      element("STYLE", {}, [text("b { color: blue; }")]),
+    ]);
+    expect(planHeadPatch(base, attributeChanged)).toEqual({ ok: false, reason: "head-changed" });
+    expect(planHeadPatch(base, countChanged)).toEqual({ ok: false, reason: "head-changed" });
+    expect(planHeadPatch(countChanged, base)).toEqual({ ok: false, reason: "head-changed" });
+  });
+
+  test("any other head change needs head-changed", () => {
+    const before = head([
+      element("META", { name: "theme", content: "light" }),
+      element("TITLE", {}, [text("Title")]),
+    ]);
+    const changedMeta = head([
+      element("META", { name: "theme", content: "dark" }),
+      element("TITLE", {}, [text("Title")]),
+    ]);
+    const addedScript = head([
+      element("META", { name: "theme", content: "light" }),
+      element("SCRIPT", { src: "/app.js" }),
+      element("TITLE", {}, [text("Title")]),
+    ]);
+    const addedStyle = head([
+      element("META", { name: "theme", content: "light" }),
+      element("TITLE", {}, [text("Title")]),
+      element("STYLE", {}, [text("p{}")]),
+    ]);
+    expect(planHeadPatch(before, changedMeta)).toEqual({ ok: false, reason: "head-changed" });
+    expect(planHeadPatch(before, addedScript)).toEqual({ ok: false, reason: "head-changed" });
+    expect(planHeadPatch(before, addedStyle)).toEqual({ ok: false, reason: "head-changed" });
+  });
+});
+
+describe("generation stamps and baseline safety", () => {
+  test("the injection stamp is read before normalizeDoc removes it", () => {
+    const doc = stampDoc(7, "guarded");
+    expect(stampOfDocument(doc)).toBe(7);
+    normalizeDoc(doc);
+    expect(stampOfDocument(doc)).toBeNull();
+    const script = doc.querySelector("script");
+    expect(script.hasAttribute("data-hr-generation")).toBe(false);
+    expect(script.getAttribute("data-hr-inline-style")).toBe("guarded");
+  });
+
+  test("a missing or invalid stamp is null", () => {
+    expect(stampOfDocument(null)).toBeNull();
+    expect(stampOfDocument(element("HTML"))).toBeNull();
+    const bad = element("HTML");
+    bad.appendChild(element("SCRIPT", { "data-hr-generation": "soon" }));
+    expect(stampOfDocument(bad)).toBeNull();
+    expect(normalizeDoc(null)).toBeNull();
+  });
+
+  test("baseline generation checks cover clean, missing and racing baselines", () => {
+    expect(baselineGenerationReason(3, 3)).toBeNull();
+    expect(baselineGenerationReason(0, 0)).toBeNull();
+    expect(baselineGenerationReason(null, 3)).toBe("no-baseline-stamp");
+    expect(baselineGenerationReason(undefined, 3)).toBe("no-baseline-stamp");
+    expect(baselineGenerationReason(3, null)).toBe("no-baseline-stamp");
+    expect(baselineGenerationReason(4, 3)).toBe("baseline-race");
+    expect(baselineGenerationReason(2, 3)).toBe("baseline-race");
+  });
+
+  test("a fetched response that is not the same HTML page needs the matching reason", () => {
+    expect(responseReason(fakeResponse(), "http://localhost:3000/page")).toBeNull();
+    expect(responseReason(fakeResponse({ url: "http://localhost:3000/page?q=1" }), "http://localhost:3000/page?q=1")).toBeNull();
+    expect(responseReason(null, "http://localhost:3000/page")).toBe("fetch-failed");
+    expect(responseReason(fakeResponse({ ok: false }), "http://localhost:3000/page")).toBe("fetch-failed");
+    expect(responseReason(fakeResponse({ contentType: "application/json" }), "http://localhost:3000/page")).toBe("non-html");
+    expect(responseReason(fakeResponse({ url: "http://localhost:3000/login" }), "http://localhost:3000/page")).toBe("redirected");
+    expect(responseReason(fakeResponse({ url: "http://localhost:3000/page?next=1" }), "http://localhost:3000/page")).toBe("redirected");
+    expect(responseReason(fakeResponse({ url: "http://other.test/page" }), "http://localhost:3000/page")).toBe("redirected");
+  });
+});
+
+describe("reload reasons", () => {
+  test("every reload reason has a stable code and pure decision functions produce theirs", () => {
+    const expected = [
+      "asset",
+      "unknown-change",
+      "style-unavailable",
+      "no-dom",
+      "no-baseline",
+      "no-baseline-stamp",
+      "baseline-race",
+      "fetch-failed",
+      "non-html",
+      "redirected",
+      "missing-document",
+      "document-changed",
+      "head-changed",
+      "inline-style-csp",
+      "script-changed",
+      "shape-changed",
+      "template-changed",
+    ];
+    expect([...RELOAD_REASONS].sort()).toEqual([...expected].sort());
+    expect(new Set(RELOAD_REASONS).size).toBe(RELOAD_REASONS.length);
+
+    const before = page("Title");
+    const live = clone(before);
+    expect(patchNode(live, before, page("Other", "x"))).toBeNull();
+    const renamed = clone(before);
+    renamed.childNodes[0] = element("H2", {}, [text("Title")]);
+    expect(patchNode(live, before, renamed)).toBe("shape-changed");
+    const newScript = clone(before);
+    newScript.childNodes[2].textContent = "window.__clicks = 1;";
+    expect(patchNode(live, before, newScript)).toBe("script-changed");
+    expect(
+      patchNode(
+        element("TEMPLATE", {}, [text("old")]),
+        element("TEMPLATE", {}, [text("old")]),
+        element("TEMPLATE", {}, [text("new")]),
+      ),
+    ).toBe("template-changed");
+    expect(
+      planHeadPatch(head([element("META", { name: "a", content: "1" })]), head([element("META", { name: "a", content: "2" })])),
+    ).toEqual({ ok: false, reason: "head-changed" });
+    expect(baselineGenerationReason(2, 1)).toBe("baseline-race");
+    expect(baselineGenerationReason(null, 1)).toBe("no-baseline-stamp");
+    expect(responseReason(fakeResponse({ ok: false }))).toBe("fetch-failed");
+    expect(responseReason(fakeResponse({ contentType: "text/plain" }))).toBe("non-html");
+    expect(responseReason(fakeResponse({ url: "http://localhost:3000/elsewhere" }))).toBe("redirected");
+  });
+});
+
+describe("SSE freshness watchdog", () => {
+  function fakeTimers() {
+    let next = 1;
+    const timers = new Map();
+    return {
+      setTimer(callback, delay) {
+        const id = next;
+        next += 1;
+        timers.set(id, { callback, delay, cleared: false });
+        return id;
+      },
+      clearTimer(id) {
+        const timer = timers.get(id);
+        if (timer) timer.cleared = true;
+      },
+      advance(id) {
+        const timer = timers.get(id);
+        if (timer && !timer.cleared) {
+          timer.cleared = true;
+          timer.callback();
+        }
+      },
+      pending() {
+        return [...timers.entries()].filter(([, timer]) => !timer.cleared).map(([id]) => id);
+      },
+      delayOf(id) {
+        return timers.get(id).delay;
+      },
+    };
+  }
+
+  test("a stream that stays open but sends no events falls back to polling", () => {
+    const timers = fakeTimers();
+    let closed = false;
+    let polling = false;
+    const watchdog = createWatchdog(
+      25000,
+      timers.setTimer,
+      timers.clearTimer,
+      () => {
+        closed = true;
+        polling = true;
+      },
+    );
+    // EventSource opened and touched once; then the proxy buffers every event.
+    watchdog.touch();
+    const [timer] = timers.pending();
+    expect(timers.delayOf(timer)).toBe(25000);
+    timers.advance(timer);
+    expect(closed).toBe(true);
+    expect(polling).toBe(true);
+    expect(timers.pending()).toEqual([]);
+  });
+
+  test("events touch the watchdog and a stopped watchdog never fires", () => {
+    const timers = fakeTimers();
+    let stale = 0;
+    const watchdog = createWatchdog(25000, timers.setTimer, timers.clearTimer, () => {
+      stale += 1;
+    });
+    watchdog.touch();
+    const [first] = timers.pending();
+    watchdog.touch(); // an event arrived
+    const pending = timers.pending();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).not.toBe(first);
+    timers.advance(first);
+    expect(stale).toBe(0);
+    timers.advance(pending[0]);
+    expect(stale).toBe(1);
+    watchdog.touch();
+    const [third] = timers.pending();
+    watchdog.stop();
+    expect(timers.pending()).toEqual([]);
+    timers.advance(third);
+    expect(stale).toBe(1);
+    watchdog.touch();
+    expect(timers.pending()).toEqual([]);
+  });
+});
+
+describe("form, focus and selection snapshot", () => {
+  function formDoc() {
+    const root = element("BODY");
+    const title = element("INPUT", { id: "title", type: "text", name: "title" });
+    title.value = "Hello world";
+    const notes = element("TEXTAREA", { name: "notes" });
+    notes.value = "Some notes";
+    const color = element("SELECT", { name: "color" });
+    color.value = "blue";
+    color.options = [
+      { value: "red", selected: false },
+      { value: "blue", selected: true },
+    ];
+    const tags = element("SELECT", { name: "tags" });
+    tags.multiple = true;
+    tags.options = [
+      { value: "a", selected: true },
+      { value: "b", selected: false },
+      { value: "c", selected: true },
+    ];
+    const agree = element("INPUT", { type: "checkbox", name: "agree", value: "on" });
+    agree.checked = true;
+    const planPro = element("INPUT", { type: "radio", name: "plan", value: "pro" });
+    planPro.checked = true;
+    const planFree = element("INPUT", { type: "radio", name: "plan", value: "free" });
+    planFree.checked = false;
+    const password = element("INPUT", { id: "password", type: "password", name: "password" });
+    password.value = "hunter2-secret";
+    const upload = element("INPUT", { id: "upload", type: "file", name: "upload" });
+    upload.value = "C:\\secret\\id_rsa";
+    const hidden = element("INPUT", { id: "csrf", type: "hidden", name: "csrf" });
+    hidden.value = "csrf-token-value";
+    const submit = element("INPUT", { type: "submit", name: "commit", value: "Save" });
+    const nameless = element("INPUT", { type: "text" });
+    nameless.value = "no selector";
+    const gone = element("INPUT", { id: "gone", type: "text" });
+    gone.value = "will vanish";
+    const switchToPassword = element("INPUT", { id: "switch", type: "text" });
+    switchToPassword.value = "typed";
+    for (const field of [
+      title,
+      notes,
+      color,
+      tags,
+      agree,
+      planPro,
+      planFree,
+      password,
+      upload,
+      hidden,
+      submit,
+      nameless,
+      gone,
+      switchToPassword,
+    ]) {
+      root.appendChild(field);
+    }
+    title.selectionStart = 2;
+    title.selectionEnd = 5;
+    title.selectionDirection = "forward";
+    title.focus = (options) => {
+      root.focused = title;
+      root.focusOptions = options;
+    };
+    root.activeElement = title;
+    return { root, title, notes, color, tags, agree, planPro, planFree, password, upload, hidden, gone, switchToPassword };
+  }
+
+  test("safe fields, focus and selection are captured; secrets, files and hidden fields are not", () => {
+    const { root, title } = formDoc();
+    const snapshot = captureState(root);
+    expect(snapshot.focus).toBe("#title");
+    expect(snapshot.selection).toEqual({ start: 2, end: 5, direction: "forward" });
+
+    const bySelector = Object.fromEntries(snapshot.fields.map((field) => [field.s, field]));
+    expect(bySelector["#title"]).toEqual({ s: "#title", k: "value", v: "Hello world" });
+    expect(bySelector['textarea[name="notes"]']).toEqual({
+      s: 'textarea[name="notes"]',
+      k: "value",
+      v: "Some notes",
+    });
+    expect(bySelector['select[name="color"]']).toEqual({
+      s: 'select[name="color"]',
+      k: "select",
+      v: "blue",
+    });
+    expect(bySelector['select[name="tags"]']).toEqual({
+      s: 'select[name="tags"]',
+      k: "multi",
+      v: ["a", "c"],
+    });
+    expect(bySelector['input[name="agree"][value="on"]']).toEqual({
+      s: 'input[name="agree"][value="on"]',
+      k: "checkbox",
+      v: true,
+    });
+    expect(bySelector['input[name="plan"][value="pro"]']).toEqual({
+      s: 'input[name="plan"][value="pro"]',
+      k: "radio",
+      v: true,
+    });
+    expect(bySelector['input[name="plan"][value="free"]']).toEqual({
+      s: 'input[name="plan"][value="free"]',
+      k: "radio",
+      v: false,
+    });
+
+    const stored = JSON.stringify(snapshot);
+    for (const secret of ["hunter2-secret", "csrf-token-value", "id_rsa", "no selector", "#password", "#csrf", "#upload"]) {
+      expect(stored).not.toContain(secret);
+    }
+    expect(snapshot.fields.some((field) => field.s === "#password" || field.s === "#csrf" || field.s === "#upload")).toBe(false);
+    expect(uniqueSelector(title, root)).toBe("#title");
+  });
+
+  test("restore sets values, checked state, options, focus and selection; removed or unsafe fields are ignored", () => {
+    const { root } = formDoc();
+    const snapshot = captureState(root);
+
+    const next = element("BODY");
+    const title = element("INPUT", { id: "title", type: "text", name: "title" });
+    const notes = element("TEXTAREA", { name: "notes" });
+    const color = element("SELECT", { name: "color" });
+    color.options = [
+      { value: "red", selected: true },
+      { value: "blue", selected: false },
+    ];
+    const tags = element("SELECT", { name: "tags" });
+    tags.multiple = true;
+    tags.options = [
+      { value: "a", selected: false },
+      { value: "b", selected: true },
+      { value: "c", selected: false },
+    ];
+    const agree = element("INPUT", { type: "checkbox", name: "agree", value: "on" });
+    agree.checked = false;
+    const planPro = element("INPUT", { type: "radio", name: "plan", value: "pro" });
+    const planFree = element("INPUT", { type: "radio", name: "plan", value: "free" });
+    planFree.checked = true;
+    const password = element("INPUT", { id: "password", type: "password", name: "password" });
+    password.value = "";
+    const switchField = element("INPUT", { id: "switch", type: "password", name: "switch" });
+    switchField.value = "";
+    for (const field of [title, notes, color, tags, agree, planPro, planFree, password, switchField]) {
+      next.appendChild(field);
+    }
+    let focused = null;
+    let focusOptions = null;
+    title.focus = (options) => {
+      focused = title;
+      focusOptions = options;
+    };
+    title.setSelectionRange = (start, end, direction) => {
+      title.selectionStart = start;
+      title.selectionEnd = end;
+      title.selectionDirection = direction;
+    };
+
+    restoreState(snapshot, next);
+    expect(title.value).toBe("Hello world");
+    expect(notes.value).toBe("Some notes");
+    expect(color.value).toBe("blue");
+    expect(tags.options.map((option) => option.selected)).toEqual([true, false, true]);
+    expect(agree.checked).toBe(true);
+    expect(planPro.checked).toBe(true);
+    expect(planFree.checked).toBe(false);
+    // Unsafe and removed fields never receive stored values.
+    expect(password.value).toBe("");
+    expect(switchField.value).toBe("");
+    expect(focused).toBe(title);
+    expect(focusOptions).toEqual({ preventScroll: true });
+    expect(title.selectionStart).toBe(2);
+    expect(title.selectionEnd).toBe(5);
+    expect(title.selectionDirection).toBe("forward");
+
+    expect(() => restoreState(null, next)).not.toThrow();
+    expect(() => restoreState({ fields: "broken", focus: 42 }, next)).not.toThrow();
+    expect(() => restoreState({ fields: [{ s: "invalid[[", k: "value", v: "x" }] }, next)).not.toThrow();
+
+    // A field that became a password after the snapshot is not restored.
+    const unsafe = [
+      { s: "#password", k: "value", v: "leak" },
+      { s: "#switch", k: "value", v: "leak" },
+      { s: "#gone", k: "value", v: "leak" },
+    ];
+    restoreState({ fields: unsafe }, next);
+    expect(password.value).toBe("");
+    expect(switchField.value).toBe("");
+  });
+
+  test("safeField and uniqueSelector reject unstable selectors", () => {
+    expect(safeField(element("INPUT", { type: "password" }))).toBe(false);
+    expect(safeField(element("INPUT", { type: "file" }))).toBe(false);
+    expect(safeField(element("INPUT", { type: "hidden" }))).toBe(false);
+    expect(safeField(element("INPUT", { type: "submit" }))).toBe(false);
+    expect(safeField(element("INPUT", { type: "text" }))).toBe(true);
+    expect(safeField(element("TEXTAREA"))).toBe(true);
+    expect(safeField(element("SELECT"))).toBe(true);
+    expect(safeField(element("DIV"))).toBe(false);
+    expect(safeField(null)).toBe(false);
+
+    const root = element("BODY");
+    const first = element("INPUT", { type: "text", name: "shared" });
+    const second = element("INPUT", { type: "text", name: "shared" });
+    const anonymous = element("INPUT", { type: "text" });
+    root.appendChild(first);
+    expect(uniqueSelector(anonymous, root)).toBeNull();
+    expect(uniqueSelector(first, root)).toBe('input[name="shared"]');
+    root.appendChild(second);
+    expect(uniqueSelector(first, root)).toBeNull();
+  });
+});
+
+describe("route-scoped notices", () => {
+  test("literal, :param and *wildcard paths decide whether a page skips the fetch", () => {
+    expect(routeMatches("/", "/")).toBe(true);
+    expect(routeMatches("/about", "/about")).toBe(true);
+    expect(routeMatches("/about/", "/about")).toBe(true);
+    expect(routeMatches("/", "/about")).toBe(false);
+    expect(routeMatches("/about", "/")).toBe(false);
+    expect(routeMatches("/posts/42", "/posts/:id")).toBe(true);
+    expect(routeMatches("/posts/42/edit", "/posts/:id/edit")).toBe(true);
+    expect(routeMatches("/posts/42/edit", "/posts/:id")).toBe(false);
+    expect(routeMatches("/posts", "/posts/:id")).toBe(false);
+    expect(routeMatches("/files/a/b/c", "/files/*rest")).toBe(true);
+    expect(routeMatches("/files", "/files/*rest")).toBe(true);
+    expect(routeMatches("/other", "/files/*rest")).toBe(false);
+    expect(routeMatches("/about", "about")).toBe(false);
+    expect(routeMatches("/about", 42)).toBe(false);
+  });
+});
+
+describe("stylesheet lane", () => {
+  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+
+  function setLocation(href) {
+    const url = new URL(href);
+    Object.defineProperty(globalThis, "location", {
+      value: { href: url.href, origin: url.origin, pathname: url.pathname },
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  function setDocument(root) {
+    Object.defineProperty(globalThis, "document", {
+      value: root,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  afterAll(() => {
+    if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
+    else delete globalThis.location;
+    if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+    else delete globalThis.document;
+  });
+
+  test("same-origin stylesheet links are cache-busted with the generation", () => {
+    setLocation("http://localhost:3000/page");
+    const root = element("HTML");
+    const link = element("LINK", { rel: "stylesheet", href: "/app.css" });
+    link.href = "/app.css";
+    const second = element("LINK", { rel: "stylesheet alternate", href: "http://localhost:3000/print.css?v=2" });
+    second.href = "http://localhost:3000/print.css?v=2";
+    root.appendChild(link);
+    root.appendChild(second);
+    setDocument(root);
+
+    expect(swapStyles(3)).toBe(true);
+    expect(link.href).toBe("http://localhost:3000/app.css?__hotreload=3");
+    expect(second.href).toBe("http://localhost:3000/print.css?v=2&__hotreload=3");
+    expect(swapStyles(4)).toBe(true);
+    expect(link.href).toBe("http://localhost:3000/app.css?__hotreload=4");
+    expect(second.href).toBe("http://localhost:3000/print.css?v=2&__hotreload=4");
+  });
+
+  test("shadow roots, cross-origin links, SRI links and link-less pages reload", () => {
+    setLocation("http://localhost:3000/page");
+
+    const linkless = element("HTML");
+    linkless.appendChild(element("STYLE", {}, [text("p{}")]));
+    setDocument(linkless);
+    expect(swapStyles(1)).toBe(false);
+
+    const shadow = element("HTML");
+    const link = element("LINK", { rel: "stylesheet", href: "/app.css" });
+    link.href = "/app.css";
+    shadow.appendChild(link);
+    const host = element("DIV");
+    host.shadowRoot = {};
+    shadow.appendChild(host);
+    setDocument(shadow);
+    expect(swapStyles(1)).toBe(false);
+    expect(link.href).toBe("/app.css");
+
+    const crossOrigin = element("HTML");
+    const cdn = element("LINK", { rel: "stylesheet", href: "https://cdn.example.com/app.css" });
+    cdn.href = "https://cdn.example.com/app.css";
+    crossOrigin.appendChild(cdn);
+    setDocument(crossOrigin);
+    expect(swapStyles(1)).toBe(false);
+    expect(cdn.href).toBe("https://cdn.example.com/app.css");
+
+    const sri = element("HTML");
+    const integrity = element("LINK", {
+      rel: "stylesheet",
+      href: "/app.css",
+      integrity: "sha384-abc",
+    });
+    integrity.href = "/app.css";
+    sri.appendChild(integrity);
+    setDocument(sri);
+    expect(swapStyles(1)).toBe(false);
+    expect(integrity.href).toBe("/app.css");
+  });
+});
+
+describe("client marker", () => {
+  test("the style text marker is exported for the server to replace", () => {
+    expect(STYLE_TEXT).toBe("__HOTRELOAD_STYLE__");
   });
 });
