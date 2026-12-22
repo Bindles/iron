@@ -400,9 +400,11 @@
       }
       if (url.origin !== location.origin) return false;
     }
-    // Keep the old stylesheet active until the replacement has loaded.
-    // Replacing the only tall stylesheet in place collapses the layout for a
-    // moment in Firefox, which clamps scroll to 0 before the new sheet lands.
+    // Keep the old stylesheet active until the replacement has loaded. A link
+    // href change drops the old sheet first, which can collapse the layout
+    // and clamp scroll to the top on Firefox and WebKit. Letting the browser
+    // keep its own scroll position is safer than restoring a captured value:
+    // the page may already have scrolled after the generation changed.
     let canReplace = true;
     try {
       for (const link of links) {
@@ -421,24 +423,6 @@
       canReplace = false;
     }
     const view = typeof window !== "undefined" ? window : null;
-    const scrollX = view && typeof view.scrollX === "number" ? view.scrollX : 0;
-    const scrollY = view && typeof view.scrollY === "number" ? view.scrollY : 0;
-    const keepScroll = () => {
-      if (!view || typeof view.scrollTo !== "function") return;
-      if (view.scrollX === scrollX && view.scrollY === scrollY) return;
-      try {
-        view.scrollTo(scrollX, scrollY);
-      } catch (_) {
-        // A browser that refuses the restore keeps its own scroll position.
-      }
-    };
-    let pendingFrames = 0;
-    const settleScroll = () => {
-      keepScroll();
-      if (!view || typeof view.requestAnimationFrame !== "function" || pendingFrames >= 4) return;
-      pendingFrames += 1;
-      view.requestAnimationFrame(settleScroll);
-    };
     const nextHref = (link) => {
       const url = new URL(link.href, location.href);
       url.searchParams.set("__hotreload", String(generation));
@@ -462,17 +446,13 @@
           }
           replacement.setAttribute("href", href);
           replacement.addEventListener("load", () => {
-            keepScroll();
-            settleScroll();
             // Let the new sheet apply and paint before the old link goes
-            // away, so WebKit never sees a moment with no tall stylesheet.
+            // away, so the page never sees a moment with no stylesheet.
             let removed = false;
             const removeOld = () => {
               if (removed) return;
               removed = true;
               if (link.parentNode) link.parentNode.removeChild(link);
-              keepScroll();
-              settleScroll();
             };
             if (view && typeof view.requestAnimationFrame === "function") {
               view.requestAnimationFrame(() => view.requestAnimationFrame(removeOld));
@@ -490,25 +470,14 @@
           link.parentNode.insertBefore(replacement, link.nextSibling);
         } catch (_) {
           if (replacement && replacement.parentNode) replacement.parentNode.removeChild(replacement);
-          if (typeof link.addEventListener === "function") {
-            link.addEventListener("load", keepScroll, { once: true });
-          }
           link.href = href;
         }
       }
     } else {
       for (const link of links) {
-        if (typeof link.addEventListener === "function") {
-          link.addEventListener("load", keepScroll, { once: true });
-        }
         link.href = nextHref(link);
       }
     }
-    if (view && typeof view.setTimeout === "function") {
-      view.setTimeout(keepScroll, 150);
-      view.setTimeout(keepScroll, 300);
-    }
-    settleScroll();
     return true;
   }
 
