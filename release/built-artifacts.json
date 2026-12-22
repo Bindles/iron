@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "binary": "iron",
-    "commit": "313c88cb2f24b4bcd2b40853c0970bb66df96985",
+    "commit": "54e7206f1877e5f671cceba773c71eadee1dea76",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T23:15:36.955Z",
+  "generated_at_utc": "2026-12-22T23:20:00.238Z",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",

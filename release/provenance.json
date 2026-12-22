@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "313c88cb2f24b4bcd2b40853c0970bb66df96985",
+    "commit": "54e7206f1877e5f671cceba773c71eadee1dea76",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T23:15:37.595Z",
+  "generated_at_utc": "2026-12-22T23:20:00.925Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -2367,8 +2367,8 @@
     },
     {
       "path": "crates/iron-cli/Cargo.toml",
-      "bytes": 777,
-      "sha256": "fa3705b79d1a49a8625cac72a3d2d1e1a3e8a050db126146195b7b0be415c6c2"
+      "bytes": 796,
+      "sha256": "dc93c0e32b48c58a734e3d6d3b5a51aad0214458dc05000d840ecd6e450ca322"
     },
     {
       "path": "crates/iron-cli/src/agents.rs",
