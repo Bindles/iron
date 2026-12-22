@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "54e7206f1877e5f671cceba773c71eadee1dea76",
+    "commit": "f02eb636a78aafd253810a0cea05dbe2d2d88889",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T23:20:00.925Z",
+  "generated_at_utc": "2026-12-22T23:30:22.258Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -1622,8 +1622,8 @@
     },
     {
       "path": "crates/hotreload-axum/src/live.js",
-      "bytes": 41360,
-      "sha256": "2fc341e8e9767176012a2db0092997a773e916702c8d99f882d96aa37c9ebec1"
+      "bytes": 42175,
+      "sha256": "481746306c370fd3ed473d167831fbd8be66a0fabfbc4e1c0b3ef81e629a5549"
     },
     {
       "path": "crates/hotreload-axum/src/live.rs",
