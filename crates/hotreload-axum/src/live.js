@@ -125,12 +125,9 @@
     }
   }
 
-  // Rewrite same-origin stylesheet links with a cache-busting generation
-  // query. A page with no usable stylesheet falls back to a full reload.
-  function swapStyles(generation) {
-    let links;
+  function stylesheetLinks() {
     try {
-      links = Array.from(document.querySelectorAll('link[rel~="stylesheet"][href]')).filter((link) => {
+      return Array.from(document.querySelectorAll('link[rel~="stylesheet"][href]')).filter((link) => {
         if (link.hasAttribute("integrity")) return false;
         try {
           return new URL(link.href, location.href).origin === location.origin;
@@ -139,8 +136,19 @@
         }
       });
     } catch (_) {
-      return false;
+      return [];
     }
+  }
+
+  // A page with no usable stylesheet falls back to a full reload.
+  function stylesAvailable() {
+    return stylesheetLinks().length > 0;
+  }
+
+  // Rewrite same-origin stylesheet links with a cache-busting generation
+  // query.
+  function swapStyles(generation) {
+    const links = stylesheetLinks();
     if (links.length === 0) return false;
     for (const link of links) {
       const url = new URL(link.href, location.href);
@@ -238,30 +246,62 @@
       });
   }
 
+  // The single decision table for the client. This mirrors
+  // hotreload-plan's client_step; the shared fixture keeps both in step.
+  function planStatus(seen, status, stylesSwappable) {
+    if (!status || typeof status !== "object") {
+      return { seen, action: "ignore" };
+    }
+    if (seen === null || seen === undefined) seen = status.generation;
+    if (status.error) {
+      return { seen, action: "build-error" };
+    }
+    if (status.generation !== seen) {
+      const generation = status.generation;
+      if (status.mode === "styles" && stylesSwappable) {
+        return { seen: generation, action: "swap-styles", generation };
+      }
+      return { seen: generation, action: "swap-document", generation };
+    }
+    if (status.runtime_error) {
+      return { seen, action: "runtime-error" };
+    }
+    if (status.building) {
+      return { seen, action: "building", last_build_ms: status.last_build_ms };
+    }
+    return { seen, action: "idle" };
+  }
+
   function apply(status) {
     if (!status || typeof status !== "object") return;
-    if (seen === null) seen = status.generation;
-    if (status.error) {
+    const stylesSwappable =
+      !status.error &&
+      (seen === null || status.generation !== seen) &&
+      status.mode === "styles" &&
+      stylesAvailable();
+    const plan = planStatus(seen, status, stylesSwappable);
+    seen = plan.seen;
+    if (plan.action === "ignore") return;
+    if (plan.action === "build-error") {
       showError(status.error, BUILD_TITLE, BUILD_NOTE);
       hideBadge();
       return;
     }
-    if (status.generation !== seen) {
-      const generation = status.generation;
-      seen = generation;
-      if (status.mode === "styles" && swapStyles(generation)) {
-        hideError();
-        dismissed = null;
-        hideBadge();
-        return;
-      }
+    if (plan.action === "swap-styles") {
       hideError();
       dismissed = null;
       hideBadge();
-      swapDocument(generation);
+      if (!swapStyles(plan.generation)) swapDocument(plan.generation);
       return;
     }
-    if (status.runtime_error) {
+    if (plan.action === "swap-document") {
+      hideError();
+      dismissed = null;
+      hideBadge();
+      swapDocument(plan.generation);
+      return;
+    }
+    if (plan.action === "runtime-error") {
       // A panic or failed request: the page stays up and the overlay shows
       // the error. A new message reopens the overlay after a dismissal.
       showError(status.runtime_error, RUNTIME_TITLE, RUNTIME_NOTE);
@@ -270,7 +310,7 @@
     }
     hideError();
     dismissed = null;
-    if (status.building) {
+    if (plan.action === "building") {
       const last = status.last_build_ms === null || status.last_build_ms === undefined ? "" : ` (last ${status.last_build_ms} ms)`;
       showBadge(`Rebuilding…${last}`);
     } else {
@@ -318,6 +358,13 @@
       }
     };
   }
+
+  if (typeof module === "object" && module && module.exports) {
+    module.exports = { planStatus };
+  }
+
+  // Tests load this file without a DOM; a browser always has both globals.
+  if (typeof window === "undefined" || typeof document === "undefined") return;
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && overlay) {

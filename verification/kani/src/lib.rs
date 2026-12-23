@@ -1,17 +1,25 @@
-//! Bounded Kani proofs for pure auth kernels.
+//! Bounded Kani proofs for pure kernels.
 //!
-//! Kani is not a replacement for the test suite. These proofs cover small
-//! functions with no I/O, no clock and no database. Run them with
-//! `cargo kani --manifest-path verification/kani/Cargo.toml`.
+//! The proofs cover the auth email normalizer and the pure hot-reload plan
+//! (status transitions, client decision order and bounded error truncation).
+//! They cover small functions with no I/O, clock, DOM, lock or database. Run
+//! them with `cargo kani --manifest-path verification/kani/Cargo.toml` on
+//! Linux, macOS, WSL or the weekly `deep-checks` workflow.
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
 
-/// Keep the dependency visible to a normal `cargo check`; Kani uses it from the
-/// proof module below.
+/// Keep the dependencies visible to a normal `cargo check`; Kani uses them
+/// from the proof modules below.
 #[cfg(not(kani))]
-fn _dependency_is_used() -> &'static str {
-    std::any::type_name::<iron_auth_core::AuthUser>()
+fn _dependencies_are_used() -> (&'static str, &'static str) {
+    (
+        std::any::type_name::<iron_auth_core::AuthUser>(),
+        std::any::type_name::<hotreload_plan::Status>(),
+    )
 }
+
+#[cfg(kani)]
+mod live_plan;
 
 #[cfg(kani)]
 mod proofs {

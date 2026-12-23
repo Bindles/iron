@@ -1,0 +1,237 @@
+{
+  "actions": [
+    "ignore",
+    "build-error",
+    "swap-styles",
+    "swap-document",
+    "runtime-error",
+    "building",
+    "idle"
+  ],
+  "cases": [
+    {
+      "name": "missing status is ignored and keeps seen",
+      "seen": 5,
+      "status": null,
+      "styles_swappable": true,
+      "expect": { "seen": 5, "action": "ignore" }
+    },
+    {
+      "name": "missing status before the first update keeps null seen",
+      "seen": null,
+      "status": null,
+      "styles_swappable": false,
+      "expect": { "seen": null, "action": "ignore" }
+    },
+    {
+      "name": "first status is remembered without a swap",
+      "seen": null,
+      "status": {
+        "generation": 4,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": 10,
+        "mode": "reload"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 4, "action": "idle" }
+    },
+    {
+      "name": "first stylesheet status does not swap",
+      "seen": null,
+      "status": {
+        "generation": 4,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "styles"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 4, "action": "idle" }
+    },
+    {
+      "name": "first status with a build error remembers the generation",
+      "seen": null,
+      "status": {
+        "generation": 6,
+        "building": true,
+        "error": "error[E0308]",
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 6, "action": "build-error" }
+    },
+    {
+      "name": "build error beats a generation change and does not update seen",
+      "seen": 7,
+      "status": {
+        "generation": 9,
+        "building": false,
+        "error": "error[E0425]",
+        "runtime_error": "panic",
+        "last_build_ms": 10,
+        "mode": "styles"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 7, "action": "build-error" }
+    },
+    {
+      "name": "stylesheet generation swaps links when available",
+      "seen": 7,
+      "status": {
+        "generation": 8,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "styles"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 8, "action": "swap-styles", "generation": 8 }
+    },
+    {
+      "name": "stylesheet generation falls back to a document swap",
+      "seen": 7,
+      "status": {
+        "generation": 8,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "styles"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 8, "action": "swap-document", "generation": 8 }
+    },
+    {
+      "name": "reload generation ignores stylesheet availability",
+      "seen": 7,
+      "status": {
+        "generation": 8,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": 42,
+        "mode": "reload"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 8, "action": "swap-document", "generation": 8 }
+    },
+    {
+      "name": "generation change beats runtime error and building",
+      "seen": 7,
+      "status": {
+        "generation": 8,
+        "building": true,
+        "error": null,
+        "runtime_error": "panic",
+        "last_build_ms": 5,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 8, "action": "swap-document", "generation": 8 }
+    },
+    {
+      "name": "older generation still swaps",
+      "seen": 9,
+      "status": {
+        "generation": 3,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 3, "action": "swap-document", "generation": 3 }
+    },
+    {
+      "name": "build error beats runtime error at the same generation",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": true,
+        "error": "build",
+        "runtime_error": "panic",
+        "last_build_ms": null,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 4, "action": "build-error" }
+    },
+    {
+      "name": "runtime error beats building at the same generation",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": true,
+        "error": null,
+        "runtime_error": "panic",
+        "last_build_ms": 5,
+        "mode": "styles"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 4, "action": "runtime-error" }
+    },
+    {
+      "name": "building shows the badge with the last build time",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": true,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": 12,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 4, "action": "building", "last_build_ms": 12 }
+    },
+    {
+      "name": "building without a last build time shows the badge alone",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": true,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": null,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 4, "action": "building", "last_build_ms": null }
+    },
+    {
+      "name": "empty error strings are absent like JavaScript truthiness",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": true,
+        "error": "",
+        "runtime_error": "",
+        "last_build_ms": null,
+        "mode": "reload"
+      },
+      "styles_swappable": false,
+      "expect": { "seen": 4, "action": "building", "last_build_ms": null }
+    },
+    {
+      "name": "idle status clears feedback",
+      "seen": 4,
+      "status": {
+        "generation": 4,
+        "building": false,
+        "error": null,
+        "runtime_error": null,
+        "last_build_ms": 12,
+        "mode": "reload"
+      },
+      "styles_swappable": true,
+      "expect": { "seen": 4, "action": "idle" }
+    }
+  ]
+}
