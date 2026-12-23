@@ -25,6 +25,10 @@
 //! contains a comma (a policy list, or a URL with a comma) and a sandbox
 //! without both `allow-scripts` and `allow-same-origin` are left alone, as are
 //! HTML bodies over 8 MiB or with no `Content-Length`.
+//!
+//! The HTML meta-tag scanner, attribute and entity helpers, body-end insertion
+//! and response eligibility decision live in the pure `hotreload-html` crate;
+//! bounded Kani harnesses live in `verification/kani`.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -41,6 +45,10 @@ use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
+use hotreload_html::{
+    escape_attr, insert_before_body_end, meta_policy_tags, response_eligible, ResponseFacts,
+    MAX_HTML_BYTES,
+};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
@@ -48,7 +56,6 @@ const STATE_PATH: &str = "/__hotreload/state";
 const STATUS_PATH: &str = "/__hotreload/status";
 const EVENTS_PATH: &str = "/__hotreload/events";
 const SCRIPT_PATH: &str = "/__hotreload.js";
-const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 16 * 1024;
 
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
@@ -427,30 +434,21 @@ pub async fn inject(response: Response) -> Response {
 
 async fn inject_response(response: Response, host: Option<&str>) -> Response {
     let (mut parts, body) = response.into_parts();
-    let is_html = parts
-        .headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("text/html"));
-    let no_body = parts.status.is_informational()
-        || parts.status == StatusCode::NO_CONTENT
-        || parts.status == StatusCode::NOT_MODIFIED;
-    let length = parts
-        .headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<usize>().ok());
-    let too_large = length.is_some_and(|length| length > MAX_HTML_BYTES);
     // Without a length, buffering could turn a large chunked page into a 500.
     // Leave it alone instead. Axum's `Html` response sets a length.
-    let unknown_length = length.is_none();
-    if !is_html
-        || no_body
-        || too_large
-        || unknown_length
-        || parts.headers.contains_key(header::CONTENT_ENCODING)
-    {
+    let facts = ResponseFacts {
+        content_type: parts
+            .headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        content_length: parts
+            .headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok()),
+        status: parts.status.as_u16(),
+        has_content_encoding: parts.headers.contains_key(header::CONTENT_ENCODING),
+    };
+    if !response_eligible(&facts) {
         return Response::from_parts(parts, body);
     }
 
@@ -490,9 +488,18 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
         };
         header_policies.push(policy);
     }
-    let (mut meta_policies, meta_ok) = collect_meta_policies(&text);
-    if !meta_ok {
-        return Response::from_parts(parts, Body::from(text));
+    let mut meta_policies = Vec::new();
+    for tag in meta_policy_tags(&text) {
+        let Some(policy) = Policy::parse(&tag.decoded) else {
+            return Response::from_parts(parts, Body::from(text));
+        };
+        meta_policies.push(MetaPolicy {
+            value_start: tag.value_start,
+            value_end: tag.value_end,
+            quote: tag.quote,
+            original: tag.decoded,
+            policy,
+        });
     }
 
     let sandboxed = header_policies
@@ -837,278 +844,6 @@ fn usable_host(host: &str) -> bool {
                     '/' | '\\' | '\'' | '"' | ';' | ',' | '(' | ')' | '*' | '?' | '#' | '@' | '%'
                 )
         })
-}
-
-/// Find every meta tag in the document. Ranges cover `<meta ...>`.
-///
-/// The scanner walks tags, not raw text. A `<meta>` inside an attribute value,
-/// a comment, or a script, style, title or textarea is not an element, and
-/// editing it would corrupt the page.
-fn meta_tags(text: &str) -> Vec<(usize, usize)> {
-    let lowered = text.to_ascii_lowercase();
-    let bytes = lowered.as_bytes();
-    let mut tags = Vec::new();
-    let mut index = 0;
-    while let Some(offset) = lowered[index..].find('<') {
-        index += offset;
-        if lowered[index..].starts_with("<!--") {
-            match lowered[index + 4..].find("-->") {
-                Some(end) => index += 4 + end + 3,
-                None => break,
-            }
-            continue;
-        }
-        let Some(end) = tag_end(bytes, index) else {
-            break;
-        };
-        let name_start = index + 1;
-        let mut name_end = name_start;
-        while name_end < end && (bytes[name_end].is_ascii_alphanumeric() || bytes[name_end] == b'-')
-        {
-            name_end += 1;
-        }
-        let name = &lowered[name_start..name_end];
-        if matches!(name, "script" | "style" | "title" | "textarea") {
-            index = raw_element_end(&lowered, index, name);
-            continue;
-        }
-        if name == "meta" {
-            tags.push((index, end + 1));
-        }
-        index = end + 1;
-    }
-    tags
-}
-
-/// The index of the `>` that ends the tag at `start`, ignoring a `>` inside a
-/// quoted attribute value.
-fn tag_end(bytes: &[u8], start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut index = start + 1;
-    while index < bytes.len() {
-        match quote {
-            Some(open) if bytes[index] == open => quote = None,
-            Some(_) => {}
-            None => match bytes[index] {
-                b'"' | b'\'' => quote = Some(bytes[index]),
-                b'>' => return Some(index),
-                _ => {}
-            },
-        }
-        index += 1;
-    }
-    None
-}
-
-/// Skip a raw-text element, including its closing tag. An unclosed element runs
-/// to the end of the document, as it does in a browser.
-fn raw_element_end(lowered: &str, start: usize, name: &str) -> usize {
-    let close = format!("</{name}");
-    let found = lowered[start..]
-        .find(&close)
-        .map(|offset| start + offset)
-        .unwrap_or(lowered.len());
-    let mut end = found + close.len();
-    while end < lowered.len() && lowered.as_bytes()[end] != b'>' {
-        end += 1;
-    }
-    (end + 1).min(lowered.len())
-}
-
-#[derive(Debug)]
-struct Attribute {
-    name: String,
-    value: String,
-    value_start: usize,
-    value_end: usize,
-    quote: char,
-}
-
-/// Read the attributes of one `<meta ...>` tag. Positions are relative to the
-/// tag's first byte.
-fn attributes(tag: &str) -> Vec<Attribute> {
-    let bytes = tag.as_bytes();
-    let mut attributes = Vec::new();
-    let mut index = 5;
-    while index < bytes.len() {
-        while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/') {
-            index += 1;
-        }
-        if index >= bytes.len() || bytes[index] == b'>' {
-            break;
-        }
-        let name_start = index;
-        while index < bytes.len()
-            && !bytes[index].is_ascii_whitespace()
-            && !matches!(bytes[index], b'=' | b'>' | b'/')
-        {
-            index += 1;
-        }
-        let name = tag[name_start..index].to_string();
-        if name.is_empty() {
-            index += 1;
-            continue;
-        }
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= bytes.len() || bytes[index] != b'=' {
-            continue;
-        }
-        index += 1;
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= bytes.len() {
-            break;
-        }
-        let (value_start, value_end, quote) = match bytes[index] {
-            b'"' | b'\'' => {
-                let quote = bytes[index] as char;
-                index += 1;
-                let start = index;
-                while index < bytes.len() && bytes[index] != quote as u8 {
-                    index += 1;
-                }
-                let end = index;
-                if index < bytes.len() {
-                    index += 1;
-                }
-                (start, end, quote)
-            }
-            _ => {
-                let start = index;
-                while index < bytes.len()
-                    && !bytes[index].is_ascii_whitespace()
-                    && bytes[index] != b'>'
-                {
-                    index += 1;
-                }
-                (start, index, '\0')
-            }
-        };
-        attributes.push(Attribute {
-            name,
-            value: tag[value_start..value_end].to_string(),
-            value_start,
-            value_end,
-            quote,
-        });
-    }
-    attributes
-}
-
-/// Collect meta-tag policies. The flag is false when a policy cannot be
-/// parsed safely; the caller then leaves the response untouched.
-fn collect_meta_policies(text: &str) -> (Vec<MetaPolicy>, bool) {
-    let mut policies = Vec::new();
-    for (start, end) in meta_tags(text) {
-        let tag = &text[start..end];
-        let attributes = attributes(tag);
-        let Some(http_equiv) = attributes
-            .iter()
-            .find(|attribute| attribute.name.eq_ignore_ascii_case("http-equiv"))
-        else {
-            continue;
-        };
-        if !http_equiv
-            .value
-            .trim()
-            .eq_ignore_ascii_case("content-security-policy")
-        {
-            continue;
-        }
-        let Some(content) = attributes
-            .iter()
-            .find(|attribute| attribute.name.eq_ignore_ascii_case("content"))
-        else {
-            continue;
-        };
-        let decoded = decode_html_entities(&content.value);
-        let Some(policy) = Policy::parse(&decoded) else {
-            return (policies, false);
-        };
-        policies.push(MetaPolicy {
-            value_start: start + content.value_start,
-            value_end: start + content.value_end,
-            quote: content.quote,
-            original: decoded,
-            policy,
-        });
-    }
-    (policies, true)
-}
-
-/// Decode the character references HTML permits in an attribute value. A CSP
-/// uses only ASCII quotes, but decoding before parsing keeps `&amp;` in a
-/// reporting URL from being escaped twice.
-fn decode_html_entities(value: &str) -> String {
-    let mut decoded = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(amp) = rest.find('&') {
-        decoded.push_str(&rest[..amp]);
-        let after = &rest[amp + 1..];
-        let Some(semicolon) = after.find(';') else {
-            decoded.push('&');
-            rest = after;
-            continue;
-        };
-        let entity = &after[..semicolon];
-        let character = match entity.to_ascii_lowercase().as_str() {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            _ => entity
-                .strip_prefix('#')
-                .and_then(|number| {
-                    if let Some(hex) = number
-                        .strip_prefix('x')
-                        .or_else(|| number.strip_prefix('X'))
-                    {
-                        u32::from_str_radix(hex, 16).ok()
-                    } else {
-                        number.parse::<u32>().ok()
-                    }
-                })
-                .and_then(char::from_u32),
-        };
-        if let Some(character) = character {
-            decoded.push(character);
-            rest = &after[semicolon + 1..];
-        } else {
-            decoded.push('&');
-            rest = after;
-        }
-    }
-    decoded.push_str(rest);
-    decoded
-}
-
-fn escape_attr(value: &str, quote: char) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' if quote == '"' => escaped.push_str("&quot;"),
-            '\'' if quote == '\'' => escaped.push_str("&#39;"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
-}
-
-fn insert_before_body_end(html: &str, tag: &str) -> String {
-    let lowered = html.to_ascii_lowercase();
-    let marker = lowered.rfind("</body>").unwrap_or(html.len());
-    let mut output = String::with_capacity(html.len() + tag.len());
-    output.push_str(&html[..marker]);
-    output.push_str(tag);
-    output.push_str(&html[marker..]);
-    output
 }
 
 fn internal_error(message: String) -> Response {
