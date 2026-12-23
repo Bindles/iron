@@ -38,6 +38,7 @@ checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md).
 | [`abi-fingerprint`](crates/abi-fingerprint) | compiler provenance and feature-set hashing for iron's in-process dynamic adapter |
 | [`hotreload-cabi`](crates/hotreload) | protocol, guest exports, loader, atomic `Reloader`, cargo builder, content watcher (imported as `hotreload`) |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum fallback service and `export!` macro for a worker `Router` |
+| [`hotreload-csp`](crates/hotreload-csp) | pure Content-Security-Policy record and edit rules for the live-refresh middleware |
 | [`hotreload-cli`](crates/hotreload-cli) | the `hotreload` server: build, watch and serve any worker without a bespoke host |
 
 The flagship demo is [`examples/hot-reload`](examples/hot-reload): a host

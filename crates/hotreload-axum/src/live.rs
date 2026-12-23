@@ -25,6 +25,9 @@
 //! contains a comma (a policy list, or a URL with a comma) and a sandbox
 //! without both `allow-scripts` and `allow-same-origin` are left alone, as are
 //! HTML bodies over 8 MiB or with no `Content-Length`.
+//!
+//! The CSP policy record and its edit rules live in the pure `hotreload-csp`
+//! crate; bounded Kani harnesses live in `verification/kani`.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -41,12 +44,11 @@ use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
+use hotreload_csp::{connect_sources, hash_source, Policy, EVENTS_PATH, STATUS_PATH};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 const STATE_PATH: &str = "/__hotreload/state";
-const STATUS_PATH: &str = "/__hotreload/status";
-const EVENTS_PATH: &str = "/__hotreload/events";
 const SCRIPT_PATH: &str = "/__hotreload.js";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 16 * 1024;
@@ -512,7 +514,7 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
         .chain(meta_policies.iter().map(|meta| &meta.policy))
         .all(Policy::allows_external_client);
     if !external {
-        let hash = format!("'{}'", client_script_hash());
+        let hash = hash_source(client_script_hash());
         for policy in header_policies
             .iter_mut()
             .chain(meta_policies.iter_mut().map(|meta| &mut meta.policy))
@@ -576,228 +578,6 @@ async fn inject_response(response: Response, host: Option<&str>) -> Response {
     Response::from_parts(parts, Body::from(output))
 }
 
-/// One CSP directive. Directive names are matched case-insensitively.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Directive {
-    name: String,
-    sources: Vec<String>,
-}
-
-impl Directive {
-    fn has_source(&self, source: &str) -> bool {
-        self.sources
-            .iter()
-            .any(|value| value.eq_ignore_ascii_case(source))
-    }
-
-    fn has_nonce_or_hash(&self) -> bool {
-        self.sources.iter().any(|value| {
-            let lower = value.to_ascii_lowercase();
-            lower.starts_with("'nonce-")
-                || lower.starts_with("'sha256-")
-                || lower.starts_with("'sha384-")
-                || lower.starts_with("'sha512-")
-        })
-    }
-
-    /// Add one source. `'none'` is removed because it only means "nothing"
-    /// when it is the sole source; keeping it beside a real source reads as a
-    /// contradiction even though browsers ignore it.
-    fn add_source(&mut self, source: &str) {
-        self.sources
-            .retain(|value| !value.eq_ignore_ascii_case("'none'"));
-        // Compare exactly for sources we add: a hash is case-sensitive, and a
-        // different-case path is a different URL. Keywords keep the
-        // case-insensitive checks above.
-        if !self.sources.iter().any(|value| value == source) {
-            self.sources.push(source.to_string());
-        }
-    }
-}
-
-/// A parsed Content-Security-Policy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Policy {
-    directives: Vec<Directive>,
-}
-
-impl Policy {
-    /// Parse one policy. Any comma is refused: it can separate policies, and
-    /// it can also occur in a URL. Guessing wrong would corrupt the policy, so
-    /// the page is left untouched.
-    fn parse(text: &str) -> Option<Policy> {
-        if text.contains(',') {
-            return None;
-        }
-        let mut directives = Vec::new();
-        for part in text.split(';') {
-            let mut tokens = part.split_whitespace();
-            let Some(name) = tokens.next() else {
-                continue;
-            };
-            directives.push(Directive {
-                name: name.to_string(),
-                sources: tokens.map(str::to_string).collect(),
-            });
-        }
-        Some(Policy { directives })
-    }
-
-    fn find(&self, name: &str) -> Option<usize> {
-        self.directives
-            .iter()
-            .position(|directive| directive.name.eq_ignore_ascii_case(name))
-    }
-
-    fn script_index(&self) -> Option<usize> {
-        self.find("script-src-elem")
-            .or_else(|| self.find("script-src"))
-            .or_else(|| self.find("default-src"))
-    }
-
-    fn connect_index(&self) -> Option<usize> {
-        self.find("connect-src")
-            .or_else(|| self.find("default-src"))
-    }
-
-    /// A sandbox without scripts cannot run the client, and one without a
-    /// same-origin context cannot read the status response. Either way, leave
-    /// the page untouched rather than inject a client that cannot work.
-    fn sandboxed(&self) -> bool {
-        let Some(index) = self.find("sandbox") else {
-            return false;
-        };
-        let directive = &self.directives[index];
-        !(directive.has_source("allow-scripts") && directive.has_source("allow-same-origin"))
-    }
-
-    /// The directive a CSP2 browser uses when this policy has
-    /// `script-src-elem`. CSP3 browsers use `script-src-elem`; older ones fall
-    /// back to `script-src`, then `default-src`.
-    fn script_fallback_index(&self) -> Option<usize> {
-        let effective = self.script_index()?;
-        if !self.directives[effective]
-            .name
-            .eq_ignore_ascii_case("script-src-elem")
-        {
-            return None;
-        }
-        self.find("script-src").or_else(|| self.find("default-src"))
-    }
-
-    fn directive_allows_external(directive: &Directive) -> bool {
-        !directive.has_source("'strict-dynamic'")
-            && (directive.has_source("'self'") || directive.has_source("*"))
-    }
-
-    fn allows_external_client(&self) -> bool {
-        let Some(index) = self.script_index() else {
-            return true;
-        };
-        if !Self::directive_allows_external(&self.directives[index]) {
-            return false;
-        }
-        if let Some(fallback) = self.script_fallback_index() {
-            if !Self::directive_allows_external(&self.directives[fallback]) {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn directive_allows_inline(directive: &Directive) -> bool {
-        directive.has_source("'unsafe-inline'")
-            && !directive.has_source("'strict-dynamic'")
-            && !directive.has_nonce_or_hash()
-    }
-
-    fn allows_inline_client(&self) -> bool {
-        let Some(index) = self.script_index() else {
-            return true;
-        };
-        if !Self::directive_allows_inline(&self.directives[index]) {
-            return false;
-        }
-        if let Some(fallback) = self.script_fallback_index() {
-            if !Self::directive_allows_inline(&self.directives[fallback]) {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Allow the one inline client. When scripts currently fall back to
-    /// `default-src`, a dedicated `script-src` carries the old sources plus
-    /// the hash, so other scripts the page already relied on keep working.
-    /// When a policy uses `script-src-elem`, the hash also goes into the CSP2
-    /// fallback (`script-src`, or a new `script-src` from `default-src`).
-    fn add_script_hash(&mut self, hash: &str) {
-        let Some(index) = self.script_index() else {
-            return;
-        };
-        self.add_script_hash_to(index, hash);
-        if let Some(fallback) = self.script_fallback_index() {
-            self.add_script_hash_to(fallback, hash);
-        }
-    }
-
-    fn add_script_hash_to(&mut self, index: usize, hash: &str) {
-        // Do not add a hash to a directive that already allows inline script:
-        // the presence of a hash would make `'unsafe-inline'` ignored and
-        // could break the page's other inline scripts.
-        if Self::directive_allows_inline(&self.directives[index]) {
-            return;
-        }
-        if self.find("default-src") == Some(index) {
-            let mut directive = Directive {
-                name: "script-src".to_string(),
-                sources: self.directives[index].sources.clone(),
-            };
-            directive.add_source(hash);
-            self.directives.push(directive);
-        } else {
-            self.directives[index].add_source(hash);
-        }
-    }
-
-    /// Let the client reach one host route. When `connect-src` is absent and
-    /// `default-src` is restricted, the old sources move to a dedicated
-    /// `connect-src` with the path added, so existing connections keep their
-    /// policy.
-    fn ensure_connect(&mut self, source: &str) {
-        let Some(index) = self.connect_index() else {
-            return;
-        };
-        if self.directives[index].has_source("'self'") || self.directives[index].has_source("*") {
-            return;
-        }
-        if self.find("connect-src") == Some(index) {
-            self.directives[index].add_source(source);
-        } else {
-            let mut directive = Directive {
-                name: "connect-src".to_string(),
-                sources: self.directives[index].sources.clone(),
-            };
-            directive.add_source(source);
-            self.directives.push(directive);
-        }
-    }
-
-    fn render(&self) -> String {
-        self.directives
-            .iter()
-            .map(|directive| {
-                if directive.sources.is_empty() {
-                    directive.name.clone()
-                } else {
-                    format!("{} {}", directive.name, directive.sources.join(" "))
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-}
-
 /// One CSP carried by a `<meta http-equiv="Content-Security-Policy">` tag.
 #[derive(Debug, Clone)]
 struct MetaPolicy {
@@ -809,34 +589,6 @@ struct MetaPolicy {
     /// The decoded policy text, for an exact no-edit comparison.
     original: String,
     policy: Policy,
-}
-
-/// CSP sources for the push stream and the fallback status poll: the exact
-/// host and paths when the request carries a usable Host, else the narrower
-/// fallback `'self'` (which `add_source` keeps once).
-fn connect_sources(host: Option<&str>) -> Vec<String> {
-    match host {
-        Some(host) if usable_host(host) => vec![
-            format!("{host}{EVENTS_PATH}"),
-            format!("{host}{STATUS_PATH}"),
-        ],
-        _ => vec!["'self'".to_string()],
-    }
-}
-
-/// A Host header must not be able to inject a source expression. In
-/// particular `*` would turn the path into a wildcard host, and the separators
-/// below would end one CSP source and start another.
-fn usable_host(host: &str) -> bool {
-    !host.is_empty()
-        && !host.chars().any(|character| {
-            character.is_whitespace()
-                || character.is_control()
-                || matches!(
-                    character,
-                    '/' | '\\' | '\'' | '"' | ';' | ',' | '(' | ')' | '*' | '?' | '#' | '@' | '%'
-                )
-        })
 }
 
 /// Find every meta tag in the document. Ranges cover `<meta ...>`.

@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer: idempotence and whitespace bounds. | The proof is limited to 12-byte inputs. It does not prove the whole auth service. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure hot-reload CSP kernel (policy edits add only the client hash or narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts). It does not cover HTTP, HTML scanning, SHA-256 or the whole server, and Kani needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -72,3 +72,31 @@ A loom test must sit next to the synchronization it checks and use
 in loom: it will not explore the runtime's own interleavings. When such a
 primitive is added, add a `loom` job to the workflow and a row to the table
 above.
+
+## Hot-reload CSP tests
+
+The CSP policy record lives in the pure `crates/hotreload-csp` crate, not in
+the HTTP middleware. Three layers keep it honest:
+
+- `cargo test -p hotreload-csp` runs the specification tests in `tests/spec.rs`
+  and the contract-mutation tests in `tests/contract_mutations.rs`. Each
+  mutation test gives a checker a set of wrong implementations (an added
+  `'unsafe-inline'` or wildcard, a dropped source, a changed `default-src`, a
+  skipped `'none'` cleanup, a duplicated hash, a wildcard host, a broader
+  connect source, a comma-splitting parse) and requires the checker to reject
+  them. A weak checker fails the test.
+- `cargo test -p hotreload-axum` still exercises the HTTP layer: header and
+  meta-tag rewriting, the injected script hash, sandbox and comma guards, and
+  the untouched-response cases through `inject` and `LiveReload::wrap`.
+- `verification/kani/src/csp_proofs.rs` holds bounded Kani harnesses for the
+  policy edits, the hash and host source builders, and a small parse/render
+  round trip. They run in the Linux `deep-checks` job with
+  `cargo kani --manifest-path verification/kani/Cargo.toml`. Kani cannot run
+  natively on Windows; a Windows stub compile checks only that the harnesses
+  type-check, never that a proof holds.
+
+The Kani harnesses are bounded: directives are chosen from six names, each
+directive has at most two sources from eight tokens, hosts are at most seven
+characters from a small alphabet, and parse inputs are at most six characters.
+They do not model HTTP, the meta-tag scanner, HTML escaping or SHA-256; those
+stay with their integration tests.
