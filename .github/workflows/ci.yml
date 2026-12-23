@@ -84,6 +84,15 @@ jobs:
       - name: Staged load, source replacement and swap
         run: cargo test -p hotreload-cabi --features loader --test load_generation
 
+  live-client:
+    name: Hot-reload client plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Run the client plan tests
+        run: bun test crates/hotreload-axum/tests/live_client.test.mjs
+
   docs:
     name: Docs
     runs-on: ubuntu-latest

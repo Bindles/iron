@@ -1484,6 +1484,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hotreload-cabi",
+ "hotreload-plan",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1542,6 +1543,13 @@ dependencies = [
  "hyper",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "hotreload-plan"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

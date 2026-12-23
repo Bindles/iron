@@ -41,6 +41,7 @@ use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
+use hotreload_plan::{step, Status, Transition};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
@@ -49,7 +50,6 @@ const STATUS_PATH: &str = "/__hotreload/status";
 const EVENTS_PATH: &str = "/__hotreload/events";
 const SCRIPT_PATH: &str = "/__hotreload.js";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
-const MAX_ERROR_BYTES: usize = 16 * 1024;
 
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
 
@@ -68,36 +68,6 @@ fn client_script_hash() -> &'static str {
         let digest = Sha256::digest(client_script().as_bytes());
         format!("sha256-{}", BASE64.encode(digest))
     })
-}
-
-/// Why the generation changed: a full page reload or a stylesheet swap.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Mode {
-    #[default]
-    Reload,
-    Styles,
-}
-
-impl Mode {
-    fn as_str(self) -> &'static str {
-        match self {
-            Mode::Reload => "reload",
-            Mode::Styles => "styles",
-        }
-    }
-}
-
-/// A snapshot of the development host's build state.
-#[derive(Clone, Debug, Default)]
-struct Status {
-    generation: u64,
-    building: bool,
-    error: Option<String>,
-    /// A panic or failed request from the serving generation. Unlike `error`
-    /// this is not a build failure: the page stays loaded under the overlay.
-    runtime_error: Option<String>,
-    last_build_ms: Option<u64>,
-    mode: Mode,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -126,10 +96,29 @@ impl LiveReload {
     }
 
     /// Mark a build as started and clear the previous error.
+    ///
+    /// # Requires
+    /// None.
+    ///
+    /// # Ensures
+    /// The stored status matches [`hotreload_plan::step`] for
+    /// `Transition::Begin`: `building` is true, `error` is `None`, and the
+    /// generation, runtime error, mode and last build time are kept. The new
+    /// status JSON is pushed to every open subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot and tries to send one JSON
+    /// event to each open client. A full or closed channel is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, one status update and one pass over the
+    /// subscriber list.
     pub fn begin(&self) {
         let mut status = self.lock();
-        status.building = true;
-        status.error = None;
+        *status = step(&status, Transition::Begin).status;
         self.publish(&status);
     }
 
@@ -137,14 +126,37 @@ impl LiveReload {
     ///
     /// The generation increments, the error clears and the elapsed build time
     /// is recorded in milliseconds. An open page refreshes.
+    ///
+    /// # Requires
+    /// None. Any build duration is accepted.
+    ///
+    /// # Ensures
+    /// The stored status matches [`hotreload_plan::step`] for
+    /// `Transition::Success`: `generation` is `old.saturating_add(1)`,
+    /// `building` is false, `error` and `runtime_error` are `None`, `mode` is
+    /// `reload`, and `last_build_ms` is the duration in milliseconds
+    /// (saturating at `u64::MAX`). The new status JSON is pushed to every open
+    /// subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot and tries to send one JSON
+    /// event to each open client. A full or closed channel is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, one status update and one pass over the
+    /// subscriber list.
     pub fn success(&self, duration: Duration) {
         let mut status = self.lock();
-        status.building = false;
-        status.error = None;
-        status.runtime_error = None;
-        status.mode = Mode::Reload;
-        status.generation = status.generation.saturating_add(1);
-        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        *status = step(
+            &status,
+            Transition::Success {
+                last_build_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+            },
+        )
+        .status;
         self.publish(&status);
     }
 
@@ -152,10 +164,31 @@ impl LiveReload {
     ///
     /// The generation does not change, so the browser keeps the old page. The
     /// error is pushed to the overlay.
+    ///
+    /// # Requires
+    /// None. Any compiler output is accepted and truncated at a character
+    /// boundary when it is longer than
+    /// [`hotreload_plan::MAX_ERROR_BYTES`].
+    ///
+    /// # Ensures
+    /// The stored status matches [`hotreload_plan::step`] for
+    /// `Transition::Failure`: `building` is false, `error` is the truncated
+    /// message, and the generation, runtime error, mode and last build time
+    /// are kept. The new status JSON is pushed to every open subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot and tries to send one JSON
+    /// event to each open client. A full or closed channel is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, one status update, the bounded truncation and
+    /// one pass over the subscriber list.
     pub fn failure(&self, error: String) {
         let mut status = self.lock();
-        status.building = false;
-        status.error = Some(truncate_error(error));
+        *status = step(&status, Transition::Failure { error }).status;
         self.publish(&status);
     }
 
@@ -165,13 +198,38 @@ impl LiveReload {
     /// loaded and the overlay shows the panic or failed request. An identical
     /// message is not pushed again, so a panic in a hot loop does not flood
     /// the stream. The next successful build clears it.
+    ///
+    /// # Requires
+    /// None. Any panic or request message is accepted and truncated at a
+    /// character boundary when it is longer than
+    /// [`hotreload_plan::MAX_ERROR_BYTES`].
+    ///
+    /// # Ensures
+    /// The result matches [`hotreload_plan::step`] for
+    /// `Transition::RuntimeError`: when the truncated message equals the
+    /// stored runtime error, the status is unchanged and nothing is pushed;
+    /// otherwise `runtime_error` becomes the truncated message and the
+    /// generation, build error, building flag, mode and last build time are
+    /// kept. A changed status is pushed to every open subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot on a new message and tries
+    /// to send one JSON event to each open client. A full or closed channel
+    /// is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, one status update, the bounded truncation and
+    /// at most one pass over the subscriber list.
     pub fn runtime_error(&self, message: String) {
-        let message = truncate_error(message);
         let mut status = self.lock();
-        if status.runtime_error.as_deref() == Some(message.as_str()) {
+        let outcome = step(&status, Transition::RuntimeError { message });
+        if !outcome.applied {
             return;
         }
-        status.runtime_error = Some(message);
+        *status = outcome.status;
         self.publish(&status);
     }
 
@@ -179,13 +237,35 @@ impl LiveReload {
     ///
     /// The browser reloads. A refresh during a build waits: the successful
     /// build increments the generation, so the page reloads once, not twice.
+    ///
+    /// # Requires
+    /// None.
+    ///
+    /// # Ensures
+    /// While a build is running the status is unchanged and nothing is pushed.
+    /// Otherwise the result matches [`hotreload_plan::step`] for
+    /// `Transition::Bump`: `generation` is `old.saturating_add(1)`, `mode` is
+    /// `reload`, and the error fields, building flag and last build time are
+    /// kept. A changed status is pushed to every open subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot when no build is running
+    /// and tries to send one JSON event to each open client. A full or closed
+    /// channel is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, at most one status update and at most one pass
+    /// over the subscriber list.
     pub fn bump(&self) {
         let mut status = self.lock();
-        if status.building {
+        let outcome = step(&status, Transition::Bump);
+        if !outcome.applied {
             return;
         }
-        status.mode = Mode::Reload;
-        status.generation = status.generation.saturating_add(1);
+        *status = outcome.status;
         self.publish(&status);
     }
 
@@ -198,13 +278,35 @@ impl LiveReload {
     /// A style-only refresh does not clear a previous build error: the old
     /// child is still serving, so the overlay stays until the next successful
     /// build.
+    ///
+    /// # Requires
+    /// None.
+    ///
+    /// # Ensures
+    /// While a build is running the status is unchanged and nothing is pushed.
+    /// Otherwise the result matches [`hotreload_plan::step`] for
+    /// `Transition::Styles`: `generation` is `old.saturating_add(1)`, `mode`
+    /// is `styles`, and the error fields, building flag and last build time
+    /// are kept. A changed status is pushed to every open subscriber.
+    ///
+    /// # Panics
+    /// Never. A poisoned status or subscriber lock is recovered.
+    ///
+    /// # Effects
+    /// Takes the status lock, updates the snapshot when no build is running
+    /// and tries to send one JSON event to each open client. A full or closed
+    /// channel is skipped.
+    ///
+    /// # Termination
+    /// Returns after one lock, at most one status update and at most one pass
+    /// over the subscriber list.
     pub fn styles(&self) {
         let mut status = self.lock();
-        if status.building {
+        let outcome = step(&status, Transition::Styles);
+        if !outcome.applied {
             return;
         }
-        status.mode = Mode::Styles;
-        status.generation = status.generation.saturating_add(1);
+        *status = outcome.status;
         self.publish(&status);
     }
 
@@ -378,21 +480,6 @@ fn status_json_value(status: &Status) -> String {
         "mode": status.mode.as_str(),
     })
     .to_string()
-}
-
-/// Keep the overlay useful without letting a pathological compiler log fill
-/// the status response. Truncate on a character boundary.
-fn truncate_error(mut error: String) -> String {
-    if error.len() <= MAX_ERROR_BYTES {
-        return error;
-    }
-    let mut end = MAX_ERROR_BYTES;
-    while !error.is_char_boundary(end) {
-        end -= 1;
-    }
-    error.truncate(end);
-    error.push_str("\n… (truncated)");
-    error
 }
 
 /// Skip injection for HEAD: its body is empty by definition, and the headers
@@ -1129,6 +1216,7 @@ mod tests {
     use axum::response::Html;
     use axum::routing::get;
     use axum::Router;
+    use hotreload_plan::MAX_ERROR_BYTES;
     use tower::ServiceExt;
 
     async fn body(response: Response) -> String {
@@ -1333,6 +1421,11 @@ mod tests {
         assert!(client_script().contains("EventSource"));
         assert!(client_script().contains("/__hotreload/events"));
         assert!(client_script().contains("status.generation !== seen"));
+        assert!(client_script().contains("planStatus"));
+        assert!(client_script().contains("build-error"));
+        assert!(client_script().contains("swap-styles"));
+        assert!(client_script().contains("swap-document"));
+        assert!(client_script().contains("runtime-error"));
         assert!(client_script().contains("swapStyles"));
         assert!(client_script().contains("swapDocument"));
         assert!(client_script().contains("DOMParser"));
