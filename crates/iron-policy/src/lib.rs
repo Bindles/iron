@@ -89,9 +89,20 @@
 //! The action is a typed [`Action`], not the string `"update?"`, so a typo is
 //! a compile error or a parse error at the boundary — not a policy method that
 //! silently returns `nil` and allows the request.
+//!
+//! ## Contracts
+//!
+//! Public operations carry **Requires**, **Ensures**, **Panics**, **Effects**
+//! and **Termination** sections. The [`spec`] module holds total, panic-free
+//! reference functions for action names, parsing, decision mapping and denial
+//! attributes. The crate is not in the Kani proof crate because it depends on
+//! the full framework; its pure wrappers are covered by spec and
+//! contract-mutation tests.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+pub mod spec;
 
 use std::fmt;
 use std::str::FromStr;
@@ -138,6 +149,28 @@ impl Action {
     /// ```
     /// assert_eq!(iron_policy::Action::Index.as_str(), "index");
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any action.
+    ///
+    /// # Ensures
+    ///
+    /// A RESTful action returns its lowercase Rails name; a custom action
+    /// returns the name it was built with. The result equals
+    /// [`spec::action_name`].
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always.
     pub fn as_str(&self) -> &'static str {
         match self {
             Action::Index => "index",
@@ -262,6 +295,29 @@ pub trait Policy {
     /// # }
     /// assert!(Allow.authorize(Action::Show, &Post));
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any action and resource of this policy's type.
+    ///
+    /// # Ensures
+    ///
+    /// `true` only when `action` on `resource` is permitted. The default
+    /// implementation posture is deny: unknown and custom actions return
+    /// `false`, and a policy must implement every allowed case explicitly.
+    ///
+    /// # Panics
+    ///
+    /// Should not panic; a panic propagates to the caller.
+    ///
+    /// # Effects
+    ///
+    /// Implementations should be side-effect free so a decision can be tested
+    /// without a request.
+    ///
+    /// # Termination
+    ///
+    /// Should terminate for every input.
     fn authorize(&self, action: Action, resource: &Self::Resource) -> bool;
 
     /// Filter a collection to the rows this actor may see.
@@ -288,6 +344,28 @@ pub trait Policy {
     /// # }
     /// assert!(Allow.scope(vec![Post]).is_empty());
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// The loaded rows to filter.
+    ///
+    /// # Ensures
+    ///
+    /// The default returns no rows, so forgetting a scope hides every row
+    /// instead of exposing it. An override returns exactly the rows the actor
+    /// may see, in their input order; it never adds a row.
+    ///
+    /// # Panics
+    ///
+    /// Should not panic; a panic propagates to the caller.
+    ///
+    /// # Effects
+    ///
+    /// None beyond consuming the input vector.
+    ///
+    /// # Termination
+    ///
+    /// Should terminate; the input is finite.
     fn scope(&self, _resources: Vec<Self::Resource>) -> Vec<Self::Resource> {
         Vec::new()
     }
@@ -320,6 +398,26 @@ impl Denied {
     /// let denied = iron_policy::Denied::new(iron_policy::Action::Destroy);
     /// assert_eq!(denied.action(), iron_policy::Action::Destroy);
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any action.
+    ///
+    /// # Ensures
+    ///
+    /// `action()` of the result is the given action.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always.
     pub fn new(action: Action) -> Denied {
         Denied { action }
     }
@@ -332,6 +430,26 @@ impl Denied {
     /// let denied = iron_policy::Denied::new(iron_policy::Action::Edit);
     /// assert_eq!(denied.action().as_str(), "edit");
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any denial.
+    ///
+    /// # Ensures
+    ///
+    /// Returns the refused action unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always.
     pub fn action(&self) -> Action {
         self.action
     }
@@ -345,6 +463,29 @@ impl fmt::Display for Denied {
 
 impl std::error::Error for Denied {}
 
+/// Convert a denial into iron's `403` error.
+///
+/// # Requires
+///
+/// Any denial.
+///
+/// # Ensures
+///
+/// The result has status `403` (see [`spec::DENIED_STATUS`]), kind
+/// `"forbidden"` (see [`spec::DENIED_KIND`]), and message
+/// `not authorized to <action>` (see [`spec::denied_message`]).
+///
+/// # Panics
+///
+/// Never.
+///
+/// # Effects
+///
+/// None.
+///
+/// # Termination
+///
+/// Always.
 impl From<Denied> for iron::Error {
     fn from(denied: Denied) -> iron::Error {
         iron::Error::forbidden(denied.to_string())
@@ -372,6 +513,28 @@ impl From<Denied> for iron::Error {
 /// let denied = authorize(&AlwaysNo, Action::Show, &Post).unwrap_err();
 /// assert_eq!(denied.action(), Action::Show);
 /// ```
+///
+/// # Requires
+///
+/// Any policy, action and resource of the policy's type.
+///
+/// # Ensures
+///
+/// `Ok(())` when `policy.authorize(action, resource)` is `true`; otherwise
+/// `Err(Denied)` whose `action()` is the refused action. The mapping equals
+/// [`spec::authorize_result`]. The policy is called exactly once.
+///
+/// # Panics
+///
+/// Never itself; a panic in the policy propagates.
+///
+/// # Effects
+///
+/// None beyond the policy call.
+///
+/// # Termination
+///
+/// Always when the policy terminates.
 pub fn authorize<P: Policy>(
     policy: &P,
     action: Action,
