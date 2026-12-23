@@ -16,5 +16,6 @@ iron-trace = { version = "0.1.0", path = "../iron-trace" }
 serde_json.workspace = true
 axum = { version = "0.8", features = ["http1", "tokio"] }
 hotreload-axum = { version = "0.1.0", path = "../hotreload-axum" }
+iron-dev-plan = { version = "0.1.0", path = "../iron-dev-plan" }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 tokio.workspace = true
