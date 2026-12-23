@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer: idempotence and whitespace bounds. | The proof is limited to 12-byte inputs. It does not prove the whole auth service. |
+| Kani | `verification/kani` | Bounded proofs for pure kernels: the public email normalizer (idempotence and whitespace bounds) and the hot-reload plan (status transitions, client decision order and bounded error truncation). | The email proof is limited to 12-byte inputs and truncation to a small bound. The hot-reload host, DOM, network and CSP layer are outside Kani. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -64,6 +64,19 @@ rustup toolchain install nightly --profile minimal
   the crashing input in the `fuzz/artifacts` directory for a follow-up.
 - The workflow does not claim 30 days of continuous fuzzing. A release gate
   needs a separate long-running campaign with the raw logs retained.
+
+## Hot-reload client plan tests
+
+`crates/hotreload-axum/tests/live_client.test.mjs` loads the pure `planStatus`
+function from `live.js` and checks the shared cases in
+`crates/hotreload-axum/tests/live_plan_cases.json`. The same fixture is checked
+against `hotreload_plan::client_step` in Rust, so a change to one side without
+the other fails the tests. The `live-client` job in `ci.yml` runs this test
+with Bun.
+
+```bash
+bun test crates/hotreload-axum/tests/live_client.test.mjs
+```
 
 ## Adding a Loom test
 
