@@ -1,0 +1,13 @@
+[package]
+name = "hotreload-csp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure Content-Security-Policy editing for the hot-reload live refresh client"
+repository.workspace = true
+keywords = ["hot-reload", "csp", "content-security-policy", "verification"]
+categories = ["development-tools", "web-programming"]
+
+[dependencies]

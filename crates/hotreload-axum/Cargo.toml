@@ -16,6 +16,7 @@ categories = ["development-tools", "web-programming"]
 default = ["host"]
 host = [
     "hotreload/loader",
+    "dep:hotreload-csp",
     "dep:http-body-util",
     "dep:serde_json",
     "dep:base64",
@@ -27,6 +28,7 @@ host = [
 
 [dependencies]
 hotreload = { package = "hotreload-cabi", version = "0.1.0", path = "../hotreload", default-features = false }
+hotreload-csp = { version = "0.1.0", path = "../hotreload-csp", optional = true }
 axum = { version = "0.8", features = ["http1", "tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 tokio.workspace = true

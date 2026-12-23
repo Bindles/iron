@@ -1484,6 +1484,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hotreload-cabi",
+ "hotreload-csp",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1514,6 +1515,10 @@ dependencies = [
  "hotreload-cabi",
  "tokio",
 ]
+
+[[package]]
+name = "hotreload-csp"
+version = "0.1.0"
 
 [[package]]
 name = "hotreload-demo-guest"
