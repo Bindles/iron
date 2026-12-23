@@ -280,6 +280,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-guard"
+version = "1.0.0"
+
+[[package]]
 name = "iron-i18n"
 version = "1.0.0"
 dependencies = [
@@ -293,7 +297,19 @@ version = "0.1.0"
 dependencies = [
  "hotreload-csp",
  "iron-auth-core",
+ "iron-guard",
+ "iron-i18n",
+ "iron-money",
+ "iron-state",
 ]
+
+[[package]]
+name = "iron-money"
+version = "1.0.0"
+
+[[package]]
+name = "iron-state"
+version = "1.0.0"
 
 [[package]]
 name = "itoa"
