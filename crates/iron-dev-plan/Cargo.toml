@@ -1,0 +1,13 @@
+[package]
+name = "iron-dev-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure change classification for iron dev: restart, replay, reload, styles or idle"
+repository.workspace = true
+keywords = ["iron", "dev", "hot-reload", "verification"]
+categories = ["development-tools"]
+
+[dependencies]

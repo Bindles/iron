@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer: idempotence and whitespace bounds. | The proof is limited to 12-byte inputs. It does not prove the whole auth service. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure `iron dev` change classification (every combination of the seven watched lanes matches the restart/replay/reload/styles/idle table and its messages). | The email proof is limited to 12-byte inputs and the dev table to its seven boolean lanes. Kani does not cover file scanning, fingerprint hashing, the watcher loop, process restart or the whole auth service, and it needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -72,3 +72,24 @@ A loom test must sit next to the synchronization it checks and use
 in loom: it will not explore the runtime's own interleavings. When such a
 primitive is added, add a `loom` job to the workflow and a row to the table
 above.
+
+## iron dev change classification tests
+
+The `iron dev` change classification lives in the pure `crates/iron-dev-plan`
+crate, not in the watcher loop. `cargo test -p iron-dev-plan` runs the
+specification tests in `tests/spec.rs` (named cases, messages and all 128 lane
+combinations) and the contract-mutation tests in `tests/contract_mutations.rs`.
+Each mutation checker accepts the real table and rejects wrong implementations:
+an ignored lane, swapped restart precedence, reload or styles winning over a
+restart, styles winning over reload, a wrong replay flag and changed messages.
+
+`crates/iron-cli/src/dev.rs` keeps only the adapter that compares the
+fingerprinted lanes and the watcher loop that applies the returned `Action`.
+The existing filesystem tests (`cargo test -p iron-cli --bin iron dev::`) still
+cover the scans and the wiring.
+
+`verification/kani/src/dev_plan_proofs.rs` has two bounded proofs over all 128
+combinations of the seven boolean lanes; they run in the Linux `deep-checks`
+job with `cargo kani --manifest-path verification/kani/Cargo.toml`. Kani cannot
+run natively on Windows; the Windows stub compile only checks that the harness
+type-checks, never that a proof holds.

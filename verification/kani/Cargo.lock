@@ -255,10 +255,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-dev-plan"
+version = "0.1.0"
+
+[[package]]
 name = "iron-kani"
 version = "0.1.0"
 dependencies = [
  "iron-auth-core",
+ "iron-dev-plan",
 ]
 
 [[package]]
