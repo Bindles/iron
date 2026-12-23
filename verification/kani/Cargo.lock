@@ -218,6 +218,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotreload-html"
+version = "0.1.0"
+
+[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,6 +262,7 @@ dependencies = [
 name = "iron-kani"
 version = "0.1.0"
 dependencies = [
+ "hotreload-html",
  "iron-auth-core",
 ]
 

@@ -17,6 +17,7 @@ default = ["host"]
 host = [
     "hotreload/loader",
     "dep:http-body-util",
+    "dep:hotreload-html",
     "dep:serde_json",
     "dep:base64",
     "dep:sha2",
@@ -32,6 +33,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 tokio.workspace = true
 tower = { version = "0.5", features = ["util"] }
 http-body-util = { version = "0.1", optional = true }
+hotreload-html = { version = "0.1.0", path = "../hotreload-html", optional = true }
 serde_json = { workspace = true, optional = true }
 base64 = { version = "0.22", optional = true }
 sha2 = { version = "0.10", optional = true }

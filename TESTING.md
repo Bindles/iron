@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer: idempotence and whitespace bounds. | The proof is limited to 12-byte inputs. It does not prove the whole auth service. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure hot-reload HTML helpers: meta-tag scanner ranges, attribute ranges, the escape/decode round trip, body-end insertion and response eligibility. | The proofs are bounded to small inputs (12-byte emails, short fragments and alphabets, small lengths). They do not cover HTTP, CSP policy parsing, SHA-256 or the whole server, and Kani needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -72,3 +72,35 @@ A loom test must sit next to the synchronization it checks and use
 in loom: it will not explore the runtime's own interleavings. When such a
 primitive is added, add a `loom` job to the workflow and a row to the table
 above.
+
+## Hot-reload HTML tests
+
+The HTML meta-tag scanner, attribute and entity helpers, body-end insertion
+and response eligibility guard live in the pure `crates/hotreload-html` crate,
+not in the HTTP middleware. Three layers keep them honest:
+
+- `cargo test -p hotreload-html` runs the specification tests in
+  `tests/spec.rs` and the contract-mutation tests in
+  `tests/contract_mutations.rs`. Each mutation test gives a checker a set of
+  wrong implementations (a raw-text scanner, a comment-blind or quote-blind
+  scanner, shifted or reversed attributes, a case-sensitive or non-trimming
+  meta selector, a decoder or escaper with wrong cases, a body-end inserter
+  with the wrong marker, and response guards that skip a condition or move the
+  size limit) and requires the checker to reject them. A weak checker fails the
+  test.
+- `cargo test -p hotreload-axum` still exercises the HTTP layer: response
+  guards, comment/raw-text/attribute exclusions, meta-tag byte splicing and
+  the injected client tag through `inject` and `LiveReload::wrap`.
+- `verification/kani/src/html_proofs.rs` holds bounded Kani harnesses for the
+  scanner ranges, attribute ranges, the escape/decode round trip, body-end
+  insertion and the response guard. They run in the Linux `deep-checks` job
+  with `cargo kani --manifest-path verification/kani/Cargo.toml`. Kani cannot
+  run natively on Windows; a Windows stub compile checks only that the
+  harnesses type-check, never that a proof holds.
+
+The Kani harnesses are bounded: documents are built from one to three short
+meta/comment/raw-text fragments, candidate policy tags come from six fixed
+spellings, attribute tags have at most ten extra characters from a small
+alphabet, values have at most six characters, HTML has at most eight
+characters, and response facts use short symbolic strings. They do not model
+HTTP, CSP policy parsing, SHA-256 or the response body transport.
