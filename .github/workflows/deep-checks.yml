@@ -38,7 +38,7 @@ jobs:
             cargo miri test -p hotreload-cabi --lib protocol::tests
 
   kani:
-    name: Kani (small pure auth kernel)
+    name: Kani (pure kernels)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -48,7 +48,7 @@ jobs:
         run: cargo install --locked kani-verifier
       - name: Set up Kani
         run: cargo kani setup
-      - name: Run the bounded Kani harness
+      - name: Run the Kani harnesses
         run: cargo kani --manifest-path verification/kani/Cargo.toml
 
   fuzz-smoke:

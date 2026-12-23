@@ -207,6 +207,20 @@ Rebuild `site/public/iron-core/up.tgz` with `node publish-site.mjs` when `up/`
 changes. Run `bash scripts/check-up-archive.sh` or let the Astra workflow
 compare the archive with the source.
 
+## Contracts, specs and proofs
+
+- Read [verification/README.md](verification/README.md) before you change a
+  contract, a `spec` module, a Kani harness or a contract-mutation test.
+- Public operations with a pure rule list Requires, Ensures, Panics, Effects
+  and Termination. The `spec` module holds total, panic-free reference
+  functions shared by docs, tests and harnesses.
+- Every Kani harness, `spec` function and contract-mutation checker has a
+  stated bound or case list. Do not widen an `assume`, weaken a contract or
+  drop a mutant to get a green check.
+- `debug_assert!` is only for benign internal facts behind a private API. A
+  new site needs an entry in `verification/debug-asserts-allowlist.txt` and
+  `bash scripts/check-debug-asserts.sh` must pass.
+
 ## Before you push
 
 - `bun scripts/agents.mjs claim` holds a live claim on main.
@@ -215,5 +229,6 @@ compare the archive with the source.
 - `bun scripts/agents.mjs verify-backup` passes after the last backup.
 - `git status` shows only the files you own.
 - The focused tests for what you touched pass.
+- `bash scripts/check-debug-asserts.sh` passes.
 - `cd site && bun run check:docs` passes when you edit `README.md`.
 - `bash scripts/agent-sync.sh` passes.
