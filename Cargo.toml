@@ -8,6 +8,7 @@ members = [
     "crates/hotreload-csp",
     "crates/hotreload-axum",
     "crates/hotreload-testkit",
+    "crates/hotreload-html",
     "crates/iron",
     "crates/iron-admin",
     "crates/iron-admin-spec",

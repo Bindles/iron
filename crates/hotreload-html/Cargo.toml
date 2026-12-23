@@ -1,0 +1,13 @@
+[package]
+name = "hotreload-html"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure HTML meta-tag scanning and response eligibility for the hot-reload live refresh client"
+repository.workspace = true
+keywords = ["hot-reload", "html", "scanner", "verification"]
+categories = ["development-tools", "web-programming"]
+
+[dependencies]
