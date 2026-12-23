@@ -1999,6 +1999,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hotreload-cabi",
+ "hotreload-csp",
  "hotreload-testkit",
  "http-body-util",
  "hyper",
@@ -2033,6 +2034,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "hotreload-csp"
+version = "1.0.0"
 
 [[package]]
 name = "hotreload-demo-guest"
