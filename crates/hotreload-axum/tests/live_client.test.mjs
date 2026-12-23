@@ -1058,6 +1058,7 @@ describe("route-scoped notices", () => {
 describe("stylesheet lane", () => {
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
   function setLocation(href) {
     const url = new URL(href);
@@ -1076,11 +1077,25 @@ describe("stylesheet lane", () => {
     });
   }
 
+  function setWindow(view) {
+    Object.defineProperty(globalThis, "window", {
+      value: view,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  function restoreWindow() {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else delete globalThis.window;
+  }
+
   afterAll(() => {
     if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
     else delete globalThis.location;
     if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
     else delete globalThis.document;
+    restoreWindow();
   });
 
   test("same-origin stylesheet links are cache-busted with the generation", () => {
@@ -1125,6 +1140,60 @@ describe("stylesheet lane", () => {
     replacement.dispatchEvent({ type: "load" });
     expect(root.children).toEqual([replacement]);
     expect(link.parentNode).toBe(null);
+  });
+
+  test("overlapping stylesheet generations leave one link per stylesheet", () => {
+    setLocation("http://localhost:3000/page");
+    const root = element("HTML");
+    root.createElement = (tag) => element(tag);
+    const screen = element("LINK", { rel: "stylesheet", href: "/app.css", media: "screen" });
+    screen.href = "/app.css";
+    const print = element("LINK", { rel: "stylesheet", href: "/app.css", media: "print" });
+    print.href = "/app.css";
+    root.appendChild(screen);
+    root.appendChild(print);
+    setDocument(root);
+    const timers = [];
+    const frames = [];
+    setWindow({
+      setTimeout(fn) {
+        timers.push(fn);
+        return timers.length;
+      },
+      requestAnimationFrame(fn) {
+        frames.push(fn);
+        return frames.length;
+      },
+    });
+    try {
+      expect(swapStyles(5)).toBe(true);
+      expect(root.children.filter((node) => node.nodeName === "LINK").length).toBe(4);
+      expect(swapStyles(6)).toBe(true);
+      const current = root.children.filter(
+        (node) =>
+          node.nodeName === "LINK" &&
+          node.getAttribute("href").includes("__hotreload=6"),
+      );
+      expect(current.length).toBe(2);
+      for (const node of root.children.slice()) {
+        if (
+          node.nodeName === "LINK" &&
+          node.getAttribute("href").includes("__hotreload=5")
+        ) {
+          node.dispatchEvent({ type: "load" });
+        }
+      }
+      for (const node of current) node.dispatchEvent({ type: "load" });
+      while (frames.length > 0) frames.shift()();
+      for (const fn of timers.slice()) fn();
+      const links = root.children.filter((node) => node.nodeName === "LINK");
+      expect(links).toEqual(current);
+      expect(new Set(links.map((node) => node.getAttribute("media")))).toEqual(
+        new Set(["screen", "print"]),
+      );
+    } finally {
+      restoreWindow();
+    }
   });
 
   test("shadow roots, cross-origin links, SRI links and link-less pages reload", () => {

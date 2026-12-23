@@ -263,22 +263,19 @@ pub fn run(refresh: bool) -> Result<u8, String> {
                 }
             }
         }
-        let mut next = ChangeStamp::scan(root);
-        if next != stamp && !restart_needed(&stamp, &next) {
-            // Editors often save several files in a burst. Let those writes
-            // land before choosing a lane, so a template plus stylesheet edit
-            // becomes one `markup-style` generation instead of two scans. A
-            // slow filesystem can put tens of milliseconds between two saves
-            // in a burst, so keep rescanning while files are still moving.
-            for _ in 0..8 {
-                std::thread::sleep(Duration::from_millis(20));
-                let settled = ChangeStamp::scan(root);
-                if settled == next {
-                    break;
-                }
-                next = settled;
-            }
-        }
+        let next = ChangeStamp::scan(root);
+        let next = if next != stamp && !restart_needed(&stamp, &next) {
+            // Editors often save several files in a burst. Wait for a quiet
+            // window before choosing a lane, so a template plus stylesheet
+            // edit becomes one `markup-style` generation instead of two scans.
+            settle_save_burst(
+                next,
+                || ChangeStamp::scan(root),
+                || std::thread::sleep(BURST_STEP),
+            )
+        } else {
+            next
+        };
         let rebuild_pending = restart_needed(&stamp, &next);
         if let Some(report) = synced {
             // Adopt the running child as serving the new revision only when
@@ -1254,6 +1251,37 @@ pub fn restart_needed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     restart_reason(old, new).is_some()
 }
 
+const BURST_STEP: Duration = Duration::from_millis(20);
+const BURST_QUIET_STEPS: u32 = 5;
+const BURST_MAX_STEPS: u32 = 12;
+
+/// Hold a non-restart change until the saved files stop moving: five quiet
+/// rescans of 20 ms (100 ms stable), capped at 12 rescans (240 ms) while
+/// files keep changing. This keeps a template and stylesheet saved in one
+/// burst in the same generation, even on a slow filesystem.
+fn settle_save_burst(
+    first: ChangeStamp,
+    mut scan: impl FnMut() -> ChangeStamp,
+    mut pause: impl FnMut(),
+) -> ChangeStamp {
+    let mut current = first;
+    let mut quiet = 0;
+    for _ in 0..BURST_MAX_STEPS {
+        pause();
+        let settled = scan();
+        if settled == current {
+            quiet += 1;
+            if quiet >= BURST_QUIET_STEPS {
+                break;
+            }
+        } else {
+            current = settled;
+            quiet = 0;
+        }
+    }
+    current
+}
+
 /// Whether only `src/**/*.rs` changed, so the captured rustc calls can be
 /// replayed instead of starting cargo again.
 impl ChangeStamp {
@@ -2077,6 +2105,34 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&status.status_json()).unwrap();
         assert_eq!(value["change"], "asset");
         assert_eq!(value["paths"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_late_second_save_in_a_burst_joins_the_first_generation() {
+        let temp = Temp::new("burst");
+        temp.write("views/home/index.html.erb", "one");
+        temp.write("public/app.css", "body { color: red; }");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write("views/home/index.html.erb", "two");
+        let view_only = ChangeStamp::scan(&temp.0);
+        temp.write("public/app.css", "body { color: blue; }");
+        let both = ChangeStamp::scan(&temp.0);
+        let mut scans = 0;
+        let settled = settle_save_burst(
+            view_only.clone(),
+            || {
+                scans += 1;
+                if scans == 1 {
+                    view_only.clone()
+                } else {
+                    both.clone()
+                }
+            },
+            || {},
+        );
+        assert_eq!(scans, 2 + BURST_QUIET_STEPS);
+        assert!(views_changed(&before, &settled));
+        assert!(styles_changed(&before, &settled));
     }
 
     #[test]

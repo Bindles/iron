@@ -390,92 +390,138 @@
       return false;
     }
     if (links.length === 0) return false;
+    const absoluteUrl = (link) => {
+      const raw =
+        typeof link.href === "string" && link.href.length > 0
+          ? link.href
+          : link.getAttribute("href");
+      return new URL(raw || "", location.href);
+    };
+    const withGeneration = (url) => {
+      const next = new URL(url.href);
+      next.searchParams.set("__hotreload", String(generation));
+      return next.href;
+    };
+    const groupKey = (link, url) => {
+      const base = new URL(url.href);
+      base.searchParams.delete("__hotreload");
+      const attributes = Array.from(link.attributes || [])
+        .map((attribute) => [
+          String(attribute.name || "").toLowerCase(),
+          String(attribute.value),
+        ])
+        .filter(([name]) => name !== "href")
+        .sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+      return `${base.href}|${JSON.stringify(attributes)}`;
+    };
+    const groups = new Map();
     for (const link of links) {
       if (link.hasAttribute("integrity")) return false;
       let url;
       try {
-        url = new URL(link.href, location.href);
+        url = absoluteUrl(link);
       } catch (_) {
         return false;
       }
       if (url.origin !== location.origin) return false;
+      const key = groupKey(link, url);
+      const group = groups.get(key);
+      if (group) group.links.push(link);
+      else groups.set(key, { links: [link], url });
     }
     // Keep the old stylesheet active until the replacement has loaded. A link
     // href change drops the old sheet first, which can collapse the layout
     // and clamp scroll to the top on Firefox and WebKit. Letting the browser
     // keep its own scroll position is safer than restoring a captured value:
-    // the page may already have scrolled after the generation changed.
+    // the page may already have scrolled after the generation changed. Group
+    // links by their source URL and attributes so a replacement that is still
+    // waiting beside an older link is updated once, never duplicated.
     let canReplace = true;
     try {
-      for (const link of links) {
-        if (
-          !link ||
-          !link.parentNode ||
-          typeof link.parentNode.insertBefore !== "function" ||
-          typeof link.parentNode.removeChild !== "function"
-        ) {
-          canReplace = false;
-          break;
+      for (const group of groups.values()) {
+        for (const link of group.links) {
+          if (
+            !link ||
+            !link.parentNode ||
+            typeof link.parentNode.insertBefore !== "function" ||
+            typeof link.parentNode.removeChild !== "function"
+          ) {
+            canReplace = false;
+            break;
+          }
         }
+        if (!canReplace) break;
       }
       if (typeof document.createElement !== "function") canReplace = false;
     } catch (_) {
       canReplace = false;
     }
     const view = typeof window !== "undefined" ? window : null;
-    const nextHref = (link) => {
-      const url = new URL(link.href, location.href);
-      url.searchParams.set("__hotreload", String(generation));
-      return url.href;
-    };
-    if (canReplace) {
-      for (const link of links) {
-        const href = nextHref(link);
-        if (link.disabled) {
-          // A disabled sheet has no load event to wait for; swap in place.
-          link.href = href;
-          continue;
-        }
-        let replacement;
-        try {
-          replacement = document.createElement("link");
-          for (const attribute of Array.from(link.attributes || [])) {
-            const name = String(attribute.name || "").toLowerCase();
-            if (name === "href" || name === "integrity" || name === "disabled") continue;
-            replacement.setAttribute(attribute.name, attribute.value);
-          }
-          replacement.setAttribute("href", href);
-          replacement.addEventListener("load", () => {
-            // Let the new sheet apply and paint before the old link goes
-            // away, so the page never sees a moment with no stylesheet.
-            let removed = false;
-            const removeOld = () => {
-              if (removed) return;
-              removed = true;
-              if (link.parentNode) link.parentNode.removeChild(link);
-            };
-            if (view && typeof view.requestAnimationFrame === "function") {
-              view.requestAnimationFrame(() => view.requestAnimationFrame(removeOld));
-            }
-            if (view && typeof view.setTimeout === "function") {
-              view.setTimeout(removeOld, 120);
-            } else if (!view || typeof view.requestAnimationFrame !== "function") {
-              removeOld();
-            }
-          }, { once: true });
-          replacement.addEventListener("error", () => {
-            if (replacement.parentNode) replacement.parentNode.removeChild(replacement);
-            reloadPage("style-unavailable", generation);
-          }, { once: true });
-          link.parentNode.insertBefore(replacement, link.nextSibling);
-        } catch (_) {
-          if (replacement && replacement.parentNode) replacement.parentNode.removeChild(replacement);
-          link.href = href;
-        }
+    if (!canReplace) {
+      for (const group of groups.values()) {
+        group.links[0].href = withGeneration(group.url);
       }
-    } else {
-      for (const link of links) {
-        link.href = nextHref(link);
+      return true;
+    }
+    for (const group of groups.values()) {
+      const href = withGeneration(group.url);
+      const alreadyCurrent = group.links.some((link) => {
+        try {
+          return absoluteUrl(link).href === href;
+        } catch (_) {
+          return false;
+        }
+      });
+      if (alreadyCurrent) {
+        // A repeated notice for the same generation keeps the pending
+        // replacement and lets its load handler retire older siblings.
+        continue;
+      }
+      const primary = group.links.find((link) => !link.disabled);
+      if (!primary) {
+        for (const link of group.links) link.href = href;
+        continue;
+      }
+      const older = group.links.slice();
+      for (const link of older) link.__hotreloadSuperseded = true;
+      let replacement;
+      try {
+        replacement = document.createElement("link");
+        for (const attribute of Array.from(primary.attributes || [])) {
+          const name = String(attribute.name || "").toLowerCase();
+          if (name === "href" || name === "integrity" || name === "disabled") continue;
+          replacement.setAttribute(attribute.name, attribute.value);
+        }
+        replacement.setAttribute("href", href);
+        replacement.addEventListener("load", () => {
+          // Let the new sheet apply and paint before older links go away, so
+          // the page never sees a moment with no stylesheet.
+          let removed = false;
+          const removeOld = () => {
+            if (removed) return;
+            removed = true;
+            for (const link of older) {
+              if (link !== replacement && link.parentNode) link.parentNode.removeChild(link);
+            }
+          };
+          if (view && typeof view.requestAnimationFrame === "function") {
+            view.requestAnimationFrame(() => view.requestAnimationFrame(removeOld));
+          }
+          if (view && typeof view.setTimeout === "function") {
+            view.setTimeout(removeOld, 120);
+          } else if (!view || typeof view.requestAnimationFrame !== "function") {
+            removeOld();
+          }
+        }, { once: true });
+        replacement.addEventListener("error", () => {
+          if (replacement.parentNode) replacement.parentNode.removeChild(replacement);
+          if (replacement.__hotreloadSuperseded) return;
+          reloadPage("style-unavailable", generation);
+        }, { once: true });
+        primary.parentNode.insertBefore(replacement, primary.nextSibling);
+      } catch (_) {
+        if (replacement && replacement.parentNode) replacement.parentNode.removeChild(replacement);
+        primary.href = href;
       }
     }
     return true;
