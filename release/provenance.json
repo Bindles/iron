@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "325c9540a3c1aea024f5e93b4889643b309bca80",
+    "commit": "f034d2ce58c6d091cd741f9139381be03eae2626",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-22T23:51:52.559Z",
+  "generated_at_utc": "2026-12-23T00:13:56.218Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -1622,8 +1622,8 @@
     },
     {
       "path": "crates/hotreload-axum/src/live.js",
-      "bytes": 41015,
-      "sha256": "baa83bf5279eea189648acb61b62deb62ca9200cb3854d0e7caddd56ca13b480"
+      "bytes": 42833,
+      "sha256": "7fcf7b030f8a1a178ee7371a2e66e0cd9d156917c89a11d19f62a40ba1c01c88"
     },
     {
       "path": "crates/hotreload-axum/src/live.rs",
@@ -1632,8 +1632,8 @@
     },
     {
       "path": "crates/hotreload-axum/tests/live_client.test.mjs",
-      "bytes": 43402,
-      "sha256": "b862d6195f7b4de0e829651dbaf7eeb7da39dc3fea87c9714b56dc403fa6d2d4"
+      "bytes": 45700,
+      "sha256": "d2c6adcc247bc46b12c393886a59908d987737938c02c974e38264d08969bbcb"
     },
     {
       "path": "crates/hotreload-axum/tests/streaming.rs",
@@ -2437,8 +2437,8 @@
     },
     {
       "path": "crates/iron-cli/src/dev.rs",
-      "bytes": 87933,
-      "sha256": "78a31b5c1af1c5571a91116157505401bc323bc94381c828a177a15baed4004b"
+      "bytes": 89627,
+      "sha256": "24fee0d9c95898a4c13b018a54be89a6972914f85631ebbbbd3e88dad8fcdef6"
     },
     {
       "path": "crates/iron-cli/src/dev/build.rs",
