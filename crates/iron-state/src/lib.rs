@@ -38,9 +38,18 @@
 //!   reached. The sequence number still increases, so a gap is visible.
 //! - **History is in memory.** Write the returned record to durable storage
 //!   when an audit log must survive a restart.
+//!
+//! ## Contracts
+//!
+//! Fallible and mutating operations list **Requires**, **Ensures**, **Panics**,
+//! **Effects** and **Termination** sections. The [`spec`] module holds total,
+//! panic-free views and predicates that tests and Kani harnesses use to check
+//! these claims.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+pub mod spec;
 
 use std::collections::VecDeque;
 use std::error::Error as StdError;
@@ -144,6 +153,28 @@ pub struct Machine<S, E> {
 impl<S, E> Machine<S, E> {
     /// Build a machine in `initial` with [`DEFAULT_HISTORY_LIMIT`] records.
     ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// The machine starts in `initial`, its history is empty, its limit is
+    /// [`DEFAULT_HISTORY_LIMIT`] and the next accepted transition gets
+    /// sequence number 1.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Examples
     ///
     /// ```
@@ -167,6 +198,28 @@ impl<S, E> Machine<S, E> {
     ///
     /// A limit of zero is [`Error::ZeroHistoryLimit`]. Use [`Machine::new`]
     /// for the default limit.
+    ///
+    /// # Requires
+    ///
+    /// None. A zero limit is reported as an error.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Err(Error::ZeroHistoryLimit)` exactly when `limit == 0`.
+    /// Otherwise the machine starts in `initial` with empty history and the
+    /// given positive limit; sequence numbers start at 1.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
     ///
     /// # Examples
     ///
@@ -261,6 +314,29 @@ impl<S: PartialEq, E: PartialEq> Machine<S, E> {
     ///
     /// A duplicate `from`/`event` pair is [`Error::DuplicateTransition`].
     ///
+    /// # Requires
+    ///
+    /// None. A duplicate `from`/`event` pair is reported as an error.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(())`, exactly one unguarded rule `(from, event) -> to` is added
+    /// and existing rules are unchanged. On `Err(Error::DuplicateTransition)`,
+    /// a rule already exists for the same `from` and `event`; the machine is
+    /// unchanged and the first registered target is kept.
+    ///
+    /// # Panics
+    ///
+    /// Never panics for values with ordinary equality.
+    ///
+    /// # Effects
+    ///
+    /// Mutates only the transition table; state and history are unchanged.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in time linear in the number of registered rules.
+    ///
     /// # Examples
     ///
     /// ```
@@ -279,6 +355,31 @@ impl<S: PartialEq, E: PartialEq> Machine<S, E> {
     /// The guard receives the current state. It runs once on
     /// [`Machine::trigger`] and also on [`Machine::can`]; keep it fast and
     /// side-effect free where possible.
+    ///
+    /// # Requires
+    ///
+    /// `guard` should be fast, deterministic and side-effect free.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(())`, exactly one rule `(from, event) -> to` with `guard` is
+    /// added and existing rules are unchanged. On
+    /// `Err(Error::DuplicateTransition)`, a rule already exists for the same
+    /// `from` and `event`; the machine is unchanged and the first registered
+    /// rule and guard are kept.
+    ///
+    /// # Panics
+    ///
+    /// Never panics unless stored-value equality panics; the guard is not
+    /// called by this method.
+    ///
+    /// # Effects
+    ///
+    /// Mutates only the transition table; state and history are unchanged.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in time linear in the number of registered rules.
     ///
     /// # Examples
     ///
@@ -322,6 +423,28 @@ impl<S: PartialEq, E: PartialEq> Machine<S, E> {
     /// A registered transition with a rejecting guard returns `false`.
     /// `can` does not change state or write history.
     ///
+    /// # Requires
+    ///
+    /// None. If the matching rule's guard panics, the panic propagates.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `true` exactly when a rule for the current state and `event`
+    /// exists and its guard returns `true` for the current state. The state,
+    /// transitions and history are unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Only if a user guard panics.
+    ///
+    /// # Effects
+    ///
+    /// None. Calling `can` does not write history or change state.
+    ///
+    /// # Termination
+    ///
+    /// Terminates when the guard terminates; otherwise linear in the rules.
+    ///
     /// # Examples
     ///
     /// ```
@@ -342,6 +465,36 @@ impl<S: PartialEq, E: PartialEq> Machine<S, E> {
     ///
     /// On success, one history record is written. On a missing transition or
     /// a rejected guard, the state and history are unchanged.
+    ///
+    /// # Requires
+    ///
+    /// The matching guard, if any, must terminate and should not panic.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(new_state)`, the rule `(old_state, event) -> new_state` was
+    /// found and its guard accepted the old state; the machine state is
+    /// `new_state`; exactly one record `(from = old_state, to = new_state,
+    /// event, sequence = next)` is appended; if that exceeds the limit, the
+    /// oldest record is dropped; sequence numbers increase by one and never
+    /// repeat; history length is at most the positive limit and its steps form
+    /// a chain ending at the current state. On `Err(Error::NoTransition)`, no
+    /// rule matched and state and history are unchanged. On
+    /// `Err(Error::GuardRejected)`, the rule exists but its guard returned
+    /// `false`; state and history are unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Only if a user guard, or a clone of the state or event, panics.
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory state, history and sequence counter only; no IO,
+    /// clock or persistence.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in time linear in the number of rules plus the guard's cost.
     ///
     /// # Errors
     ///
