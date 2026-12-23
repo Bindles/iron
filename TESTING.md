@@ -15,12 +15,43 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts). It does not cover HTTP, HTML scanning, SHA-256 or the whole server, and Kani needs Linux or WSL. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds), the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip), plus the pure contract views of `iron-money` (checked arithmetic, currency validation, small allocations, canonical decimal round trip), `iron-state` (trigger/can trace rules, guard rejection, duplicate rules, history window), `iron-guard` (limit validation, refill/allow/retry math, idempotency action table, constructor validation) and `iron-i18n` (CLDR plural rules for every `i64`, form selection, negative magnitudes). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts); the allocation proof limits total and weights. None of these covers HTTP, HTML scanning, SHA-256 or the whole server. `iron-i18n` locale lookup and interpolation, `iron-policy` wrappers and the lock-backed `iron-guard` stores are covered by tests and contract-mutation tests, not Kani, and Kani needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
 The checks do not replace the normal unit, integration, browser or benchmark
 gates.
+
+## Contracts, specs and mutation tests
+
+`iron-money`, `iron-state`, `iron-guard`, `iron-i18n` and `iron-policy`
+carry fixed contract sections (Requires, Ensures, Panics, Effects,
+Termination), a public total `spec` module, and contract-mutation tests that
+accept the real function and reject deliberate bugs. `verification/README.md`
+is the agent workflow: fast commands, the full gate, triage and integrity
+rules.
+
+```bash
+cargo test -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy
+bash scripts/check-debug-asserts.sh
+```
+
+## Debug assertions
+
+A check whose failure corrupts state, security or a public result must be
+`assert!` in every build. `debug_assert!` is only for benign internal facts
+behind a private or crate-private API, and each site needs an entry in
+`verification/debug-asserts-allowlist.txt`.
+`bash scripts/check-debug-asserts.sh` fails when a site is added, removed or
+duplicated without updating the list; CI runs it in the `agents` job. The
+optional release-like profile check is:
+
+```bash
+RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on" cargo test --workspace
+RUSTFLAGS="-C overflow-checks=off -C debug-assertions=off" cargo test --workspace
+```
+
+It is not wired into CI today.
 
 ## Run locally
 

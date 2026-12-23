@@ -218,6 +218,20 @@ board, read [`agent2agent/AGENTS.md`](agent2agent/AGENTS.md). It uses the
 mailbox format from `github.com/bindles/agent2agent` and is separate from the
 Rust project. Run `bun agent2agent/check.mjs` before you stop.
 
+## Contracts, specs and proofs
+
+- Read [verification/README.md](verification/README.md) before you change a
+  contract, a `spec` module, a Kani harness or a contract-mutation test.
+- Public operations with a pure rule list Requires, Ensures, Panics, Effects
+  and Termination. The `spec` module holds total, panic-free reference
+  functions shared by docs, tests and harnesses.
+- Every Kani harness, `spec` function and contract-mutation checker has a
+  stated bound or case list. Do not widen an `assume`, weaken a contract or
+  drop a mutant to get a green check.
+- `debug_assert!` is only for benign internal facts behind a private API. A
+  new site needs an entry in `verification/debug-asserts-allowlist.txt` and
+  `bash scripts/check-debug-asserts.sh` must pass.
+
 ## Before you push
 
 - `bun scripts/agents.mjs claim` holds a live claim on main.
@@ -226,6 +240,7 @@ Rust project. Run `bun agent2agent/check.mjs` before you stop.
 - `bun scripts/agents.mjs verify-backup` passes after the last backup.
 - `git status` shows only the files you own.
 - The focused tests for what you touched pass.
+- `bash scripts/check-debug-asserts.sh` passes.
 - `cd site && bun run check:docs` passes when you edit `README.md`.
 - `bash scripts/agent-sync.sh` passes.
 - `ROADMAP.md` and `LOCAL_NOTES.md` match the finished round.

@@ -1,0 +1,8 @@
+# Reviewed debug_assert! sites in Rust sources.
+# Format: relative path <TAB> count <TAB> reason.
+# A line claims that the check guards a benign internal fact behind a private
+# or crate-private API. See verification/README.md for the policy.
+crates/iron/src/http.rs	1	crate-private insert_static; HeaderName::from_static enforces the lowercase rule in every build
+crates/iron/src/middleware/trace.rs	1	telemetry buffer drops the invalid trace in every build; no state or response changes
+crates/iron/src/orm/dirty.rs	1	private helper sealed behind Tracked; callers push one change per column, so a duplicate needs an internal caller bug
+crates/iron-orm/src/dirty.rs	1	private helper sealed behind Tracked; callers push one change per column, so a duplicate needs an internal caller bug
