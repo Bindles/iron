@@ -22,8 +22,19 @@
 //!     "Hello, Grace"
 //! );
 //! ```
+//!
+//! ## Contracts
+//!
+//! Public operations carry **Requires**, **Ensures**, **Panics**, **Effects**
+//! and **Termination** sections. The [`spec`] module holds total, panic-free
+//! reference rules for locale lookup, plural selection and interpolation.
+//! Kani proves `PluralRule::form` equal to the reference for every `i64` and
+//! every rule; the filesystem loaders and the thread-local render context are
+//! covered by tests, not Kani.
 
 pub use iron_foundation::error::{Error, Result};
+
+pub mod spec;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -31,20 +42,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Map as JsonMap, Value as Json};
-
-/// How a message value is written when it is interpolated.
-///
-/// Strings are used as written, booleans and numbers use their JSON text,
-/// `null` is empty and other values use compact JSON.
-fn display(value: &Json) -> String {
-    match value {
-        Json::Null => String::new(),
-        Json::String(text) => text.clone(),
-        Json::Bool(flag) => flag.to_string(),
-        Json::Number(number) => number.to_string(),
-        other => other.to_string(),
-    }
-}
 
 /// The plural rule a locale uses.
 ///
@@ -94,6 +91,29 @@ impl PluralRule {
     /// assert_eq!(PluralRule::for_locale("en-US"), PluralRule::English);
     /// assert_eq!(PluralRule::for_locale("de"), PluralRule::English);
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any locale string. An empty string is accepted.
+    ///
+    /// # Ensures
+    ///
+    /// The language subtag is the text before the first `-` or `_`, compared
+    /// without ASCII case. The nine listed languages select their rule; every
+    /// other language selects [`PluralRule::English`]. The result equals
+    /// [`spec::locale_rule`].
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always; it scans the locale once.
     pub fn for_locale(locale: &str) -> PluralRule {
         let language = locale
             .split(['-', '_'])
@@ -122,6 +142,29 @@ impl PluralRule {
     /// assert_eq!(PluralRule::Russian.form(21), "one");
     /// assert_eq!(PluralRule::Arabic.form(2), "two");
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any `i64`, including `i64::MIN` and negative counts.
+    ///
+    /// # Ensures
+    ///
+    /// The count is made positive with `unsigned_abs` before the rule runs. A
+    /// negative count selects the same form as its positive value. The result
+    /// is an allowed form for the rule (see [`spec::allowed_forms`]) and equals
+    /// [`spec::plural_form`] for every input; Kani proves this over all `i64`.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always; constant-time integer arithmetic.
     pub fn form(self, count: i64) -> &'static str {
         let count = count.unsigned_abs();
         match self {
@@ -214,6 +257,27 @@ impl Translations {
     /// assert_eq!(Translations::new("fr").default_locale(), "fr");
     /// assert_eq!(Translations::new("").default_locale(), "en");
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any default locale string.
+    ///
+    /// # Ensures
+    ///
+    /// The result has no loaded locales. `default_locale()` is the given value,
+    /// or `"en"` when the value is empty.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// Allocates the catalog map and default locale string.
+    ///
+    /// # Termination
+    ///
+    /// Always.
     pub fn new(default_locale: impl Into<String>) -> Translations {
         let default_locale = default_locale.into();
         Translations {
@@ -256,6 +320,28 @@ impl Translations {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// The caller permits reading `path`.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, the file's JSON object tree is merged into `locale` under the
+    /// rules of [`Translations::load_str`]. On `Err`, the error kind is
+    /// `template`, the message names the path, and the catalog is unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// Reads `path`; modifies the catalog for `locale` on success.
+    ///
+    /// # Termination
+    ///
+    /// Always; reads one file.
     pub fn load_file(&mut self, locale: &str, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
         let source = std::fs::read_to_string(path).map_err(|error| {
@@ -286,6 +372,29 @@ impl Translations {
     /// println!("loaded {loaded} locale files");
     /// # Ok::<(), iron_i18n::Error>(())
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// The caller permits reading `directory`.
+    ///
+    /// # Ensures
+    ///
+    /// Only `*.json` files are read, in sorted path order, with the file stem
+    /// as the locale. On `Ok`, the count is the number of files read. On `Err`,
+    /// the error kind is `template` and names the directory or file; files read
+    /// before the failing one stay loaded.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// Reads the directory and its JSON files; merges each loaded file.
+    ///
+    /// # Termination
+    ///
+    /// Always; reads each directory entry once.
     pub fn load_dir(&mut self, directory: impl AsRef<Path>) -> Result<usize> {
         let directory = directory.as_ref();
         let entries = std::fs::read_dir(directory).map_err(|error| {
@@ -330,6 +439,29 @@ impl Translations {
     /// can keep one file per area the way Rails keeps several locale
     /// files; a later file replaces a message it names and leaves the
     /// others alone.
+    ///
+    /// # Requires
+    ///
+    /// Any locale name and source string.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, `source` was a JSON object and its messages are recursively
+    /// merged into `locale`; incoming messages win and unnamed keys keep their
+    /// values. On `Err`, the error kind is `template` and the catalog is
+    /// unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// On success, changes the messages stored for `locale`.
+    ///
+    /// # Termination
+    ///
+    /// Always; work is bounded by the source length.
     pub fn load_str(&mut self, locale: &str, source: &str) -> Result<()> {
         let tree: Json = serde_json::from_str(source)
             .map_err(|error| Error::template(format!("invalid locale JSON: {error}")))?;
@@ -356,6 +488,28 @@ impl Translations {
     /// This is the programmatic form of a locale file, used by tests and
     /// by an application that builds its own translations. A key whose
     /// parent is a string replaces that string with an object.
+    ///
+    /// # Requires
+    ///
+    /// Any locale name, dotted key and JSON message.
+    ///
+    /// # Ensures
+    ///
+    /// The message is stored at the path formed by the non-empty key segments.
+    /// A non-object parent on the path is replaced by an object. An empty key
+    /// changes nothing.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// Changes the messages stored for `locale`.
+    ///
+    /// # Termination
+    ///
+    /// Always; the key has finitely many segments.
     pub fn insert(&mut self, locale: &str, key: &str, message: impl Into<Json>) {
         let tree = self
             .locales
@@ -395,6 +549,33 @@ impl Translations {
     ///     .translate(Some("en"), "posts.missing", None, &serde_json::Map::new())
     ///     .is_err());
     /// ```
+    ///
+    /// # Requires
+    ///
+    /// Any key, optional locale, optional count and variable map. `None` or an
+    /// empty locale selects the default locale.
+    ///
+    /// # Ensures
+    ///
+    /// Lookup tries the requested locale (or the default locale), then the
+    /// default locale when the requested one differs, then fails with a
+    /// `template` error naming the key and requested locale. A pluralised
+    /// message selects the rule's form for a present count, or `other` for a
+    /// missing count, then falls back to `other` within the object. Messages
+    /// interpolate `%{name}` and `%{count}`, with `%%` as a literal percent and
+    /// unknown placeholders left as written.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always; lookup and interpolation are linear in their inputs.
     pub fn translate(
         &self,
         locale: Option<&str>,
@@ -411,6 +592,30 @@ impl Translations {
     /// then `default`; only when all three miss is the missing-translation
     /// error returned. `default` is a translation in its own right, so it
     /// interpolates `%{count}` and the variables like a locale message.
+    ///
+    /// # Requires
+    ///
+    /// Any key, optional locale, optional count, variable map and fallback.
+    ///
+    /// # Ensures
+    ///
+    /// Lookup order is requested locale (or the default locale), default
+    /// locale, per-call `default`, then a `template` error naming the key and
+    /// requested locale. Every found template follows the interpolation rules
+    /// of [`Translations::translate`]. Missing plural forms fall back to
+    /// `other` inside the message before any locale fallback.
+    ///
+    /// # Panics
+    ///
+    /// Never.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always; lookup and interpolation are linear in their inputs.
     pub fn translate_in(
         &self,
         locale: Option<&str>,
@@ -431,7 +636,7 @@ impl Translations {
             }
         }
         if let Some(default) = default {
-            return Ok(interpolate(default, count, variables));
+            return Ok(spec::interpolate(default, count, variables));
         }
         Err(Error::template(format!(
             "missing translation `{key}` for locale `{requested}`"
@@ -457,7 +662,7 @@ impl Translations {
             }
             _ => return None,
         };
-        Some(interpolate(template, count, variables))
+        Some(spec::interpolate(template, count, variables))
     }
 }
 
@@ -480,6 +685,29 @@ impl Translations {
 /// .unwrap();
 /// assert_eq!(greeting, "Hello");
 /// ```
+///
+/// # Requires
+///
+/// A render context from [`with_context`] for `Ok`. Any key, count and
+/// variables. An empty or missing locale uses the render's locale.
+///
+/// # Ensures
+///
+/// Outside a render it returns a `template` error that names the key. Inside a
+/// render it follows [`Translations::translate`] for the current locale and
+/// translations.
+///
+/// # Panics
+///
+/// Never.
+///
+/// # Effects
+///
+/// Reads the thread-local render context.
+///
+/// # Termination
+///
+/// Always; linear in the key and message.
 pub fn translate(
     key: &str,
     count: Option<i64>,
@@ -492,6 +720,29 @@ pub fn translate(
 ///
 /// A locale that is `None` or empty uses the render's locale; `default` is
 /// tried after the render's default locale.
+///
+/// # Requires
+///
+/// A render context from [`with_context`] for `Ok`. Any key, count, variables,
+/// locale and fallback.
+///
+/// # Ensures
+///
+/// Outside a render it returns a `template` error that names the key. Inside a
+/// render it follows [`Translations::translate_in`] for the selected locale,
+/// with the render's translations and default locale.
+///
+/// # Panics
+///
+/// Never.
+///
+/// # Effects
+///
+/// Reads the thread-local render context.
+///
+/// # Termination
+///
+/// Always; linear in the key and message.
 pub fn translate_in(
     key: &str,
     count: Option<i64>,
@@ -544,6 +795,28 @@ fn current() -> Option<(Arc<Translations>, String)> {
 /// calls restore in order, so a partial rendered inside a page sees the
 /// page's locale and a failed render cannot leak its locale into the next
 /// one.
+///
+/// # Requires
+///
+/// Any shared translations, locale string and closure.
+///
+/// # Ensures
+///
+/// `work` runs with the given translations and locale as the current render
+/// context. The previous context is restored on normal return and on unwind,
+/// so nested calls restore in order.
+///
+/// # Panics
+///
+/// Propagates a panic from `work` after restoring the previous context.
+///
+/// # Effects
+///
+/// Pushes a context on the thread-local stack, then pops it.
+///
+/// # Termination
+///
+/// When `work` terminates.
 pub fn with_context<R>(
     translations: Arc<Translations>,
     locale: impl Into<String>,
@@ -628,49 +901,6 @@ fn lookup<'a>(tree: &'a Json, key: &str) -> Option<&'a Json> {
         current = current.as_object()?.get(segment)?;
     }
     Some(current)
-}
-
-/// Rails' `%{name}` interpolation, with `%%` as a literal percent.
-///
-/// A placeholder with no value is left as written, so a typo shows up on
-/// the page instead of disappearing.
-fn interpolate(message: &str, count: Option<i64>, variables: &JsonMap<String, Json>) -> String {
-    let mut out = String::with_capacity(message.len());
-    let mut rest = message;
-    while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start..];
-        if let Some(after) = after.strip_prefix("%%") {
-            out.push('%');
-            rest = after;
-            continue;
-        }
-        if let Some(after) = after.strip_prefix("%{") {
-            if let Some(end) = after.find('}') {
-                let name = &after[..end];
-                let value = if name == "count" {
-                    count
-                        .map(|count| count.to_string())
-                        .or_else(|| variables.get(name).map(display))
-                } else {
-                    variables.get(name).map(display)
-                };
-                match value {
-                    Some(value) => out.push_str(&value),
-                    None => {
-                        out.push_str("%{");
-                        out.push_str(&after[..end + 1]);
-                    }
-                }
-                rest = &after[end + 1..];
-                continue;
-            }
-        }
-        out.push('%');
-        rest = &after[1..];
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
