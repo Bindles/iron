@@ -55,12 +55,18 @@ harness modules compile and run only under `cargo kani`.
 Kani runs on Linux, macOS, WSL or the weekly `deep-checks` workflow:
 
 ```bash
-cargo kani --manifest-path verification/kani/Cargo.toml
+bash verification/kani/run-all.sh
 ./scripts/deep-checks.sh --kani
 ```
 
+`run-all.sh` runs each harness in its own process with a time limit (300 seconds
+by default; set `KANI_HARNESS_TIMEOUT` to change it). Set `KANI_LOG_DIR` to keep
+one log per harness. The current tested commit, loop bounds, input assumptions
+and per-harness pass/fail results are in `verification/kani/RESULTS.md`.
+
 The Kani crate is outside the main workspace, so a normal build never links a
-solver. CI runs the fast debug-assert audit in the `agents` job.
+solver. CI runs `bash verification/kani/run-all.sh` in the weekly job, and runs
+the fast debug-assert audit in the `agents` job.
 
 ## AnTT-only experiment (not in CI)
 
@@ -151,12 +157,13 @@ This second pair is not wired into CI today.
 - Kani cannot install natively on this Windows host. `cargo check` checks only
   the non-Kani crate shell, not the harness modules; the harnesses compile and
   run in the Linux `deep-checks` job or on WSL.
-- The email proof is bounded to 12-byte inputs; allocation bounds the total and
-  weight count; the state proof runs three events under a two-entry history
-  limit; canonical decimal parsing has a bounded unwind.
-- `iron-i18n` computes plural categories in Kani for every rule over counts
-  in `-1000..=1000`, but locale subtag parsing and interpolation are string
-  scans covered by tests and mutation checks, not Kani.
+- Each Kani harness proves only its recorded bound and input domain. The
+  current loop bounds, input assumptions, stubs and pass/fail results are in
+  `verification/kani/RESULTS.md`; update that file when a harness changes.
+- `iron-i18n` computes plural categories in Kani for every rule over the count
+  range recorded in `verification/kani/RESULTS.md`, but locale subtag parsing
+  and interpolation are string scans covered by tests and mutation checks, not
+  Kani.
 - `iron-policy` depends on the full framework, so it stays out of the Kani
   crate; its pure wrappers have spec and contract-mutation tests only.
 - The `hotreload-cabi` proofs cover the ABI, protocol and warm load
