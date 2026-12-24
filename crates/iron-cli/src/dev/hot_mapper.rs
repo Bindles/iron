@@ -75,7 +75,7 @@ fn alloc_hot_image_near_host(size: usize) -> Result<*mut c_void, String> {
             let below = host_base.saturating_sub(distance.saturating_mul(step));
             let above = host_end.saturating_add(distance.saturating_mul(step));
             for candidate in [align64k(below), align64k(above)] {
-                if candidate < 0x1_0000 || candidate >= 0x7fff_ffff_0000usize {
+                if !(0x1_0000..0x7fff_ffff_0000usize).contains(&candidate) {
                     continue;
                 }
                 let Some(end) = candidate.checked_add(size) else {
@@ -84,11 +84,7 @@ fn alloc_hot_image_near_host(size: usize) -> Result<*mut c_void, String> {
                 if candidate < host_end && end > host_base {
                     continue;
                 }
-                let delta = if candidate >= host_base {
-                    candidate - host_base
-                } else {
-                    host_base - candidate
-                };
+                let delta = candidate.abs_diff(host_base);
                 if delta >= 0x7000_0000 {
                     continue;
                 }
@@ -109,11 +105,7 @@ fn alloc_hot_image_near_host(size: usize) -> Result<*mut c_void, String> {
                     unsafe { VirtualFree(pointer, 0, MEM_RELEASE) };
                     continue;
                 }
-                let got_delta = if got >= host_base {
-                    got - host_base
-                } else {
-                    host_base - got
-                };
+                let got_delta = got.abs_diff(host_base);
                 if got_delta < 0x7000_0000 {
                     return Ok(pointer);
                 }
@@ -143,16 +135,16 @@ pub(super) fn map_hot_image(object_bytes: &[Vec<u8>]) -> Result<HotImage, String
     let mut defined: HashMap<String, (usize, usize, u32)> = HashMap::new();
     for (object_index, object) in objects.iter().enumerate() {
         for symbol in object.symbols.iter().flatten() {
-            if symbol.storage == 2 && symbol.section > 0 {
-                if defined
+            if symbol.storage == 2
+                && symbol.section > 0
+                && defined
                     .insert(
                         symbol.name.clone(),
                         (object_index, symbol.section as usize, symbol.value),
                     )
                     .is_some()
-                {
-                    return Err(format!("duplicate hot symbol {}", symbol.name));
-                }
+            {
+                return Err(format!("duplicate hot symbol {}", symbol.name));
             }
         }
     }
@@ -457,7 +449,7 @@ pub(super) fn map_hot_image(object_bytes: &[Vec<u8>]) -> Result<HotImage, String
         }
         let pdata_size = pdata_end - pdata_start;
         if pdata_size >= 12 {
-            if pdata_size % 12 != 0 {
+            if !pdata_size.is_multiple_of(12) {
                 return Err("hot .pdata size is not a multiple of 12".to_string());
             }
             let count = pdata_size / 12;
@@ -535,8 +527,9 @@ pub(super) fn map_hot_image(object_bytes: &[Vec<u8>]) -> Result<HotImage, String
         unsafe { FlushInstructionCache(GetCurrentProcess(), base_pointer, total_size) };
         let pdata_size = pdata_end - pdata_start;
         if pdata_size >= 12 {
-            let kernel32 = unsafe { GetModuleHandleA(b"kernel32.dll\0".as_ptr()) };
-            let add_table = unsafe { GetProcAddress(kernel32, b"RtlAddFunctionTable\0".as_ptr()) };
+            let kernel32 = unsafe { GetModuleHandleA(c"kernel32.dll".as_ptr().cast()) };
+            let add_table =
+                unsafe { GetProcAddress(kernel32, c"RtlAddFunctionTable".as_ptr().cast()) };
             if add_table.is_null() {
                 return Err("RtlAddFunctionTable was not found".to_string());
             }

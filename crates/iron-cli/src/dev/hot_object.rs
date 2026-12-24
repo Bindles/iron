@@ -221,13 +221,13 @@ pub(super) fn parse(data: &[u8]) -> Result<Object, String> {
         {
             return Err(format!("section {name} raw data outside object"));
         }
-        if allocatable && reloc_count > 0 {
-            if reloc_ptr
+        if allocatable
+            && reloc_count > 0
+            && reloc_ptr
                 .checked_add(reloc_count * 10)
                 .is_none_or(|end| end > data.len())
-            {
-                return Err(format!("section {name} relocations outside object"));
-            }
+        {
+            return Err(format!("section {name} relocations outside object"));
         }
         let align_bits = (chars >> 20) & 0xf;
         let align = if align_bits == 0 {

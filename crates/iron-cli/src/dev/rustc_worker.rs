@@ -711,7 +711,7 @@ mod imp {
         #[test]
         fn marker_search_handles_split_chunks_and_partial_prefixes() {
             let marker = marker_bytes("TOKEN");
-            assert!(contains_marker(b"prefix __TOKEN", &marker) == false);
+            assert!(!contains_marker(b"prefix __TOKEN", &marker));
             assert!(contains_marker(b"prefix __TOKENDONE__ suffix", &marker));
             assert!(contains_marker(b"__TOKENDONE__", &marker));
         }

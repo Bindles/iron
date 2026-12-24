@@ -51,6 +51,8 @@ use crate::time;
 /// ```
 pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
 
+type DynamicMigration = std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>;
+
 /// One schema change.
 ///
 /// # Examples
@@ -82,8 +84,8 @@ pub struct Migration {
     /// guess an inverse, because guessing one would lose data the forward
     /// operation created.
     pub revert: Option<fn(&mut Schema)>,
-    run_dynamic: Option<std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>>,
-    revert_dynamic: Option<std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>>,
+    run_dynamic: Option<DynamicMigration>,
+    revert_dynamic: Option<DynamicMigration>,
 }
 
 impl std::fmt::Debug for Migration {

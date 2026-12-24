@@ -24,7 +24,7 @@ use crate::loader::{Generation, HandleError, LoadError};
 use crate::manifest::{ManifestCapabilities, WorkerManifest};
 use crate::platform::{OsImageProbe, UnloadTracker};
 use crate::protocol::{Request, Response, StreamEvent};
-use crate::staging::DEFAULT_SWEEP_AGE;
+use crate::staging::{ArtifactIdentity, StageError, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE};
 
 /// Default timeout for one health probe attempt.
 pub const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -350,10 +350,10 @@ pub struct Reloader {
 struct State {
     path: PathBuf,
     current: Arc<Generation>,
-    /// Length and content hash of the artifact the current generation came
-    /// from. `None` when the signature could not be read, which forces a load
-    /// rather than a skipped one.
-    signature: Option<(u64, u64)>,
+    /// Fixed content identity of the artifact the current generation came
+    /// from. `None` when it could not be read, which forces a load rather than
+    /// a skipped one.
+    signature: Option<ArtifactIdentity>,
     canary: Option<CanaryEntry>,
     /// Previous good generation kept ready while a post-swap test window is
     /// active.
@@ -364,13 +364,13 @@ struct State {
 struct CanaryEntry {
     generation: Arc<Generation>,
     path: PathBuf,
-    signature: Option<(u64, u64)>,
+    signature: Option<ArtifactIdentity>,
 }
 
 struct PreviousEntry {
     generation: Arc<Generation>,
     path: PathBuf,
-    signature: Option<(u64, u64)>,
+    signature: Option<ArtifactIdentity>,
 }
 
 #[derive(Clone)]
@@ -434,6 +434,8 @@ struct JournalState {
     generation: u64,
     state: String,
     failure_reason: Option<String>,
+    artifact_identity: Option<ArtifactIdentity>,
+    canary_artifact_identity: Option<ArtifactIdentity>,
     reloads: u64,
     failures: u64,
     rollbacks: u64,
@@ -528,6 +530,8 @@ impl JournalState {
             generation: 1,
             state: "serving".into(),
             failure_reason: None,
+            artifact_identity: None,
+            canary_artifact_identity: None,
             reloads: 0,
             failures: 0,
             rollbacks: 0,
@@ -583,6 +587,7 @@ impl JournalState {
             failure_reason: self.failure_reason.clone(),
             health_ok: self.last_health_ok,
             route_fingerprint: self.route_fingerprint.map(hex_fingerprint),
+            artifact_identity: self.artifact_identity.map(|identity| identity.text()),
             route_changed: self.route_changed,
             routes_added: self.routes_added.clone(),
             routes_removed: self.routes_removed.clone(),
@@ -696,18 +701,20 @@ impl Reloader {
         }
         // Hash the bytes that are actually mapped, not the source path: a
         // replacement between the hash and the load must not become a false
-        // `Unchanged`.
-        let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
-        let signature = crate::staging::artifact_signature(&staged).ok();
+        // `Unchanged`. The staged snapshot is checked again on load.
+        let staged = crate::staging::stage_snapshot(&path).map_err(LoadError::Stage)?;
+        let signature = crate::staging::artifact_identity(staged.path()).ok();
         let unloads = Arc::new(UnloadTracker::new());
-        let mut generation = Generation::adopt_staged(&staged, Some(Arc::clone(&unloads)))?;
+        let mut generation =
+            Generation::adopt_staged(&staged, Some(Arc::clone(&unloads)), signature)?;
         let live_generations = Arc::new(AtomicU64::new(0));
         generation.track_live(Arc::clone(&live_generations));
         let summary = GenerationSummary::from_generation(&generation);
         if let Err(error) = crate::staging::sweep_next_to(&path, DEFAULT_SWEEP_AGE) {
             eprintln!("hotreload: could not sweep local staged links: {error}");
         }
-        let journal = JournalState::new(&summary);
+        let mut journal = JournalState::new(&summary);
+        journal.artifact_identity = signature;
         Ok(Reloader {
             state: Mutex::new(State {
                 path,
@@ -859,6 +866,11 @@ impl Reloader {
             state: journal.state.clone(),
             failure_reason: journal.failure_reason.clone(),
             last_error: journal.failure_reason.clone(),
+            artifact_hash_algorithm: ARTIFACT_HASH_ALGORITHM.to_string(),
+            artifact_identity: journal.artifact_identity.map(|identity| identity.text()),
+            canary_artifact_identity: journal
+                .canary_artifact_identity
+                .map(|identity| identity.text()),
             reloads: journal.reloads,
             failures: journal.failures,
             rollbacks: journal.rollbacks,
@@ -1112,7 +1124,8 @@ impl Reloader {
         let started = Instant::now();
         // Stage first, then hash the exact bytes that would be mapped. Hashing
         // the source path can describe bytes that a concurrent write replaced.
-        let staged = match crate::staging::stage(&path) {
+        // The snapshot is checked again before the load opens the file.
+        let staged = match crate::staging::stage_snapshot(&path) {
             Ok(staged) => staged,
             Err(error) => {
                 let error = LoadError::Stage(error);
@@ -1120,11 +1133,11 @@ impl Reloader {
                 return Err(error);
             }
         };
-        let signature = match crate::staging::artifact_signature(&staged) {
+        let signature = match crate::staging::artifact_identity(staged.path()) {
             Ok(signature) => signature,
             Err(error) => {
-                let _ = crate::platform::remove_library_file(&staged);
-                let error = LoadError::Stage(error);
+                staged.discard();
+                let error = LoadError::Stage(StageError::Io(error));
                 self.record_failure(error.to_string());
                 return Err(error);
             }
@@ -1135,7 +1148,7 @@ impl Reloader {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.path == path && state.signature == Some(signature) {
-                let _ = crate::platform::remove_library_file(&staged);
+                staged.discard();
                 let mut journal = self
                     .journal
                     .lock()
@@ -1148,7 +1161,7 @@ impl Reloader {
             }
         }
         if let Err(still) = self.unloads.check(&OsImageProbe) {
-            let _ = crate::platform::remove_library_file(&staged);
+            staged.discard();
             let error = LoadError::StillMapped { path: still.path };
             self.record_failure(error.to_string());
             return Err(error);
@@ -1156,7 +1169,7 @@ impl Reloader {
         let limit = self.policy.max_generations;
         let loaded = self.loaded_generations.load(Ordering::Relaxed);
         if limit > 0 && loaded >= limit {
-            let _ = crate::platform::remove_library_file(&staged);
+            staged.discard();
             let error = LoadError::GenerationLimit { loaded, limit };
             let message = error.to_string();
             {
@@ -1180,14 +1193,17 @@ impl Reloader {
             journal.state = "loading".into();
         }
         self.loaded_generations.fetch_add(1, Ordering::Relaxed);
-        let mut generation =
-            match Generation::adopt_staged(&staged, Some(Arc::clone(&self.unloads))) {
-                Ok(generation) => generation,
-                Err(error) => {
-                    self.record_failure(error.to_string());
-                    return Err(error);
-                }
-            };
+        let mut generation = match Generation::adopt_staged(
+            &staged,
+            Some(Arc::clone(&self.unloads)),
+            Some(signature),
+        ) {
+            Ok(generation) => generation,
+            Err(error) => {
+                self.record_failure(error.to_string());
+                return Err(error);
+            }
+        };
         generation.track_live(Arc::clone(&self.live_generations));
         let generation = Arc::new(generation);
         self.pending.fetch_add(1, Ordering::Relaxed);
@@ -1237,7 +1253,7 @@ impl Reloader {
             };
             drop(previous_canary);
             drop(pending_guard);
-            self.record_canary_success(&generation, reload_elapsed);
+            self.record_canary_success(&generation, reload_elapsed, Some(signature));
             return Ok(Reloaded::Canary(generation));
         }
 
@@ -1279,7 +1295,12 @@ impl Reloader {
         };
         drop(drop_after);
         drop(pending_guard);
-        self.record_swap_success(&generation, reload_elapsed, window_for_record.as_ref());
+        self.record_swap_success(
+            &generation,
+            reload_elapsed,
+            window_for_record.as_ref(),
+            Some(signature),
+        );
         Ok(Reloaded::Swapped(generation))
     }
 
@@ -1351,7 +1372,7 @@ impl Reloader {
         let window_policy = self.active_test_window_policy();
         let window_id =
             window_policy.map(|_| self.next_test_window_id.fetch_add(1, Ordering::Relaxed));
-        let (candidate, drop_after, window_for_record) = {
+        let (candidate, drop_after, window_for_record, candidate_identity) = {
             let mut state = self
                 .state
                 .lock()
@@ -1364,6 +1385,7 @@ impl Reloader {
                 return Err(LoadError::CanaryChanged);
             }
             let entry = state.canary.take().expect("checked above");
+            let candidate_identity = entry.signature;
             let old_generation =
                 std::mem::replace(&mut state.current, Arc::clone(&entry.generation));
             let old_entry = PreviousEntry {
@@ -1387,10 +1409,15 @@ impl Reloader {
             } else {
                 drop_after = Some(old_entry.generation);
             }
-            (Arc::clone(&entry.generation), drop_after, window_for_record)
+            (
+                Arc::clone(&entry.generation),
+                drop_after,
+                window_for_record,
+                candidate_identity,
+            )
         };
         drop(drop_after);
-        self.record_promote(&candidate, window_for_record.as_ref());
+        self.record_promote(&candidate, window_for_record.as_ref(), candidate_identity);
         Ok(candidate)
     }
 
@@ -1467,6 +1494,7 @@ impl Reloader {
         generation: &Arc<Generation>,
         elapsed: Duration,
         test_window: Option<&TestWindowState>,
+        artifact_identity: Option<ArtifactIdentity>,
     ) {
         let summary = GenerationSummary::from_generation(generation);
         let (diff, generation_number, fingerprint_text) = {
@@ -1482,6 +1510,8 @@ impl Reloader {
             }
             .into();
             journal.failure_reason = None;
+            journal.artifact_identity = artifact_identity;
+            journal.canary_artifact_identity = None;
             journal.reloads = journal.reloads.saturating_add(1);
             let diff = journal.apply_routes(&summary);
             journal.canary_generation = None;
@@ -1502,7 +1532,12 @@ impl Reloader {
         self.warn_route_change(&diff, generation_number, fingerprint_text.as_deref());
     }
 
-    fn record_canary_success(&self, generation: &Arc<Generation>, elapsed: Duration) {
+    fn record_canary_success(
+        &self,
+        generation: &Arc<Generation>,
+        elapsed: Duration,
+        artifact_identity: Option<ArtifactIdentity>,
+    ) {
         let route_count = generation.route_count() as u64;
         let fingerprint = generation.route_fingerprint();
         let mut journal = self
@@ -1513,6 +1548,7 @@ impl Reloader {
             journal.state = "canary_ready".into();
         }
         journal.failure_reason = None;
+        journal.canary_artifact_identity = artifact_identity;
         journal.reloads = journal.reloads.saturating_add(1);
         journal.last_reload_ms = Some(duration_ms(elapsed));
         journal.last_success_unix_ms = Some(unix_ms());
@@ -1522,7 +1558,12 @@ impl Reloader {
         journal.push_event("canary");
     }
 
-    fn record_promote(&self, generation: &Arc<Generation>, test_window: Option<&TestWindowState>) {
+    fn record_promote(
+        &self,
+        generation: &Arc<Generation>,
+        test_window: Option<&TestWindowState>,
+        artifact_identity: Option<ArtifactIdentity>,
+    ) {
         let summary = GenerationSummary::from_generation(generation);
         let (diff, generation_number, fingerprint_text) = {
             let mut journal = self
@@ -1537,6 +1578,8 @@ impl Reloader {
             }
             .into();
             journal.failure_reason = None;
+            journal.artifact_identity = artifact_identity;
+            journal.canary_artifact_identity = None;
             let diff = journal.apply_routes(&summary);
             journal.canary_generation = None;
             journal.canary_route_count = None;
@@ -1573,6 +1616,7 @@ impl Reloader {
         journal.canary_generation = None;
         journal.canary_route_count = None;
         journal.canary_route_fingerprint = None;
+        journal.canary_artifact_identity = None;
         journal.last_success_unix_ms = Some(unix_ms());
         journal.push_event("rollback");
     }
@@ -1613,6 +1657,7 @@ impl Reloader {
         &self,
         window: &TestWindowState,
         old_summary: &GenerationSummary,
+        old_identity: Option<ArtifactIdentity>,
         reason: &str,
     ) {
         let message = format!("test window rollback: {reason}; restored the previous generation");
@@ -1627,6 +1672,8 @@ impl Reloader {
             journal.failures = journal.failures.saturating_add(1);
             journal.rollbacks = journal.rollbacks.saturating_add(1);
             journal.test_window_rollbacks = journal.test_window_rollbacks.saturating_add(1);
+            journal.artifact_identity = old_identity;
+            journal.canary_artifact_identity = None;
             journal.test_window_id = 0;
             journal.test_window_active = false;
             journal.test_window_state = "rolled_back".into();
@@ -1686,11 +1733,12 @@ impl Reloader {
                 let reason = failure_detail.unwrap_or_else(|| "test window failed".into());
                 if let Some(previous) = previous {
                     let old_summary = GenerationSummary::from_generation(&previous.generation);
+                    let old_identity = previous.signature;
                     let failed_candidate =
                         std::mem::replace(&mut state.current, previous.generation);
                     state.path = previous.path;
-                    state.signature = previous.signature;
-                    self.record_test_rollback(&window, &old_summary, &reason);
+                    state.signature = old_identity;
+                    self.record_test_rollback(&window, &old_summary, old_identity, &reason);
                     drop_after = Some(failed_candidate);
                 } else {
                     self.record_test_window_passed(&window);

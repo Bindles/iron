@@ -20,6 +20,7 @@ use crate::protocol::{
     self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
     PROTOCOL_VERSION,
 };
+use crate::staging::{ArtifactIdentity, StageError, StagedArtifact};
 
 const ABI_SYMBOL: &[u8] = b"hot_reload_abi\0";
 const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
@@ -78,8 +79,9 @@ pub enum LoadError {
         /// The worker's exported version.
         guest: u32,
     },
-    /// The worker could not be staged for loading.
-    Stage(std::io::Error),
+    /// The worker could not be staged for loading, or its source changed
+    /// after staging (the named `artifact-changed-in-place` error).
+    Stage(StageError),
     /// The worker's optional warm hook refused to initialise.
     Warm(i32),
     /// The worker exported a manifest that failed validation.
@@ -302,39 +304,54 @@ impl Generation {
     ///
     /// This is what [`Reloader`] uses so a running Windows host does not pin
     /// the file cargo is about to replace.
-    /// Adopt a link that [`staging::stage`](crate::staging::stage) already
-    /// made. The caller hashes these exact bytes before loading, so the
+    /// Adopt a snapshot that [`staging::stage_snapshot`](crate::staging::stage_snapshot)
+    /// already made. The caller hashes these exact bytes before loading, so the
     /// signature describes the image that is mapped, not the source file.
+    ///
+    /// The source snapshot is checked before the library opens and again after
+    /// it opens. A mismatch removes the staged name and returns the named
+    /// `artifact-changed-in-place` error, so unknown bytes are never served.
     pub(crate) fn adopt_staged(
-        staged: &Path,
+        staged: &StagedArtifact,
         unloads: Option<Arc<UnloadTracker>>,
+        expected_identity: Option<ArtifactIdentity>,
     ) -> Result<Generation, LoadError> {
+        staged.verify().map_err(LoadError::Stage)?;
+        #[cfg(windows)]
+        if let Some(expected) = expected_identity {
+            staged.verify_identity(expected).map_err(LoadError::Stage)?;
+        }
+        #[cfg(not(windows))]
+        let _ = expected_identity;
+        let path = staged.path();
         // SAFETY: the path came from this crate's staging step, and the caller
         // asked for it to be loaded.
-        match unsafe { Generation::open(staged, Some(staged.to_path_buf()), unloads) } {
-            Ok(generation) => Ok(generation),
+        let generation = match unsafe { Generation::open(path, Some(path.to_path_buf()), unloads) }
+        {
+            Ok(generation) => generation,
             Err(error) => {
-                let _ = crate::platform::remove_library_file(staged);
-                Err(error)
+                staged.discard();
+                return Err(error);
+            }
+        };
+        if let Err(error) = staged.verify() {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
+        #[cfg(windows)]
+        if let Some(expected) = expected_identity {
+            if let Err(error) = staged.verify_identity(expected) {
+                drop(generation);
+                return Err(LoadError::Stage(error));
             }
         }
+        Ok(generation)
     }
 
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
-        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
-        Generation::load_at(staged)
-    }
-
-    fn load_at(staged: PathBuf) -> Result<Generation, LoadError> {
-        // SAFETY: the caller asked to load a build artifact; staging only
-        // changes its path, not its contents.
-        match unsafe { Generation::open(&staged, Some(staged.clone()), None) } {
-            Ok(generation) => Ok(generation),
-            Err(error) => {
-                let _ = crate::platform::remove_library_file(&staged);
-                Err(error)
-            }
-        }
+        let staged = crate::staging::stage_snapshot(path.as_ref()).map_err(LoadError::Stage)?;
+        let expected_identity = crate::staging::artifact_identity(staged.path()).ok();
+        Generation::adopt_staged(&staged, None, expected_identity)
     }
 
     unsafe fn open(

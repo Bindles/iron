@@ -288,6 +288,8 @@ fn canary_is_isolated_then_promotes_or_rolls_back() {
     let v1 = compile_worker(&v1_temp, WorkerSpec::new("djE="));
     let v2 = compile_worker(&v2_temp, WorkerSpec::new("djI="));
     let v3 = compile_worker(&v3_temp, WorkerSpec::new("djM="));
+    let identity_v1 = hotreload::staging::artifact_identity(&v1).unwrap();
+    let identity_v2 = hotreload::staging::artifact_identity(&v2).unwrap();
     let policy = ReloadPolicy::default().with_canary(true);
     let reloader = Reloader::open_with_policy(&v1, policy).unwrap();
 
@@ -312,6 +314,8 @@ fn canary_is_isolated_then_promotes_or_rolls_back() {
     assert_eq!(journal.state, "canary_ready");
     assert!(journal.canary_ready);
     assert_eq!(journal.canary_generation, Some(2));
+    assert_eq!(journal.artifact_identity, Some(identity_v1.text()));
+    assert_eq!(journal.canary_artifact_identity, Some(identity_v2.text()));
     assert_eq!(journal.live_generations, 2);
     assert_eq!(
         journal.pinned_generations, 0,
@@ -326,6 +330,8 @@ fn canary_is_isolated_then_promotes_or_rolls_back() {
     assert_eq!(journal.generation, 2);
     assert!(!journal.canary_ready);
     assert_eq!(journal.state, "serving");
+    assert_eq!(journal.artifact_identity, Some(identity_v2.text()));
+    assert_eq!(journal.canary_artifact_identity, None);
     assert!(journal.events.iter().any(|event| event.kind == "promote"));
 
     // Rollback: v3 canary is discarded; primary stays v2.
@@ -467,6 +473,77 @@ fn reload_journal_records_success_failure_and_bounded_events() {
     assert!(failed.failure_reason.is_some());
     assert!(failed.events.iter().any(|event| event.kind == "failure"));
     assert!(failed.events.len() <= 32);
+}
+
+#[test]
+fn reload_journal_records_stable_artifact_identity_and_in_place_rewrite_is_named() {
+    use std::io::{Seek, SeekFrom, Write};
+
+    let v1_temp = TempProject::new("identity-v1");
+    let v2_temp = TempProject::new("identity-v2");
+    let v1 = compile_worker(&v1_temp, WorkerSpec::new("djE="));
+    let v2 = compile_worker(&v2_temp, WorkerSpec::new("djI="));
+    let identity_v1 = hotreload::staging::artifact_identity(&v1).unwrap();
+    let identity_v2 = hotreload::staging::artifact_identity(&v2).unwrap();
+    assert_ne!(identity_v1, identity_v2);
+
+    let reloader = Reloader::open(&v1).unwrap();
+    let initial = reloader.journal();
+    assert_eq!(initial.artifact_identity, Some(identity_v1.text()));
+    assert_eq!(
+        initial.artifact_hash_algorithm,
+        hotreload::staging::ARTIFACT_HASH_ALGORITHM
+    );
+    assert_eq!(initial.canary_artifact_identity, None);
+    let json: serde_json::Value =
+        serde_json::from_str(&reloader.journal_json()).expect("journal is JSON");
+    assert_eq!(json["artifact_identity"], identity_v1.text());
+    assert_eq!(
+        json["artifact_hash_algorithm"],
+        hotreload::staging::ARTIFACT_HASH_ALGORITHM
+    );
+
+    reloader.reload_from(&v2).unwrap();
+    let swapped = reloader.journal();
+    assert_eq!(swapped.artifact_identity, Some(identity_v2.text()));
+    assert!(matches!(
+        reloader.reload_from_outcome(&v2).unwrap(),
+        Reloaded::Unchanged
+    ));
+    assert_eq!(
+        reloader.journal().artifact_identity,
+        Some(identity_v2.text())
+    );
+
+    // A same-size in-place rewrite changes the source snapshot and must not
+    // leave a staged name that could be loaded. Use a fresh source that is not
+    // mapped by the reloader (Windows locks a loaded DLL against writes).
+    let rewrite_source = std::env::temp_dir().join(format!(
+        "hotreload-identity-rewrite-{}-{}.bin",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&rewrite_source, b"generation bytes").unwrap();
+    let staged = hotreload::staging::stage_snapshot(&rewrite_source).expect("stage snapshot");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&rewrite_source)
+        .unwrap();
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.write_all(b"different bytes!").unwrap();
+    file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
+    drop(file);
+    let error = staged.verify().unwrap_err();
+    assert!(
+        error.to_string().contains("artifact-changed-in-place"),
+        "{error}"
+    );
+    assert!(!staged.path().exists());
+    let _ = std::fs::remove_file(&rewrite_source);
 }
 
 #[test]

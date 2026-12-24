@@ -567,8 +567,9 @@ impl LoadedLibrary {
                 let pdata_rva = pe.dirs[3] as usize;
                 let pdata_size = pe.dir_sizes[3] as usize;
                 if pdata_rva != 0 && pdata_size >= 12 {
-                    let kernel32 = GetModuleHandleA(b"kernel32.dll\0".as_ptr());
-                    let add_table = GetProcAddress(kernel32, b"RtlAddFunctionTable\0".as_ptr());
+                    let kernel32 = GetModuleHandleA(c"kernel32.dll".as_ptr().cast());
+                    let add_table =
+                        GetProcAddress(kernel32, c"RtlAddFunctionTable".as_ptr().cast());
                     if add_table.is_null() {
                         return Err("RtlAddFunctionTable was not found".to_string());
                     }

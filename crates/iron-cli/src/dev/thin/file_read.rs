@@ -184,7 +184,7 @@ mod tests {
         std::fs::write(&path, b"object-bytes").unwrap();
         assert_eq!(closed(&path).as_deref(), Some(&b"object-bytes"[..]));
         assert_eq!(mapped(&path).unwrap(), b"object-bytes");
-        assert_eq!(closed(&path.join("missing")).is_none(), true);
+        assert!(closed(&path.join("missing")).is_none());
         let _ = std::fs::remove_file(&path);
     }
 }

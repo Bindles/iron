@@ -188,7 +188,21 @@ hotreload \
   diff, canary state, loaded/live/pinned generation counts, cap, in-flight
   requests, drain state (`clear`, `draining`, `warning`, `restart_required`),
   test window state and counts (`test_window_*`), manifest capabilities and
-  route paths, migration names declared by the manifest, and recent events.
+  route paths, migration names declared by the manifest, artifact identity
+  (`artifact_hash_algorithm`, `artifact_identity` and
+  `canary_artifact_identity`), and recent events.
+* **Artifact identity and rewrite policy:** the fixed
+  `hotreload-content-hash-v1` identity is `<hash>:<length>` and is stable for
+  the same bytes across Rust versions. The generic host sets
+  `LiveReload::with_artifact_provider`, which adds `X-HotReload-Artifact` to
+  responses. A builder must replace its output path (rename), not rewrite it in
+  place. On Unix a same-size in-place rewrite or metadata change is detected by
+  the source snapshot; the staged name is removed and the load fails with the
+  named `artifact-changed-in-place` error. On Windows an in-place write to a
+  loaded DLL is denied, size, mtime and creation time are checked around
+  staging and on load, and the staged bytes are compared with the recorded
+  hash to cover a same-size rewrite inside one clock tick. The hard-link fast path is unchanged; a copy fallback
+  contains its own bytes.
 * **Drain bound:** in-flight requests pin their generation. The host warns
   once after `--drain-warn-ms` and exits with code `75` after
   `--drain-kill-ms` so a supervisor can restart it instead of hanging. Use
@@ -244,6 +258,12 @@ Use this checklist before you call an adoption done:
       succeeds, or a path install succeeds inside a checkout of this repository.
 - [ ] The worker declares `crate-type = ["cdylib"]`.
 - [ ] The first request after a swap returns the new body.
+- [ ] `hotreload status` shows `artifact_identity` (and
+      `artifact_hash_algorithm: hotreload-content-hash-v1`), and a response
+      carries `X-HotReload-Artifact` when the host uses `LiveReload`.
+- [ ] The builder replaces the artifact path rather than rewriting it in place;
+      an in-place rewrite must fail with `artifact-changed-in-place`, never
+      serve changed bytes.
 - [ ] A compile error leaves the old body serving and shows the overlay.
 - [ ] Optional: add `--health-path` and/or `--canary` if the app has a cheap
       read-only health route; check `hotreload status` for the journal and

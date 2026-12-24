@@ -235,6 +235,76 @@ fn hash_chunk_selected(slots: &mut [u64], files: &[(PathBuf, Option<Stamp>)], se
     }
 }
 
+/// Name of the fixed artifact content hash. It is recorded in status and the
+/// reload journal so consumers can tell which algorithm produced an identity.
+pub const CONTENT_HASH_ALGORITHM: &str = "hotreload-content-hash-v1";
+
+/// Streaming content hash for one artifact.
+///
+/// This uses the same fixed `feed`, seed, prime and 128 KiB block boundary as
+/// the watcher. Input chunk boundaries do not matter: bytes are buffered until
+/// one full block is available, so the result depends only on the byte content.
+/// The algorithm is written in this source and does not use `std`'s hasher, so
+/// the same bytes get the same value across Rust versions and platforms.
+///
+/// It is a change detector, not a security token. Two files with different
+/// lengths already have different identities; the length is reported next to
+/// the hash and compared together with it.
+#[derive(Clone)]
+pub struct ContentHasher {
+    hash: u64,
+    buffer: Vec<u8>,
+    filled: usize,
+}
+
+impl Default for ContentHasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ContentHasher {
+    /// Start a new content hash from the fixed initial seed.
+    pub fn new() -> ContentHasher {
+        ContentHasher {
+            hash: SEED,
+            buffer: vec![0u8; READ_CHUNK],
+            filled: 0,
+        }
+    }
+
+    /// Add bytes to the running hash.
+    pub fn update(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let space = self.buffer.len() - self.filled;
+            let take = space.min(bytes.len());
+            self.buffer[self.filled..self.filled + take].copy_from_slice(&bytes[..take]);
+            self.filled += take;
+            bytes = &bytes[take..];
+            if self.filled == self.buffer.len() {
+                feed(&mut self.hash, &self.buffer);
+                self.filled = 0;
+            }
+        }
+    }
+
+    /// Finish the hash and return its 64-bit value.
+    pub fn finish(mut self) -> u64 {
+        if self.filled > 0 {
+            feed(&mut self.hash, &self.buffer[..self.filled]);
+        }
+        self.hash
+    }
+}
+
+/// Hash bytes with the same fixed block primitive without creating a reader.
+///
+pub fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = ContentHasher::new();
+    hasher.update(bytes);
+    hasher.finish()
+}
+
 /// Mix bytes in 32-byte blocks made of four independent 8-byte lanes. Four
 /// dependency chains hide the multiply latency that one lane exposes. The
 /// function is fixed in this source, so a fingerprint is stable across

@@ -1083,15 +1083,15 @@ impl Host {
         let routes_inc = hot_root.join("routes_inc");
         std::fs::create_dir_all(&routes_out).map_err(|error| error.to_string())?;
         let hot_dirs = parsed.hot_search_dirs(&app_rmeta, &hot_root.join("hot_deps"));
-        let warm_args = parsed.hot_args(
-            &app_crate,
-            &app_rmeta,
-            &hot_src,
-            &hot_out,
-            &hot_inc,
-            Some(&hot_dirs),
-            "slice",
-        );
+        let warm_args = parsed.hot_args(args::HotArgs {
+            app_crate: &app_crate,
+            app_rmeta: &app_rmeta,
+            source: &hot_src,
+            out_dir: &hot_out,
+            incremental: &hot_inc,
+            search_dirs: Some(&hot_dirs),
+            role: "slice",
+        });
         let warm_invocation = replay::Invocation {
             rustc: self.lib_invocation.rustc.clone(),
             cwd: self.lib_invocation.cwd.clone(),
@@ -1120,15 +1120,15 @@ impl Host {
         // Warm the routes slice too. When an app's route table cannot be a
         // slice, setup still keeps the controller hot slice and route edits
         // fall back to the full plugin.
-        let warm_routes = parsed.hot_args(
-            &app_crate,
-            &app_rmeta,
-            &routes_src,
-            &routes_out,
-            &routes_inc,
-            Some(&hot_dirs),
-            "routes",
-        );
+        let warm_routes = parsed.hot_args(args::HotArgs {
+            app_crate: &app_crate,
+            app_rmeta: &app_rmeta,
+            source: &routes_src,
+            out_dir: &routes_out,
+            incremental: &routes_inc,
+            search_dirs: Some(&hot_dirs),
+            role: "routes",
+        });
         let warm_route_invocation = replay::Invocation {
             rustc: self.lib_invocation.rustc.clone(),
             cwd: self.lib_invocation.cwd.clone(),
@@ -1583,7 +1583,7 @@ mod tests {
             old: b"old-tag".to_vec(),
             new: b"new-tag".to_vec(),
         }];
-        let patched = patch_action_objects(&[object.clone()], &patches).expect("patch");
+        let patched = patch_action_objects(std::slice::from_ref(&object), &patches).expect("patch");
         assert!(patched[0].windows(7).any(|window| window == b"new-tag"));
         assert!(!patched[0].windows(7).any(|window| window == b"old-tag"));
         assert!(hot_object::parse(&patched[0]).is_ok());

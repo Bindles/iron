@@ -524,9 +524,7 @@ async fn activate_common(
                 .map(|_| ())
                 .map_err(|error| format!("migration failed: {error}"))
         };
-        if let Err(error) = prepare_result {
-            return Err(error);
-        }
+        prepare_result?;
     }
     let prepare_ms = prepare_start.elapsed().as_secs_f64() * 1000.0;
 

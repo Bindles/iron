@@ -270,10 +270,11 @@ fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         match entry.file_type() {
             Ok(file_type) if file_type.is_dir() => collect_rust_files(&path, out),
-            Ok(file_type) if file_type.is_file() => {
-                if path.extension().and_then(|value| value.to_str()) == Some("rs") {
-                    out.push(path);
-                }
+            Ok(file_type)
+                if file_type.is_file()
+                    && path.extension().and_then(|value| value.to_str()) == Some("rs") =>
+            {
+                out.push(path);
             }
             _ => {}
         }

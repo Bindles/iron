@@ -9,6 +9,16 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use super::super::replay;
 
+pub(super) struct HotArgs<'a> {
+    pub(super) app_crate: &'a str,
+    pub(super) app_rmeta: &'a Path,
+    pub(super) source: &'a Path,
+    pub(super) out_dir: &'a Path,
+    pub(super) incremental: &'a Path,
+    pub(super) search_dirs: Option<&'a [OsString]>,
+    pub(super) role: &'a str,
+}
+
 #[cfg(windows)]
 pub(super) fn find_source_arg(args: &[OsString]) -> Option<usize> {
     args.iter()
@@ -76,13 +86,13 @@ pub(super) fn remove_incremental(args: &mut Vec<OsString>) {
     let mut index = 0;
     while index < args.len() {
         let mut remove = false;
-        if args[index] == "-C" && index + 1 < args.len() {
-            if args[index + 1]
+        if args[index] == "-C"
+            && index + 1 < args.len()
+            && args[index + 1]
                 .to_string_lossy()
                 .starts_with("incremental=")
-            {
-                remove = true;
-            }
+        {
+            remove = true;
         }
         if args[index]
             .to_str()
@@ -364,16 +374,16 @@ impl LibArgs {
         dirs
     }
 
-    pub(super) fn hot_args(
-        &self,
-        app_crate: &str,
-        app_rmeta: &Path,
-        source: &Path,
-        out_dir: &Path,
-        incremental: &Path,
-        search_dirs: Option<&[OsString]>,
-        role: &str,
-    ) -> Vec<OsString> {
+    pub(super) fn hot_args(&self, spec: HotArgs<'_>) -> Vec<OsString> {
+        let HotArgs {
+            app_crate,
+            app_rmeta,
+            source,
+            out_dir,
+            incremental,
+            search_dirs,
+            role,
+        } = spec;
         let mut args: Vec<OsString> = Vec::new();
         for value in [
             "--crate-name".to_string(),
@@ -467,7 +477,7 @@ pub(super) fn find_app_rmeta(args: &[OsString], crate_name: &str) -> Result<Path
             Some((modified, entry.path()))
         })
         .collect();
-    candidates.sort_by(|left, right| right.0.cmp(&left.0));
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
     candidates
         .into_iter()
         .map(|(_, path)| path)
@@ -578,24 +588,24 @@ mod tests {
             Path::new("scaffold.rs"),
             Path::new("out"),
         );
-        let hot = parsed.hot_args(
-            "reference",
-            Path::new("/deps/reference.rmeta"),
-            Path::new("hot.rs"),
-            Path::new("hot-out"),
-            Path::new("hot-inc"),
-            None,
-            "slice",
-        );
-        let routes = parsed.hot_args(
-            "reference",
-            Path::new("/deps/reference.rmeta"),
-            Path::new("routes.rs"),
-            Path::new("routes-out"),
-            Path::new("routes-inc"),
-            None,
-            "routes",
-        );
+        let hot = parsed.hot_args(HotArgs {
+            app_crate: "reference",
+            app_rmeta: Path::new("/deps/reference.rmeta"),
+            source: Path::new("hot.rs"),
+            out_dir: Path::new("hot-out"),
+            incremental: Path::new("hot-inc"),
+            search_dirs: None,
+            role: "slice",
+        });
+        let routes = parsed.hot_args(HotArgs {
+            app_crate: "reference",
+            app_rmeta: Path::new("/deps/reference.rmeta"),
+            source: Path::new("routes.rs"),
+            out_dir: Path::new("routes-out"),
+            incremental: Path::new("routes-inc"),
+            search_dirs: None,
+            role: "routes",
+        });
         let routes_text: Vec<String> = routes
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())

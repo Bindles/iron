@@ -156,8 +156,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let settle = Duration::from_millis(SETTLE_MS);
     let status_reloader = Arc::clone(&reloader);
     let route_reloader = Arc::clone(&reloader);
+    let artifact_reloader = Arc::clone(&reloader);
     let mut status = LiveReload::new_at_generation(reloader.journal().generation)
         .with_route_provider(move || route_reloader.route_paths())
+        .with_artifact_provider(move || artifact_reloader.journal().artifact_identity)
         .with_status_extension(move || {
             let journal = status_reloader.journal();
             let mut value = serde_json::to_value(&journal)

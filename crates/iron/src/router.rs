@@ -80,6 +80,15 @@ pub type HandlerFuture =
 /// ```
 pub type Handler = Arc<dyn Fn(Context) -> HandlerFuture + Send + Sync>;
 
+struct RouteRegistration<'a> {
+    method: Method,
+    pattern: &'a str,
+    action: &'a str,
+    helper: Option<&'a str>,
+    controller: &'a str,
+    defaults: &'a [(&'a str, &'a str)],
+}
+
 /// One entry in the route table.
 ///
 /// # Examples
@@ -1418,9 +1427,15 @@ impl Router {
         defaults: &[(&str, &str)],
     ) -> &mut Self {
         let handler: Handler = Arc::new(|context: Context| Box::pin(dispatch::<C>(context)));
-        self.register_handler(
-            method, pattern, action, helper, controller, defaults, handler,
-        )
+        let registration = RouteRegistration {
+            method,
+            pattern,
+            action,
+            helper,
+            controller,
+            defaults,
+        };
+        self.register_handler(registration, handler)
     }
 
     /// The non-generic core of one route registration. Only the handler
@@ -1428,14 +1443,17 @@ impl Router {
     /// once in this crate instead of once per controller type.
     fn register_handler(
         &mut self,
-        method: Method,
-        pattern: &str,
-        action: &str,
-        helper: Option<&str>,
-        controller: &str,
-        defaults: &[(&str, &str)],
+        registration: RouteRegistration<'_>,
         handler: Handler,
     ) -> &mut Self {
+        let RouteRegistration {
+            method,
+            pattern,
+            action,
+            helper,
+            controller,
+            defaults,
+        } = registration;
         let pattern = normalize_pattern(pattern);
         let pattern = if self.path_prefixes.is_empty() {
             pattern

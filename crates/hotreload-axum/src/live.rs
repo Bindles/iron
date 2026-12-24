@@ -251,6 +251,25 @@ impl fmt::Debug for RouteProvider {
     }
 }
 
+#[derive(Clone)]
+struct ArtifactProvider(Arc<dyn Fn() -> Option<String> + Send + Sync>);
+
+impl ArtifactProvider {
+    fn identity(&self) -> Option<String> {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for ArtifactProvider {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ArtifactProvider")
+    }
+}
+
+/// Response header carrying the fixed artifact identity of the primary
+/// generation, when the host provides one.
+pub const ARTIFACT_HEADER: &str = "x-hotreload-artifact";
+
 /// A reusable live-refresh and build-feedback handle for an Axum host.
 ///
 /// The handle is cheap to clone. The host keeps one clone for its watcher and
@@ -263,6 +282,7 @@ pub struct LiveReload {
     heartbeat: Duration,
     status_extension: Option<StatusExtension>,
     route_provider: Option<RouteProvider>,
+    artifact_provider: Option<ArtifactProvider>,
     trace: Arc<Mutex<TraceRing>>,
     trace_file: Option<PathBuf>,
 }
@@ -287,6 +307,7 @@ impl LiveReload {
             heartbeat: DEFAULT_HEARTBEAT,
             status_extension: None,
             route_provider: None,
+            artifact_provider: None,
             trace: Arc::new(Mutex::new(TraceRing::new())),
             trace_file: None,
         }
@@ -302,6 +323,18 @@ impl LiveReload {
         F: Fn() -> serde_json::Value + Send + Sync + 'static,
     {
         self.status_extension = Some(StatusExtension(Arc::new(extension)));
+        self
+    }
+
+    /// Set a dynamic source of the primary artifact identity, for example the
+    /// `artifact_identity` field of the reload journal. The value is sent in
+    /// the `ARTIFACT_HEADER` response header and should also be exposed in
+    /// the host status extension.
+    pub fn with_artifact_provider<F>(mut self, provider: F) -> Self
+    where
+        F: Fn() -> Option<String> + Send + Sync + 'static,
+    {
+        self.artifact_provider = Some(ArtifactProvider(Arc::new(provider)));
         self
     }
 
@@ -1063,9 +1096,6 @@ async fn live_reload_middleware(
     request: Request,
     next: Next,
 ) -> Response {
-    if request.method() == axum::http::Method::HEAD {
-        return next.run(request).await;
-    }
     let host = request
         .headers()
         .get(header::HOST)
@@ -1079,7 +1109,31 @@ async fn live_reload_middleware(
         });
     let generation = live.generation();
     let limit = live.max_html_bytes;
-    inject_response(next.run(request).await, host.as_deref(), generation, limit).await
+    let artifact = live
+        .artifact_provider
+        .as_ref()
+        .and_then(ArtifactProvider::identity);
+    if request.method() == axum::http::Method::HEAD {
+        let mut response = next.run(request).await;
+        insert_artifact_header(response.headers_mut(), artifact.as_deref());
+        return response;
+    }
+    inject_response(
+        next.run(request).await,
+        host.as_deref(),
+        generation,
+        limit,
+        artifact.as_deref(),
+    )
+    .await
+}
+
+fn insert_artifact_header(headers: &mut axum::http::HeaderMap, artifact: Option<&str>) {
+    if let Some(artifact) = artifact {
+        if let Ok(value) = HeaderValue::from_str(artifact) {
+            headers.insert(HeaderName::from_static(ARTIFACT_HEADER), value);
+        }
+    }
 }
 
 /// Add the live-refresh client to one response.
@@ -1089,7 +1143,7 @@ async fn live_reload_middleware(
 /// host it uses `'self'` as the `connect-src` fallback when a policy needs the
 /// push stream and its fallback poll allowed.
 pub async fn inject(response: Response) -> Response {
-    inject_response(response, None, 0, MAX_HTML_BYTES).await
+    inject_response(response, None, 0, MAX_HTML_BYTES, None).await
 }
 
 async fn inject_response(
@@ -1097,8 +1151,10 @@ async fn inject_response(
     host: Option<&str>,
     generation: u64,
     max_html_bytes: usize,
+    artifact: Option<&str>,
 ) -> Response {
     let (mut parts, body) = response.into_parts();
+    insert_artifact_header(&mut parts.headers, artifact);
     let is_html = parts
         .headers
         .get(header::CONTENT_TYPE)
@@ -2065,14 +2121,17 @@ mod tests {
 
     #[test]
     fn status_extension_merges_host_journal_fields() {
-        let live = LiveReload::new().with_status_extension(|| {
-            serde_json::json!({
-                "schema_version": 1,
-                "state": "serving",
-                "route_fingerprint": "0123456789abcdef",
-                "loaded_generations": 2,
+        let live = LiveReload::new()
+            .with_status_extension(|| {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "state": "serving",
+                    "route_fingerprint": "0123456789abcdef",
+                    "artifact_identity": "0123456789abcdef:123",
+                    "loaded_generations": 2,
+                })
             })
-        });
+            .with_artifact_provider(|| Some("0123456789abcdef:123".to_string()));
         live.begin();
         live.success(Duration::from_millis(3));
         let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
@@ -2080,6 +2139,7 @@ mod tests {
         assert_eq!(value["schema_version"], 1);
         assert_eq!(value["state"], "serving");
         assert_eq!(value["route_fingerprint"], "0123456789abcdef");
+        assert_eq!(value["artifact_identity"], "0123456789abcdef:123");
         assert_eq!(value["loaded_generations"], 2);
         // A host key that collides with the browser protocol does not replace it.
         let live_collision = LiveReload::new_at_generation(3)
@@ -2480,6 +2540,41 @@ mod tests {
         let html = body(response).await;
         assert!(html.contains(&inline_tag(0, "open")), "{html}");
         assert!(!html.contains("sha256-"));
+    }
+
+    #[tokio::test]
+    async fn artifact_identity_is_sent_in_the_response_header() {
+        let app = LiveReload::new()
+            .with_artifact_provider(|| Some("0123456789abcdef:123".to_string()))
+            .wrap(Router::new().route(
+                "/",
+                get(|| async { html_response("<html><body>hello</body></html>") }),
+            ));
+        let response = get_with_host(app.clone(), Some("localhost:3000")).await;
+        assert_eq!(
+            response
+                .headers()
+                .get(ARTIFACT_HEADER)
+                .and_then(|value| value.to_str().ok()),
+            Some("0123456789abcdef:123")
+        );
+        let head = app
+            .oneshot(
+                Request::builder()
+                    .method("HEAD")
+                    .uri("/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            head.headers()
+                .get(ARTIFACT_HEADER)
+                .and_then(|value| value.to_str().ok()),
+            Some("0123456789abcdef:123"),
+            "HEAD carries the same identity header"
+        );
     }
 
     #[tokio::test]

@@ -797,10 +797,8 @@ fn literal_patch_guard(source: &str, changed: &[(usize, usize)]) -> Option<()> {
                     return None;
                 }
             }
-            "const" => {
-                if !accepted_consts.contains(&start) {
-                    return None;
-                }
+            "const" if !accepted_consts.contains(&start) => {
+                return None;
             }
             _ => {}
         }
@@ -947,17 +945,15 @@ fn string_literal_at(source: &str, start: usize) -> Option<(usize, SourceToken<'
             },
         ));
     }
-    if bytes[start] == b'b' || bytes[start] == b'c' {
-        if bytes.get(start + 1) == Some(&b'"') {
-            let (end, _) = scan_quoted_end(bytes, start + 1)?;
-            return Some((
-                end,
-                SourceToken::Other {
-                    raw: &bytes[start..end],
-                    inner: &bytes[start + 2..end - 1],
-                },
-            ));
-        }
+    if (bytes[start] == b'b' || bytes[start] == b'c') && bytes.get(start + 1) == Some(&b'"') {
+        let (end, _) = scan_quoted_end(bytes, start + 1)?;
+        return Some((
+            end,
+            SourceToken::Other {
+                raw: &bytes[start..end],
+                inner: &bytes[start + 2..end - 1],
+            },
+        ));
     }
     let raw_prefix = if bytes[start] == b'r' {
         Some(start + 1)

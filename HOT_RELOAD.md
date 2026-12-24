@@ -1659,6 +1659,30 @@ Four things happen around a swap:
   `cdylib`, replaces the source path, and then serves the old request from the
   staged link. The `hotreload` job in `ci.yml` runs the staging tests and this
   replacement test on Ubuntu and macOS, where the Unix rule applies.
+- **Artifact identity and in-place rewrite detection.** Each artifact has a
+  fixed content identity: `hotreload-content-hash-v1`, the same fixed
+  `feed`/seed/prime/mix primitive and 128 KiB block boundary the watcher uses.
+  The streaming hasher keeps input chunk boundaries out of the result and does
+  not use `std::hash::DefaultHasher`, so the same bytes get the same value
+  across Rust versions and platforms. The identity text is `<hash>:<length>`
+  (sixteen lowercase hex digits, a colon, decimal bytes). Staging snapshots
+  size, mtime, ctime, device and inode before and after staging on Unix; on
+  Windows, where `std` has no stable inode or change time, it snapshots size,
+  mtime and creation time. The source snapshot is checked again on load. A
+  same-size in-place rewrite changes `ctime` on Unix (and a replacement changes
+  the inode); Windows also denies an in-place write to a loaded DLL. On Windows
+  the loader also compares the staged bytes with the recorded hash before and
+  after opening, which covers a same-size rewrite inside one filesystem clock
+  tick that the size, mtime and creation time cannot show. A mismatch removes
+  the staged name and returns the named `artifact-changed-in-place` error
+  instead of loading unknown bytes. The hard link remains the fast path;
+  the copy fallback verifies the source snapshot after copying and owns its
+  bytes, so a later builder rewrite cannot change the staged copy. The status
+  and journal expose `artifact_hash_algorithm`, `artifact_identity` and
+  `canary_artifact_identity`; the host also sends `X-HotReload-Artifact` on
+  responses when it provides the identity. The tests cover a stable stage,
+  changed size, changed mtime, same-size rewrite, inode/file replacement and a
+  copy fallback that shares no mutable bytes.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread
@@ -1800,10 +1824,15 @@ second, bidirectional call; they are not claimed here.
   `hot_reload_shutdown`; the loader calls it before unload, which drops the
   worker and stops the runtime. A hand-written worker that exports no hook
   keeps whatever its own statics hold until the library is unloaded.
-* **An in-place artifact rewrite breaks the Unix snapshot.** The staged name
-  and the build output are one file. A builder that truncates or overwrites
-  that path changes the loaded image on Unix. Cargo and the other supported
-  builders replace the path; an external `--library` builder must do the same.
+* **An in-place artifact rewrite is refused.** The staged name and the build
+  output are one file. Cargo and the other supported builders replace the path;
+  an external `--library` builder must do the same. Staging snapshots the source
+  before and after linking and checks it again before and after the load; a
+  changed size, mtime, `ctime`, inode/device or Windows creation time removes
+  the staged name and returns `artifact-changed-in-place`. A loader can still
+  run a builder that replaces the source path normally: the staged link keeps
+  the old image. The copy fallback has separate bytes, so it is immune to later
+  builder writes.
 * **A killed host can leave staged links.** A generation removes its staged
   name when it drops. A process killed before the drop does not sweep
   `%TEMP%/hotreload-generations` at the next start, so names can stay behind.

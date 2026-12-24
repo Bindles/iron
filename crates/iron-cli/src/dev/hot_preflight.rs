@@ -78,17 +78,16 @@ pub(super) fn preflight(objects: &[Object], host_exports: &BTreeSet<String>) -> 
                         symbol.name
                     ));
                 }
-                if symbol.section > 0 {
-                    if !object
+                if symbol.section > 0
+                    && !object
                         .sections
                         .iter()
                         .any(|candidate| candidate.number == symbol.section as usize)
-                    {
-                        return Err(format!(
-                            "hot symbol {} points at a discarded section",
-                            symbol.name
-                        ));
-                    }
+                {
+                    return Err(format!(
+                        "hot symbol {} points at a discarded section",
+                        symbol.name
+                    ));
                 }
             }
         }

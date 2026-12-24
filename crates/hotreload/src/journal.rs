@@ -36,6 +36,9 @@ pub struct ReloadEvent {
     pub health_ok: Option<bool>,
     /// Route fingerprint of the primary generation.
     pub route_fingerprint: Option<String>,
+    /// Fixed artifact identity of the primary generation at this event, when
+    /// known (see [`ReloadJournal::artifact_identity`]).
+    pub artifact_identity: Option<String>,
     /// Whether the primary route table changed in this event.
     pub route_changed: bool,
     /// Routes added in this event.
@@ -96,6 +99,15 @@ pub struct ReloadJournal {
     pub route_count: u64,
     /// Stable fingerprint of the primary route listing, when reported.
     pub route_fingerprint: Option<String>,
+    /// Algorithm that produced `artifact_identity` and
+    /// `canary_artifact_identity`.
+    pub artifact_hash_algorithm: String,
+    /// Fixed content identity of the primary artifact as `<hash>:<length>`
+    /// (sixteen hex digits, a colon and decimal bytes), when known. It is
+    /// stable for the same bytes across Rust versions and platforms.
+    pub artifact_identity: Option<String>,
+    /// Fixed content identity of the ready canary artifact, when one is ready.
+    pub canary_artifact_identity: Option<String>,
     /// Whether the last successful swap changed the primary route table.
     pub route_changed: bool,
     /// Routes added by the last successful primary swap.
@@ -185,6 +197,20 @@ impl ReloadJournal {
         push("pid", self.pid.to_string());
         push("generation", self.generation.to_string());
         push("state", self.state.clone());
+        push(
+            "artifact_hash_algorithm",
+            self.artifact_hash_algorithm.clone(),
+        );
+        push(
+            "artifact_identity",
+            self.artifact_identity.clone().unwrap_or_else(|| "-".into()),
+        );
+        push(
+            "canary_artifact_identity",
+            self.canary_artifact_identity
+                .clone()
+                .unwrap_or_else(|| "-".into()),
+        );
         push(
             "failure_reason",
             self.failure_reason.clone().unwrap_or_else(|| "-".into()),

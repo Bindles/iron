@@ -1120,9 +1120,9 @@ fn emit_unit(
     out.push_str(&format!(
         "        let next_id = core_sql_next_id(&conn, {segment_lit})?;\n        record.id = next_id;\n        {helper}_sql_insert(&conn, &record)?;\n        Ok(Ok(record))\n    }})();\n"
     ));
-    out.push_str(&format!(
-        "    match outcome {{\n        Ok(Ok(record)) => {{\n            conn.execute_batch(\"COMMIT\")\n                .map_err(|error| format!(\"sqlite: {{error}}\"))?;\n            Ok(Ok(record))\n        }}\n        Ok(Err(error)) => {{\n            let _ = conn.execute_batch(\"ROLLBACK\");\n            Ok(Err(error))\n        }}\n        Err(error) => {{\n            let _ = conn.execute_batch(\"ROLLBACK\");\n            Err(error)\n        }}\n    }}\n}}\n\n"
-    ));
+    out.push_str(
+        "    match outcome {\n        Ok(Ok(record)) => {\n            conn.execute_batch(\"COMMIT\")\n                .map_err(|error| format!(\"sqlite: {error}\"))?;\n            Ok(Ok(record))\n        }\n        Ok(Err(error)) => {\n            let _ = conn.execute_batch(\"ROLLBACK\");\n            Ok(Err(error))\n        }\n        Err(error) => {\n            let _ = conn.execute_batch(\"ROLLBACK\");\n            Err(error)\n        }\n    }\n}\n\n",
+    );
     out.push_str(&format!(
         "fn {helper}_sql_update(path: &std::path::Path, id: i64, mut record: {model_name}{sql_parent_param}) -> std::result::Result<std::result::Result<{model_name}, (u16, String)>, String> {{\n"
     ));

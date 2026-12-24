@@ -736,7 +736,7 @@ mod tests {
             document["verdict"],
             "pass: 1 passed, 0 failed, 0 skipped (1 total)"
         );
-        assert!(document["next_actions"].as_array().unwrap().len() >= 1);
+        assert!(!document["next_actions"].as_array().unwrap().is_empty());
         assert_report_schema(&document);
     }
 
@@ -789,7 +789,7 @@ mod tests {
             document["verdict"],
             "pass: 1 passed, 0 failed, 0 skipped (1 total)"
         );
-        assert!(document["next_actions"].as_array().unwrap().len() >= 1);
+        assert!(!document["next_actions"].as_array().unwrap().is_empty());
 
         let written = std::fs::read_to_string(&report_path).expect("read report file");
         assert_eq!(written, output, "the --report file matches the JSON output");
