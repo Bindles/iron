@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "e95df0556f98c0f25ca9a2efbd36db65acf532e5",
+    "commit": "eb80fb774a79b04a0776a3a405c3fa1b63eef35d",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-24T17:56:14.512Z",
+  "generated_at_utc": "2026-12-24T18:32:49.101Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -32,8 +32,8 @@
     },
     {
       "path": ".gitattributes",
-      "bytes": 112,
-      "sha256": "039c493d484ac8bf674689f5d92ce4d5158a19e24a8b37e45f18adc6557dc706"
+      "bytes": 154,
+      "sha256": "595fee3ca6526f981f7da5cacde229def7a257f4eecf43072ad48c195ddb40f2"
     },
     {
       "path": ".githooks/pre-merge-commit",
@@ -722,8 +722,8 @@
     },
     {
       "path": "benchmarks/reload/README.md",
-      "bytes": 65384,
-      "sha256": "1b2a60c97a2f1e9c911ada298a40ee33682b05e0ae423a274907180e182a5f77"
+      "bytes": 65633,
+      "sha256": "7d89ccab04dfa296861d0065d195818f159246be9379a60f7a203b18d9d07468"
     },
     {
       "path": "benchmarks/reload/ROUTES.md",
@@ -747,8 +747,8 @@
     },
     {
       "path": "benchmarks/reload/measure.mjs",
-      "bytes": 41135,
-      "sha256": "f58385a72c8cb835ee4ae7cd7d4a627acf5631b8de4e424b7655d051427bb387"
+      "bytes": 41566,
+      "sha256": "e5c5a13915dd1ff8bb969681cc65b1eddd9e13c29b920f40f5d8fb8cabcb83c7"
     },
     {
       "path": "benchmarks/reload/results/0a9f515.json",
