@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "binary": "iron",
-    "commit": "f034d2ce58c6d091cd741f9139381be03eae2626",
+    "commit": "e95df0556f98c0f25ca9a2efbd36db65acf532e5",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-23T00:13:55.436Z",
+  "generated_at_utc": "2026-12-24T17:56:13.861Z",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
@@ -29,15 +29,15 @@
       "name": "iron",
       "kind": "executable",
       "path": "target/release/iron.exe",
-      "bytes": 10327040,
-      "sha256": "a6fe519ef940f7471c33ee47fcac77883a6bd13e13f149d9699a205d16815ddc"
+      "bytes": 10395648,
+      "sha256": "b772acbd7e7aa529fc8942242f2810e5e54b7e84d389675238cbf2941f13a223"
     },
     {
       "name": "iron-sbom",
       "kind": "sbom",
       "path": "target/sbom.cdx.json",
-      "bytes": 130642,
-      "sha256": "26223a8ee11eb7f5ce3161835e47977862ff29e6e6a30711c0576befb0b70fde"
+      "bytes": 131203,
+      "sha256": "d7c9afd24f5362f151b18e5b3aeed6ad89c11718cb171b2c18f5e4e285757b66"
     }
   ]
 }
