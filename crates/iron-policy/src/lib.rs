@@ -302,9 +302,9 @@ pub trait Policy {
     ///
     /// # Ensures
     ///
-    /// `true` only when `action` on `resource` is permitted. The default
-    /// implementation posture is deny: unknown and custom actions return
-    /// `false`, and a policy must implement every allowed case explicitly.
+    /// `true` only when `action` on `resource` is permitted. Implementations
+    /// must handle every action explicitly; unknown and custom actions should
+    /// return `false` unless the policy allows them.
     ///
     /// # Panics
     ///

@@ -8,15 +8,15 @@
 //! - `iron-auth-core`: public email normalization (bounded 12-byte inputs).
 //! - `iron-money`: checked arithmetic, currency mismatch, currency validation,
 //!   small allocation inputs, and the canonical decimal round trip.
-//! - `iron-state`: trigger/can trace rules, guard rejection, duplicate rules
-//!   and the bounded history window.
-//! - `iron-guard`: limit validation, refill/allow/retry math, the idempotency
-//!   action table and store constructor validation. Lock-backed stores that
-//!   take `Instant` are covered by unit and contract-mutation tests.
-//! - `iron-i18n`: the CLDR integer plural rules and form selection for every
-//!   `i64` count; locale lookup and string interpolation are covered by tests.
+//! - `iron-state`: trigger/can trace rules and the bounded history window.
+//! - `iron-guard`: limit validation and refill/allow/retry math. Lock-backed
+//!   stores, the idempotency action table and constructor validation are
+//!   covered by unit and contract-mutation tests.
+//! - `iron-i18n`: the CLDR integer plural rules and form selection for bounded
+//!   counts; locale lookup and string interpolation are covered by tests.
 //! - `hotreload-cabi`: the ABI, protocol and warm load decisions, the reload
-//!   swap decision, the stream status decision and the staging sweep decision.
+//!   swap decision, the stream status decision and the staging sweep
+//!   decision.
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
 

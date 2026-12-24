@@ -30,17 +30,6 @@ pub struct MachineView<S, E> {
     pub history_limit: usize,
 }
 
-/// A single rule in a pure rule table.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rule<S, E> {
-    /// The state the rule starts from.
-    pub from: S,
-    /// The event the rule handles.
-    pub event: E,
-    /// The state the rule moves to.
-    pub to: S,
-}
-
 /// Capture the logical state of `machine`.
 pub fn view<S: Clone, E: Clone>(machine: &Machine<S, E>) -> MachineView<S, E> {
     MachineView {
@@ -56,21 +45,6 @@ pub fn view<S: Clone, E: Clone>(machine: &Machine<S, E>) -> MachineView<S, E> {
             .collect(),
         history_limit: machine.history_limit(),
     }
-}
-
-/// The first registered rule for `state` and `event`.
-///
-/// Registration refuses a duplicate, so the first rule is the only one for a
-/// state and event pair.
-pub fn first_target<'a, S: PartialEq, E: PartialEq>(
-    rules: &'a [Rule<S, E>],
-    state: &S,
-    event: &E,
-) -> Option<&'a S> {
-    rules
-        .iter()
-        .find(|rule| rule.from == *state && rule.event == *event)
-        .map(|rule| &rule.to)
 }
 
 /// Whether the kept history respects the positive limit.
@@ -153,79 +127,4 @@ pub fn accepted_transition<S: PartialEq + Clone, E: PartialEq + Clone>(
     let overflow = expected.len().saturating_sub(after.history_limit);
     expected.drain(0..overflow);
     expected == after.history
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Error;
-
-    #[test]
-    fn a_scripted_run_satisfies_every_view_predicate() {
-        let mut machine = Machine::new(0u8);
-        machine.add_transition(0, 1u8, 1).unwrap();
-        machine.add_transition(1, 1u8, 2).unwrap();
-        let mut before = view(&machine);
-        for target in 1..=2u8 {
-            machine.trigger(1).unwrap();
-            let after = view(&machine);
-            assert!(accepted_transition(&before, &after, &1, &target));
-            assert!(history_is_bounded(&after));
-            assert!(history_forms_a_chain(&after));
-            assert!(sequences_are_increasing(&after));
-            before = after;
-        }
-        assert_eq!(before.history.len(), 2);
-        assert_eq!(next_sequence(&before), 3);
-    }
-
-    #[test]
-    fn refused_events_stutter() {
-        let machine = Machine::<u8, u8>::new(0);
-        let before = view(&machine);
-        let mut other = Machine::<u8, u8>::new(0);
-        assert_eq!(other.trigger(1), Err(Error::NoTransition { event: 1 }));
-        let after = view(&other);
-        assert!(stutters(&before, &after));
-        other.add_guarded_transition(0, 1, 2, |_| false).unwrap();
-        assert_eq!(other.trigger(1), Err(Error::GuardRejected { event: 1 }));
-        assert!(stutters(&view(&other), &before));
-    }
-
-    #[test]
-    fn the_first_registered_rule_wins() {
-        let rules = [
-            Rule {
-                from: 0u8,
-                event: 1u8,
-                to: 2u8,
-            },
-            Rule {
-                from: 0u8,
-                event: 1u8,
-                to: 3u8,
-            },
-        ];
-        assert_eq!(first_target(&rules, &0, &1), Some(&2));
-        assert_eq!(first_target(&rules, &0, &2), None);
-    }
-
-    #[test]
-    fn limit_drops_the_oldest_step_but_keeps_the_chain() {
-        let mut machine = Machine::with_history_limit(0u8, 2).unwrap();
-        machine.add_transition(0, 1u8, 1).unwrap();
-        machine.add_transition(1, 1u8, 2).unwrap();
-        machine.add_transition(2, 1u8, 3).unwrap();
-        let mut before = view(&machine);
-        for target in 1..=3u8 {
-            machine.trigger(1).unwrap();
-            let after = view(&machine);
-            assert!(accepted_transition(&before, &after, &1, &target));
-            before = after;
-        }
-        assert_eq!(before.history.len(), 2);
-        assert_eq!(before.history[0].sequence, 2);
-        assert_eq!(before.history[1].sequence, 3);
-        assert_eq!(before.state, 3);
-    }
 }

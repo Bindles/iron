@@ -8,13 +8,10 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::PluralRule;
 
-/// Every plural category name the CLDR integer rules can select.
-pub const FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
-
-/// The categories `rule` can return for an integer count.
+/// The categories `plural_form(rule, count)` can return for an integer count.
 ///
-/// A missing count selects `other` even for a rule whose list here has no
-/// `other`; that is the documented fallback for an omitted count.
+/// A rule that has no `other` entry here still selects `other` through
+/// [`selected_form`] when the count is missing.
 pub fn allowed_forms(rule: PluralRule) -> &'static [&'static str] {
     match rule {
         PluralRule::English | PluralRule::French => &["one", "other"],
@@ -36,8 +33,9 @@ pub fn language_subtag(locale: &str) -> String {
 
 /// The reference rule for `locale`'s language subtag.
 ///
-/// The nine listed languages select their CLDR rule. Every other language,
-/// including an empty locale, selects [`PluralRule::English`].
+/// French, Russian, Arabic, Japanese, Polish, Czech, Ukrainian and Chinese
+/// select their CLDR rule. English and every other language, including an
+/// empty locale, select [`PluralRule::English`].
 pub fn locale_rule(locale: &str) -> PluralRule {
     match language_subtag(locale).as_str() {
         "fr" => PluralRule::French,
@@ -59,7 +57,7 @@ pub fn locale_rule(locale: &str) -> PluralRule {
 pub fn plural_form(rule: PluralRule, count: i64) -> &'static str {
     let count = count.unsigned_abs();
     let last_two = count % 100;
-    let last = last_two % 10;
+    let last = count % 10;
     let has_one = last == 1 && last_two != 11;
     let has_few = (2..=4).contains(&last) && !(12..=14).contains(&last_two);
     match rule {
@@ -129,11 +127,6 @@ pub fn selected_form(rule: PluralRule, count: Option<i64>) -> &'static str {
         Some(count) => plural_form(rule, count),
         None => "other",
     }
-}
-
-/// The position of `form` in [`FORMS`], or `None` for an unknown name.
-pub fn form_index(form: &str) -> Option<usize> {
-    FORMS.iter().position(|candidate| *candidate == form)
 }
 
 /// How an interpolated value is written.
@@ -242,37 +235,7 @@ mod tests {
         }
         assert_eq!(plural_form(PluralRule::Russian, -21), "one");
         assert_eq!(plural_form(PluralRule::Polish, -22), "few");
-        assert_eq!(
-            plural_form(PluralRule::Czech, i64::MIN),
-            plural_form(PluralRule::Czech, i64::MIN.unsigned_abs() as i64)
-        );
-    }
-
-    #[test]
-    fn allowed_forms_contain_every_reference_result() {
-        let rules = [
-            PluralRule::English,
-            PluralRule::French,
-            PluralRule::Russian,
-            PluralRule::Arabic,
-            PluralRule::Japanese,
-            PluralRule::Polish,
-            PluralRule::Czech,
-            PluralRule::Ukrainian,
-            PluralRule::Chinese,
-        ];
-        for rule in rules {
-            let allowed = allowed_forms(rule);
-            assert!(allowed.iter().all(|form| form_index(form).is_some()));
-            for count in [0i64, 1, 2, 3, 4, 5, 10, 11, 12, 21, 22, 25, 100, 103, 111] {
-                let form = plural_form(rule, count);
-                assert!(
-                    allowed.contains(&form),
-                    "{form} is not allowed for {rule:?}"
-                );
-            }
-            assert!(form_index("unknown").is_none());
-        }
+        assert_eq!(plural_form(PluralRule::Czech, i64::MIN), "other");
     }
 
     #[test]

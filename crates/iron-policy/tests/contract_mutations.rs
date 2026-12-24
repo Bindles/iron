@@ -42,7 +42,7 @@ fn action_check(name: NameFn, parse: ParseFn) -> bool {
     if name(Action::Custom("publish")) != "publish" {
         return false;
     }
-    for input in ["publish", "  publish  ", "Publish", ""] {
+    for input in ["publish", "  publish  ", "Show", "PUBLISH", ""] {
         let expected = input.trim().to_string();
         if parse(input) != Err(expected) {
             return false;
@@ -92,23 +92,17 @@ fn mutant_parse_accepts_any_unknown(text: &str) -> Result<Action, String> {
 #[test]
 fn action_checker_accepts_real_and_rejects_mutants() {
     assert!(action_check(real_name, real_parse));
-    let named: [(NameFn, ParseFn); 1] = [(mutant_name_aliases_index, real_parse)];
-    for (index, (name, parse)) in named.into_iter().enumerate() {
-        assert!(
-            !action_check(name, parse),
-            "name mutant {index} passed the contract checker"
-        );
-    }
-    let parse_mutants: [(NameFn, ParseFn); 4] = [
+    let mutants: [(NameFn, ParseFn); 5] = [
+        (mutant_name_aliases_index, real_parse),
         (real_name, mutant_parse_no_trim),
         (real_name, mutant_parse_case_insensitive),
         (real_name, mutant_parse_error_keeps_whitespace),
         (real_name, mutant_parse_accepts_any_unknown),
     ];
-    for (index, (name, parse)) in parse_mutants.into_iter().enumerate() {
+    for (index, (name, parse)) in mutants.into_iter().enumerate() {
         assert!(
             !action_check(name, parse),
-            "parse mutant {index} passed the contract checker"
+            "action mutant {index} passed the contract checker"
         );
     }
 }
