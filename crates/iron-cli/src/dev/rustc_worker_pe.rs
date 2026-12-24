@@ -1,7 +1,8 @@
 //! Bounds-checked PE export parsing for the rustc driver DLL.
 //!
 //! The worker loads `rustc_driver-<hash>.dll` once and resolves the exported
-//! `rustc_driver_impl::run_compiler` symbol. Every offset comes from the file,
+//! `rustc_driver_impl` entry symbol: `run_compiler` up to Rust 1.100 and
+//! `compiler_entrypoint` from Rust 1.101. Every offset comes from the file,
 //! so all reads are checked against the mapped image size. Kept separate from
 //! the worker process code so the parser can be tested with synthetic images.
 
@@ -28,12 +29,15 @@ pub(super) fn read_u32(image: &[u8], offset: usize) -> Result<u32, String> {
 pub(super) fn is_run_compiler_name(name: &str) -> bool {
     name.contains("rustc_driver_impl")
         && (name.ends_with("17rustc_driver_impl12run_compiler")
-            || name.contains("17rustc_driver_impl12run_compilerE"))
+            || name.contains("17rustc_driver_impl12run_compilerE")
+            || name.ends_with("17rustc_driver_impl19compiler_entrypoint")
+            || name.contains("17rustc_driver_impl19compiler_entrypointE"))
 }
 
-/// Return the name bytes of the exported `rustc_driver_impl::run_compiler`
-/// symbol from a mapped PE image. The crate hash in the v0 symbol changes
-/// between toolchains, so the name is matched by shape rather than exactly.
+/// Return the name bytes of the exported `rustc_driver_impl` entry symbol
+/// (`run_compiler`, or `compiler_entrypoint` from Rust 1.101) from a mapped PE
+/// image. The crate hash in the v0 symbol changes between toolchains, so the
+/// name is matched by shape rather than exactly.
 pub(super) fn find_run_compiler_name(image: &[u8]) -> Result<Vec<u8>, String> {
     let pe = read_u32(image, 0x3c)? as usize;
     let signature_end = pe
@@ -110,6 +114,15 @@ mod tests {
         ));
         assert!(is_run_compiler_name(
             "_RNvCsDifferentHash_17rustc_driver_impl12run_compiler"
+        ));
+        assert!(is_run_compiler_name(
+            "_RNvCslXZrtbKqXIQ_17rustc_driver_impl19compiler_entrypoint"
+        ));
+        assert!(is_run_compiler_name(
+            "_RNvCsDifferentHash_17rustc_driver_impl19compiler_entrypoint"
+        ));
+        assert!(!is_run_compiler_name(
+            "_RINvNtCs7zpNAPhZ8JK_4core3ops8function6FnOnce9call_onceNCNvCslXZrtbKqXIQ_17rustc_driver_impl19compiler_entrypoint0Es0_0uEB1O_"
         ));
         assert!(!is_run_compiler_name(
             "_RINvCsdywZy7Mgswm_10rustc_span24set_session_globals_thenNCNvCscjY8YunJP0m_17rustc_driver_impl12run_compiler0E"

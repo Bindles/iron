@@ -1,7 +1,8 @@
 //! A persistent rustc worker for hot slices (controller and route).
 //!
 //! On Windows x86_64 the `rustc` launcher is a small executable that loads
-//! `rustc_driver-<hash>.dll` once and calls its `run_compiler` entry. A fresh
+//! `rustc_driver-<hash>.dll` once and calls its entry (`run_compiler` up to
+//! Rust 1.100, `compiler_entrypoint` from Rust 1.101). A fresh
 //! process pays that startup cost (and the first-call page-in of the compiler
 //! DLL) on every hot edit. Each worker keeps one child process alive, loads the
 //! driver DLL once, and calls the exported `run_compiler` symbol again for
