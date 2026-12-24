@@ -1,0 +1,5 @@
+{
+  "name": "iron-antt-experiment",
+  "mounts": {"std": "lib"},
+  "native-extensions": ["nat"]
+}
