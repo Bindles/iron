@@ -84,6 +84,12 @@ Built from the open cards and blockers after the A2-05 review and the 2.0 pass:
    decision; I-25 live S3; D10 external security review; H17 external
    adopters; Docker image build; A2-21 crate tarball coverage,
    reproducible-build proof and external signing.
+9. `[ ]` **R14 adoption loop:** in-repo config (`hotreload.toml`, named
+   errors, auto-discovery, CLI precedence), `build_command` and the
+   `hotreload init` scaffold with smoke test shipped on
+   `feat/iron-core-roundtrip` (`ac44bba3`, `cd6461bb`, `fe03af99`); two
+   external adopters with live swap CI evidence stay open (H17) and need Nick
+   and external repositories.
 
 **What this file is.** The one board for the Tiny Iron program: the batteries
 map in [`BATTERIES.md`](BATTERIES.md), the product doctrine in

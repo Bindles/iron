@@ -23,6 +23,17 @@ Source of truth for status and the next card: [`ROADMAP.md`](ROADMAP.md).
 - `e95df055` — Windows CI: Rust 1.101 `compiler_entrypoint` export; Core examples LF (release records `9395cbe2`)
 - `eb80fb77` — Windows CI: hello example LF; reload benchmark two-build prebuild (release records `79c6699e`)
 
+## R14 in-repo progress (2026-12-24)
+
+Roadmap card R14 (adoption loop): the in-repo parts are done; the two external adopters stay open on Nick and external repositories.
+
+- `ac44bba3` — `hotreload.toml` config: flat TOML subset, named file/line/key errors, `--config`, auto-discovery, paths resolved from the config folder, CLI overrides and list replacement; `examples/hot-reload/guest/hotreload.toml`.
+- `cd6461bb` — `library` + `build_command` runs a custom build command in the config folder and loads the library it writes.
+- `fe03af99` — `hotreload init [DIR] [--hotreload-path <crates-dir>]` scaffold with config, worker cdylib skeleton, `smoke.mjs` and README; refuses to overwrite.
+- Docs: `HOT_RELOAD_ADOPTION.md` config and scaffold sections; `ROADMAP.md`, `CHANGELOG.md`, `KANBAN.md` and this file updated; site docs regenerated.
+
+Checks on Windows 2026-12-24: `cargo test -p hotreload-cli` 35 pass, 0 fail; `cargo clippy -p hotreload-cli --all-targets` exit 0; `cargo fmt -p hotreload-cli` clean; generated scaffold smoke test booted, served generation one, swapped in 1439 ms and served generation two (`SMOKE_EXIT=0`; `node smoke.mjs --hotreload <hotreload.exe> --port 3199` with `--hotreload-path` to this checkout). Not done: two external adopters (needs Nick and external repositories).
+
 ## Sync and push (2026-12-24)
 
 Nick approved a full sync: docs, site, Windows checks, commit, push the branch, inspect PRs #2–#7, publish the site preview and check the Windows CI job.
@@ -49,4 +60,4 @@ Not run on this host: Linux and macOS checks, Kani proofs, Miri, fuzz, Docker.
 
 ## Next open card
 
-**R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** Details and the doc map are in [`ROADMAP.md`](ROADMAP.md).
+**R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** The in-repo config, `build_command` and `hotreload init` scaffold are done (`ac44bba3`, `cd6461bb`, `fe03af99`). Remaining: two external adopters with live swap CI evidence, which needs Nick and external repositories. Details and the doc map are in [`ROADMAP.md`](ROADMAP.md).

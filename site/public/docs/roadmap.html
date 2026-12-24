@@ -249,7 +249,7 @@
 <p>The active work on <code>feat/iron-core-roundtrip</code> (PR #2) is <strong>hot reload</strong>:</p>
 <ul>
 <li><code>iron dev --refresh</code> reloads pages in the browser, patches markup, <code>&lt;template&gt;</code> content, keyed lists and styles in place when safe, restores form values, focus, selection and scroll across full reloads, and names every full-reload reason.</li>
-<li>The generic <code>hotreload</code> crates (<code>hotreload-cabi</code>, <code>hotreload-axum</code>, <code>hotreload-cli</code>, <code>hotreload-testkit</code>) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI.</li>
+<li>The generic <code>hotreload</code> crates (<code>hotreload-cabi</code>, <code>hotreload-axum</code>, <code>hotreload-cli</code>, <code>hotreload-testkit</code>) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI. The CLI reads <code>hotreload.toml</code> and <code>hotreload init</code> writes a config, worker skeleton and smoke test.</li>
 <li><code>examples/hello-hot-reload</code> is the runnable example. <code>scripts/browser-gate.mjs</code> proves 30 named steps; <code>scripts/hello-hot-reload-gate.mjs</code> proves the four example edits; <code>scripts/hotreload-trace-replay.mjs</code> replays a trace file or a live trace URL.</li>
 <li>The static docs site lives in <code>site/</code> and is built from these Markdown files (<code>cd site &amp;&amp; bun run docs</code>). Deployment and preview checks are in <code>site/DEPLOY.md</code>.</li>
 </ul>
@@ -344,15 +344,19 @@
 <p>Earlier groundwork committed on this branch before R11: <code>f01787ee</code> (hot reload safeguards, worker manifest, journal and test kit — the R04–R10 groundwork). Earlier hot reload slices are <code>d745664</code>..<code>9b4052c1</code>; PR #2 and <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> hold the slice detail.</p>
 <h2 id="next-open-card-r14">Next open card: R14</h2>
 <p><strong>R14 — Close the adoption loop: <code>hotreload.toml</code>, scaffold, two external adopters.</strong> Label: Open. Depends on R04, R05 and R09.</p>
-<p>What remains:</p>
+<p>Done on 2026-12-24 (in-repo part):</p>
 <ul>
-<li>Design and implement <code>hotreload.toml</code>: manifest/package, watch paths, <code>--refresh</code> and <code>--css</code> lanes, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.</li>
-<li>Add config validation with named errors and a <code>--config</code>/auto-discovery rule.</li>
-<li>Add a generated-project scaffold or <code>hotreload init</code> flow that creates the config, worker <code>cdylib</code> skeleton and a smoke test.</li>
-<li>Update <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> with a minimal config example and a one-command start.</li>
+<li><code>ac44bba3</code> — <code>hotreload.toml</code> config: flat TOML keys for worker paths, watch/refresh/css/markup lanes, bind, profile, health, canary, test window, drain and generation limits; <code>--config</code>, auto-discovery (<code>./hotreload.toml</code>, else next to the worker manifest or library); relative paths resolve from the config folder; command-line flags override config values and replace the config list for their lane; named errors include the file, line and key. Fixture: <code>examples/hot-reload/guest/hotreload.toml</code>.</li>
+<li><code>cd6461bb</code> — <code>library</code> plus <code>build_command</code>: the host runs the command in the config folder on each change and loads the library path it writes; a failed command keeps the old generation.</li>
+<li><code>fe03af99</code> — <code>hotreload init [DIR] [--hotreload-path &lt;crates-dir&gt;]</code> writes <code>hotreload.toml</code>, a worker <code>cdylib</code> skeleton, <code>smoke.mjs</code> and <code>README.md</code>; it refuses to overwrite an existing file.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> has the config example, the scaffold flow and the one-command start.</li>
+</ul>
+<p>Checks (Windows, 2026-12-24): <code>cargo test -p hotreload-cli</code> 35 pass, 0 fail; <code>cargo clippy -p hotreload-cli --all-targets</code> exit 0; <code>cargo fmt -p hotreload-cli</code> clean; the generated scaffold smoke test booted the host, served generation one, swapped in 1439 ms and served generation two (<code>SMOKE_EXIT=0</code>).</p>
+<p>What remains (needs Nick and external repositories):</p>
+<ul>
 <li>Recruit and document two external projects; each publishes its manifest/command, a CI job that builds two generations and proves the swap, and a link to the job. Record both adopters in H17 and remove &quot;No external repository is listed yet&quot; only after both links exist.</li>
 </ul>
-<p>Exit checks: <code>hotreload.toml</code> works for an in-repo fixture; the scaffold boots and reloads; two external repos publish live swap CI evidence. On this tree there is no <code>hotreload.toml</code> and no <code>hotreload init</code>; <code>HOT_RELOAD_ADOPTION.md</code> still says &quot;No external repository is listed yet&quot;. The external-adopter part needs Nick and external repositories; the config, scaffold and docs parts are in-repo work.</p>
+<p>Exit checks: <code>hotreload.toml</code> works for an in-repo fixture (done); the scaffold boots and reloads (done); two external repos publish live swap CI evidence (open). <code>HOT_RELOAD_ADOPTION.md</code> still says &quot;No external repository is listed yet&quot;. The external-adopter part needs Nick and external repositories.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

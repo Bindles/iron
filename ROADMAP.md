@@ -9,7 +9,7 @@ iron is a Rails-shaped web framework for Rust on tokio and axum: resource routes
 The active work on `feat/iron-core-roundtrip` (PR #2) is **hot reload**:
 
 - `iron dev --refresh` reloads pages in the browser, patches markup, `<template>` content, keyed lists and styles in place when safe, restores form values, focus, selection and scroll across full reloads, and names every full-reload reason.
-- The generic `hotreload` crates (`hotreload-cabi`, `hotreload-axum`, `hotreload-cli`, `hotreload-testkit`) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI.
+- The generic `hotreload` crates (`hotreload-cabi`, `hotreload-axum`, `hotreload-cli`, `hotreload-testkit`) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI. The CLI reads `hotreload.toml` and `hotreload init` writes a config, worker skeleton and smoke test.
 - `examples/hello-hot-reload` is the runnable example. `scripts/browser-gate.mjs` proves 30 named steps; `scripts/hello-hot-reload-gate.mjs` proves the four example edits; `scripts/hotreload-trace-replay.mjs` replays a trace file or a live trace URL.
 - The static docs site lives in `site/` and is built from these Markdown files (`cd site && bun run docs`). Deployment and preview checks are in `site/DEPLOY.md`.
 
@@ -47,15 +47,20 @@ Earlier groundwork committed on this branch before R11: `f01787ee` (hot reload s
 
 **R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** Label: Open. Depends on R04, R05 and R09.
 
-What remains:
+Done on 2026-12-24 (in-repo part):
 
-- Design and implement `hotreload.toml`: manifest/package, watch paths, `--refresh` and `--css` lanes, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.
-- Add config validation with named errors and a `--config`/auto-discovery rule.
-- Add a generated-project scaffold or `hotreload init` flow that creates the config, worker `cdylib` skeleton and a smoke test.
-- Update [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md) with a minimal config example and a one-command start.
+- `ac44bba3` — `hotreload.toml` config: flat TOML keys for worker paths, watch/refresh/css/markup lanes, bind, profile, health, canary, test window, drain and generation limits; `--config`, auto-discovery (`./hotreload.toml`, else next to the worker manifest or library); relative paths resolve from the config folder; command-line flags override config values and replace the config list for their lane; named errors include the file, line and key. Fixture: `examples/hot-reload/guest/hotreload.toml`.
+- `cd6461bb` — `library` plus `build_command`: the host runs the command in the config folder on each change and loads the library path it writes; a failed command keeps the old generation.
+- `fe03af99` — `hotreload init [DIR] [--hotreload-path <crates-dir>]` writes `hotreload.toml`, a worker `cdylib` skeleton, `smoke.mjs` and `README.md`; it refuses to overwrite an existing file.
+- [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md) has the config example, the scaffold flow and the one-command start.
+
+Checks (Windows, 2026-12-24): `cargo test -p hotreload-cli` 35 pass, 0 fail; `cargo clippy -p hotreload-cli --all-targets` exit 0; `cargo fmt -p hotreload-cli` clean; the generated scaffold smoke test booted the host, served generation one, swapped in 1439 ms and served generation two (`SMOKE_EXIT=0`).
+
+What remains (needs Nick and external repositories):
+
 - Recruit and document two external projects; each publishes its manifest/command, a CI job that builds two generations and proves the swap, and a link to the job. Record both adopters in H17 and remove "No external repository is listed yet" only after both links exist.
 
-Exit checks: `hotreload.toml` works for an in-repo fixture; the scaffold boots and reloads; two external repos publish live swap CI evidence. On this tree there is no `hotreload.toml` and no `hotreload init`; `HOT_RELOAD_ADOPTION.md` still says "No external repository is listed yet". The external-adopter part needs Nick and external repositories; the config, scaffold and docs parts are in-repo work.
+Exit checks: `hotreload.toml` works for an in-repo fixture (done); the scaffold boots and reloads (done); two external repos publish live swap CI evidence (open). `HOT_RELOAD_ADOPTION.md` still says "No external repository is listed yet". The external-adopter part needs Nick and external repositories.
 
 ## Update rule
 

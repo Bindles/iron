@@ -9,6 +9,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Hot reload adoption config and scaffold (2026-12-24): `hotreload` reads
+  `hotreload.toml` from `--config`, `./hotreload.toml` or next to the worker
+  manifest; flat TOML keys cover worker paths, browser lanes, bind, profile,
+  health, canary, test window, drain and generation limits; paths resolve from
+  the config folder; command-line flags override config values and replace the
+  config list for their lane; errors name the file, line and key. `library`
+  plus `build_command` runs a custom build command in the config folder and
+  loads the library it writes. `hotreload init [DIR] [--hotreload-path
+  <crates-dir>]` writes `hotreload.toml`, a worker `cdylib` skeleton,
+  `smoke.mjs` and a README and refuses to overwrite a file.
+  `examples/hot-reload/guest/hotreload.toml` is the in-repo fixture;
+  `HOT_RELOAD_ADOPTION.md` has the config example and one-command start.
+  Checks on Windows 2026-12-24: `cargo test -p hotreload-cli` 35 pass, clippy
+  and fmt pass, scaffold smoke test boots and swaps (1439 ms; `SMOKE_EXIT=0`).
+  R14 stays open for the two external adopters.
 - Hot reload rounds R11–R21 (2026-12-24): seeded browser-client state-machine
   fuzzer; trace ring, generation tags, replay tool and Save trace flow;
   conditional-list gate regression fix and focus restore on Cancel; three-browser

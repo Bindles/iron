@@ -245,6 +245,20 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot reload adoption config and scaffold (2026-12-24): <code>hotreload</code> reads
+<code>hotreload.toml</code> from <code>--config</code>, <code>./hotreload.toml</code> or next to the worker
+manifest; flat TOML keys cover worker paths, browser lanes, bind, profile,
+health, canary, test window, drain and generation limits; paths resolve from
+the config folder; command-line flags override config values and replace the
+config list for their lane; errors name the file, line and key. <code>library</code>
+plus <code>build_command</code> runs a custom build command in the config folder and
+loads the library it writes. <code>hotreload init [DIR] [--hotreload-path &lt;crates-dir&gt;]</code> writes <code>hotreload.toml</code>, a worker <code>cdylib</code> skeleton,
+<code>smoke.mjs</code> and a README and refuses to overwrite a file.
+<code>examples/hot-reload/guest/hotreload.toml</code> is the in-repo fixture;
+<code>HOT_RELOAD_ADOPTION.md</code> has the config example and one-command start.
+Checks on Windows 2026-12-24: <code>cargo test -p hotreload-cli</code> 35 pass, clippy
+and fmt pass, scaffold smoke test boots and swaps (1439 ms; <code>SMOKE_EXIT=0</code>).
+R14 stays open for the two external adopters.</li>
 <li>Hot reload rounds R11–R21 (2026-12-24): seeded browser-client state-machine
 fuzzer; trace ring, generation tags, replay tool and Save trace flow;
 conditional-list gate regression fix and focus restore on Cancel; three-browser

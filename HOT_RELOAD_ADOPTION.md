@@ -4,8 +4,9 @@ This pack is for a Rust HTTP service that wants a fast edit loop without
 restarting its process. It covers the generic `hotreload` CLI and the
 framework-specific `iron dev` path.
 
-Status: the guide and the two in-repo fixtures exist. No external project has
-adopted it yet, so the H17 "two external repos" part is still open.
+Status: the guide, the two in-repo fixtures, `hotreload.toml` config support
+and the `hotreload init` scaffold exist. No external project has adopted it
+yet, so the H17 "two external repos" part is still open.
 
 ## 1. Install
 
@@ -116,6 +117,82 @@ A `--refresh` change reloads the browser without rebuilding Rust. Use
 `--css public` with a host that calls the stylesheet lane, or `iron dev
 --refresh` for the built-in CSS swap. The generic CLI's `--refresh` is a full
 page reload.
+
+### Config file: hotreload.toml
+
+Put the worker settings in `hotreload.toml` and start the host with one
+command:
+
+```toml
+# hotreload.toml
+manifest = "worker/Cargo.toml"
+package = "my-worker"
+bind = "127.0.0.1:3000"
+health_path = "/health"
+markup = ["views"]
+css = ["public/app.css"]
+refresh = ["public/images"]
+max_generations = 64
+```
+
+```bash
+hotreload
+```
+
+The host reads `./hotreload.toml` when it exists, else a `hotreload.toml` next
+to the worker manifest or library. `hotreload --config <path>` selects one
+file explicitly; a missing file is an error. The file is a flat TOML subset
+with one `key = value` line per key: a string, a non-negative integer, `true`
+or `false`, or a single-line array of strings. Keys are the long flag names
+with underscores:
+
+| Keys | Meaning |
+|---|---|
+| `manifest`, `package`, `library` | worker build input |
+| `watch`, `refresh`, `css`, `markup` | rebuild and browser-lane paths |
+| `bind`, `profile`, `open`, `poll_ms` | listener and loop |
+| `health_path`, `health_method`, `health_timeout_ms`, `health_retries` | health gate |
+| `canary`, `test_window`, `test_window_ms`, `test_window_requests`, `test_window_failures` | rollout safeguards |
+| `max_generations`, `drain_warn_ms`, `drain_kill_ms`, `trace_file` | limits and trace |
+| `build_command` | custom build command with `library` |
+
+Paths in the file resolve from the folder that holds `hotreload.toml`.
+Command-line flags override config values, and a command-line list replaces
+the config list for the same lane. Errors name the file, the line and the
+key, such as `hotreload.toml: line 4: unknown key "wotch"`; table headers are
+refused. The in-repo fixture is
+`examples/hot-reload/guest/hotreload.toml`.
+
+For a non-Cargo worker, set `library` and `build_command`. The host runs the
+command in the config folder on every change and loads the library path the
+command writes:
+
+```toml
+library = "target/debug/libmy_worker.so"   # .dll on Windows
+build_command = "cargo build --manifest-path worker/Cargo.toml --lib"
+watch = ["worker/Cargo.toml", "worker/src"]
+```
+
+A command that fails keeps the old generation and shows its output in the
+overlay. A successful command that writes no library is a named error.
+
+### Start from a scaffold
+
+```bash
+hotreload init my-app --hotreload-path /path/to/iron/crates
+cd my-app
+hotreload
+```
+
+`hotreload init [DIR]` writes `hotreload.toml`, `worker/Cargo.toml`,
+`worker/src/lib.rs` (an Axum `cdylib` serving `/` and `/health` with a worker
+manifest), `smoke.mjs` and `README.md`. It refuses to overwrite an existing
+file. Without `--hotreload-path`, the worker depends on the published
+`hotreload-axum = "1.0.0"`; with it, the dependency points at the
+`hotreload-axum` crate in that checkout. `node smoke.mjs` starts the host,
+checks generation one, edits `worker/src/lib.rs`, waits for generation two,
+restores the file and stops the host. Pass `--hotreload <path>` when the
+binary is not on `PATH`.
 
 ### Optional safeguards
 
@@ -271,7 +348,8 @@ Use this checklist before you call an adoption done:
 - [ ] A template or asset edit reaches the browser with `--refresh`.
 - [ ] The CI job builds two worker generations and proves the second one
       serves after a swap; the in-repo `tower_hyper_guest` test is the model.
-- [ ] The project config lists every watched path and no build output.
+- [ ] The project reads its settings from `hotreload.toml` (or was created by
+      `hotreload init`) and lists every watched path and no build output.
 - [ ] The project does not use hot reload in production.
 
 Add a small `hotreload.toml`-style command to the project README rather than a
