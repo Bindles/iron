@@ -312,7 +312,7 @@ The six host routes are reserved:
 | `GET /__hotreload/events` | build state as Server-Sent Events, `text/event-stream`, `Cache-Control: no-store` |
 | `GET /__hotreload.js` | the refresh client, `Cache-Control: no-store` |
 | `POST /__hotreload/report` | last browser reload reason, capped at 1024 bytes, `Cache-Control: no-store` |
-| `GET /__hotreload/trace` | capped in-memory trace ring as JSON; also writes the configured trace file, `Cache-Control: no-store` |
+| `GET /__hotreload/trace` | capped in-memory trace ring as JSON; also writes the configured trace file, `Cache-Control: no-store`. `?save=1` returns an attachment named `hotreload-trace-r<id>.json` and writes `<stem>-r<id><ext>` when a trace file is configured |
 
 The status object is stable:
 
@@ -485,6 +485,17 @@ Ask a running host for its trace with `GET /__hotreload/trace` or
 `hotreload trace` command fetches the ring and optionally saves it locally;
 `--out` writes only the capped document.
 
+The browser dev helper shows a **Save trace** button when the page has a trace
+(the status carries `trace_tag`). The button is in the bottom-left trace pill
+and on the error overlay, and `window.__hotreloadSaveTrace()` does the same
+thing from a test or the console. One click fetches the current trace and
+saves it as `hotreload-trace-r<reload_id>.json`, where the reload id is the
+newest one in the trace. The request also uses `GET /__hotreload/trace?save=1`:
+the response has `Content-Disposition: attachment` with that name, and if the
+host has a `--trace-file` path, the ring is written beside it as
+`<stem>-r<reload_id><ext>` (for example `.iron/trace.json` becomes
+`.iron/trace-r3.json`). If the ring is empty, the button says `No trace`.
+
 Privacy and size: the ring stores only the numeric ids, the static stage and
 event labels, the counter and the tag. It never stores error text, message
 bodies, headers, query strings, form values or tokens. A typical short trace
@@ -494,8 +505,11 @@ is about 100 bytes. The full ring and the saved file are capped at 4 KiB
 fit under the cap while `next_counter` records the last counter. The two
 fixtures are 318 and 344 bytes.
 
-The replay tool replays a saved trace against the exported client state model
-and prints the state at each step:
+The replay tool takes a saved trace file or a trace URL directly, replays it
+against the exported client state model, prints the state at each step, and
+prints a short summary at the end: event count, stages seen, first and last
+tag, final state and whether it ended in a bad state (`dropping` or
+`cancelled`, or a failed replay):
 
 ```
 node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
@@ -504,6 +518,7 @@ initial: connecting
 1. change gen 1 [r1:g1:change:1]: connecting -> reloading
 2. stale-change gen 0 [r1:g0:change:2]: reloading -> reloading
 final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
 ```
 
 The two small R11 regression traces are
@@ -517,18 +532,46 @@ initial: connecting
 2. late-open [r1:g0:open:2]: dropping -> dropping
 3. late-change gen 1 [r1:g0:change:3]: dropping -> dropping
 final: dropping
+summary: events=3 stages=drop,late-open,late-change firstTag=r1:g0:drop:1 lastTag=r1:g0:change:3 final=dropping bad=yes
 ```
+
+A real server trace from a full asset reload starts in `connecting`, maps the
+initial stream event to `streaming`, treats the asset change as a completed
+reload, ends the reported reload and reopens the new page stream. It can be
+passed as a URL or a saved file:
+
+```
+node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+trace: ring-reload
+initial: connecting
+1. open gen 0 [r0:g0:initial:1]: connecting -> streaming
+2. status gen 0 [r0:g0:sync:2]: streaming -> streaming
+3. change+complete gen 1 [r1:g1:asset:3]: streaming -> applied
+4. complete+open gen 1 [r1:g1:report:4]: applied -> streaming
+5. open gen 1 [r1:g1:initial:5]: streaming -> streaming
+final: streaming
+summary: events=5 stages=initial,sync,asset,report firstTag=r0:g0:initial:1 lastTag=r1:g1:initial:5 final=streaming bad=no
+```
+
+If an event has a missing or broken tag, replay still runs and prints a
+`bad tag:` line that names the event, for example
+`bad tag: event 2 (stale-change): missing tag`; the summary still prints at
+the end. The browser gate step `trace-save-replay` opens a page, forces one
+asset reload, clicks **Save trace**, replays the saved file and fails if the
+replay final state is not the same as the live client state.
 
 The first trace shows the fixed stale-generation state (`reloading`, not a
 regression to the older generation) and the second shows the fixed closed
-socket state (`dropping` for both late handlers). The tool also reads a trace
-file as a JSON string and exports `replayTrace()`, `formatReplay()` and
-`eventTypeOf()` from `scripts/hotreload-trace-replay.mjs`, so tests can call
-it directly without a shell. It exits non-zero when the model forbids a
-transition or the final state does not match `expected_final`. Tests:
+socket state (`dropping` for both late handlers). The tool also reads a trace file as a JSON string and exports
+`replayTrace()`, `loadTrace()`, `formatReplay()`, `formatSummary()`,
+`eventTypeOf()` and `parseTraceTag()` from
+`scripts/hotreload-trace-replay.mjs`, so tests can call it directly without a
+shell. It exits non-zero when the model forbids a transition, the URL cannot
+be read, or the final state does not match `expected_final`. Tests:
 `bun test crates/hotreload-axum/tests/trace_replay.test.mjs`; the server ring
 and tag order tests live in `crates/hotreload-axum/src/trace.rs` and
-`trace_ring_orders_tags_and_writes_the_capped_file_on_request` in `live.rs`.
+`trace_ring_orders_tags_and_writes_the_capped_file_on_request` in `live.rs`;
+the URL, summary and bad-tag tests are in `trace_replay.test.mjs`.
 
 #### State-preserving markup patch from Open Rattle
 

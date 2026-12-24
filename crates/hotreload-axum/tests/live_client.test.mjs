@@ -28,6 +28,8 @@ const {
   safeField,
   swapStyles,
   startReloadTransaction,
+  parseTraceTag,
+  traceSaveInfo,
   RELOAD_REASONS,
   RELOAD_STAGES,
   STYLE_TEXT,
@@ -1768,6 +1770,37 @@ describe("cancellable streamed reload transaction", () => {
     expect(state.baseline).toBe("after");
     expect(state.writes).toEqual(["after"]);
     expect(state.swaps).toBe(1);
+  });
+});
+
+describe("trace save helper", () => {
+  test("the save name uses the newest reload id in the trace", () => {
+    expect(
+      traceSaveInfo({
+        events: [
+          { reload_id: 1, tag: "r1:g1:change:1" },
+          { reload_id: 2, tag: "r2:g2:report:5" },
+        ],
+      }),
+    ).toEqual({ filename: "hotreload-trace-r2.json", reloadId: 2 });
+    expect(
+      traceSaveInfo({ events: [{ tag: "r7:g3:style:1" }] }),
+    ).toEqual({ filename: "hotreload-trace-r7.json", reloadId: 7 });
+    expect(traceSaveInfo({ events: [] })).toEqual({ filename: null, reloadId: null });
+  });
+
+  test("a broken tag does not break the file name and falls back to r0", () => {
+    expect(traceSaveInfo({ events: [{ tag: "broken" }] })).toEqual({
+      filename: "hotreload-trace-r0.json",
+      reloadId: 0,
+    });
+    expect(parseTraceTag("r2:g5:style:9")).toEqual({
+      reloadId: 2,
+      generation: 5,
+      stage: "style",
+      counter: 9,
+    });
+    expect(parseTraceTag("broken")).toBeNull();
   });
 });
 

@@ -73,6 +73,41 @@
     return `r${id}:g${gen}:${stage}:${traceCounter}`;
   }
 
+  function parseTraceTag(tag) {
+    if (typeof tag !== "string") return null;
+    const match = /^r(\d+):g(\d+):([a-z0-9-]+):(\d+)$/.exec(tag);
+    if (!match) return null;
+    return {
+      reloadId: Number(match[1]),
+      generation: Number(match[2]),
+      stage: match[3],
+      counter: Number(match[4]),
+    };
+  }
+
+  // Name the saved trace file after the newest reload id in the trace.
+  function traceSaveInfo(trace) {
+    const events = trace && Array.isArray(trace.events) ? trace.events : [];
+    if (events.length === 0) return { filename: null, reloadId: null };
+    let reloadId = null;
+    for (let index = events.length - 1; index >= 0 && reloadId === null; index -= 1) {
+      const event = events[index];
+      if (!event || typeof event !== "object") continue;
+      if (
+        typeof event.reload_id === "number" &&
+        Number.isInteger(event.reload_id) &&
+        event.reload_id >= 0
+      ) {
+        reloadId = event.reload_id;
+        break;
+      }
+      const parsed = parseTraceTag(event.tag);
+      if (parsed) reloadId = parsed.reloadId;
+    }
+    if (reloadId === null) reloadId = 0;
+    return { filename: `hotreload-trace-r${reloadId}.json`, reloadId };
+  }
+
   // The live client lifecycle model, written down in one place. The Bun
   // state-machine fuzzer in tests/live_fuzz.test.mjs steps this table beside
   // the shipped browser code and compares the real state after every event.
@@ -219,6 +254,102 @@
     (document.head || document.documentElement).append(style);
   }
 
+  let traceHelper = null;
+
+  function ensureTraceHelper(tag) {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    if (!traceHelper) {
+      ensureStyle();
+      traceHelper = document.createElement("div");
+      traceHelper.id = "__hotreload_trace_helper";
+      const save = document.createElement("button");
+      save.id = "__hotreload_save_trace";
+      save.type = "button";
+      save.textContent = "Save trace";
+      save.setAttribute("aria-label", "Save trace");
+      save.addEventListener("click", () => {
+        saveTrace(save);
+      });
+      traceHelper.append(save);
+      document.documentElement.append(traceHelper);
+    }
+    if (typeof tag === "string" && tag.length > 0) {
+      traceHelper.setAttribute("data-hr-trace-tag", tag);
+    }
+  }
+
+  function saveTrace(button) {
+    const feedback = (text) => {
+      if (button && button.textContent !== undefined) button.textContent = text;
+    };
+    if (typeof fetch !== "function") {
+      feedback("Save failed");
+      return Promise.resolve({
+        saved: false,
+        filename: null,
+        reloadId: null,
+        error: "fetch unavailable",
+      });
+    }
+    feedback("Saving…");
+    return fetch("/__hotreload/trace", { cache: "no-store" })
+      .then((response) => {
+        if (!response || !response.ok) {
+          throw new Error(`trace returned ${response ? response.status : "no response"}`);
+        }
+        return response.text();
+      })
+      .then((text) => {
+        let trace = null;
+        try {
+          trace = JSON.parse(text);
+        } catch (_) {
+          throw new Error("trace was not JSON");
+        }
+        const info = traceSaveInfo(trace);
+        if (!info.filename) {
+          feedback("No trace");
+          return {
+            saved: false,
+            filename: null,
+            reloadId: null,
+            bytes: text.length,
+            reason: "no trace",
+          };
+        }
+        const link = document.createElement("a");
+        link.href = "/__hotreload/trace?save=1";
+        link.download = info.filename;
+        link.setAttribute("aria-label", "Save trace");
+        if (link.style) link.style.display = "none";
+        (document.body || document.documentElement).append(link);
+        try {
+          if (typeof link.click === "function") link.click();
+          else if (typeof link.dispatchEvent === "function") {
+            link.dispatchEvent({ type: "click" });
+          }
+        } finally {
+          if (typeof link.remove === "function") link.remove();
+        }
+        feedback(`Saved r${info.reloadId}`);
+        return {
+          saved: true,
+          filename: info.filename,
+          reloadId: info.reloadId,
+          bytes: text.length,
+        };
+      })
+      .catch((error) => {
+        feedback("Save failed");
+        return {
+          saved: false,
+          filename: null,
+          reloadId: null,
+          error: String(error && error.message ? error.message : error),
+        };
+      });
+  }
+
   function ensureOverlay() {
     if (overlay) return overlay;
     ensureStyle();
@@ -246,6 +377,14 @@
         window.setTimeout(() => { copy.textContent = "Copy"; }, 1200);
       }).catch(() => {});
     });
+    const saveTraceButton = document.createElement("button");
+    saveTraceButton.id = "__hotreload_error_save_trace";
+    saveTraceButton.type = "button";
+    saveTraceButton.textContent = "Save trace";
+    saveTraceButton.setAttribute("aria-label", "Save trace");
+    saveTraceButton.addEventListener("click", () => {
+      saveTrace(saveTraceButton);
+    });
     const close = document.createElement("button");
     close.id = "__hotreload_dismiss";
     close.type = "button";
@@ -255,7 +394,7 @@
       dismissed = currentError;
       hideError();
     });
-    actions.append(copy, close);
+    actions.append(copy, saveTraceButton, close);
     overlay.append(title, body, footer, actions);
     document.documentElement.append(overlay);
     return overlay;
@@ -1710,6 +1849,9 @@
     ) {
       return;
     }
+    if (typeof status.trace_tag === "string" && status.trace_tag.length > 0) {
+      ensureTraceHelper(status.trace_tag);
+    }
     markStreaming();
     if (seen === null) {
       seen = status.generation;
@@ -1916,6 +2058,8 @@
       swapStyles,
       startReloadTransaction,
       nextTraceTag,
+      parseTraceTag,
+      traceSaveInfo,
       LIVE_STATES,
       LIVE_EVENTS,
       LIVE_TRANSITIONS,
@@ -1941,6 +2085,7 @@
     if (activeReload) activeReload.cancel("pagehide");
   });
   window.__hotreloadCancelReload = (reason) => cancelLiveReload(reason);
+  window.__hotreloadSaveTrace = () => saveTrace();
   window.__hotreloadReloadState = () =>
     activeReload
       ? {

@@ -5,7 +5,7 @@
 //! tokens, and it stays in memory unless a host opts into a trace file.
 
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -93,6 +93,10 @@ impl TraceRing {
         self.events.back().map(|event| event.tag.clone())
     }
 
+    pub fn latest_reload_id(&self) -> u64 {
+        self.events.back().map(|event| event.reload_id).unwrap_or(0)
+    }
+
     /// Record one event. The counter never resets and the oldest event is
     /// dropped once the ring is full.
     pub fn record(
@@ -149,6 +153,28 @@ impl TraceRing {
     }
 }
 
+/// Derive the saved trace path with the reload id in the file name, for
+/// example `trace.json` + reload 3 becomes `trace-r3.json`.
+pub fn trace_file_with_reload_id(path: &Path, reload_id: u64) -> PathBuf {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("trace");
+    let file = match path.extension().and_then(|extension| extension.to_str()) {
+        Some(extension) if !extension.is_empty() => {
+            format!("{stem}-r{reload_id}.{extension}")
+        }
+        _ => format!("{stem}-r{reload_id}"),
+    };
+    match parent {
+        Some(parent) => parent.join(file),
+        None => PathBuf::from(file),
+    }
+}
+
 /// Write the capped trace document to `path`. Returns the written JSON.
 pub fn write_trace_file(
     ring: &TraceRing,
@@ -195,6 +221,15 @@ mod tests {
         let event = ring.record(3, 7, "transform", "change");
         assert_eq!(event.tag, "r3:g7:transform:1");
         assert_eq!(format_trace_tag(0, 12, "stream", 99), "r0:g12:stream:99");
+        assert_eq!(ring.latest_reload_id(), 3);
+        assert_eq!(
+            trace_file_with_reload_id(Path::new(".iron/trace.json"), 3),
+            PathBuf::from(".iron/trace-r3.json")
+        );
+        assert_eq!(
+            trace_file_with_reload_id(Path::new("trace"), 0),
+            PathBuf::from("trace-r0")
+        );
     }
 
     #[test]

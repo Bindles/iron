@@ -510,6 +510,16 @@ function createHarness() {
     if (target.includes("/__hotreload/report")) {
       return Promise.resolve({ ok: true, status: 200 });
     }
+    if (target === "/__hotreload/trace" || target.startsWith("/__hotreload/trace?")) {
+      const body =
+        harness.traceBody ??
+        JSON.stringify({ schema: 1, capacity: 64, next_counter: 0, events: [] });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(body),
+      });
+    }
     if (target === "/__hotreload/status") {
       const { promise } = makeDeferred("poll", {}, options.signal || null);
       return promise;
@@ -1094,6 +1104,39 @@ describe("fuzz regression sequences", () => {
     expect(result.final.seen).toBeNull();
     expect(result.final.reloadSerial).toBe(0);
     expect(result.final.applied).toEqual([]);
+  });
+});
+
+describe("trace save helper browser path", () => {
+  test("the helper button appears with a trace and the save name carries the reload id", async () => {
+    const harness = createHarness();
+    const baseline = harness.pendingFetches.find((entry) => entry.kind === "baseline");
+    harness.resolvePageFetch(baseline);
+    await settle(20);
+    const socket = harness.activeSocket();
+    socket.onmessage({
+      data: JSON.stringify({ generation: 0, trace_tag: "r0:g0:initial:1" }),
+    });
+    const button = harness.window.document.querySelector("#__hotreload_save_trace");
+    expect(button).toBeTruthy();
+    expect(button.textContent).toBe("Save trace");
+
+    harness.traceBody = JSON.stringify({
+      schema: 1,
+      capacity: 64,
+      next_counter: 3,
+      events: [{ reload_id: 2, generation: 2, stage: "report", event: "status", tag: "r2:g2:report:3" }],
+    });
+    const saved = await harness.window.__hotreloadSaveTrace();
+    expect(saved.saved).toBe(true);
+    expect(saved.filename).toBe("hotreload-trace-r2.json");
+    expect(saved.reloadId).toBe(2);
+    expect(saved.bytes).toBe(harness.traceBody.length);
+
+    harness.traceBody = JSON.stringify({ schema: 1, capacity: 64, next_counter: 0, events: [] });
+    const empty = await harness.window.__hotreloadSaveTrace();
+    expect(empty.saved).toBe(false);
+    expect(empty.reason).toBe("no trace");
   });
 });
 

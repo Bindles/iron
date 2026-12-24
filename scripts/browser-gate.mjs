@@ -40,6 +40,7 @@ import {
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { replayTrace } from "./hotreload-trace-replay.mjs";
 
 // ---------------------------------------------------------------------------
 // The one block to change when the generated application changes.
@@ -160,6 +161,7 @@ const APP = {
     overlayText: "#__hotreload_error_text",
     copyButton: "#__hotreload_copy",
     dismissButton: "#__hotreload_dismiss",
+    saveTrace: "#__hotreload_save_trace",
     swappedLink: 'link[rel~="stylesheet"][href*="__hotreload"]',
     clientScript: 'script[src="/__hotreload.js"]',
     inlineClientScript: 'script[data-hr-inline-style="guarded"]',
@@ -2531,6 +2533,108 @@ async function main() {
     await slowContext.close();
     done();
 
+    // ------------------------------------------------------ trace save/replay
+    done = begin("trace-save-replay");
+    const traceContext = await browser.newContext({
+      acceptDownloads: true,
+      viewport: { width: 1280, height: 800 },
+    });
+    const tracePage = await traceContext.newPage();
+    tracePage.setDefaultTimeout(10_000);
+    await tracePage.goto(`${baseUrl}${APP.route}`, { waitUntil: "domcontentloaded" });
+    await waitFor(
+      tracePage,
+      "trace-save-replay",
+      (selectors) => ({
+        state: window.__hotreloadClientState ? window.__hotreloadClientState().state : null,
+        seen: window.__hotreloadClientState ? window.__hotreloadClientState().seen : null,
+        heading: document.querySelector(selectors.heading)?.textContent ?? "",
+        save: Boolean(document.querySelector(selectors.saveTrace)),
+      }),
+      (state) =>
+        state.heading.includes(APP.readyText) &&
+        state.state === "streaming" &&
+        typeof state.seen === "number" &&
+        state.save,
+      options.stepTimeoutMs,
+      "the trace page did not reach streaming with a Save trace control",
+      APP.selectors,
+    );
+    await tracePage.evaluate(() => {
+      window.__hotreloadTraceMarker = "alive";
+    });
+    const traceStatusBefore = await readStatus(options);
+    writeFileSync(paths.asset, `trace-reload-${randomUUID()}\n`);
+    const reloadStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.generation > traceStatusBefore.generation &&
+        status.change === "asset",
+      options.stepTimeoutMs,
+      "the trace asset edit did not start a full reload",
+    );
+    const reloadGeneration = reloadStatus.generation;
+    await waitFor(
+      tracePage,
+      "trace-save-replay",
+      (selectors) => ({
+        marker: window.__hotreloadTraceMarker ?? null,
+        state: window.__hotreloadClientState ? window.__hotreloadClientState().state : null,
+        seen: window.__hotreloadClientState ? window.__hotreloadClientState().seen : null,
+        save: Boolean(document.querySelector(selectors.saveTrace)),
+      }),
+      (state) =>
+        state.marker === null &&
+        state.state === "streaming" &&
+        typeof state.seen === "number" &&
+        state.save,
+      options.stepTimeoutMs,
+      "the forced asset reload did not reload the page and return to streaming",
+      APP.selectors,
+    );
+    // Wait until the saved trace has both the browser report and the new
+    // page's initial stream event for this generation. Their order can vary.
+    const traceDeadline = Date.now() + options.stepTimeoutMs;
+    let traceReady = false;
+    while (Date.now() < traceDeadline && !traceReady) {
+      try {
+        const response = await fetch(`${baseUrl}/__hotreload/trace`, { cache: "no-store" });
+        const doc = await response.json();
+        const events = Array.isArray(doc.events) ? doc.events : [];
+        traceReady =
+          events.some((event) => event && event.stage === "report" && event.generation === reloadGeneration) &&
+          events.some((event) => event && event.stage === "initial" && event.generation === reloadGeneration);
+      } catch {
+        traceReady = false;
+      }
+      if (!traceReady) await sleep(100);
+    }
+    if (!traceReady) {
+      throw new GateError("trace-save-replay", "the trace has no report and new initial event for the reload");
+    }
+    mkdirSync(resolve(options.artifactsDir), { recursive: true });
+    const [download] = await Promise.all([
+      tracePage.waitForEvent("download", { timeout: options.stepTimeoutMs }),
+      tracePage.click(APP.selectors.saveTrace),
+    ]);
+    const suggested = download.suggestedFilename();
+    if (!/^hotreload-trace-r\d+\.json$/.test(suggested)) {
+      throw new GateError("trace-save-replay", `the saved trace name has no reload id: ${suggested}`);
+    }
+    const traceFile = resolve(options.artifactsDir, suggested);
+    await download.saveAs(traceFile);
+    const replayed = replayTrace(readFileSync(traceFile, "utf8"));
+    const liveState = await tracePage.evaluate(() => window.__hotreloadClientState().state);
+    if (!replayed.ok || replayed.final !== liveState) {
+      throw new GateError(
+        "trace-save-replay",
+        `replay ended in ${replayed.final} (${replayed.error ?? "ok"}) but the live client is ${liveState}; summary=${JSON.stringify(replayed.summary)}`,
+      );
+    }
+    await traceContext.close();
+    done();
+
     // -------------------------------------------------------- dev log reasons
     done = begin("dev-log-reload-reasons");
     if (server) {
@@ -2627,7 +2731,7 @@ async function main() {
     }
   }
   console.log(
-    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content, keyed conditional/list patches, reload cancel/fresh reload and watchdog",
+    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content, keyed conditional/list patches, reload cancel/fresh reload, watchdog and trace save/replay",
   );
   process.exit(0);
 }

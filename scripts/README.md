@@ -146,6 +146,7 @@ takes the REST action names.
 | `csp-strict-overlay` | a compile error on the strict-CSP page shows a styled overlay; Copy and Dismiss work; compile recovery clears it |
 | `csp-open-inline-style` | the `style-src 'unsafe-inline'` page patches an inline `<style>` edit in place |
 | `slow-baseline-race` | an immediate edit during a slow baseline fetch converges safely |
+| `trace-save-replay` | one forced asset reload is saved with the Save trace button; replaying the saved trace ends in the same state as the live client |
 | `dev-log-reload-reasons` | the `iron dev` log shows each reported `Browser reload: <reason> (generation N)` line |
 
 It edits real files, so it restores them in a `finally` block, including on a

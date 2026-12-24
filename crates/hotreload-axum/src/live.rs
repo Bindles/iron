@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -59,7 +59,9 @@ use futures_util::StreamExt as _;
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use crate::trace::{write_trace_file, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES};
+use crate::trace::{
+    trace_file_with_reload_id, write_trace_file, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES,
+};
 
 const STATE_PATH: &str = "/__hotreload/state";
 const STATUS_PATH: &str = "/__hotreload/status";
@@ -357,6 +359,24 @@ impl LiveReload {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .snapshot_json()
+    }
+
+    /// The capped trace document and its newest reload id, read under one
+    /// ring lock.
+    pub fn trace_snapshot(&self) -> (String, u64) {
+        let ring = self
+            .trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (ring.snapshot_json(), ring.latest_reload_id())
+    }
+
+    /// The newest trace reload id, or zero when the ring is empty.
+    pub fn latest_trace_reload_id(&self) -> u64 {
+        self.trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .latest_reload_id()
     }
 
     /// Tag of the newest recorded trace event.
@@ -715,7 +735,9 @@ impl LiveReload {
     /// * `GET /__hotreload/events` streams build state as Server-Sent Events.
     /// * `POST /__hotreload/report` records a capped full-reload reason.
     /// * `GET /__hotreload/trace` returns the capped in-memory trace ring and
-    ///   writes the configured trace file, if any.
+    ///   writes the configured trace file, if any. With `?save=1` it returns an
+    ///   attachment named with the reload id and writes `<stem>-r<id><ext>`
+    ///   when a trace file is configured.
     /// * `GET /__hotreload.js` returns the client with `no-store`.
     ///
     /// Existing routes and the fallback are kept. A duplicate reserved route
@@ -782,11 +804,25 @@ impl LiveReload {
             async move { live.accept_report(request).await }
         });
         let trace_live = self.clone();
-        let trace = get(move || {
+        let trace = get(move |uri: Uri| {
             let live = trace_live.clone();
             async move {
-                let body = live.trace_json();
-                if let Some(path) = live.trace_file_path() {
+                let query = uri.query().unwrap_or("");
+                let save = query
+                    .split('&')
+                    .any(|pair| pair == "save=1" || pair == "download=1");
+                let (body, reload_id) = live.trace_snapshot();
+                if save {
+                    if let Some(path) = live.trace_file_path() {
+                        let named = trace_file_with_reload_id(path, reload_id);
+                        if live.write_trace(&named).is_err() {
+                            return plain_status(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "trace file write failed",
+                            );
+                        }
+                    }
+                } else if let Some(path) = live.trace_file_path() {
                     if live.write_trace(path).is_err() {
                         return plain_status(
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -802,6 +838,16 @@ impl LiveReload {
                 response
                     .headers_mut()
                     .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                if save {
+                    let filename = format!("hotreload-trace-r{reload_id}.json");
+                    if let Ok(value) =
+                        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+                    {
+                        response
+                            .headers_mut()
+                            .insert(header::CONTENT_DISPOSITION, value);
+                    }
+                }
                 response
             }
         });
@@ -3086,7 +3132,12 @@ mod tests {
 
         let response = app
             .clone()
-            .oneshot(Request::get(TRACE_PATH).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/__hotreload/trace?save=1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -3097,6 +3148,10 @@ mod tests {
         assert_eq!(
             response.headers().get(header::CACHE_CONTROL).unwrap(),
             "no-store"
+        );
+        assert_eq!(
+            response.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment; filename=\"hotreload-trace-r2.json\""
         );
         let body_text = body(response).await;
         assert!(body_text.len() <= TRACE_FILE_CAP_BYTES);
@@ -3135,9 +3190,12 @@ mod tests {
             tags
         );
 
-        let written = std::fs::read_to_string(&path).unwrap();
+        let named_path = crate::trace::trace_file_with_reload_id(&path, 2);
+        let written = std::fs::read_to_string(&named_path).unwrap();
+        let _ = std::fs::remove_file(&named_path);
         let _ = std::fs::remove_file(&path);
         assert_eq!(written, body_text);
         assert!(written.len() <= TRACE_FILE_CAP_BYTES);
+        assert!(named_path.to_string_lossy().contains("-r2.json"));
     }
 }
