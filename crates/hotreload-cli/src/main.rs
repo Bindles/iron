@@ -30,6 +30,7 @@
 //! behavior: a worker does not need to know that it is being live-reloaded.
 
 mod config;
+mod init;
 
 use std::error::Error;
 use std::fmt;
@@ -90,6 +91,10 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().map(String::as_str) == Some("init") {
+        init::run(arguments.into_iter().skip(1).collect())?;
+        return Ok(());
+    }
     if arguments.first().map(String::as_str) == Some("status") {
         return run_status(arguments.into_iter().skip(1));
     }
@@ -1350,6 +1355,7 @@ fn usage() -> &'static str {
     "Usage:
   hotreload --manifest <worker/Cargo.toml> --package <worker-package> [options]
   hotreload --library <prebuilt-worker> [options]
+  hotreload init [DIR] [--hotreload-path <crates-dir>]
   hotreload status [--url <http://host:port>] [--json]
   hotreload trace [--url <http://host:port>] [--out <file>]
 
@@ -1427,7 +1433,12 @@ test_window_failures, max_generations, drain_warn_ms, drain_kill_ms and
 trace_file. Paths in the file resolve from its folder. Command-line flags
 override config values; a command-line list replaces the config list for
 the same lane. With library and build_command, each change runs the command
-in the config folder and loads the library path it writes."
+in the config folder and loads the library path it writes.
+
+`hotreload init [DIR]` writes hotreload.toml, a worker cdylib skeleton in
+worker/ and smoke.mjs to boot the host and check one swap. It refuses to
+overwrite an existing file. --hotreload-path points the worker dependency at
+a local checkout's crates folder instead of the published version."
 }
 
 #[cfg(test)]
