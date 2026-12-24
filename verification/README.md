@@ -13,6 +13,8 @@ Use this workflow before you change:
   (`iron-money`), state transitions (`iron-state`), rate limits and idempotency
   (`iron-guard`), plural selection and interpolation (`iron-i18n`);
 - action naming, parsing or denial mapping (`iron-policy`);
+- generation loading, reload swap or unchanged decisions, streaming status and
+  staged-file cleanup (`hotreload-cabi`);
 - a `spec` module, a Kani harness or a contract-mutation test.
 
 Do not put I/O, clocks, locks, the async runtime or the database in a harness.
@@ -27,6 +29,7 @@ Those paths stay with ordinary tests.
 | `iron-guard` | `crates/iron-guard/src/lib.rs` | `src/spec.rs` | `tests/contract_mutations.rs` | `verification/kani/src/guard.rs` |
 | `iron-i18n` | `crates/iron-i18n/src/lib.rs` | `src/spec.rs` | `tests/contract_mutations.rs` | `verification/kani/src/i18n.rs` |
 | `iron-policy` | `crates/iron-policy/src/lib.rs` | `src/spec.rs` | `tests/contract_mutations.rs` | none (depends on the framework) |
+| `hotreload-cabi` | `crates/hotreload/src/{loader,reloader,staging}.rs` | `src/spec.rs` | `tests/contract_mutations.rs` | `verification/kani/src/lifecycle.rs` |
 
 The `spec` modules are public and unconditional so docs, tests and harnesses
 share one vocabulary. A spec function is total, panic-free and free of I/O,
@@ -37,14 +40,15 @@ clocks and global state.
 Run the smallest set that covers the files you touched:
 
 ```bash
-cargo test -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy
-cargo clippy --no-deps -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy --all-targets -- -D warnings
+cargo test -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy -p hotreload-cabi
+cargo clippy --no-deps -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy -p hotreload-cabi --all-targets -- -D warnings
 cargo fmt --all -- --check
 bash scripts/check-debug-asserts.sh
 cargo check --manifest-path verification/kani/Cargo.toml
 ```
 
-`cargo check` on the Kani crate only type-checks it. It does not run a proof.
+`cargo check` on the Kani crate checks only its non-Kani shell. The `#[cfg(kani)]`
+harness modules compile and run only under `cargo kani`.
 
 ## Full gate
 
@@ -57,6 +61,14 @@ cargo kani --manifest-path verification/kani/Cargo.toml
 
 The Kani crate is outside the main workspace, so a normal build never links a
 solver. CI runs the fast debug-assert audit in the `agents` job.
+
+## AnTT-only experiment (not in CI)
+
+`verification/antt/` holds a small, standalone AnTT model of the hot-reload
+`changePlan` table and one money-allocation correction-step lemma. It needs
+AnTT on Linux or WSL and is not wired into cargo tests, Kani or CI. See
+`verification/antt/README.md` for scope and `verification/antt/RESULTS.md` for
+the recorded run and proof effort.
 
 ## Work loop
 
@@ -88,7 +100,7 @@ solver. CI runs the fast debug-assert audit in the `agents` job.
 | A mutant passes its checker | Weak contract or weak checker | Add the missing case or strengthen the checker. |
 | Kani times out or hits a step limit | Unknown, not pass | Shrink the domain, add a justified bound, or report the check as not run. |
 | `cargo install --locked kani-verifier` on Windows fails with `error[E0433]: cannot find unix in os` or `error[E0599]: no method named arg0` | Kani uses Unix-only APIs for the installer | Run Kani on Linux, WSL or CI. On Windows only `cargo check` the harness crate. |
-| `cargo check --manifest-path verification/kani/Cargo.toml` passes on Windows | The harness crate compiles; no proof ran | Do not report it as a proof pass. |
+| `cargo check --manifest-path verification/kani/Cargo.toml` passes on Windows | Only the non-Kani crate shell compiled; the `#[cfg(kani)]` harness modules were not checked and no proof ran | Do not report it as a harness compile or a proof pass. |
 | `SKIP: Kani is not installed` from `scripts/deep-checks.sh` | The tool is missing | The check did not run; report it as skipped. |
 
 ## Integrity rules
@@ -136,13 +148,18 @@ This second pair is not wired into CI today.
 
 ## Current limits
 
-- Kani cannot install natively on this Windows host. The harness crate is
-  type-checked with `cargo check`; the proofs run in the Linux `deep-checks`
-  job or on WSL.
+- Kani cannot install natively on this Windows host. `cargo check` checks only
+  the non-Kani crate shell, not the harness modules; the harnesses compile and
+  run in the Linux `deep-checks` job or on WSL.
 - The email proof is bounded to 12-byte inputs; allocation bounds the total and
-  weight count; canonical decimal parsing has a bounded unwind.
-- `iron-i18n` computes plural categories in Kani for every `i64` and every
-  rule, but locale subtag parsing and interpolation are string scans covered by
-  tests and mutation checks, not Kani.
+  weight count; the state proof runs three events under a two-entry history
+  limit; canonical decimal parsing has a bounded unwind.
+- `iron-i18n` computes plural categories in Kani for every rule over counts
+  in `-1000..=1000`, but locale subtag parsing and interpolation are string
+  scans covered by tests and mutation checks, not Kani.
 - `iron-policy` depends on the full framework, so it stays out of the Kani
   crate; its pure wrappers have spec and contract-mutation tests only.
+- The `hotreload-cabi` proofs cover the ABI, protocol and warm load
+  predicates, the reload swap decision, the stream status decision and the
+  staging sweep decision. Dynamic loading, staging I/O and the watcher stay in
+  unit and contract-mutation tests.
