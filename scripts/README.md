@@ -137,10 +137,16 @@ takes the REST action names.
 | `combined-markup-style` | a template and CSS edit in one scan (`markup-style`) shows both while marker, clicks and scroll survive |
 | `inline-style-patch` | an inline `<style>` text edit patches in place and keeps marker, clicks and scroll |
 | `template-content-patch` | `<template>` content patches through `template.content` while page state survives |
+| `conditional-list-patch` | a keyed conditional section and list insert in place; clicks, form values, focus, selection, scroll and node identity survive |
+| `conditional-toggle-patch` | removing and re-adding a keyed conditional block keeps the section and list node identity and page state |
+| `reordered-list-patch` | a keyed reorder moves existing list nodes without duplicates and keeps item state |
+| `cancel-reload-mid-stream` | cancelling a held reload read leaves the page whole, and a fresh reload patches exactly once |
+| `cancel-focus-restore` | clicking Cancel removes the progress badge and returns focus, selection and scroll to the form field; restoring the template converges without losing state |
 | `script-changed-reload` | an inline script change reloads with reason `script-changed` |
 | `head-changed-reload` | a layout `<head>` change reloads with reason `head-changed` |
 | `shape-changed-reload` | an added element reloads with reason `shape-changed` |
 | `silent-stream-watchdog` | an open but silent EventSource trips the freshness watchdog and the client polls status |
+| `fuzz-replay-drop-late-change` | the shortest fuzzer failure sequence drops the stream and ignores a late change frame on the closed socket |
 | `csp-policy` | strict CSP gets one client hash, one overlay style hash and connect paths, never `unsafe-inline`; `/csp-open` keeps its policy unchanged |
 | `csp-strict-inline-style-reload` | a strict CSP inline-style edit reloads safely with reason `no-baseline` |
 | `csp-strict-overlay` | a compile error on the strict-CSP page shows a styled overlay; Copy and Dismiss work; compile recovery clears it |
@@ -170,7 +176,8 @@ clicks. The capture is
 The subsequent `cancel-reload-mid-stream` step exposed a real client bug:
 clicking **Cancel** focused the button, and removing the progress badge left
 focus on `<body>`. The client now returns focus to the element that had focus
-before the progress badge appeared.
+before the progress badge appeared. The dedicated `cancel-focus-restore` step
+checks focus, selection and scroll after Cancel, then converges the page.
 
 Selectors, file paths and the title literals are in one marked block at the
 top of the file. Change that block when the scaffold changes.
@@ -216,6 +223,42 @@ Exit status is 0 only when every step passes. It writes
 (`hotreload:progress` events) and the `/__hotreload/trace` document. CI runs
 the gate on Chromium, Firefox and WebKit and uploads the report, screenshot
 and server log on failure.
+
+At the end of a run the gate prints one summary line block with the browser,
+result, steps passed, steps skipped (each with its reason), steps failed when
+any, and total time taken:
+
+```
+Summary
+  Browser: chromium
+  Result: PASS
+  Steps passed: 29
+  Steps skipped: 0
+  Time taken: 15.7 s
+```
+
+A skipped step prints `SKIP <step>: <reason>` when it is reached, and the
+summary lists `- <step>: <reason>` under `Steps skipped`. No current step is
+Chromium-only or skipped; all 29 steps run on all three browsers.
+
+### Per-browser support
+
+Local run on Windows with Playwright 1.55.0 (Chromium 140.0.7339.16, Firefox
+141.0, WebKit 26.0). Times are the summary's warm-app gate time; the first
+start of a newly generated app adds about 75 s for the app build before the
+gate begins.
+
+| Browser | Result | Steps passed | Steps skipped | Time (warm) | Notes |
+|---|---|---|---|---|---|
+| Chromium | PASS | 29 | 0 | 15.7 s | Clipboard permission granted; all steps pass |
+| Firefox | PASS | 29 | 0 | 19.6 s | Uses the selection copy fallback; all steps pass |
+| WebKit | PASS | 29 | 0 | 18.9 s | Uses the selection copy fallback; all steps pass |
+
+No browser failed a step in this run, so there are no browser-specific skips
+and no Chromium-only steps. Firefox and WebKit are slower than Chromium by
+about 4 s and 3 s. WebKit takes longer in the watchdog, script-setup and
+route-scoped-notice steps; Firefox takes longer in fuzz-replay and
+slow-baseline-race.
 
 ### Limits
 

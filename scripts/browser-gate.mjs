@@ -98,6 +98,7 @@ const APP = {
   copyAfter: '<p id="gate-copy">after</p>',
   copyAfterCombined: '<p id="gate-copy">after combined</p>',
   copyAfterCancelled: '<p id="gate-copy">after cancelled edit</p>',
+  copyAfterFocusCancel: '<p id="gate-copy">after focus cancel edit</p>',
   copyAfterSlow: '<p id="gate-copy">slow baseline</p>',
   // No id and no data-key: adding an unkeyed element is ambiguous and must keep
   // the shape-changed reload fallback.
@@ -649,7 +650,15 @@ function ensureScaffold(paths, saved, created, scratch) {
   }
 }
 
+function formatDuration(ms) {
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes} min ${(seconds - minutes * 60).toFixed(1)} s`;
+}
+
 async function main() {
+  const runStarted = Date.now();
   const options = parseArgs(process.argv.slice(2));
   const appDir = resolve(options.appDir);
   const log = [];
@@ -681,7 +690,7 @@ async function main() {
   }
 
   const begin = (name) => {
-    const entry = { name, ok: false, ms: 0, started: Date.now() };
+    const entry = { name, ok: false, skipped: false, ms: 0, started: Date.now() };
     steps.push(entry);
     console.log(`STEP ${name}`);
     return () => {
@@ -689,6 +698,26 @@ async function main() {
       entry.ms = Date.now() - entry.started;
       console.log(`PASS ${name} (${entry.ms} ms)`);
     };
+  };
+  const skip = (name, reason) => {
+    const entry = { name, ok: false, skipped: true, reason, ms: 0, started: Date.now() };
+    steps.push(entry);
+    console.log(`SKIP ${name}: ${reason}`);
+  };
+  const printSummary = (failed) => {
+    const passed = steps.filter((entry) => entry.ok).length;
+    const skipped = steps.filter((entry) => entry.skipped);
+    const failing = steps.filter((entry) => !entry.ok && !entry.skipped).length;
+    console.log("\nSummary");
+    console.log(`  Browser: ${options.browser}`);
+    console.log(`  Result: ${failed ? "FAIL" : "PASS"}`);
+    console.log(`  Steps passed: ${passed}`);
+    console.log(`  Steps skipped: ${skipped.length}`);
+    if (failed) console.log(`  Steps failed: ${failing}`);
+    for (const entry of skipped) {
+      console.log(`    - ${entry.name}: ${entry.reason ?? "skipped"}`);
+    }
+    console.log(`  Time taken: ${formatDuration(Date.now() - runStarted)}`);
   };
 
   try {
@@ -1890,6 +1919,202 @@ async function main() {
     );
     done();
 
+    // --------------------------------------- cancel button focus restore
+    done = begin("cancel-focus-restore");
+    await page.evaluate(
+      (selectors) => {
+        window.__hotreloadGateMarker = "alive";
+        window.__gateFocusProgress = [];
+        window.addEventListener("hotreload:progress", (event) => {
+          window.__gateFocusProgress.push(`${event.detail.stage}:${event.detail.state}`);
+        });
+        const notes = document.querySelector(selectors.gateNotes);
+        notes.focus();
+        notes.setSelectionRange(2, 6);
+        window.scrollTo(0, 300);
+      },
+      APP.selectors,
+    );
+    const focusReady = await page.evaluate(
+      (selectors) => {
+        const notes = document.querySelector(selectors.gateNotes);
+        return {
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+        };
+      },
+      APP.selectors,
+    );
+    if (
+      focusReady.active !== "gate-notes" ||
+      focusReady.start !== 2 ||
+      focusReady.end !== 6 ||
+      focusReady.scroll <= 200
+    ) {
+      throw new GateError(
+        "cancel-focus-restore",
+        `the focus setup did not hold: ${JSON.stringify(focusReady)}`,
+      );
+    }
+    const focusStatusBefore = await readStatus(options);
+    let focusHeldResolve;
+    const focusHeldReload = new Promise((resolvePromise) => {
+      focusHeldResolve = resolvePromise;
+    });
+    let focusReleaseResolve;
+    const focusReleaseReload = new Promise((resolvePromise) => {
+      focusReleaseResolve = resolvePromise;
+    });
+    const holdFocusRoute = async (route) => {
+      focusHeldResolve();
+      await focusReleaseReload;
+      try {
+        await route.continue();
+      } catch {
+        // Cancelling aborted the fetch; there is no live request to continue.
+      }
+    };
+    await page.route(homeRoute, holdFocusRoute);
+    try {
+      edit(
+        paths.template,
+        (text) => {
+          if (!text.includes(APP.copyAfterCombined)) {
+            throw new GateError(
+              "cancel-focus-restore",
+              `the template no longer contains ${APP.copyAfterCombined}`,
+            );
+          }
+          return text.replace(APP.copyAfterCombined, APP.copyAfterFocusCancel);
+        },
+        saved,
+        appDir,
+      );
+      await focusHeldReload;
+      await page.waitForSelector(APP.selectors.reloadCancel, { timeout: options.stepTimeoutMs });
+      await page.click(APP.selectors.reloadCancel);
+      await page.waitForFunction(
+        () =>
+          (window.__gateFocusProgress || []).includes("read:cancelled") &&
+          (typeof window.__hotreloadReloadState !== "function" ||
+            window.__hotreloadReloadState() === null),
+        null,
+        { timeout: options.stepTimeoutMs },
+      );
+      const focusAfterCancel = await page.evaluate(
+        (selectors) => {
+          const notes = document.querySelector(selectors.gateNotes);
+          return {
+            active: document.activeElement?.id ?? "",
+            start: notes?.selectionStart ?? -1,
+            end: notes?.selectionEnd ?? -1,
+            scroll: Math.round(window.scrollY),
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+            marker: window.__hotreloadGateMarker ?? null,
+            cancelVisible: Boolean(document.querySelector(selectors.reloadCancel)),
+            reload:
+              typeof window.__hotreloadReloadState === "function"
+                ? window.__hotreloadReloadState()
+                : "missing",
+            progress: (window.__gateFocusProgress || []).slice(),
+          };
+        },
+        APP.selectors,
+      );
+      if (
+        focusAfterCancel.active !== "gate-notes" ||
+        focusAfterCancel.start !== 2 ||
+        focusAfterCancel.end !== 6 ||
+        focusAfterCancel.scroll <= 200 ||
+        focusAfterCancel.copy !== "after combined" ||
+        focusAfterCancel.marker !== "alive" ||
+        focusAfterCancel.cancelVisible ||
+        focusAfterCancel.reload !== null ||
+        !focusAfterCancel.progress.includes("read:cancelled")
+      ) {
+        throw new GateError(
+          "cancel-focus-restore",
+          `Cancel did not return focus to the form field: ${JSON.stringify(focusAfterCancel)}`,
+        );
+      }
+    } finally {
+      await page.unroute(homeRoute, holdFocusRoute).catch(() => {});
+      focusReleaseResolve();
+    }
+    const focusEditStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.generation > focusStatusBefore.generation &&
+        status.change === "markup" &&
+        !status.building,
+      options.stepTimeoutMs,
+      "the focus cancel edit did not settle",
+    );
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfterFocusCancel)) {
+          throw new GateError(
+            "cancel-focus-restore",
+            `the template no longer contains ${APP.copyAfterFocusCancel}`,
+          );
+        }
+        return text.replace(APP.copyAfterFocusCancel, APP.copyAfterCombined);
+      },
+      saved,
+      appDir,
+    );
+    await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.generation > focusEditStatus.generation &&
+        status.change === "markup" &&
+        !status.building,
+      options.stepTimeoutMs,
+      "restoring the template after the focus cancel did not settle",
+    );
+    await waitFor(
+      page,
+      "cancel-focus-restore",
+      (selectors) => {
+        const notes = document.querySelector(selectors.gateNotes);
+        const client =
+          typeof window.__hotreloadClientState === "function"
+            ? window.__hotreloadClientState()
+            : null;
+        return {
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+          copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+          marker: window.__hotreloadGateMarker ?? null,
+          state: client?.state ?? "missing",
+          reload:
+            typeof window.__hotreloadReloadState === "function"
+              ? window.__hotreloadReloadState()
+              : "missing",
+        };
+      },
+      (state) =>
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200 &&
+        state.copy === "after combined" &&
+        state.marker === "alive" &&
+        (state.state === "applied" || state.state === "streaming") &&
+        state.reload === null,
+      options.stepTimeoutMs,
+      "the page did not converge after restoring the template",
+      APP.selectors,
+    );
+    done();
+
     // --------------------------------------------------- reload reason codes
     done = begin("script-changed-reload");
     edit(
@@ -2837,12 +3062,11 @@ async function main() {
         console.error("\n--- iron dev (last lines) ---");
         for (const line of log.slice(-80)) console.error(line);
       }
+      printSummary(true);
       process.exit(1);
     }
   }
-  console.log(
-    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content, keyed conditional/list patches, reload cancel/fresh reload, watchdog and trace save/replay",
-  );
+  printSummary(false);
   process.exit(0);
 }
 
