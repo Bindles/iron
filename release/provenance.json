@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "9d6679214324317032ac54ee329cbd9f4542d50e",
+    "commit": "9ddd75ca83535397cb240cba8ffbe17f2ee50823",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-24T19:25:59.541Z",
+  "generated_at_utc": "2026-12-24T20:03:03.606Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -337,8 +337,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 4960,
-      "sha256": "1fc18df37520c46116e2ce4660de0142f606614a8818e31f85095337059c5371"
+      "bytes": 4934,
+      "sha256": "75f0842946f09bbdc50e0514c84cdd36baf311848c336c920f610ff7be8b56be"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -377,8 +377,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 188038,
-      "sha256": "45b2f1c9dc3cfbc33e825ebdce74118dbe62b58e62929a00e05d27fda5d2a727"
+      "bytes": 188183,
+      "sha256": "3abc38eb758595896524eff2764cbc89aad4c9a19e21c293c1bd666a709aa726"
     },
     {
       "path": "RELEASE.md",
@@ -392,8 +392,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 11829,
-      "sha256": "e450064f2d2503cd9a872cd7c1cb84d0ec3240cd9269a6b54f436f86fba23a4a"
+      "bytes": 11826,
+      "sha256": "5778b9a854a43c1508073143eca566afe4060fe7876ce2481776f71d5dbac4be"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -5757,8 +5757,8 @@
     },
     {
       "path": "site/DEPLOY.md",
-      "bytes": 2694,
-      "sha256": "70a1e80fad0863d78da6807d20fcebc0294b6405b8f108c180cd9fd0642a29b2"
+      "bytes": 2745,
+      "sha256": "6adecd0e0b6fbaa14c13dcec720105bcbc5c5b9cbeb955ab173e03f9c53e8581"
     },
     {
       "path": "site/bun.lock",
@@ -6072,8 +6072,8 @@
     },
     {
       "path": "site/public/docs/readme.html",
-      "bytes": 246524,
-      "sha256": "0537f7b034e1c07f011a66214af166f191a06737568c22d3ec74f10e4b28bcc1"
+      "bytes": 246772,
+      "sha256": "e5c405e821df64c38c0184278640e7a14ef36fac82d66523afe60d4195cf6e24"
     },
     {
       "path": "site/public/docs/release-blog.html",
@@ -6092,8 +6092,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 25580,
-      "sha256": "d76a2cb3440c5ecfbcbf9d3fb0792a1ec4246fbdd091ac016d3b9fc003444609"
+      "bytes": 25566,
+      "sha256": "af1a7c64ed850bcfe90f2fbbddf2882b38ed3800dab87f841ee1b97c82cd5a41"
     },
     {
       "path": "site/public/docs/upgrading.html",
