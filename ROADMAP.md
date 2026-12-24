@@ -18,9 +18,11 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
 ## Current branch and sync state
 
 - Branch: `feat/iron-core-roundtrip`, PR #2, base `origin/main` `34cf2eb3`.
-- HEAD before the 2026-12-24 sync commit: R21 at `1f2bacfb`.
-- This sync (2026-12-24, approved by Nick) adds the living docs and site build, runs the Windows checks, commits them, fast-forwards `origin/feat/iron-core-roundtrip` (no force push) and updates PR #2. PRs #3–#7 are left unchanged; they are based on current `origin/main` and merge cleanly.
-- Site preview: `https://iron-docs-hom6sa-preview.freebuff.site` (site **Iron docs**, id `8daaa0b8-a91e-4414-857c-43d2bee8407e`). The older `iron.freebuff.site` and its preview belong to site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, which the current Freebuff account cannot see; that host served build `1218d474` from 2026-12-16.
+- HEAD before the 2026-12-24 sync: R21 at `1f2bacfb`.
+- The 2026-12-24 full sync (approved by Nick) adds the living docs (`ROADMAP.md`, README, `LOCAL_NOTES.md`, `scripts/README.md`, CHANGELOG, AGENTS and CLAUDE), rebuilds the site, runs the Windows checks and pushes the branch (`50b17266`). PRs #3–#7 are left unchanged; they are based on current `origin/main` and merge cleanly.
+- Windows CI fixes on the same branch: `e95df055` makes the hot-slice rustc worker accept the Rust 1.101 driver export `compiler_entrypoint` and keeps Core examples LF; `eb80fb77` keeps `examples/hello-hot-reload` LF and builds the reload benchmark prebuild as two cargo calls. Release records are refreshed in `9395cbe2` and `79c6699e`. The tested head for CI on 2026-12-24 is `79c6699e`; this docs update and its release-record follow-up come after it.
+- GitHub Actions on `79c6699e` (2026-12-24): [Browser gate run `51644620519`](https://github.com/Bindles/iron/actions/runs/51644620519) passes all six jobs (Chromium, Firefox rerun, WebKit, hello example, CLI markup lane and `windows-hot-reload-tests`); [CI run `51644620537`](https://github.com/Bindles/iron/actions/runs/51644620537) passes every job except `Hot-reload swap (macos-latest)`, which GitHub cancelled while queued.
+- Site preview: `https://iron-docs-hom6sa-preview.freebuff.site` (site **Iron docs**, id `8daaa0b8-a91e-4414-857c-43d2bee8407e`), redeployed at the latest commit. The older `iron.freebuff.site` and its preview belong to site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, which the current Freebuff account cannot see; that host served build `1218d474` from 2026-12-16. Production of the new site (`https://iron-docs-hom6sa.freebuff.site`) is not published.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -65,7 +67,7 @@ On GitHub, the work log is [`LOCAL_NOTES.md`](LOCAL_NOTES.md).
 
 ## Verification snapshot (Windows, 2026-12-24)
 
-Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1, Bun 1.4.2, Node 26.15.1. Commands ran from the repository root unless noted. Full command lines and flags are in `scripts/README.md`.
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1 locally (GitHub Windows jobs ran rustc 1.101.0), Bun 1.4.2, Node 26.15.1. Commands ran from the repository root unless noted. Full command lines and flags are in `scripts/README.md`.
 
 | Check | Result |
 |---|---|
@@ -80,10 +82,14 @@ Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1, Bun 1.4.2, Node 26.15.1. Com
 | Clippy (`iron-cli`) | exit 0, no warnings |
 | `cargo fmt --all -- --check` | exit 0 |
 | Site docs (`docs`, `test:docs`, `check:docs`) | pass; 2 markdown-lint tests pass, pages current |
+| GitHub `windows-hot-reload-tests` (run `51644620519`, head `79c6699e`) | PASS, all steps: cargo set on Windows 560 passed, 0 failed, 7 ignored; Bun 75 pass, 0 fail across 4 files; Chromium browser gate 30/30 (2 min 8 s); hello example gate 5/5 (72.5 s) |
+| GitHub Browser gate (run `51644620519`) | Chromium, WebKit, hello example and CLI markup lane pass; Firefox failed once at `shape-changed-reload` on attempt 1 and passed on rerun attempt 2 (3 min 5 s) |
+| GitHub CI `Reload gate` (run `51644620537`, head `79c6699e`) | PASS; cold prebuild 615 s; old generation served 24/24 requests during a build; failed build kept generation 2; live trials 10.9–14.3 ms |
+| GitHub CI other jobs (run `51644620537`) | Format, Clippy, Test, Docs, Refresh client patch, Agent safety scripts, ORM score, Release scripts and Hot-reload swap (ubuntu) pass; Hot-reload swap (macos-latest) cancelled by GitHub while queued |
 
-The first hello example gate run hit its 2-minute startup timeout while the cargo test set held the build lock; rerun alone with `--timeout 300000` passed in 22.9 s. The browser gate was run on Chromium, Firefox and WebKit through Playwright 1.55.0 locally; CI runs Chromium on Windows.
+The first local hello example gate run hit its 2-minute startup timeout while the cargo test set held the build lock; rerun alone with `--timeout 300000` passed in 22.9 s. The browser gate was run on Chromium, Firefox and WebKit through Playwright 1.55.0 locally; CI runs all three browsers on Linux and Chromium on Windows.
 
-Not run here: Linux and macOS checks, the Linux `deep-checks` job (Kani proofs, Miri, fuzz), Docker, and live GitHub CI results. CI results are recorded after the push.
+Not run locally: Linux and macOS checks, the Linux `deep-checks` job (Kani proofs, Miri, fuzz) and Docker. The GitHub CI results above are the runs on the tested head `79c6699e`; the docs and release-record commits after it rerun the same workflows.
 
 ## Doc map
 

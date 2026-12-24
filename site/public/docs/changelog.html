@@ -941,6 +941,21 @@ nine routes of a generated scaffold app, and check the failure envelope.</li>
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Windows CI fixes (2026-12-24, <code>e95df055</code>, <code>eb80fb77</code>): the hot-slice rustc
+worker resolves the Rust 1.101 renamed driver export
+<code>rustc_driver_impl::compiler_entrypoint</code> as well as <code>run_compiler</code>;
+<code>examples/core-studio</code>, <code>examples/core-catalog</code> and
+<code>examples/hello-hot-reload</code> keep LF line endings on fresh Windows checkouts
+through <code>.gitattributes</code>; <code>benchmarks/reload/measure.mjs</code> builds <code>iron-cli</code>
+and <code>reference</code> in separate prebuild cargo calls so the reference app keeps
+its own <code>iron-framework</code> features and <code>iron dev</code> does not rebuild
+dependencies on a cold cache. Verified on <code>79c6699e</code>: Browser gate run
+<code>51644620519</code> passes all six jobs (Windows cargo set 560 passed, 0 failed,
+7 ignored; Bun 75 pass, 0 fail; Chromium browser gate 30/30; hello example
+gate 5/5; Firefox passed on rerun attempt 2 after one <code>shape-changed-reload</code>
+failure) and CI run <code>51644620537</code> passes every job except the queued macOS
+<code>Hot-reload swap</code> job, which GitHub cancelled; the Windows <code>Reload gate</code>
+passes with a 615 s cold prebuild and live trials 10.9–14.3 ms.</li>
 <li><code>benchmarks/reload/measure.mjs</code>: the failed-build safety check now polls
 <code>/__hotreload/status</code> for the settled build error instead of matching a
 <code>build failed</code> log substring. With <code>IRON_DEV_TIMING=1</code>, a failed hot slice

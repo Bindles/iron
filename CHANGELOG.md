@@ -712,6 +712,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Fixed
 
+- Windows CI fixes (2026-12-24, `e95df055`, `eb80fb77`): the hot-slice rustc
+  worker resolves the Rust 1.101 renamed driver export
+  `rustc_driver_impl::compiler_entrypoint` as well as `run_compiler`;
+  `examples/core-studio`, `examples/core-catalog` and
+  `examples/hello-hot-reload` keep LF line endings on fresh Windows checkouts
+  through `.gitattributes`; `benchmarks/reload/measure.mjs` builds `iron-cli`
+  and `reference` in separate prebuild cargo calls so the reference app keeps
+  its own `iron-framework` features and `iron dev` does not rebuild
+  dependencies on a cold cache. Verified on `79c6699e`: Browser gate run
+  `51644620519` passes all six jobs (Windows cargo set 560 passed, 0 failed,
+  7 ignored; Bun 75 pass, 0 fail; Chromium browser gate 30/30; hello example
+  gate 5/5; Firefox passed on rerun attempt 2 after one `shape-changed-reload`
+  failure) and CI run `51644620537` passes every job except the queued macOS
+  `Hot-reload swap` job, which GitHub cancelled; the Windows `Reload gate`
+  passes with a 615 s cold prebuild and live trials 10.9–14.3 ms.
 - `benchmarks/reload/measure.mjs`: the failed-build safety check now polls
   `/__hotreload/status` for the settled build error instead of matching a
   `build failed` log substring. With `IRON_DEV_TIMING=1`, a failed hot slice

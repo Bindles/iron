@@ -2,7 +2,7 @@
 
 Worktree: `work/iron-auth-mail`, branch `feat/iron-core-roundtrip` (PR #2).
 Remote: `origin` = `https://github.com/Bindles/iron.git`.
-Base: `origin/main` `34cf2eb3`; previous remote head `9b4052c1`.
+Base: `origin/main` `34cf2eb3`; pre-sync remote head `9b4052c1`.
 Source of truth for status and the next card: [`ROADMAP.md`](ROADMAP.md).
 
 ## On this branch
@@ -19,15 +19,18 @@ Source of truth for status and the next card: [`ROADMAP.md`](ROADMAP.md).
 - `edd876df` R19 — reload after a server restart
 - `03e8e1bb` R20 — two tabs on one app, trace reload ids
 - `1f2bacfb` R21 — artifact identity and in-place rewrite rejection (roadmap card R13)
-- The 2026-12-24 full sync commit adds `ROADMAP.md`, the README/LOCAL_NOTES/scripts/CHANGELOG/AGENTS updates and the current site build.
+- `50b17266` — 2026-12-24 full sync: `ROADMAP.md`, README/LOCAL_NOTES/scripts/CHANGELOG/AGENTS updates and the current site build
+- `e95df055` — Windows CI: Rust 1.101 `compiler_entrypoint` export; Core examples LF (release records `9395cbe2`)
+- `eb80fb77` — Windows CI: hello example LF; reload benchmark two-build prebuild (release records `79c6699e`)
 
 ## Sync and push (2026-12-24)
 
 Nick approved a full sync: docs, site, Windows checks, commit, push the branch, inspect PRs #2–#7, publish the site preview and check the Windows CI job.
 
-- Push: fast-forward `feat/iron-core-roundtrip` to `origin` (no force push). PR #2 updates to this head. PRs #3–#7 are left as they are: all are based on current `origin/main` `34cf2eb3` and need no rebase; `work/iron-verify` was not touched.
-- Site: preview publish of `site/` at `https://iron-docs-hom6sa-preview.freebuff.site` (new site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`). The older `iron.freebuff.site` / preview site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` is not on the current Freebuff account; it served build `1218d474` from 2026-12-16. Checks: `cd site && bun run docs`, `bun run test:docs`, `bun run check:docs`, `bun run stamp`, `bun run check:live <preview-url>`, `bun run check:links <preview-url>`.
-- CI: `.github/workflows/browser-gate.yml` job `windows-hot-reload-tests` is new on this branch; it has not run on GitHub before this push. The push triggers the Browser gate workflow on PR #2.
+- Push: `feat/iron-core-roundtrip` fast-forwards on `origin` (no force push) through `79c6699e`; the docs update and its release-record follow-up are pushed after it. PR #2 tracks the branch head. PRs #3–#7 are left as they are: all are based on current `origin/main` `34cf2eb3` and need no rebase; `work/iron-verify` was not touched.
+- Site: preview publish of `site/` at `https://iron-docs-hom6sa-preview.freebuff.site` (new site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`), redeployed for the final commit. The home page "Roadmap" link and the docs roadmap page point to the living roadmap `/docs/roadmap`; `tasks.html` is marked as the 1.0 board archive. The older `iron.freebuff.site` / preview site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` is not on the current Freebuff account; it served build `1218d474` from 2026-12-16.
+- CI on `79c6699e`: Browser gate run `51644620519` passes all six jobs on attempt 2. The Windows job passes the cargo set (560 passed, 0 failed, 7 ignored), Bun tests (75 pass, 0 fail), Chromium browser gate (30/30) and hello example gate (5/5). Firefox failed once at `shape-changed-reload` on attempt 1 and passed on rerun attempt 2. CI run `51644620537` passes every job except `Hot-reload swap (macos-latest)`, cancelled by GitHub while queued; the Windows `Reload gate` passes (615 s cold prebuild, trials 10.9–14.3 ms).
+- Checks: `cd site && bun run docs`, `bun run test:docs`, `bun run check:docs`, `bun run stamp`, `bun run check:live <preview-url>`; `bun run check:links <preview-url>` still exits 1 on the known external/CHANGELOG links (not caused by this sync).
 
 ## Last verification on Windows (2026-12-24)
 
@@ -36,10 +39,11 @@ Nick approved a full sync: docs, site, Windows checks, commit, push the branch, 
 - Chromium browser gate: 30/30, 0 skipped, PASS (51.7 s).
 - Firefox browser gate: 30/30, 0 skipped, PASS (35.3 s).
 - WebKit browser gate: 30/30, 0 skipped, PASS (31.9 s).
-- Hello example gate: 5/5, PASS (22.9 s; rerun alone after a cold-build timeout while cargo test held the build lock).
+- Hello example gate: 5/5, PASS (22.9 s; rerun alone after a cold-build timeout while cargo test held the build lock). Fresh-clone LF checkout also passes 5/5.
 - Cargo test set: exit 0; 560 passed, 0 failed, 7 ignored.
 - Clippy hot reload crates: exit 0. Clippy `iron-cli`: exit 0. `cargo fmt --all -- --check`: exit 0.
 - Site docs: `bun run docs`, `bun run test:docs` (2 pass), `bun run check:docs` pass.
+- GitHub Actions on `79c6699e`: results are listed in the sync section above.
 
 Not run on this host: Linux and macOS checks, Kani proofs, Miri, fuzz, Docker.
 
