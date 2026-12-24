@@ -15,14 +15,17 @@
 //!   take `Instant` are covered by unit and contract-mutation tests.
 //! - `iron-i18n`: the CLDR integer plural rules and form selection for every
 //!   `i64` count; locale lookup and string interpolation are covered by tests.
+//! - `hotreload-cabi`: the ABI, protocol and warm load decisions, the reload
+//!   swap decision, the stream status decision and the staging sweep decision.
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
 
 /// Keep the dependencies visible to a normal `cargo check`; Kani uses them
 /// from the proof modules below.
 #[cfg(not(kani))]
-fn _dependency_is_used() -> [&'static str; 5] {
+fn _dependency_is_used() -> [&'static str; 6] {
     [
+        std::any::type_name::<hotreload::spec::GenerationState>(),
         std::any::type_name::<iron_auth_core::AuthUser>(),
         std::any::type_name::<iron_guard::Limit>(),
         std::any::type_name::<iron_i18n::PluralRule>(),
@@ -35,6 +38,8 @@ fn _dependency_is_used() -> [&'static str; 5] {
 mod guard;
 #[cfg(kani)]
 mod i18n;
+#[cfg(kani)]
+mod lifecycle;
 #[cfg(kani)]
 mod money;
 #[cfg(kani)]
