@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "9ddd75ca83535397cb240cba8ffbe17f2ee50823",
+    "commit": "53c02511b91bda2edb515abd15943ac562cac230",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-24T20:03:03.606Z",
+  "generated_at_utc": "2026-12-24T21:03:36.384Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -207,8 +207,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 81570,
-      "sha256": "8023cf0ad1bc63e17db2d55aead22b1b818bab1d3588817dcaceee9d1bf53bd4"
+      "bytes": 82656,
+      "sha256": "846a343ed9e4429b2f9b78bc644bf960d563cf49dff3077fbd823a2edb746876"
     },
     {
       "path": "CLAUDE.md",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
-      "bytes": 14481,
-      "sha256": "c86376c9ef353537245093ba432af6c144ca6310dfcd619ab6f41abd0d8714be"
+      "bytes": 17650,
+      "sha256": "b85e8bf798edd5653753b20dea71fd2e3a97aeceb6d88a0451b80c91c3b05b8f"
     },
     {
       "path": "I18N.md",
@@ -317,8 +317,8 @@
     },
     {
       "path": "KANBAN.md",
-      "bytes": 128348,
-      "sha256": "5646235ae3200a48ffcae2fa3d85391d830eb82990c776808689ff40c4fa4b49"
+      "bytes": 128724,
+      "sha256": "58cec220ede2e555b214cbdb6fe6f1d7bdc53ea611b26996076c64d5e02dfe90"
     },
     {
       "path": "LICENSE",
@@ -337,8 +337,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 4934,
-      "sha256": "75f0842946f09bbdc50e0514c84cdd36baf311848c336c920f610ff7be8b56be"
+      "bytes": 6465,
+      "sha256": "b4d20c72c0f942d26f59a6070b9210262c465fe84048c98637f8c7d6a6397a0e"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -392,8 +392,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 11826,
-      "sha256": "5778b9a854a43c1508073143eca566afe4060fe7876ce2481776f71d5dbac4be"
+      "bytes": 12683,
+      "sha256": "aac43b7bf3c5d3e45113dd48c8ca5da708d6bcad21671b1cbf328ae03a5601c2"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1686,9 +1686,19 @@
       "sha256": "bb43f02f4a7c9c2cf6f8b8db5320f9e43278db5dda2cd2975e79617c9736dc46"
     },
     {
+      "path": "crates/hotreload-cli/src/config.rs",
+      "bytes": 26195,
+      "sha256": "bbc3fc40b4890d59bfa8ce21f9e4c17b50a5f136f27b6b2d75c1ebd7c0d60253"
+    },
+    {
+      "path": "crates/hotreload-cli/src/init.rs",
+      "bytes": 14072,
+      "sha256": "2ce9d4d79e59f3e2d27f88f84f5ac8640fe04913f0d4f0a9e4596426dcb7f58f"
+    },
+    {
       "path": "crates/hotreload-cli/src/main.rs",
-      "bytes": 72502,
-      "sha256": "b53d27fb9067b542b1e5ffda2308f76adb928eca0d2a17a56fb85aad2a3ebe6f"
+      "bytes": 92319,
+      "sha256": "5e1446b28c2fff807c2e80ad7c5e5f1c23b6b315cc226140cf3f3677acfb60f6"
     },
     {
       "path": "crates/hotreload-testkit/Cargo.toml",
@@ -5036,6 +5046,11 @@
       "sha256": "c5f7d6931b0b051941558ffff5560e66e2a03de39645b51ba11a8d1654beded7"
     },
     {
+      "path": "examples/hot-reload/guest/hotreload.toml",
+      "bytes": 246,
+      "sha256": "a7bff44eabd05785c7d1ba460242fe599edc6c1c75b482c2c0d5d9843b293f03"
+    },
+    {
       "path": "examples/hot-reload/guest/src/lib.rs",
       "bytes": 2309,
       "sha256": "5782581567ebc303ee5c83d0a7f10dff1f6a5a4ab51f779e30b780e9304ae16a"
@@ -5947,8 +5962,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 101399,
-      "sha256": "de126d56e22c6a89e76c39ae19b351422c07acb97e9325eb18ec49d04da3b8b2"
+      "bytes": 102624,
+      "sha256": "dc177411c6471bc5c2225b9b908413959e56b1205908fb285d4db9c28005b437"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6092,8 +6107,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 25566,
-      "sha256": "af1a7c64ed850bcfe90f2fbbddf2882b38ed3800dab87f841ee1b97c82cd5a41"
+      "bytes": 26583,
+      "sha256": "512f495457b5a63f200a3fcfb75b27eea045a82006f3b78f6e3e63e9aa6b073c"
     },
     {
       "path": "site/public/docs/upgrading.html",
