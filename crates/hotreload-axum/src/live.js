@@ -1583,10 +1583,13 @@
 
   function reportReload(reason, generation) {
     if (!reason) return;
+    // Let the server tag the report with its reload id for this generation.
+    // A local DOM-patch transaction id belongs to one tab and can collide
+    // across tabs and generations.
     const payload = JSON.stringify({
       reason,
       generation: typeof generation === "number" ? generation : 0,
-      reload_id: currentReloadId || reloadSerial || 0,
+      reload_id: 0,
     });
     try {
       if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function" && typeof Blob === "function") {

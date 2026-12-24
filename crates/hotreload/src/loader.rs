@@ -285,9 +285,9 @@ impl fmt::Debug for Generation {
 impl Generation {
     /// Load a library in place.
     ///
-    /// On Windows a loaded DLL cannot be replaced; prefer [`Reloader`], which
-    /// loads a staged link. This constructor is for hosts that already build
-    /// to a unique path.
+    /// On Windows a loaded DLL cannot be replaced; prefer
+    /// [`Reloader`](crate::reloader::Reloader), which loads a staged link. This
+    /// constructor is for hosts that already build to a unique path.
     ///
     /// # Safety
     ///

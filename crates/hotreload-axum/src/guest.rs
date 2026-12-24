@@ -70,7 +70,7 @@ pub fn handler(router: Router) -> impl Fn(protocol::Request) -> protocol::Respon
 
 /// The buffered and streaming handlers for one worker.
 ///
-/// Both closures share one [`Worker`], one router and one runtime. The export
+/// Both closures share one `Worker`, one router and one runtime. The export
 /// macro stores them together so a generation never builds two runtimes.
 pub struct Handlers {
     /// The v1 buffered handler.

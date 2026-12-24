@@ -154,6 +154,7 @@ takes the REST action names.
 | `slow-baseline-race` | an immediate edit during a slow baseline fetch converges safely |
 | `trace-save-replay` | one forced asset reload is saved with the Save trace button; replaying the saved trace ends in the same state as the live client |
 | `dev-log-reload-reasons` | the `iron dev` log shows each reported `Browser reload: <reason> (generation N)` line |
+| `two-tabs-same-app` | two tabs on one app each patch a template once, swap a style once and full reload once on an asset edit; each keeps its own form values, focus and selection, and both reports use the generation reload id |
 
 It edits real files, so it restores them in a `finally` block, including on a
 failure. `--keep-edits` leaves them in place for debugging. Replacement files

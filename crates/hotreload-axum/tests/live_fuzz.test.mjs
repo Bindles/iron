@@ -385,6 +385,7 @@ function createHarness() {
     pendingFetches: [],
     requestedSpec: null,
     pageFetchCount: 0,
+    reportBodies: [],
     reloadCalls: 0,
     generationCounter: 0,
     liveDocument: null,
@@ -508,6 +509,11 @@ function createHarness() {
     const target = String(url);
     const method = String(options.method || "GET").toUpperCase();
     if (target.includes("/__hotreload/report")) {
+      try {
+        harness.reportBodies.push(JSON.parse(String(options.body || "{}")));
+      } catch (_) {
+        harness.reportBodies.push(String(options.body || ""));
+      }
       return Promise.resolve({ ok: true, status: 200 });
     }
     if (target === "/__hotreload/trace" || target.startsWith("/__hotreload/trace?")) {
@@ -1175,6 +1181,33 @@ describe("R19 reconnect after a server restart", () => {
     await settle(20);
     expect(harness.reloadCalls).toBe(1);
     expect(snapshot(harness).session).toBe("session-b");
+  });
+});
+
+describe("R20 report reload ids across tabs", () => {
+  test("a full reload after a DOM patch reports reload_id 0 so the server tags the generation", async () => {
+    const harness = createHarness();
+    const baseline = harness.pendingFetches.find((entry) => entry.kind === "baseline");
+    harness.resolvePageFetch(baseline);
+    await settle(20);
+    const socket = harness.activeSocket();
+    openOn(socket);
+    sendOn(socket, { generation: 0, building: false, change: "build", session: "session-a" });
+    await settle(20);
+    expect(snapshot(harness).seen).toBe(0);
+
+    await fireEvent(harness, { type: "change", generation: 1, change: "markup" });
+    await fireEvent(harness, { type: "complete" });
+    await settle(20);
+    expect(snapshot(harness).reloadSerial).toBe(1);
+    expect(harness.reloadCalls).toBe(0);
+
+    sendOn(socket, { generation: 2, building: false, change: "asset", session: "session-a" });
+    await settle(20);
+    expect(harness.reloadCalls).toBe(1);
+    expect(harness.reportBodies).toEqual([
+      { reason: "asset", generation: 2, reload_id: 0 },
+    ]);
   });
 });
 

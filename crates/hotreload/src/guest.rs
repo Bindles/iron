@@ -1,6 +1,6 @@
 //! The worker side of the generation ABI.
 //!
-//! A worker crate exports one synchronous handler with [`export_handler!`].
+//! A worker crate exports one synchronous handler with the `export_handler!` macro.
 //! The macro emits the required `extern "C"` functions and the v2 stream
 //! call a host looks for:
 //!

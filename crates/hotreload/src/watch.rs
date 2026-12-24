@@ -8,7 +8,7 @@
 //! # The stamp cache
 //!
 //! Reading and hashing every file on every tick is the old cost: O(source
-//! bytes) per interval. A [`Watcher`] keeps one [`Stamp`] and one content hash
+//! bytes) per interval. A [`Watcher`] keeps one `Stamp` and one content hash
 //! per path, and re-reads a file only when its stamp moved.
 //!
 //! A stamp is the length, the modification time and, on Unix, the inode change

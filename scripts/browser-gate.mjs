@@ -6,8 +6,8 @@
 // combined CSS + markup edits, cache-safe reloads, CSP-safe overlays and
 // inline style patches, reload reason reporting, form/focus/selection
 // restore, `<template>` content patching, keyed conditional/list patches,
-// cancelling a streamed reload mid-flight, the silent-stream watchdog fallback
-// and the build-error overlay.
+// cancelling a streamed reload mid-flight, the silent-stream watchdog fallback,
+// two tabs on one app and the build-error overlay.
 //
 // Usage, against a server you already started:
 //   node scripts/browser-gate.mjs --app-dir /path/to/app --base-url http://127.0.0.1:3100
@@ -100,6 +100,7 @@ const APP = {
   copyAfterCancelled: '<p id="gate-copy">after cancelled edit</p>',
   copyAfterFocusCancel: '<p id="gate-copy">after focus cancel edit</p>',
   copyAfterSlow: '<p id="gate-copy">slow baseline</p>',
+  copyAfterTwoTabs: '<p id="gate-copy">two tabs template</p>',
   // No id and no data-key: adding an unkeyed element is ambiguous and must keep
   // the shape-changed reload fallback.
   structuralSnippet: '\n<p class="gate-added-unkeyed">added</p>\n',
@@ -155,6 +156,8 @@ const APP = {
     "\n/* browser-gate: a style-only swap must not reload the page. */\nbody { background-color: rgb(1, 2, 3) !important; }\n",
   combinedSnippet:
     "\n/* browser-gate: a combined template and style edit. */\nbody { background-color: rgb(4, 5, 6) !important; }\n",
+  twoTabsStyle:
+    "\n/* browser-gate: a style-only swap with two tabs open. */\nbody { background-color: rgb(7, 8, 9) !important; }\n",
   brokenSnippet: "\nfn gate_broken( {\n",
   selectors: {
     heading: "h1",
@@ -2928,6 +2931,391 @@ async function main() {
         }
       }
     }
+    done();
+
+    // ------------------------------------------------------------ two tabs
+    done = begin("two-tabs-same-app");
+    // Only the two tab pages may report reloads in this step.
+    await context.close();
+    const twoContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await twoContext.addInitScript(() => {
+      window.__gateTwoProgress = [];
+      window.addEventListener("hotreload:progress", (event) => {
+        const detail = event && event.detail ? event.detail : {};
+        window.__gateTwoProgress.push({
+          id: detail.id ?? null,
+          generation: detail.generation ?? null,
+          stage: detail.stage ?? null,
+          state: detail.state ?? null,
+        });
+      });
+    });
+    const openTwoTab = async (label, name, notes, clicks, start, end) => {
+      const tab = await twoContext.newPage();
+      tab.setDefaultTimeout(10_000);
+      const stats = { loads: 0, documents: 0, events: 0, reports: 0 };
+      tab.on("load", () => {
+        stats.loads += 1;
+      });
+      tab.on("request", (request) => {
+        try {
+          const url = new URL(request.url());
+          if (request.resourceType() === "document") stats.documents += 1;
+          if (url.pathname === "/__hotreload/events") stats.events += 1;
+          if (url.pathname === "/__hotreload/report") stats.reports += 1;
+        } catch {
+          // Ignore malformed URLs.
+        }
+      });
+      await tab.goto(`${baseUrl}${APP.route}`, { waitUntil: "domcontentloaded" });
+      await waitFor(
+        tab,
+        "two-tabs-same-app",
+        (selectors) => {
+          const client =
+            typeof window.__hotreloadClientState === "function"
+              ? window.__hotreloadClientState()
+              : null;
+          return {
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+            color: getComputedStyle(document.body).backgroundColor,
+            inlineColor: document.querySelector(selectors.gateInlineBox)
+              ? getComputedStyle(document.querySelector(selectors.gateInlineBox)).color
+              : "",
+            name: Boolean(document.querySelector(selectors.gateName)),
+            notes: Boolean(document.querySelector(selectors.gateNotes)),
+            state: client?.state ?? null,
+            baseline: client?.baseline ?? null,
+            seen: client?.seen ?? null,
+          };
+        },
+        (state) =>
+          state.copy === "slow baseline" &&
+          state.color === "rgb(4, 5, 6)" &&
+          state.inlineColor === "rgb(30, 20, 10)" &&
+          state.name &&
+          state.notes &&
+          state.state === "streaming" &&
+          state.baseline !== null &&
+          typeof state.seen === "number",
+        options.stepTimeoutMs,
+        "a two-tab page did not reach streaming with the current app state",
+        APP.selectors,
+      );
+      for (let index = 0; index < clicks; index += 1) await tab.click(APP.selectors.gateCount);
+      await tab.fill(APP.selectors.gateName, name);
+      await tab.fill(APP.selectors.gateNotes, notes);
+      await tab.evaluate(
+        ({ selectors, start: selectionStart, end: selectionEnd, marker }) => {
+          const notesField = document.querySelector(selectors.gateNotes);
+          notesField.focus();
+          notesField.setSelectionRange(selectionStart, selectionEnd);
+          window.__gateTwoMarker = marker;
+        },
+        { selectors: APP.selectors, start, end, marker: label },
+      );
+      await tab.waitForLoadState("load");
+      if (stats.events !== 1) {
+        throw new GateError(
+          "two-tabs-same-app",
+          `tab ${label} opened ${stats.events} EventSource connections, expected 1`,
+        );
+      }
+      const before = await tab.evaluate((selectors) => {
+        const client = window.__hotreloadClientState();
+        return {
+          applied: client.applied.length,
+          progressStarts: window.__gateTwoProgress.filter((entry) => entry.state === "start").length,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        };
+      }, APP.selectors);
+      return { tab, label, name, notes, clicks, start, end, stats, before, count: before.count, baselineLoads: stats.loads, baselineDocuments: stats.documents };
+    };
+    const readTwoTab = (tab, selectors) =>
+      tab.evaluate((selectors) => {
+        const client =
+          typeof window.__hotreloadClientState === "function"
+            ? window.__hotreloadClientState()
+            : null;
+        const notesField = document.querySelector(selectors.gateNotes);
+        const links = Array.from(document.querySelectorAll('link[rel~="stylesheet"]'));
+        return {
+          copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+          color: getComputedStyle(document.body).backgroundColor,
+          inlineColor: document.querySelector(selectors.gateInlineBox)
+            ? getComputedStyle(document.querySelector(selectors.gateInlineBox)).color
+            : "",
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          notes: notesField?.value ?? "",
+          active: document.activeElement?.id ?? null,
+          selStart: notesField?.selectionStart ?? null,
+          selEnd: notesField?.selectionEnd ?? null,
+          marker: window.__gateTwoMarker ?? null,
+          immutable: window.__gateImmutable ?? null,
+          links: links.length,
+          styleHref: links[0]?.getAttribute("href") ?? "",
+          state: client?.state ?? null,
+          seen: client?.seen ?? null,
+          applied: client?.applied?.length ?? null,
+          progressStarts: Array.isArray(window.__gateTwoProgress)
+            ? window.__gateTwoProgress.filter((entry) => entry.state === "start").length
+            : null,
+        };
+      }, selectors);
+    const sameTabForm = (entry, state) =>
+      state.name === entry.name &&
+      state.notes === entry.notes &&
+      state.active === "gate-notes" &&
+      state.selStart === entry.start &&
+      state.selEnd === entry.end;
+    const twoTabs = [
+      await openTwoTab("A", "Two A", "notes for A", 2, 1, 4),
+      await openTwoTab("B", "Two B", "notes for B", 1, 2, 6),
+    ];
+    const statusBeforeTwoTabs = await readStatus(options);
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfterSlow)) {
+          throw new GateError("two-tabs-same-app", `the template no longer contains ${APP.copyAfterSlow}`);
+        }
+        return text.replace(APP.copyAfterSlow, APP.copyAfterTwoTabs);
+      },
+      saved,
+      appDir,
+    );
+    for (const entry of twoTabs) {
+      await waitFor(
+        entry.tab,
+        "two-tabs-same-app",
+        (selectors) => {
+          const client =
+            typeof window.__hotreloadClientState === "function"
+              ? window.__hotreloadClientState()
+              : null;
+          return {
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+            state: client?.state ?? null,
+            seen: client?.seen ?? null,
+          };
+        },
+        (state) =>
+          state.copy === "two tabs template" &&
+          state.state === "streaming" &&
+          state.seen === statusBeforeTwoTabs.generation + 1,
+        options.stepTimeoutMs,
+        `the two-tab template edit did not patch tab ${entry.label}`,
+        APP.selectors,
+      );
+    }
+    await sleep(300);
+    for (const entry of twoTabs) {
+      const state = await readTwoTab(entry.tab, APP.selectors);
+      if (
+        state.copy !== "two tabs template" ||
+        state.marker !== entry.label ||
+        state.color !== "rgb(4, 5, 6)" ||
+        state.inlineColor !== "rgb(30, 20, 10)" ||
+        state.count !== entry.count ||
+        !sameTabForm(entry, state) ||
+        state.state !== "streaming" ||
+        state.applied !== entry.before.applied + 1 ||
+        state.progressStarts !== entry.before.progressStarts + 4 ||
+        entry.stats.loads !== entry.baselineLoads ||
+        entry.stats.documents !== entry.baselineDocuments
+      ) {
+        throw new GateError(
+          "two-tabs-same-app",
+          `tab ${entry.label} did not apply the template edit once in place: ${JSON.stringify(state)}`,
+        );
+      }
+    }
+
+    const styleStatusBefore = await readStatus(options);
+    const styleGeneration = styleStatusBefore.generation + 1;
+    edit(paths.stylesheet, (text) => `${text}\n${APP.twoTabsStyle}`, saved, appDir);
+    for (const entry of twoTabs) {
+      await waitFor(
+        entry.tab,
+        "two-tabs-same-app",
+        (selectors) => {
+          const client =
+            typeof window.__hotreloadClientState === "function"
+              ? window.__hotreloadClientState()
+              : null;
+          const links = Array.from(document.querySelectorAll('link[rel~="stylesheet"]'));
+          return {
+            color: getComputedStyle(document.body).backgroundColor,
+            links: links.length,
+            href: links[0]?.getAttribute("href") ?? "",
+            state: client?.state ?? null,
+            seen: client?.seen ?? null,
+          };
+        },
+        (state) =>
+          state.color === "rgb(7, 8, 9)" &&
+          state.links === 1 &&
+          state.state === "streaming" &&
+          state.seen === styleGeneration &&
+          state.href.includes(`__hotreload=${styleGeneration}`),
+        options.stepTimeoutMs,
+        `the two-tab style edit did not swap stylesheet for tab ${entry.label}`,
+        APP.selectors,
+      );
+    }
+    await sleep(300);
+    const styleStatusAfter = await readStatus(options);
+    if (styleStatusAfter.generation !== styleStatusBefore.generation + 1 || styleStatusAfter.change !== "style") {
+      throw new GateError(
+        "two-tabs-same-app",
+        `the two-tab style edit produced ${styleStatusAfter.generation - styleStatusBefore.generation} generations`,
+      );
+    }
+    for (const entry of twoTabs) {
+      const state = await readTwoTab(entry.tab, APP.selectors);
+      if (
+        state.copy !== "two tabs template" ||
+        state.marker !== entry.label ||
+        state.color !== "rgb(7, 8, 9)" ||
+        state.links !== 1 ||
+        state.count !== entry.count ||
+        !sameTabForm(entry, state) ||
+        state.state !== "streaming" ||
+        state.applied !== entry.before.applied + 1 ||
+        entry.stats.loads !== entry.baselineLoads ||
+        entry.stats.documents !== entry.baselineDocuments
+      ) {
+        throw new GateError(
+          "two-tabs-same-app",
+          `tab ${entry.label} did not swap the stylesheet once in place: ${JSON.stringify(state)}`,
+        );
+      }
+    }
+
+    const statusBeforeTwoTabsAsset = await readStatus(options);
+    const reloadIdMatch = /^r(\d+):/.exec(statusBeforeTwoTabsAsset.trace_tag ?? "");
+    const expectedReloadId = reloadIdMatch ? Number(reloadIdMatch[1]) + 1 : null;
+    edit(
+      paths.immutable,
+      (text) => {
+        if (!text.includes('"v2"')) {
+          throw new GateError("two-tabs-same-app", "the immutable asset is not at v2");
+        }
+        return text.replace('"v2"', '"v3"');
+      },
+      saved,
+      appDir,
+    );
+    const twoTabsAssetStatus = await waitForStatus(
+      options,
+      (status) =>
+        status &&
+        status.generation === statusBeforeTwoTabsAsset.generation + 1 &&
+        status.change === "asset" &&
+        status.last_reload &&
+        status.last_reload.reason === "asset" &&
+        status.last_reload.generation === status.generation,
+      options.stepTimeoutMs,
+      "the two-tab asset edit did not start a full reload",
+    );
+    const assetGeneration = twoTabsAssetStatus.generation;
+    for (const entry of twoTabs) {
+      await waitFor(
+        entry.tab,
+        "two-tabs-same-app",
+        (selectors) => {
+          const client =
+            typeof window.__hotreloadClientState === "function"
+              ? window.__hotreloadClientState()
+              : null;
+          const notesField = document.querySelector(selectors.gateNotes);
+          return {
+            marker: window.__gateTwoMarker ?? null,
+            immutable: window.__gateImmutable ?? null,
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+            color: getComputedStyle(document.body).backgroundColor,
+            count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+            name: document.querySelector(selectors.gateName)?.value ?? "",
+            notes: notesField?.value ?? "",
+            active: document.activeElement?.id ?? null,
+            selStart: notesField?.selectionStart ?? null,
+            selEnd: notesField?.selectionEnd ?? null,
+            state: client?.state ?? null,
+            seen: client?.seen ?? null,
+          };
+        },
+        (state) =>
+          state.marker === null &&
+          state.immutable === "v3" &&
+          state.copy === "two tabs template" &&
+          state.color === "rgb(7, 8, 9)" &&
+          state.state === "streaming" &&
+          state.seen === assetGeneration &&
+          sameTabForm(entry, state) &&
+          state.count === "Clicked 0 times",
+        options.stepTimeoutMs,
+        `the two-tab asset edit did not reload tab ${entry.label} with its form state`,
+        APP.selectors,
+      );
+    }
+    const reportDeadline = Date.now() + options.stepTimeoutMs;
+    let reportEvents = [];
+    while (Date.now() < reportDeadline) {
+      const traceResponse = await fetch(`${baseUrl}/__hotreload/trace`, { cache: "no-store" });
+      const traceDoc = await traceResponse.json();
+      reportEvents = (traceDoc.events || []).filter(
+        (event) => event && event.stage === "report" && event.generation === assetGeneration,
+      );
+      if (reportEvents.length >= 2) break;
+      await sleep(100);
+    }
+    await sleep(300);
+    const finalTraceResponse = await fetch(`${baseUrl}/__hotreload/trace`, { cache: "no-store" });
+    const finalTrace = await finalTraceResponse.json();
+    reportEvents = (finalTrace.events || []).filter(
+      (event) => event && event.stage === "report" && event.generation === assetGeneration,
+    );
+    if (reportEvents.length !== 2) {
+      throw new GateError(
+        "two-tabs-same-app",
+        `expected two report events for generation ${assetGeneration}, got ${JSON.stringify(reportEvents)}`,
+      );
+    }
+    for (const event of reportEvents) {
+      if (
+        (expectedReloadId !== null && event.reload_id !== expectedReloadId) ||
+        event.reload_id === 0 ||
+        !event.tag.startsWith(`r${event.reload_id}:g${assetGeneration}:report:`)
+      ) {
+        throw new GateError(
+          "two-tabs-same-app",
+          `a tab report did not use the generation reload id: ${JSON.stringify(event)} expected reload id ${expectedReloadId}`,
+        );
+      }
+    }
+    for (const entry of twoTabs) {
+      const state = await readTwoTab(entry.tab, APP.selectors);
+      if (
+        state.marker !== null ||
+        state.immutable !== "v3" ||
+        state.copy !== "two tabs template" ||
+        state.color !== "rgb(7, 8, 9)" ||
+        state.count !== "Clicked 0 times" ||
+        !sameTabForm(entry, state) ||
+        state.state !== "streaming" ||
+        state.seen !== assetGeneration ||
+        entry.stats.loads - entry.baselineLoads !== 1 ||
+        entry.stats.documents - entry.baselineDocuments !== 1 ||
+        entry.stats.reports !== 1
+      ) {
+        throw new GateError(
+          "two-tabs-same-app",
+          `tab ${entry.label} did not complete exactly one asset reload: ${JSON.stringify(state)} loads=${entry.stats.loads - entry.baselineLoads} documents=${entry.stats.documents - entry.baselineDocuments} reports=${entry.stats.reports}`,
+        );
+      }
+    }
+    await twoContext.close();
     done();
   } catch (error) {
     failure = error;

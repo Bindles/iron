@@ -463,6 +463,18 @@ Seeds and findings:
   `long outage: polling sees a new server session and reloads once the new app
   is ready` and `short outage: a reconnected stream with a new server session
   reloads with the same generation`.
+* **Two tabs share one broadcast (R20):** every tab opens its own EventSource
+  to the same server endpoint, and the server broadcasts each change to all
+  subscribers. One shared broadcast is right: an edit must reach every open
+  tab. Each tab keeps its own baseline, DOM patch, form focus and selection,
+  so a template or style edit lands once in each tab and an asset or Rust edit
+  reloads each tab once. The trace ring is server-wide and records one report
+  per reloading tab. A browser report now sends `reload_id: 0` so the server
+  tags it with the generation reload id; a stale client transaction id used
+  to make two tabs' reports share an old `r1` on a later generation. Gate step
+  `two-tabs-same-app` covers template, style and asset edits with two tabs;
+  the VM test `a full reload after a DOM patch reports reload_id 0 so the
+  server tags the generation` checks the report payload.
 
 After the R11 fixes the 120-seed default run and a wider local run of 300 seeds
 by 80 steps passed with every invariant holding. The browser gate step
@@ -479,8 +491,10 @@ Every reload and stream event carries a short tag:
 `hotreload:progress` event; its counter is monotonic for the page session and
 the reload id and generation come from the transaction. A new generation
 starts a new server-side reload id, and all status events of that generation
-(publish, initial stream snapshot, heartbeat, report) share it. Every status
-JSON frame carries the newest tag as `trace_tag`. The server log lines in
+(publish, initial stream snapshot, heartbeat, report) share it. A browser
+report sends `reload_id: 0`; the server fills in the generation reload id, so
+each tab's report lands in the trace ring under the same generation id. Every
+status JSON frame carries the newest tag as `trace_tag`. The server log lines in
 `iron dev` and `hotreload` carry the newest tag, for example
 `[r2:g2:report:5]` or `[r3:g3:success:7]`, so the client progress tags, the
 server log and the trace ring can be followed end to end.
