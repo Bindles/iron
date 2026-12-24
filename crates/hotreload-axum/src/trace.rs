@@ -230,6 +230,10 @@ mod tests {
             trace_file_with_reload_id(Path::new("trace"), 0),
             PathBuf::from("trace-r0")
         );
+        assert_eq!(
+            trace_file_with_reload_id(Path::new(r"C:\work dir\trace.json"), 4),
+            PathBuf::from(r"C:\work dir\trace-r4.json")
+        );
     }
 
     #[test]

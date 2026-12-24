@@ -26,7 +26,7 @@
 // passes. A failure prints the step and server log, writes a screenshot and
 // always writes browser-gate-report.json under --artifacts-dir.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -437,11 +437,13 @@ export function stopServer(child) {
   // On Windows a plain kill can leave the app child alive, and that file lock
   // makes the next Rust restart fail. Kill the whole process tree.
   if (process.platform === "win32") {
-    const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+    // Wait for taskkill: exiting at once can leave the app child alive and
+    // holding a file lock before the caller restores files or starts again.
+    const killer = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
     });
-    killer.on("error", () => child.kill());
+    if (killer.error || killer.status !== 0) child.kill();
     return;
   }
   // The dev server starts the app as a child. Kill the whole process group so
@@ -454,16 +456,25 @@ export function stopServer(child) {
 }
 
 export function startServer(options, log) {
-  // A bare name is looked up on PATH by spawn; a path must exist.
+  // A bare name is looked up on PATH by spawn; a path must exist. Accept the
+  // bare Unix-style path on Windows too, where the binary has a `.exe` suffix.
   const hasSeparator = options.iron.includes("/") || options.iron.includes("\\");
-  if (hasSeparator && !existsSync(resolve(options.iron))) {
-    throw new GateError(
-      "server",
-      `cannot find ${resolve(options.iron)}. Build it with "cargo build -p iron-cli" ` +
-        "or pass --iron /path/to/target/debug/iron",
-    );
+  let iron = options.iron;
+  if (hasSeparator) {
+    const candidate = resolve(iron);
+    if (existsSync(candidate)) {
+      iron = candidate;
+    } else if (process.platform === "win32" && existsSync(`${candidate}.exe`)) {
+      iron = `${candidate}.exe`;
+    } else {
+      throw new GateError(
+        "server",
+        `cannot find ${candidate}. Build it with "cargo build -p iron-cli" ` +
+          "or pass --iron /path/to/target/debug/iron",
+      );
+    }
   }
-  const child = spawn(options.iron, ["dev", "--refresh"], {
+  const child = spawn(iron, ["dev", "--refresh"], {
     cwd: resolve(options.appDir),
     env: { ...process.env, ...(options.env ?? {}), PORT: String(options.port) },
     stdio: ["ignore", "pipe", "pipe"],

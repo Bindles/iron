@@ -274,11 +274,29 @@ fn image_key(path: &Path) -> PathBuf {
 
 #[cfg(windows)]
 fn strip_verbatim(path: PathBuf) -> PathBuf {
-    let text = path.as_os_str().to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\") {
-        if !rest.starts_with("UNC\\") {
-            return PathBuf::from(rest);
-        }
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    let units: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let Some(rest) = units.strip_prefix(&[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16])
+    else {
+        return path;
+    };
+    let unc: [u16; 4] = [b'U' as u16, b'N' as u16, b'C' as u16, b'\\' as u16];
+    if let Some(unc_rest) = rest.strip_prefix(&unc) {
+        let mut out = Vec::with_capacity(unc_rest.len() + 2);
+        out.extend_from_slice(&[b'\\' as u16, b'\\' as u16]);
+        out.extend_from_slice(unc_rest);
+        return PathBuf::from(OsString::from_wide(&out));
+    }
+    // Only a drive-letter path (`\\?\C:\...`) becomes a normal path. A
+    // volume path (`\\?\Volume{...}\...`) must keep its verbatim prefix,
+    // because removing the prefix would make the path relative.
+    let drive_letter = rest.first().copied().is_some_and(|unit| {
+        (b'A' as u16..=b'Z' as u16).contains(&unit) || (b'a' as u16..=b'z' as u16).contains(&unit)
+    });
+    if drive_letter && rest.len() >= 3 && rest[1] == b':' as u16 && rest[2] == b'\\' as u16 {
+        return PathBuf::from(OsString::from_wide(rest));
     }
     path
 }
@@ -391,4 +409,42 @@ fn os_library_is_mapped(path: &Path) -> bool {
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn os_library_is_mapped(_path: &Path) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn strip_verbatim_keeps_unc_and_non_unicode_paths_intact() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\C:\work\guest.dll")),
+            PathBuf::from(r"C:\work\guest.dll")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\server\share\guest.dll")),
+            PathBuf::from(r"\\server\share\guest.dll")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\Volume{0123}\guest.dll")),
+            PathBuf::from(r"\\?\Volume{0123}\guest.dll")
+        );
+
+        let verbatim: Vec<u16> = r"\\?\C:\work\".encode_utf16().collect();
+        let mut wide = verbatim.clone();
+        wide.push(0xD800);
+        wide.extend(r".dll".encode_utf16());
+        let stripped = strip_verbatim(PathBuf::from(OsString::from_wide(&wide)));
+        let mut expected: Vec<u16> = r"C:\work\".encode_utf16().collect();
+        expected.extend_from_slice(&wide[verbatim.len()..]);
+        assert_eq!(
+            stripped,
+            PathBuf::from(OsString::from_wide(&expected)),
+            "a valid Windows path can contain an unpaired surrogate"
+        );
+    }
 }

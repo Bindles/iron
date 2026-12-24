@@ -4,7 +4,7 @@ iron is a Rails-shaped web framework for Rust on tokio and axum: routes, control
 
 ## Try hot reload
 
-Rust stable is the only prerequisite. From the repository root, run:
+Rust stable is the only prerequisite (on Windows, see [Windows](#windows)). From the repository root, run:
 
 ```sh
 bash examples/hello-hot-reload/run.sh
@@ -33,6 +33,16 @@ summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:
 
 For a running example, click **Save trace** in the page, or replay the live ring with `node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace`. See [`HOT_RELOAD.md`](HOT_RELOAD.md#trace-tags-the-trace-ring-and-replay) for the tag format, save flow and limits.
 
+## Windows
+
+The example, `iron dev --refresh`, the native file watcher, trace files and the Chromium gates work on Windows. Run the example from Git Bash (Git for Windows). In PowerShell, run `cargo build -p iron-cli`, then from `examples\hello-hot-reload` run `..\..\target\debug\iron.exe dev --refresh`.
+
+Install Rust stable and either Visual Studio Build Tools with **Desktop development with C++** (MSVC) or the GNU toolchain with WinLibs (see [Quick start](#quick-start)). Playwright is needed only for the browser gates. The first build is slower than on Linux or macOS.
+
+In Git Bash, quote a path with backslashes (`--trace-file 'C:\work\trace.json'`) or use forward slashes. The example gate accepts `--iron target/debug/iron` and finds `iron.exe`. The dev loop stages a hard link of the running `.exe` so a rebuild can replace it; the gates stop the process tree with `taskkill` and wait.
+
+Unix only: the replay snapshot private-file-mode test (`0600`), plus the Linux `/proc/self/maps` and macOS `dyld` unload probes.
+
 <sub>iron is independent of the original Iron framework (2014-2019); the crates.io package is `iron-framework`, the library import is `iron`.</sub>
 
 ---
@@ -41,6 +51,7 @@ For a running example, click **Save trace** in the page, or replay the live ring
 
 - [Try hot reload](#try-hot-reload)
 - [Trace and replay](#trace-and-replay)
+- [Windows](#windows)
 - [What this is](#what-this-is)
 - [What this is not](#what-this-is-not)
 - [Batteries](#batteries)

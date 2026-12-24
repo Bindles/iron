@@ -148,6 +148,42 @@ mod imp {
             assert_eq!(signaled_index(WAIT_FAILED, 3), None);
             assert_eq!(signaled_index(WAIT_OBJECT_0, 0), None);
         }
+
+        #[test]
+        fn the_native_watch_signals_a_changed_file_and_rearms() {
+            let root = std::env::temp_dir().join(format!(
+                "iron-dev-watch-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or(0)
+            ));
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            let mut watch = Watch::new(&root).expect("native watch handles");
+            let file = root.join("src/main.rs");
+
+            std::fs::write(&file, "one").unwrap();
+            let started = std::time::Instant::now();
+            assert!(watch.wait(Duration::from_secs(5)));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "a file write must signal the native watch, took {:?}",
+                started.elapsed()
+            );
+
+            std::fs::write(&file, "two").unwrap();
+            let started = std::time::Instant::now();
+            assert!(watch.wait(Duration::from_secs(5)));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "a second write must signal the re-armed watch, took {:?}",
+                started.elapsed()
+            );
+
+            drop(watch);
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 }
 

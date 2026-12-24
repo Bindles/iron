@@ -143,6 +143,60 @@ fn a_library_handle_maps_unloads_and_follows_the_file_lock_rule() {
 }
 
 #[test]
+fn a_mapped_library_is_found_through_equivalent_path_spellings() {
+    let temp = TempProject::new("platform-spellings");
+    let compiled = compile(&temp, "platform_spelling_guest", "aGVsbG8=");
+    let folder = temp.path().join("folder with spaces");
+    fs::create_dir_all(&folder).expect("create a folder with spaces");
+    let library = folder.join(compiled.file_name().expect("compiled file name"));
+    fs::copy(&compiled, &library).expect("copy the fixture to the spaced folder");
+
+    // SAFETY: the fixture is a tiny cdylib compiled by this test.
+    let handle =
+        unsafe { LibraryHandle::open(&library) }.expect("fixture loads from a path with spaces");
+    assert!(handle.is_mapped());
+    assert!(platform::library_is_mapped(&library));
+
+    let text = library.to_string_lossy().into_owned();
+    let forward = text.replace('\\', "/");
+    assert!(
+        platform::library_is_mapped(Path::new(&forward)),
+        "forward slashes must name the same image: {forward}"
+    );
+    let dotted = library
+        .parent()
+        .expect("library parent")
+        .join(".")
+        .join(library.file_name().expect("library file name"));
+    assert!(
+        platform::library_is_mapped(&dotted),
+        "a dot segment must name the same image: {}",
+        dotted.display()
+    );
+
+    if cfg!(windows) {
+        let mut chars: Vec<char> = text.chars().collect();
+        if chars.len() >= 2 && chars[1] == ':' && chars[0].is_ascii_alphabetic() {
+            chars[0] = chars[0].to_ascii_lowercase();
+            let lowercase: String = chars.iter().collect();
+            assert!(
+                platform::library_is_mapped(Path::new(&lowercase)),
+                "a lowercase drive letter must name the same image: {lowercase}"
+            );
+        }
+        let verbatim = format!(r"\\?\{text}");
+        assert!(
+            platform::library_is_mapped(Path::new(&verbatim)),
+            "a verbatim path must name the same image: {verbatim}"
+        );
+    }
+
+    drop(handle);
+    assert!(!platform::library_is_mapped(&library));
+    assert!(platform::remove_library_file(&library));
+}
+
+#[test]
 fn a_simulated_still_mapped_handle_is_refused_until_it_unloads() {
     let temp = TempProject::new("platform-simulated");
     let path = temp.write("old-generation.bin", "generation");

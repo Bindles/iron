@@ -220,9 +220,11 @@ Exit status is 0 only when every step passes. It writes
 `FAIL <step>`, the last 80 lines of the server log, the live
 `/__hotreload/status` value and a screenshot. On failure it also writes
 `browser-gate-failure.json` with the failing page state, the DOM patch log
-(`hotreload:progress` events) and the `/__hotreload/trace` document. CI runs
-the gate on Chromium, Firefox and WebKit and uploads the report, screenshot
-and server log on failure.
+(`hotreload:progress` events) and the `/__hotreload/trace` document. On
+Windows, `--iron target/debug/iron` resolves `iron.exe`, and the server is
+stopped with `taskkill /T /F` before the gate returns. CI runs the gate on
+Chromium, Firefox and WebKit, runs the generated-app and example gates on
+Windows Chromium, and uploads the report, screenshot and server log on failure.
 
 At the end of a run the gate prints one summary line block with the browser,
 result, steps passed, steps skipped (each with its reason), steps failed when

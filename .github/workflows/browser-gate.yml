@@ -106,6 +106,91 @@ jobs:
           path: ${{ runner.temp }}/example-gate-artifacts
           if-no-files-found: ignore
 
+  windows-hot-reload-tests:
+    name: Windows hot reload tests
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Windows GNU Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustc -vV
+      - uses: Swatinem/rust-cache@v2
+      - name: Put MinGW on PATH
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Expose the MinGW toolchain
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run the cargo set on Windows
+        shell: bash
+        run: cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit -p iron-cli --no-fail-fast
+      - name: Run the Bun tests on Windows
+        shell: bash
+        run: >-
+          bun test
+          crates/hotreload-axum/tests/live_client.test.mjs
+          crates/hotreload-axum/tests/live_fuzz.test.mjs
+          crates/hotreload-axum/tests/trace_replay.test.mjs
+          scripts/browser-gate.test.mjs
+      - name: Install Playwright outside the repository
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@${PLAYWRIGHT_VERSION}"
+          node ./node_modules/playwright/cli.js install chromium
+      - name: Build the iron CLI
+        shell: bash
+        run: cargo build -p iron-cli
+      - name: Generate an application from the scaffold
+        shell: bash
+        run: target/debug/iron.exe new gate "$RUNNER_TEMP/gate-app" --iron-path "$GITHUB_WORKSPACE/crates/iron"
+      - name: Run the browser gate on Windows
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-artifacts"
+          node scripts/browser-gate.mjs \
+            --app-dir "$RUNNER_TEMP/gate-app" \
+            --iron target/debug/iron \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --artifacts-dir "$RUNNER_TEMP/gate-artifacts" \
+            --server-log "$RUNNER_TEMP/gate-artifacts/server.log" \
+            --browser chromium \
+            --port 3100
+      - name: Run the example gate on Windows
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/example-gate-artifacts"
+          node scripts/hello-hot-reload-gate.mjs \
+            --iron "$GITHUB_WORKSPACE/target/debug/iron" \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --artifacts-dir "$RUNNER_TEMP/example-gate-artifacts" \
+            --server-log "$RUNNER_TEMP/example-gate-artifacts/server.log" \
+            --browser chromium \
+            --port 3101
+      - name: Upload the report, screenshot and server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-hot-reload-tests-artifacts
+          path: |
+            ${{ runner.temp }}/gate-artifacts
+            ${{ runner.temp }}/example-gate-artifacts
+          if-no-files-found: ignore
+
   hotreload-cli-browser:
     name: Generic hotreload CLI markup lane (chromium)
     runs-on: ubuntu-24.04
