@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "eb80fb774a79b04a0776a3a405c3fa1b63eef35d",
+    "commit": "fcdacd0f4d27afc86338db7baa1a3727409e97fd",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-24T18:32:49.101Z",
+  "generated_at_utc": "2026-12-24T19:14:25.980Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -207,8 +207,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 80486,
-      "sha256": "6d95284f8a3d75b09c5861a2fb551359a6e2d08fbed89f55094eda58adc4d536"
+      "bytes": 81570,
+      "sha256": "8023cf0ad1bc63e17db2d55aead22b1b818bab1d3588817dcaceee9d1bf53bd4"
     },
     {
       "path": "CLAUDE.md",
@@ -337,8 +337,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 3469,
-      "sha256": "1917734850728eac10d9fd3d2b0efad952808477a2e42f43fb84326dcc4fc636"
+      "bytes": 4499,
+      "sha256": "45ccb63e8f159758ad37483161b0f43c79dd5fd4a839a18fa53c5bbe7587d42d"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -392,8 +392,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 9454,
-      "sha256": "289c7779979f2537b59c69862ada0314c5946609de89417fc520dab98e71400b"
+      "bytes": 11570,
+      "sha256": "bb1b8b3bdc867cfdc67ab59b767ae764d22ec86e1e7cb66e957346e2ae3c4d4c"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -5947,8 +5947,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 100127,
-      "sha256": "f697f2baaf192d7def541fc73d520900a14c0565716cf27f93408f3ef03cb34b"
+      "bytes": 101399,
+      "sha256": "de126d56e22c6a89e76c39ae19b351422c07acb97e9325eb18ec49d04da3b8b2"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6092,8 +6092,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 22673,
-      "sha256": "034ed0790ff3c79ff4f85bb38c05f08664a2d3d89517dc03cf0232d9a0435edd"
+      "bytes": 25269,
+      "sha256": "deec6b926b4b2e5d9c7c7909745dbbcb26ec76321ecb7c7bfd3b87cd7dfd5ffd"
     },
     {
       "path": "site/public/docs/upgrading.html",
@@ -6112,8 +6112,8 @@
     },
     {
       "path": "site/public/index.html",
-      "bytes": 39373,
-      "sha256": "25b5dd30ae09bebe4d6c5018eb87afcb6c800270205e114dfce6de80b4e3ec09"
+      "bytes": 39534,
+      "sha256": "a4351f8540fd49328725795cea4341a3fbc4e86ca2fd0212279476e8111086d6"
     },
     {
       "path": "site/public/iron-core/NOTICE.txt",
@@ -6207,8 +6207,8 @@
     },
     {
       "path": "site/public/tasks.html",
-      "bytes": 24430,
-      "sha256": "d69ebe050fcc6fe4eee52e82999624e131412069bc99230e6ae8aee0517fc364"
+      "bytes": 24749,
+      "sha256": "fbe754131b02b92d5865201eeeda061546a219c5829905e0e3adeb1d6a4e5b02"
     },
     {
       "path": "site/render-docs.mjs",
