@@ -16,6 +16,8 @@
 //! * [`staging`] names the unique hard link of a generation and sweeps
 //!   abandoned links on the next start.
 //! * [`watch`] is a deterministic content watcher for development hosts.
+//! * [`spec`] holds the total reference decisions for load validation, the
+//!   generation state, the stream status and the staging sweep.
 //!
 //! # Boundary
 //!
@@ -80,13 +82,16 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(panic = "abort")]
+// Kani compiles every crate with panic = "abort" and only verifies the pure
+// `spec` decisions here; the worker catch_unwind boundary is covered by tests.
+#[cfg(all(panic = "abort", not(kani)))]
 compile_error!(
     "hotreload requires panic = \"unwind\": a worker panic must become a status, not abort the host"
 );
 
 pub mod guest;
 pub mod protocol;
+pub mod spec;
 pub mod staging;
 pub mod watch;
 

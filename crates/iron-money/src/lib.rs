@@ -14,8 +14,17 @@
 //! let parts = price.allocate(&[1, 1, 1]).unwrap();
 //! assert_eq!(parts.iter().map(|part| part.minor()).sum::<i64>(), 1_234);
 //! ```
+//!
+//! ## Contracts
+//!
+//! Fallible operations list **Requires**, **Ensures**, **Panics**, **Effects**
+//! and **Termination** sections. The [`spec`] module holds total, panic-free
+//! reference views and predicates that tests and Kani harnesses use to check
+//! these claims.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+pub mod spec;
 
 use std::fmt;
 
@@ -80,6 +89,29 @@ impl Currency {
     ///
     /// The code must be three uppercase ASCII letters. The decimal count must
     /// be at most [`MAX_DECIMAL_PLACES`].
+    ///
+    /// # Requires
+    ///
+    /// None. Any string and any `u8` are accepted as input.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok` exactly when `code` is three uppercase ASCII letters and
+    /// `decimals` is at most [`MAX_DECIMAL_PLACES`]; the result reports that
+    /// code and decimal count. A bad code is reported before a bad decimal
+    /// count.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None. The result is pure.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
     ///
     /// # Errors
     ///
@@ -159,6 +191,26 @@ pub struct Money {
 impl Money {
     /// Build an amount from its minor units.
     ///
+    /// # Requires
+    ///
+    /// None. Every `i64` value is a valid minor-unit amount.
+    ///
+    /// # Ensures
+    ///
+    /// The result reports `minor` and `currency` unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Examples
     ///
     /// ```
@@ -175,6 +227,37 @@ impl Money {
     /// The string may have a leading `-` or `+`, an integer part and at most
     /// one decimal point. The number of fraction digits must not exceed the
     /// currency's decimal count. Surrounding whitespace is ignored.
+    ///
+    /// # Requires
+    ///
+    /// None. Any string is accepted; malformed input returns an error.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(money)`, `money.minor()` is the exact signed value of the
+    /// decimal text scaled to the currency's decimal count and
+    /// `money.currency() == currency`. Leading and trailing whitespace is
+    /// ignored; the whole part needs at least one digit; the fraction needs at
+    /// most `currency.decimals()` digits. On `Err`, no amount is returned and
+    /// the error names the first violated rule: [`Error::EmptyAmount`],
+    /// [`Error::InvalidAmount`], [`Error::TooManyDecimals`] or
+    /// [`Error::Overflow`].
+    ///
+    /// Round-trip law: for every `i64` amount and every accepted decimal
+    /// count, parsing the text from [`spec::canonical_amount`] returns that
+    /// amount.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None. The result is pure.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in time linear in the input length.
     ///
     /// # Errors
     ///
@@ -249,6 +332,11 @@ impl Money {
     /// Parse an exact decimal string. This is an alias for
     /// [`Money::from_decimal`].
     ///
+    /// # Ensures
+    ///
+    /// Identical to [`Money::from_decimal`]; this method adds no other
+    /// behavior. Requires, panics, effects and termination are the same.
+    ///
     /// # Errors
     ///
     /// See [`Money::from_decimal`].
@@ -313,6 +401,32 @@ impl Money {
 
     /// Add two amounts in the same currency.
     ///
+    /// # Requires
+    ///
+    /// None. A currency mismatch or an out-of-range result is reported as an
+    /// error.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(money)`, the currencies match, `money.currency()` is
+    /// `self.currency()`, and `money.minor()` is the exact mathematical sum of
+    /// the two minor units (no wrapping or rounding). On `Err`, nothing is
+    /// changed: [`Error::CurrencyMismatch`] when the currencies differ
+    /// (checked before arithmetic) or [`Error::Overflow`] when the sum does
+    /// not fit in an `i64`.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::CurrencyMismatch`] when the currencies differ and
@@ -338,6 +452,32 @@ impl Money {
     }
 
     /// Subtract two amounts in the same currency.
+    ///
+    /// # Requires
+    ///
+    /// None. A currency mismatch or an out-of-range result is reported as an
+    /// error.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(money)`, the currencies match, `money.currency()` is
+    /// `self.currency()`, and `money.minor()` is the exact mathematical
+    /// difference of the two minor units (no wrapping or rounding). On `Err`,
+    /// nothing is changed: [`Error::CurrencyMismatch`] when the currencies
+    /// differ (checked before arithmetic) or [`Error::Overflow`] when the
+    /// difference does not fit in an `i64`.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
     ///
     /// # Errors
     ///
@@ -365,6 +505,28 @@ impl Money {
 
     /// Negate the amount, or report overflow for the smallest `i64`.
     ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(money)`, the currency is unchanged and `money.minor()` is the
+    /// exact negation of `self.minor()`. On `Err(Error::Overflow)`, the amount
+    /// was `i64::MIN`, whose positive value does not fit in an `i64`.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Overflow`] for `i64::MIN`, whose positive value does
@@ -390,6 +552,35 @@ impl Money {
     /// Each part is the amount's share rounded toward zero by largest
     /// remainder, so the parts always sum to the original amount. Weights may
     /// be zero. An empty slice or a total weight of zero is an error.
+    ///
+    /// # Requires
+    ///
+    /// None. Empty weights or a zero total weight return
+    /// [`Error::ZeroWeight`].
+    ///
+    /// # Ensures
+    ///
+    /// On `Err(Error::ZeroWeight)`, `weights` is empty or every weight is
+    /// zero. Otherwise, on `Ok(parts)`: `parts.len() == weights.len()`, every
+    /// part has `self.currency()`, the parts sum exactly to `self.minor()` in
+    /// exact integer arithmetic, and the parts equal
+    /// [`spec::allocate_reference`]: each part is the trunc-toward-zero share
+    /// `total * weight / sum(weights)` plus one unit in the sign of the
+    /// leftover for the `|leftover|` largest absolute remainders (lower index
+    /// first on a tie). On `Err(Error::Overflow)`, a part or intermediate does
+    /// not fit the supported range; no partial result is returned.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// Allocates the returned vector only; `self` and `weights` are unchanged.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in `O(n log n)` time and `O(n)` extra space for `n` weights.
     ///
     /// # Errors
     ///

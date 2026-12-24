@@ -12,4 +12,9 @@ publish = false
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [dependencies]
+hotreload = { package = "hotreload-cabi", path = "../../crates/hotreload", default-features = false }
 iron-auth-core = { path = "../../crates/iron-auth-core" }
+iron-guard = { path = "../../crates/iron-guard" }
+iron-i18n = { path = "../../crates/iron-i18n" }
+iron-money = { path = "../../crates/iron-money" }
+iron-state = { path = "../../crates/iron-state" }

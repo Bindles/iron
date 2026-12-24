@@ -105,6 +105,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Run the agent safety tests
         run: bun test scripts/agents.test.mjs
+      - name: Check debug assertions
+        run: bash scripts/check-debug-asserts.sh
 
   orm:
     name: ORM score

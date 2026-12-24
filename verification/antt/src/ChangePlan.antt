@@ -1,0 +1,137 @@
+-- AnTT model of the hot-reload client decision table.
+--
+-- Source: crates/hotreload-axum/src/live.js, function changePlan(change, options),
+-- in the feat/iron-core-roundtrip worktree at commit
+-- f034d2ce58c6d091cd741f9139381be03eae2626 ("Fix overlapping stylesheet swaps
+-- and hold save bursts for a quiet window").
+--
+-- The model takes the normalized options that the JavaScript reader produces:
+-- styleSwappable and hasDom default to true there, and hasBaseline defaults to
+-- true; here the caller passes the resulting Flag values.  routeSkipped is a
+-- truthy flag, and baselineReason is none or one of the two reload reasons that
+-- baselineGenerationReason returns.
+
+from std.Path use refl, ◌≡◌
+
+data Change : Type 0 where
+  c-style c-markup-style c-markup c-build c-asset c-other : Change
+
+data Action : Type 0 where
+  a-skip a-styles a-markup-style a-markup : Action
+
+data ReloadReason : Type 0 where
+  r-style-unavailable r-no-dom r-no-baseline r-baseline-race r-no-baseline-stamp r-asset r-unknown-change : ReloadReason
+
+data Outcome : Type 0 where
+  act : Action → Outcome
+  reload : ReloadReason → Outcome
+
+data Flag : Type 0 where
+  flag-off flag-on : Flag
+
+data BaselineReason : Type 0 where
+  br-none : BaselineReason
+  br-some : ReloadReason → BaselineReason
+
+record Options : Type 0 where
+  styleSwappable : Flag
+  routeSkipped : Flag
+  hasDom : Flag
+  hasBaseline : Flag
+  baselineReason : BaselineReason
+
+pick : Flag → Outcome → Outcome → Outcome
+pick flag-on pos neg = pos
+pick flag-off pos neg = neg
+
+withBaselineReason : Outcome → BaselineReason → Outcome
+withBaselineReason fallback br-none = fallback
+withBaselineReason fallback (br-some r) = reload r
+
+-- The single decision table of live.js, in the same branch order.
+changePlan : Change → Options → Outcome
+changePlan c-style o =
+  pick o.styleSwappable (act a-styles) (reload r-style-unavailable)
+changePlan c-markup-style o =
+  pick o.styleSwappable
+    (pick o.routeSkipped (act a-styles)
+      (pick o.hasDom
+        (pick o.hasBaseline
+          (withBaselineReason (act a-markup-style) o.baselineReason)
+          (reload r-no-baseline))
+        (reload r-no-dom)))
+    (reload r-style-unavailable)
+changePlan c-markup o =
+  pick o.routeSkipped (act a-skip)
+    (pick o.hasDom
+      (pick o.hasBaseline
+        (withBaselineReason (act a-markup) o.baselineReason)
+        (reload r-no-baseline))
+      (reload r-no-dom))
+changePlan c-build o =
+  pick o.hasDom
+    (pick o.hasBaseline
+      (withBaselineReason (act a-markup) o.baselineReason)
+      (reload r-no-baseline))
+    (reload r-no-dom)
+changePlan c-asset o = reload r-asset
+changePlan c-other o = reload r-unknown-change
+
+-- In-place markup actions are the two outcomes that touch the live DOM.
+abbrev MarkupPatch : Outcome → Type 0
+MarkupPatch (act a-markup-style) = Unit {0}
+MarkupPatch (act a-markup) = Unit {0}
+MarkupPatch (act a-skip) = ⊥
+MarkupPatch (act a-styles) = ⊥
+MarkupPatch (reload r) = ⊥
+
+-- A markup patch is chosen only when the page has a DOM, has a baseline and has
+-- no baseline reason that forces a reload.
+markup-patch-safe :
+    (c : Change) (o : Options) → MarkupPatch (changePlan c o)
+    → (o.hasDom ≡ flag-on) × (o.hasBaseline ≡ flag-on) × (o.baselineReason ≡ br-none)
+unfolding changePlan pick withBaselineReason
+markup-patch-safe c o p = grind_qf
+
+-- A skipped route still swaps only the stylesheet for a markup-style change,
+-- when the stylesheet can be swapped.
+route-skipped-markup-style :
+    (o : Options) → o.styleSwappable ≡ flag-on → o.routeSkipped ≡ flag-on
+    → changePlan c-markup-style o ≡ act a-styles
+unfolding changePlan pick withBaselineReason
+route-skipped-markup-style o sw skip = grind_qf
+
+-- A style change and a markup-style change both refuse to swap when the
+-- stylesheet is not swappable.
+style-unavailable :
+    (o : Options) → o.styleSwappable ≡ flag-off
+    → (changePlan c-style o ≡ reload r-style-unavailable)
+      × (changePlan c-markup-style o ≡ reload r-style-unavailable)
+unfolding changePlan pick withBaselineReason
+style-unavailable o offp = grind_qf
+
+-- Asset and unknown changes never reach an in-place markup action.
+unknown-change-never-patches :
+    (o : Options) → MarkupPatch (changePlan c-other o) → ⊥
+unfolding changePlan pick withBaselineReason
+unknown-change-never-patches o p = p
+
+asset-change-never-patches :
+    (o : Options) → MarkupPatch (changePlan c-asset o) → ⊥
+unfolding changePlan pick withBaselineReason
+asset-change-never-patches o p = p
+
+-- Table smoke test: with every default option on and no baseline reason, a
+-- build change patches markup in place.
+default-options : Options
+default-options = record
+  { styleSwappable = flag-on
+  ; routeSkipped = flag-off
+  ; hasDom = flag-on
+  ; hasBaseline = flag-on
+  ; baselineReason = br-none
+  }
+
+build-patches : changePlan c-build default-options ≡ act a-markup
+unfolding changePlan pick withBaselineReason default-options
+build-patches = refl

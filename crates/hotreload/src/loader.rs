@@ -19,6 +19,7 @@ use crate::protocol::{
     self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
     PROTOCOL_VERSION,
 };
+use crate::spec;
 
 const ABI_SYMBOL: &[u8] = b"hot_reload_abi\0";
 const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
@@ -195,7 +196,8 @@ impl fmt::Debug for Generation {
 impl Generation {
     /// Load a library in place.
     ///
-    /// On Windows a loaded DLL cannot be replaced; prefer [`Reloader`], which
+    /// On Windows a loaded DLL cannot be replaced; prefer [`Reloader`](crate::Reloader),
+    /// which
     /// loads a staged link. This constructor is for hosts that already build
     /// to a unique path.
     ///
@@ -204,17 +206,60 @@ impl Generation {
     /// The file must be a trusted `cdylib` built against the hotreload C ABI.
     /// The loader checks the magic and protocol exports, but no host can verify
     /// what a library actually does.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(generation)`, `generation.abi()` equals
+    /// [`ABI_FINGERPRINT`](crate::ABI_FINGERPRINT) and `generation.protocol()`
+    /// is inside `MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION`; the required
+    /// `dispatch` and `free` exports are bound. A worker warm hook that exists
+    /// must return `0`. On `Err`, the library is not kept loaded.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust for a conforming C-ABI worker; an ABI-invalid
+    /// worker returns [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Maps the library into the process, calls its ABI and protocol probes
+    /// and its optional warm hook, and calls its shutdown hook when the warm
+    /// hook refuses.
+    ///
+    /// # Termination
+    ///
+    /// Returns after the optional warm hook returns.
     pub unsafe fn load(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
         unsafe { Generation::open(path.as_ref(), None) }
     }
 
-    /// Load a unique hard link to `path`, leaving the build artifact unlocked.
-    ///
-    /// This is what [`Reloader`] uses so a running Windows host does not pin
-    /// the file cargo is about to replace.
     /// Adopt a link that [`staging::stage`](crate::staging::stage) already
     /// made. The caller hashes these exact bytes before loading, so the
     /// signature describes the image that is mapped, not the source file.
+    ///
+    /// # Requires
+    ///
+    /// `staged` names a trusted dynamic library built against the hotreload C
+    /// ABI, and the caller permits it to be removed after a failed load or
+    /// when the generation is dropped.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, the generation was loaded from `staged` and owns that link. On
+    /// `Err`, the staged link is removed and no library stays loaded.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust; validation errors are returned as [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Maps `staged` into the process, validates it and, on `Err`, deletes the
+    /// staged file.
+    ///
+    /// # Termination
+    ///
+    /// Returns after validation and the optional warm hook.
     pub(crate) fn adopt_staged(staged: &Path) -> Result<Generation, LoadError> {
         // SAFETY: the path came from this crate's staging step, and the caller
         // asked for it to be loaded.
@@ -227,6 +272,39 @@ impl Generation {
         }
     }
 
+    /// Load a unique hard link to `path`, leaving the build artifact unlocked.
+    ///
+    /// This is what [`Reloader`](crate::Reloader) uses so a running Windows host does not pin
+    /// the file cargo is about to replace.
+    ///
+    /// # Requires
+    ///
+    /// `path` names a trusted dynamic library built against the hotreload C ABI.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, the generation was loaded from a staged link to `path` and the
+    /// link is removed when the generation is dropped. On `Err`, the staged
+    /// link is removed and no library stays loaded.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust; staging and validation errors are returned as
+    /// [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages a link to `path` (a hard link, or a copy when linking is not
+    /// supported) and maps it into the process.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging and validation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LoadError::Stage`] when staging fails, and the load errors of
+    /// [`Generation::load`] when validation fails.
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
         let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
         Generation::load_at(staged)
@@ -255,7 +333,7 @@ impl Generation {
             // returns a plain u64.
             unsafe { symbol() }
         };
-        if abi != crate::ABI_FINGERPRINT {
+        if !spec::abi_matches(crate::ABI_FINGERPRINT, abi) {
             return Err(LoadError::AbiMismatch {
                 host: crate::ABI_FINGERPRINT,
                 guest: abi,
@@ -268,7 +346,7 @@ impl Generation {
             // SAFETY: no arguments, plain u32.
             unsafe { symbol() }
         };
-        if !(MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&protocol) {
+        if !spec::protocol_supported(PROTOCOL_VERSION, protocol) {
             return Err(LoadError::ProtocolMismatch {
                 host: PROTOCOL_VERSION,
                 guest: protocol,
@@ -313,7 +391,7 @@ impl Generation {
             // SAFETY: the hook takes no arguments and is called once, while
             // the library is still loaded.
             let status = unsafe { warm() };
-            if status != 0 {
+            if !spec::warm_admits(status) {
                 // A refused generation may already own a runtime. Reclaim it
                 // while the library is mapped; dropping the mapping with a
                 // live runtime is the one thing this boundary must not do.
@@ -359,6 +437,31 @@ impl Generation {
 
     /// Call this generation. The call is synchronous and may block; an async
     /// host should run it on a blocking thread.
+    ///
+    /// # Requires
+    ///
+    /// None. Any request is accepted; the generation returns an error for a
+    /// malformed request or response.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, the response was decoded from the worker's dispatch result.
+    /// On `Err`, the matching [`HandleError`] names the protocol, guest,
+    /// buffer or stream failure. The worker buffer is freed once before this
+    /// call returns.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust; a worker panic is caught at the C-ABI boundary.
+    ///
+    /// # Effects
+    ///
+    /// Calls into the loaded worker. The generation is unchanged; the worker's
+    /// own state may change.
+    ///
+    /// # Termination
+    ///
+    /// Returns when the worker's synchronous dispatch returns.
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
         let bytes = protocol::encode_request(&request)?;
         // SAFETY: `dispatch` is the validated export; the bytes live for the
@@ -394,6 +497,37 @@ impl Generation {
     /// The callback returns whether the host wants more. A false result stops a
     /// streaming worker at its next frame; that is how a dropped client closes
     /// the bounded channel and releases the worker.
+    ///
+    /// # Requires
+    ///
+    /// None. Any request and any callback are accepted.
+    ///
+    /// # Ensures
+    ///
+    /// A v1 generation emits a head, then one body event when the body is not
+    /// empty, through `emit`. A v2 generation forwards each decoded frame to
+    /// `emit`. A callback result of `false` stops the stream without an error.
+    /// A callback failure or malformed frame returns
+    /// [`HandleError::StreamProtocol`]. After a worker call with no callback
+    /// failure, the returned status follows
+    /// [`crate::spec::stream_outcome`]: status `0` with a head is `Ok`, status
+    /// `0` without a head is [`HandleError::StreamProtocol`], the stream-closed
+    /// status is `Ok`, and any other status is [`HandleError::Guest`].
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust; a panic in `emit` is caught and returned as
+    /// [`HandleError::StreamProtocol`]. A worker panic is caught at the C-ABI
+    /// boundary.
+    ///
+    /// # Effects
+    ///
+    /// Calls into the loaded worker and the `emit` callback. The generation is
+    /// unchanged; the worker's own state may change.
+    ///
+    /// # Termination
+    ///
+    /// Returns when the worker's synchronous call returns or `emit` stops it.
     pub fn dispatch_stream<F>(&self, request: Request, mut emit: F) -> Result<(), HandleError>
     where
         F: FnMut(StreamEvent) -> bool,
@@ -430,22 +564,14 @@ impl Generation {
         if let Some(error) = state.failed {
             return Err(HandleError::StreamProtocol(error));
         }
-        match status {
-            guest::STATUS_OK => {
-                if state.reader.saw_head() {
-                    Ok(())
-                } else {
-                    Err(HandleError::StreamProtocol(
-                        "the worker ended the stream before its head".to_string(),
-                    ))
-                }
-            }
-            // The receiver is gone. A body that stopped after its head is a
-            // normal dropped client, not a worker failure.
-            guest::STATUS_STREAM_CLOSED => Ok(()),
+        match spec::stream_outcome(state.reader.saw_head(), status) {
+            spec::StreamOutcome::Done => Ok(()),
+            spec::StreamOutcome::MissingHead => Err(HandleError::StreamProtocol(
+                "the worker ended the stream before its head".to_string(),
+            )),
             // The error belongs to the caller. The host reports it once,
             // after the callback has carried every accepted frame.
-            other => Err(HandleError::Guest(other)),
+            spec::StreamOutcome::Guest(other) => Err(HandleError::Guest(other)),
         }
     }
 }
