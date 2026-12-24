@@ -2,6 +2,8 @@
 
 iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.
 
+**Live site:** <https://iron-docs-hom6sa-preview.freebuff.site/> — current site "Iron docs" (site id `8daaa0b8-a91e-4414-857c-43d2bee8407e`), serves commit `248d5dae`; production <https://iron-docs-hom6sa.freebuff.site/> serves the same build. Old host `https://iron.freebuff.site` is stale: it belongs to a site id this account cannot see; do not link it as current.
+
 **Where things stand:** [`ROADMAP.md`](ROADMAP.md) is the source of truth for what iron is now, the finished rounds R11–R21, the next open card (R14) and the doc map. Every finished round updates it and `LOCAL_NOTES.md` in the same turn.
 
 ## Try hot reload

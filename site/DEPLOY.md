@@ -40,9 +40,9 @@ do not edit the stamp by hand.
 
 ## Hosts
 
-- Preview (current site): <https://iron-docs-hom6sa-preview.freebuff.site>
-- New production URL (not published): <https://iron-docs-hom6sa.freebuff.site>
-- Existing canonical production: <https://iron.freebuff.site>. On 2026-12-24 it
+- Preview (current live site): <https://iron-docs-hom6sa-preview.freebuff.site> — site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`; serves commit `248d5dae`.
+- Production: <https://iron-docs-hom6sa.freebuff.site> — published 2026-12-24 from the same build (commit `248d5dae`).
+- Old host (stale; not current): <https://iron.freebuff.site>. On 2026-12-24 it
   served build `1218d474` (2026-12-16) from an older site id
   `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` that the current Freebuff account
   could not see or deploy. Reconnect that account or site before deploying it.
