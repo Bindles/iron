@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::loader::{Generation, HandleError, LoadError};
 use crate::protocol::{Request, Response, StreamEvent};
+use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
 
 /// What a reload did.
@@ -24,8 +25,8 @@ use crate::staging::DEFAULT_SWEEP_AGE;
 pub enum Reloaded {
     /// A new generation is current.
     Swapped(Arc<Generation>),
-    /// The artifact bytes equal the loaded generation; nothing was staged,
-    /// loaded or swapped.
+    /// The path and staged signature equal the loaded generation; the staged
+    /// link was removed and nothing was loaded or swapped.
     Unchanged,
 }
 
@@ -34,14 +35,70 @@ pub enum Reloaded {
 /// [`Reloader`] implements this for a real dynamic library. A framework
 /// adapter can depend on the trait while a test supplies a fake, without
 /// opening a library.
+///
+/// # Implementor contract
+///
+/// `handle` returns one decoded response or the failure of its generation.
+/// `dispatch_stream` emits a head before any body event and returns
+/// [`HandleError`] when a frame or worker status fails. The default
+/// `dispatch_stream` adapts a buffered source: it emits a head, then one body
+/// event when the body is not empty, and stops early when the callback returns
+/// `false`.
 pub trait GenerationSource: Send + Sync {
     /// Handle one request through the current generation.
+    ///
+    /// # Requires
+    ///
+    /// None. Any request is accepted; the source reports a malformed request
+    /// through [`HandleError`].
+    ///
+    /// # Ensures
+    ///
+    /// Returns the source's response for `request`, or its [`HandleError`].
+    ///
+    /// # Panics
+    ///
+    /// An implementation should not panic. A worker panic in a real generation
+    /// is caught at the C-ABI boundary and becomes an error or guest status.
+    ///
+    /// # Effects
+    ///
+    /// Sends the request to the source. [`Reloader`] leaves its generation
+    /// state unchanged.
+    ///
+    /// # Termination
+    ///
+    /// Returns when the source's dispatch returns.
     fn handle(&self, request: Request) -> Result<Response, HandleError>;
 
     /// Handle one request and deliver a head plus body chunks.
     ///
+    /// # Requires
+    ///
+    /// None. Any request and callback are accepted.
+    ///
+    /// # Ensures
+    ///
     /// The default adapts a buffered source, so a test or a v1-only host still
-    /// works with the streaming service. A real generation overrides it.
+    /// works with the streaming service: it emits a head, then one body event
+    /// when the body is not empty. A callback result of `false` stops the
+    /// events and returns `Ok(())`. An error from `handle` is returned before
+    /// any event is emitted. A real generation overrides this method and emits
+    /// the worker's stream frames.
+    ///
+    /// # Panics
+    ///
+    /// The default propagates a panic from `emit`. A real generation catches a
+    /// panic in `emit` and returns [`HandleError::StreamProtocol`].
+    ///
+    /// # Effects
+    ///
+    /// Calls `handle` and `emit`. [`Reloader`] leaves its generation state
+    /// unchanged; the worker's own state may change.
+    ///
+    /// # Termination
+    ///
+    /// Returns when the source finishes or `emit` returns `false`.
     fn dispatch_stream(
         &self,
         request: Request,
@@ -66,10 +123,10 @@ pub struct Reloader {
 struct State {
     path: PathBuf,
     current: Arc<Generation>,
-    /// Length and content hash of the artifact the current generation came
-    /// from. `None` when the signature could not be read, which forces a load
-    /// rather than a skipped one.
-    signature: Option<(u64, u64)>,
+    /// Content hash and byte length of the artifact the current generation
+    /// came from. `None` when the signature could not be read, which forces a
+    /// load rather than a skipped one.
+    signature: Option<spec::ArtifactSignature>,
 }
 
 impl std::fmt::Debug for Reloader {
@@ -90,10 +147,43 @@ impl Reloader {
     /// Load the first generation from `path`.
     ///
     /// The artifact is hard-linked to a unique staging path before loading, so
-    /// the original stays replaceable even on Windows. The first open in a process
-    /// also sweeps abandoned staged links from an earlier host that was
-    /// killed; a failed sweep is ignored because it must never stop a host
+    /// the original stays replaceable even on Windows. The first open in a
+    /// process also sweeps abandoned staged links from an earlier host that
+    /// was killed; a failed sweep is ignored because it must never stop a host
     /// from serving.
+    ///
+    /// # Requires
+    ///
+    /// `path` names a trusted dynamic library built against the hotreload C
+    /// ABI.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok`, the reloader serves the generation staged from `path`, and
+    /// `path()` returns `path`. The recorded signature is
+    /// [`staging::artifact_signature`](crate::staging::artifact_signature) of
+    /// the staged link, or `None` when that read fails (which forces the next
+    /// reload to load). On `Err`, no reloader is returned.
+    ///
+    /// # Panics
+    ///
+    /// Never panics for any `path`; staging and validation failures return
+    /// [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages a link to `path`, maps it into the process, and may delete stale
+    /// staged links. The process-wide sweep runs at most once per process.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging, validation and the sweep attempts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LoadError::Stage`] when staging fails, and the load errors of
+    /// [`Generation::load`] when validation fails. A sweep failure is printed
+    /// and does not fail the open.
     pub fn open(path: impl Into<PathBuf>) -> Result<Reloader, LoadError> {
         Reloader::open_inner(path.into())
     }
@@ -121,6 +211,27 @@ impl Reloader {
     }
 
     /// The artifact path most recently loaded.
+    ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// Returns the path recorded by the last successful open or swap. An
+    /// unchanged or failed reload does not change it.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock is recovered.
+    ///
+    /// # Effects
+    ///
+    /// None. Clones the recorded path.
+    ///
+    /// # Termination
+    ///
+    /// Returns after one lock acquisition.
     pub fn path(&self) -> PathBuf {
         self.state
             .lock()
@@ -130,6 +241,28 @@ impl Reloader {
     }
 
     /// A snapshot of the current generation.
+    ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// Returns a new `Arc` clone of the current generation. The generation
+    /// stays loaded while the clone exists, even if a later reload swaps it
+    /// out.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock is recovered.
+    ///
+    /// # Effects
+    ///
+    /// None beyond incrementing the generation reference count.
+    ///
+    /// # Termination
+    ///
+    /// Returns after one lock acquisition.
     pub fn current(&self) -> Arc<Generation> {
         let state = self
             .state
@@ -142,11 +275,70 @@ impl Reloader {
     ///
     /// The new library is opened before the lock is taken; if it is invalid,
     /// nothing is swapped.
+    ///
+    /// # Requires
+    ///
+    /// The artifact at `path()` is trusted and readable.
+    ///
+    /// # Ensures
+    ///
+    /// Equivalent to `reload_from(self.path())`: returns the new generation
+    /// when a swap happened, or the current generation when the path and
+    /// signature matched. A failed reload leaves the current generation,
+    /// path and signature unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never panics; staging and validation failures return [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages and hashes the artifact and loads a generation only when
+    /// [`spec::reload_decision`] returns `Swap`.
+    /// An unchanged artifact removes its staged link.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging, hashing and at most one library load.
+    ///
+    /// # Errors
+    ///
+    /// Returns the staging, signature-read or validation errors of
+    /// [`Reloader::reload_from_outcome`].
     pub fn reload(&self) -> Result<Arc<Generation>, LoadError> {
         self.reload_from(self.path())
     }
 
     /// Rebuild-less reload that reports whether the artifact changed.
+    ///
+    /// # Requires
+    ///
+    /// The artifact at `path()` is trusted and readable.
+    ///
+    /// # Ensures
+    ///
+    /// Equivalent to `reload_from_outcome(self.path())`. Returns
+    /// [`Reloaded::Swapped`] only when a new generation was loaded and made
+    /// current; returns [`Reloaded::Unchanged`] when the path and signature
+    /// matched the current generation. A failed reload changes nothing.
+    ///
+    /// # Panics
+    ///
+    /// Never panics; staging and validation failures return [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages and hashes the artifact, removes the staged link on an unchanged
+    /// artifact, and swaps the current generation on a change.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging, hashing and at most one library load.
+    ///
+    /// # Errors
+    ///
+    /// Returns the staging, signature-read or validation errors of
+    /// [`Reloader::reload_from_outcome`].
     pub fn reload_outcome(&self) -> Result<Reloaded, LoadError> {
         self.reload_from_outcome(self.path())
     }
@@ -155,6 +347,38 @@ impl Reloader {
     ///
     /// The old generation is dropped after the lock is released, so its
     /// unload cannot block a concurrent request behind the mutex.
+    ///
+    /// # Requires
+    ///
+    /// `path` names a trusted dynamic library built against the hotreload C
+    /// ABI.
+    ///
+    /// # Ensures
+    ///
+    /// On `Ok(generation)`, that generation is the current one returned by
+    /// `current()` at the time of return. It is new when the path differs or
+    /// the signature differs or is unknown, and the existing generation when
+    /// the path and signature match. On `Err`, the current generation, path
+    /// and signature are unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never panics; staging and validation failures return [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages and hashes `path`, loads a new library on a swap, replaces the
+    /// current generation, and removes the staged link on an unchanged
+    /// artifact. The old generation is dropped after the lock is released.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging, hashing and at most one library load.
+    ///
+    /// # Errors
+    ///
+    /// Returns the staging, signature-read or validation errors of
+    /// [`Reloader::reload_from_outcome`].
     pub fn reload_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
         match self.reload_from_outcome(path)? {
             Reloaded::Swapped(generation) => Ok(generation),
@@ -168,6 +392,53 @@ impl Reloader {
     /// The signature comes from the staged bytes, so the bytes that were
     /// hashed are the bytes that would be mapped. An unchanged artifact costs
     /// one staged link and one file read, not a new generation.
+    ///
+    /// # Requires
+    ///
+    /// `path` names a trusted dynamic library built against the hotreload C
+    /// ABI.
+    ///
+    /// # Ensures
+    ///
+    /// Let `same_path` be whether `path` equals the recorded path and
+    /// `candidate` the signature of the staged bytes. The decision equals
+    /// [`spec::reload_decision`]:
+    ///
+    /// - `Unchanged`: the path and known signature match. The staged link is
+    ///   removed, state and current generation are unchanged, and
+    ///   [`Reloaded::Unchanged`] is returned.
+    /// - `Swap`: the path differs or the signature differs or is unknown. The
+    ///   staged generation is loaded and validated, state records `path` and
+    ///   `Some(candidate)`, the old generation is dropped after the lock is
+    ///   released, and [`Reloaded::Swapped`] returns the new generation.
+    ///
+    /// On `Err`, the recorded path, signature and current generation are
+    /// unchanged, and no staged link remains.
+    ///
+    /// The decision uses the state read before loading. A concurrent reload
+    /// can race with this call; the last swap to take the lock makes its
+    /// generation current.
+    ///
+    /// # Panics
+    ///
+    /// Never panics; staging, signature-read and validation failures return
+    /// [`LoadError`].
+    ///
+    /// # Effects
+    ///
+    /// Stages and hashes `path`, loads a new library on a swap, updates the
+    /// generation state, drops the old generation outside the lock, and
+    /// deletes staged links that will not be loaded.
+    ///
+    /// # Termination
+    ///
+    /// Returns after staging, hashing and at most one library load.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LoadError::Stage`] when staging or hashing fails, and the
+    /// validation errors of `Generation::adopt_staged` when the new generation
+    /// fails to load.
     pub fn reload_from_outcome(&self, path: impl AsRef<Path>) -> Result<Reloaded, LoadError> {
         let path = path.as_ref().to_path_buf();
         // Stage first, then hash the exact bytes that would be mapped. Hashing
@@ -185,7 +456,8 @@ impl Reloader {
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if state.path == path && state.signature == Some(signature) {
+            let decision = spec::reload_decision(state.path == path, state.signature, signature);
+            if decision == spec::ReloadAction::Unchanged {
                 let _ = std::fs::remove_file(&staged);
                 return Ok(Reloaded::Unchanged);
             }
@@ -206,6 +478,29 @@ impl Reloader {
     }
 
     /// Handle a request through a snapshot of the current generation.
+    ///
+    /// # Requires
+    ///
+    /// None. Any request is accepted.
+    ///
+    /// # Ensures
+    ///
+    /// Calls [`Generation::handle`] on `.current()`. A concurrent swap cannot
+    /// change the generation that answers, and that generation stays loaded
+    /// until the call returns. The result is that generation's result.
+    ///
+    /// # Panics
+    ///
+    /// Never panics in Rust; a worker panic is caught at the C-ABI boundary.
+    ///
+    /// # Effects
+    ///
+    /// Calls into the current generation. The reloader state is unchanged;
+    /// the worker's own state may change.
+    ///
+    /// # Termination
+    ///
+    /// Returns when the generation's dispatch returns.
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
         self.current().handle(request)
     }
