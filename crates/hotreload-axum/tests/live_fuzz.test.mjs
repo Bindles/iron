@@ -1107,6 +1107,77 @@ describe("fuzz regression sequences", () => {
   });
 });
 
+describe("R19 reconnect after a server restart", () => {
+  async function livePageAtGenerationZero() {
+    const harness = createHarness();
+    const baseline = harness.pendingFetches.find((entry) => entry.kind === "baseline");
+    harness.resolvePageFetch(baseline);
+    await settle(20);
+    const socket = harness.activeSocket();
+    openOn(socket);
+    sendOn(socket, { generation: 0, building: false, change: "build", session: "session-a" });
+    await settle(20);
+    expect(snapshot(harness).seen).toBe(0);
+    return { harness, socket };
+  }
+
+  async function livePageAtGenerationOne() {
+    const { harness, socket } = await livePageAtGenerationZero();
+    await fireEvent(harness, { type: "change", generation: 1, change: "markup" });
+    await fireEvent(harness, { type: "complete" });
+    await settle(20);
+    const state = snapshot(harness);
+    expect(state.seen).toBe(1);
+    expect(state.baseline).toBe(1);
+    expect(state.documentGeneration).toBe(1);
+    expect(harness.reloadCalls).toBe(0);
+    return { harness, socket };
+  }
+
+  test("long outage: polling sees a new server session and reloads once the new app is ready", async () => {
+    const { harness, socket } = await livePageAtGenerationOne();
+
+    socket.readyState = 2;
+    socket.onerror();
+    await settle(20);
+    expect(snapshot(harness).state).toBe("dropping");
+
+    let poll = harness.pendingPollFetch();
+    expect(poll).toBeTruthy();
+    poll.resolve(
+      harness.jsonResponse({ generation: 0, building: true, change: "build", session: "session-b" }),
+    );
+    await settle(20);
+    expect(harness.reloadCalls).toBe(0);
+
+    harness.runTimer(harness.findTimer(500));
+    await settle(10);
+    poll = harness.pendingPollFetch();
+    expect(poll).toBeTruthy();
+    poll.resolve(
+      harness.jsonResponse({ generation: 1, building: false, change: "build", session: "session-b" }),
+    );
+    await settle(20);
+    expect(harness.reloadCalls).toBe(1);
+    expect(snapshot(harness).session).toBe("session-b");
+  });
+
+  test("short outage: a reconnected stream with a new server session reloads with the same generation", async () => {
+    const { harness, socket } = await livePageAtGenerationZero();
+
+    socket.readyState = 0;
+    socket.onerror();
+    await settle(10);
+    expect(harness.pendingPollFetch()).toBeNull();
+
+    openOn(socket);
+    sendOn(socket, { generation: 0, building: false, change: "build", session: "session-b" });
+    await settle(20);
+    expect(harness.reloadCalls).toBe(1);
+    expect(snapshot(harness).session).toBe("session-b");
+  });
+});
+
 describe("trace save helper browser path", () => {
   test("the helper button appears with a trace and the save name carries the reload id", async () => {
     const harness = createHarness();

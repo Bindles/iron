@@ -889,6 +889,7 @@ describe("reload reasons", () => {
       "script-changed",
       "shape-changed",
       "template-changed",
+      "server-restarted",
     ];
     expect([...RELOAD_REASONS].sort()).toEqual([...expected].sort());
     expect(new Set(RELOAD_REASONS).size).toBe(RELOAD_REASONS.length);
@@ -960,7 +961,13 @@ describe("reload reasons", () => {
       ),
     );
 
-    expect([...produced].sort()).toEqual([...expected].sort());
+    // A server restart is detected by apply() from the status session id, not
+    // by a change-plan helper; the VM reconnect tests cover that path.
+    const protocolReasons = new Set(["server-restarted"]);
+    expect([...produced].sort()).toEqual(
+      [...expected].filter((reason) => !protocolReasons.has(reason)).sort(),
+    );
+    expect(RELOAD_REASONS).toContain("server-restarted");
   });
 
   test("an inline style attribute change needs a reload instead of a patch", () => {

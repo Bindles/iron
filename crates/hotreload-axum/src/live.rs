@@ -11,7 +11,10 @@
 //! [`LiveReload::begin`], [`LiveReload::success`] and [`LiveReload::failure`]
 //! around a rebuild. The client opens an EventSource on
 //! `/__hotreload/events` with a 10 s heartbeat; a silent stream trips the 25 s
-//! watchdog and falls back to the status poll. A markup or build generation
+//! watchdog and falls back to the status poll. Status frames carry an opaque
+//! session id for one server process; when a page sees a new session after a
+//! restart, it reloads once into the new server instead of comparing a reset
+//! generation. A markup or build generation
 //! patches changed body text, attributes and `<template>` content in place,
 //! and inline `<style>` text when the element count and attributes match, so
 //! pages with application scripts keep their state; an asset change, a changed
@@ -95,6 +98,7 @@ const RELOAD_REASONS: &[&str] = &[
     "script-changed",
     "shape-changed",
     "template-changed",
+    "server-restarted",
 ];
 
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
@@ -193,6 +197,10 @@ pub struct ReloadReport {
 /// A snapshot of the development host's build state.
 #[derive(Clone, Debug, Default)]
 struct Status {
+    /// Opaque id of the server process that owns this status. Generations
+    /// start again at zero in a new process, so a client compares generations
+    /// only inside one session.
+    session: String,
     generation: u64,
     building: bool,
     error: Option<String>,
@@ -268,8 +276,12 @@ impl Default for LiveReload {
 impl LiveReload {
     /// Create a handle at generation zero with no build running.
     pub fn new() -> Self {
+        let status = Status {
+            session: new_session_id(),
+            ..Status::default()
+        };
         Self {
-            status: Arc::new(Mutex::new(Status::default())),
+            status: Arc::new(Mutex::new(status)),
             subscribers: Arc::new(Mutex::new(Vec::new())),
             max_html_bytes: MAX_HTML_BYTES,
             heartbeat: DEFAULT_HEARTBEAT,
@@ -930,6 +942,24 @@ impl Drop for SubscriptionGuard {
     }
 }
 
+/// A new opaque id for one server process's live-refresh session. The time,
+/// process id and counter keep it distinct across restarts and across handles
+/// created in one process.
+fn new_session_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}-{:x}-{:x}",
+        std::process::id(),
+        nanos,
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 fn status_json(status: &Arc<Mutex<Status>>, extension: Option<&StatusExtension>) -> String {
     let status = status
         .lock()
@@ -939,6 +969,7 @@ fn status_json(status: &Arc<Mutex<Status>>, extension: Option<&StatusExtension>)
 
 fn status_json_value(status: &Status, extension: Option<&StatusExtension>) -> String {
     let mut value = serde_json::json!({
+        "session": status.session,
         "generation": status.generation,
         "building": status.building,
         "error": status.error,
@@ -2064,6 +2095,31 @@ mod tests {
         assert_eq!(value["generation"], 1);
         assert_eq!(value["building"], false);
         assert_eq!(value["last_build_ms"], 4);
+    }
+
+    #[test]
+    fn each_session_has_an_opaque_id_that_is_stable_across_generations() {
+        let first = LiveReload::new();
+        let second = LiveReload::new();
+        let first_value: serde_json::Value = serde_json::from_str(&first.status_json()).unwrap();
+        let second_value: serde_json::Value = serde_json::from_str(&second.status_json()).unwrap();
+        let session = first_value["session"].as_str().unwrap();
+        assert!(!session.is_empty());
+        assert!(session
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || character == '-'));
+        assert_ne!(session, second_value["session"].as_str().unwrap());
+
+        first.begin();
+        first.success(Duration::from_millis(2));
+        let after: serde_json::Value = serde_json::from_str(&first.status_json()).unwrap();
+        assert_eq!(after["generation"], 1);
+        assert_eq!(after["session"], session);
+
+        let protected =
+            LiveReload::new().with_status_extension(|| serde_json::json!({"session": "host"}));
+        let value: serde_json::Value = serde_json::from_str(&protected.status_json()).unwrap();
+        assert_ne!(value["session"], "host");
     }
 
     #[test]

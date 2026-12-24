@@ -1,5 +1,7 @@
 (() => {
   let seen = null;
+  let seenSession = null;
+  let restarting = false;
   let overlay = null;
   let badge = null;
   let dismissed = null;
@@ -56,6 +58,7 @@
     "script-changed",
     "shape-changed",
     "template-changed",
+    "server-restarted",
   ];
 
   // One reload streams these stages in order: read the served HTML, transform
@@ -1863,8 +1866,23 @@
 
   function apply(status) {
     if (!status || typeof status !== "object") return;
-    // Generation numbers only move forward. A delayed SSE frame or an older
-    // poll response must not roll the baseline or the document back.
+    if (restarting) return;
+    const session =
+      typeof status.session === "string" && status.session.length > 0 ? status.session : null;
+    // Generations belong to one server process and start again at zero after
+    // a restart. A new session means no numeric comparison with seen is safe:
+    // hold until the new app is ready, then reload once into its document.
+    if (session !== null && seenSession !== null && session !== seenSession) {
+      if (status.building === true) return;
+      seenSession = session;
+      seen = typeof status.generation === "number" ? status.generation : null;
+      restarting = true;
+      reloadPage("server-restarted", status.generation);
+      return;
+    }
+    if (session !== null && seenSession === null) seenSession = session;
+    // Generation numbers only move forward within one session. A delayed SSE
+    // frame or an older poll response must not roll the baseline back.
     if (
       typeof status.generation === "number" &&
       typeof seen === "number" &&
@@ -2121,6 +2139,7 @@
   window.__hotreloadClientState = () => ({
     state: clientState,
     seen,
+    session: seenSession,
     baseline: baseline ? baseline.generation : null,
     documentGeneration,
     reloadSerial,

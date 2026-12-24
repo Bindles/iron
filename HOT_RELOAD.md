@@ -297,8 +297,8 @@ keeps failing, the client falls back to the 500 ms status poll.
 Every fallback reload reports a reason code to `POST /__hotreload/report`:
 `fetch-failed`, `no-baseline`, `redirect`, `non-html`, `head-changed`,
 `script-changed`, `shape-changed`, `template-changed`, `asset`,
-`inline-style-csp`, `stylesheet-unpatchable` and the baseline-race codes. The
-endpoint accepts at
+`inline-style-csp`, `stylesheet-unpatchable`, the baseline-race codes and
+`server-restarted`. The endpoint accepts at
 most 1024 bytes and answers `Cache-Control: no-store`. The last report appears
 as `last_reload: {reason, generation, reload_id, tag}` in the status JSON and
 as `Browser reload: <reason> (generation N) [<tag>]` in the `iron dev` log.
@@ -317,11 +317,17 @@ The six host routes are reserved:
 The status object is stable:
 
 ```json
-{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload","change":"markup","paths":["/"],"trace_tag":"r3:g3:markup:6","last_reload":{"reason":"head-changed","generation":2,"reload_id":2,"tag":"r2:g2:report:5"}}
+{"session":"1234-18f2a0c3d4e-1","generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload","change":"markup","paths":["/"],"trace_tag":"r3:g3:markup:6","last_reload":{"reason":"head-changed","generation":2,"reload_id":2,"tag":"r2:g2:report:5"}}
 ```
 
-`generation` changes only after a successful swap, a refresh-path change or a
-stylesheet refresh. `mode` is `reload` or `styles`. `change` says what caused
+`session` is an opaque id for one `LiveReload` host process. `generation`
+restarts at zero in a new process, so it is comparable only within one
+session. If an open page sees a new session in a status frame, it waits while
+`building` is true and then reloads once with reason `server-restarted`, so
+the page is produced by the new server even when the numeric generation is the
+same as or lower than the old one. A reconnect to the same session keeps the
+normal generation checks. `generation` changes only after a successful swap,
+a refresh-path change or a stylesheet refresh. `mode` is `reload` or `styles`. `change` says what caused
 it: `build` for a successful swap, `asset` for a generic refresh such as a
 non-CSS public file, `markup` for an `iron dev` template edit, `markup-style`
 for a template and stylesheet edit in one scan, and `style` for a stylesheet
@@ -447,8 +453,18 @@ Seeds and findings:
   `source !== eventSource`. Regression tests:
   `fuzz sequence drop:error, late-open keeps the dropped stream dropped` and
   `fuzz sequence drop:error, late-change:1 ignores the closed socket`.
+* **Server restart reset the generation (R19):** after a long outage the
+  client fell back to polling, but the new server started again at generation
+  1 (or 0 while building). An equal generation looked already seen, and a
+  lower one was dropped as stale, so an open page kept its old document. The
+  status now carries a `session` id; `apply()` holds a new session while the
+  server builds and then reloads once with reason `server-restarted`. Tests
+  drive the same states through the VM harness without real sleeps:
+  `long outage: polling sees a new server session and reloads once the new app
+  is ready` and `short outage: a reconnected stream with a new server session
+  reloads with the same generation`.
 
-After both fixes the 120-seed default run and a wider local run of 300 seeds
+After the R11 fixes the 120-seed default run and a wider local run of 300 seeds
 by 80 steps passed with every invariant holding. The browser gate step
 `fuzz-replay-drop-late-change` in `scripts/browser-gate.mjs` replays the
 shortest failing socket sequence: it drops the fake EventSource with
