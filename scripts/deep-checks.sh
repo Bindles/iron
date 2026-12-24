@@ -76,7 +76,7 @@ fi
 if [ "$run_kani" -eq 1 ]; then
   if cargo kani --version >/dev/null 2>&1; then
     note "== Kani: verification/kani =="
-    if ! cargo kani --manifest-path verification/kani/Cargo.toml; then
+    if ! bash verification/kani/run-all.sh; then
       fail "Kani"
     fi
   else
