@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer, plus the pure contract views of `iron-money` (checked arithmetic, currency validation, small allocations, canonical decimal round trip), `iron-state` (trigger/can trace rules, guard rejection, duplicate rules, history window), `iron-guard` (limit validation, refill/allow/retry math, idempotency action table, constructor validation) and `iron-i18n` (CLDR plural rules for every `i64`, form selection, negative magnitudes). | The email proof is limited to 12-byte inputs; the allocation proof limits total and weights. `iron-i18n` locale lookup and interpolation, `iron-policy` wrappers and the lock-backed `iron-guard` stores are covered by tests and contract-mutation tests, not Kani. None of these is a proof of the whole service. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer, plus the pure contract views of `iron-money` (checked arithmetic, currency validation, small allocations, canonical decimal round trip), `iron-state` (trigger/can trace rules, history window), `iron-guard` (limit validation, refill/allow/retry math), `iron-i18n` (CLDR plural rules, form selection and negative magnitudes over bounded counts) and `hotreload-cabi` (ABI, protocol and warm load decisions, reload swap decision, stream status and staging sweep decision). | The email proof is limited to 12-byte inputs; the allocation proof limits total and weights; the i18n proofs limit counts to `-1000..=1000`; the state proof runs three events under a two-entry history limit. `iron-state` guard rejection, `iron-i18n` locale lookup and interpolation, `iron-policy` wrappers, the idempotency action table, the lock-backed `iron-guard` stores, `hotreload-cabi` dynamic loading, staging I/O and the watcher are covered by tests and contract-mutation tests, not Kani. None of these is a proof of the whole service. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -24,15 +24,15 @@ gates.
 
 ## Contracts, specs and mutation tests
 
-`iron-money`, `iron-state`, `iron-guard`, `iron-i18n` and `iron-policy`
-carry fixed contract sections (Requires, Ensures, Panics, Effects,
-Termination), a public total `spec` module, and contract-mutation tests that
-accept the real function and reject deliberate bugs. `verification/README.md`
-is the agent workflow: fast commands, the full gate, triage and integrity
-rules.
+`iron-money`, `iron-state`, `iron-guard`, `iron-i18n`, `iron-policy` and
+`hotreload-cabi` carry fixed contract sections (Requires, Ensures, Panics,
+Effects, Termination), a public total `spec` module, and contract-mutation
+tests that accept the real function and reject deliberate bugs.
+`verification/README.md` is the agent workflow: fast commands, the full gate,
+triage and integrity rules.
 
 ```bash
-cargo test -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy
+cargo test -p iron-money -p iron-state -p iron-guard -p iron-i18n -p iron-policy -p hotreload-cabi
 bash scripts/check-debug-asserts.sh
 ```
 
