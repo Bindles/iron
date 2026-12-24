@@ -1526,6 +1526,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hotreload-cabi",
+ "hotreload-testkit",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1542,6 +1543,7 @@ name = "hotreload-cabi"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "hotreload-testkit",
  "libloading",
  "serde",
  "serde_json",
@@ -1554,6 +1556,7 @@ dependencies = [
  "axum",
  "hotreload-axum",
  "hotreload-cabi",
+ "serde_json",
  "tokio",
 ]
 
@@ -1585,6 +1588,10 @@ dependencies = [
  "tokio",
  "tower",
 ]
+
+[[package]]
+name = "hotreload-testkit"
+version = "1.0.0"
 
 [[package]]
 name = "http"

@@ -155,6 +155,29 @@ pub struct Buffer {
     status: i32,
 }
 
+/// Build a JSON manifest buffer for an optional `hot_reload_manifest` export.
+#[must_use]
+pub fn manifest_buffer(manifest: &crate::manifest::WorkerManifest) -> Buffer {
+    Buffer::from_vec(manifest.to_json_bytes())
+}
+
+/// Build a manifest buffer from hand-written JSON. The host validates it on
+/// load, so a malformed block becomes a named load error, not a crash.
+#[must_use]
+pub fn manifest_json_buffer(json: &str) -> Buffer {
+    Buffer::from_vec(json.as_bytes().to_vec())
+}
+
+/// Build a route-listing buffer for an optional `hot_reload_routes` export.
+///
+/// Pass one route per entry, such as `"/"` or `"GET /users"`. The host reads
+/// the listing once after the optional warm hook and records a sorted,
+/// unique fingerprint.
+#[must_use]
+pub fn routes_buffer(routes: &[&str]) -> Buffer {
+    Buffer::from_vec(routes.join("\n").into_bytes())
+}
+
 impl Buffer {
     /// A response with no body for a non-zero failure status.
     pub fn empty(status: i32) -> Buffer {
@@ -590,6 +613,56 @@ macro_rules! export_handler {
 
         $crate::export_symbols!(__hotreload_handler);
         $crate::export_stream_symbol!(__hotreload_stream_handler);
+    };
+    ($handler:expr, manifest = $manifest:expr) => {
+        $crate::export_handler!($handler);
+        $crate::export_manifest!($manifest);
+    };
+}
+
+/// Export the optional worker manifest JSON block.
+///
+/// The manifest is a small versioned JSON object with `routes`, `health`,
+/// `migrations` and `capabilities`; see [`crate::manifest::WorkerManifest`].
+/// It can be used with any adapter, including a hand-written C or Ruby worker,
+/// because it only adds the optional `hot_reload_manifest` C symbol.
+///
+/// ```ignore
+/// use hotreload::{ManifestCapabilities, ManifestHealth, ManifestRoute, WorkerManifest};
+///
+/// hotreload::export_manifest!(WorkerManifest {
+///     schema_version: hotreload::MANIFEST_SCHEMA_VERSION,
+///     routes: vec![ManifestRoute::new("GET", "/"), ManifestRoute::new("GET", "/health")],
+///     health: Some(ManifestHealth::get("/health")),
+///     migrations: Vec::new(),
+///     capabilities: ManifestCapabilities { stream: true, ..Default::default() },
+/// });
+/// ```
+///
+/// Use `export_manifest!(json: "...")` to publish hand-written JSON; the host
+/// validates it on load and reports a named error when it is malformed.
+#[macro_export]
+macro_rules! export_manifest {
+    (json: $json:expr) => {
+        /// # Safety
+        ///
+        /// The host passes the returned buffer to `hot_reload_free`.
+        #[no_mangle]
+        pub extern "C" fn hot_reload_manifest() -> $crate::guest::Buffer {
+            $crate::guest::manifest_json_buffer($json)
+        }
+    };
+    ($json:literal) => {
+        $crate::export_manifest!(json: $json);
+    };
+    ($manifest:expr) => {
+        /// # Safety
+        ///
+        /// The host passes the returned buffer to `hot_reload_free`.
+        #[no_mangle]
+        pub extern "C" fn hot_reload_manifest() -> $crate::guest::Buffer {
+            $crate::guest::manifest_buffer(&$manifest)
+        }
     };
 }
 

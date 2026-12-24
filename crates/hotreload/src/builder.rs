@@ -351,7 +351,7 @@ fn dev_arguments(tuning: DevTuning, host_triple: Option<&str>, user_flags: bool)
         arguments.push("profile.dev.split-debuginfo=\"unpacked\"".to_string());
     }
     if let Some(linker) = tuning.linker {
-        if cfg!(target_env = "msvc") {
+        if crate::platform::target_uses_msvc_linker() {
             if let Some(triple) = host_triple {
                 arguments.push("--config".to_string());
                 arguments.push(format!("target.{triple}.linker=\"{linker}\""));
@@ -378,14 +378,10 @@ fn probe_linker() -> Option<&'static str> {
 /// Probe once per process: every rebuild would otherwise spawn one process
 /// per candidate linker before cargo starts.
 fn probe_linker_once() -> Option<&'static str> {
-    let candidates: &[&'static str] = if cfg!(target_env = "msvc") {
-        &["lld-link"]
-    } else if cfg!(windows) {
-        &["lld", "rust-lld"]
-    } else {
-        &["mold", "lld"]
-    };
-    candidates.iter().copied().find(|name| linker_present(name))
+    crate::platform::linker_candidates()
+        .iter()
+        .copied()
+        .find(|name| linker_present(name))
 }
 
 fn linker_present(name: &str) -> bool {
@@ -571,13 +567,14 @@ mod tests {
                 .any(|argument| argument.contains("profile.dev.split-debuginfo")),
             "split debug info is set: {arguments:?}"
         );
-        #[cfg(not(target_env = "msvc"))]
-        assert!(
-            arguments
-                .iter()
-                .any(|argument| argument.contains("fuse-ld=lld")),
-            "the fast linker is kept: {arguments:?}"
-        );
+        if !crate::platform::target_uses_msvc_linker() {
+            assert!(
+                arguments
+                    .iter()
+                    .any(|argument| argument.contains("fuse-ld=lld")),
+                "the fast linker is kept: {arguments:?}"
+            );
+        }
     }
 
     #[test]
@@ -648,7 +645,7 @@ mod tests {
             linker: Some("lld"),
         };
         let arguments = dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), false);
-        if cfg!(target_env = "msvc") {
+        if crate::platform::target_uses_msvc_linker() {
             assert!(
                 arguments
                     .iter()
@@ -665,7 +662,7 @@ mod tests {
         }
         // The developer's own flags are never replaced.
         let kept = dev_arguments(tuning, Some("x86_64-unknown-linux-gnu"), true);
-        if !cfg!(target_env = "msvc") {
+        if !crate::platform::target_uses_msvc_linker() {
             assert!(kept.is_empty(), "{kept:?}");
         }
     }

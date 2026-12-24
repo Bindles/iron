@@ -1,0 +1,13 @@
+[package]
+name = "hotreload-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Small dev-only test helpers for hotreload workers and adapter tests"
+repository.workspace = true
+publish = false
+
+[lib]
+name = "hotreload_testkit"

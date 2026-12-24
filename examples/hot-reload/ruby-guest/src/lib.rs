@@ -15,4 +15,19 @@ async fn total(Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, 
     ))
 }
 
-hotreload_axum::export!(Router::new().route("/total", get(total)));
+hotreload_axum::export!(
+    Router::new().route("/total", get(total)),
+    manifest = hotreload_axum::hotreload::WorkerManifest {
+        schema_version: hotreload_axum::hotreload::MANIFEST_SCHEMA_VERSION,
+        routes: vec![hotreload_axum::hotreload::ManifestRoute::new(
+            "GET", "/total",
+        )],
+        health: None,
+        migrations: Vec::new(),
+        capabilities: hotreload_axum::hotreload::ManifestCapabilities {
+            stream: true,
+            styles: true,
+            ..Default::default()
+        },
+    }
+);

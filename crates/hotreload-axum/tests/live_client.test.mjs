@@ -4,6 +4,7 @@
 // functions when loaded as a CommonJS module; in a browser the same file runs
 // the EventSource and overlay code instead.
 
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -26,7 +27,9 @@ const {
   uniqueSelector,
   safeField,
   swapStyles,
+  startReloadTransaction,
   RELOAD_REASONS,
+  RELOAD_STAGES,
   STYLE_TEXT,
 } = require("../src/live.js");
 
@@ -190,6 +193,16 @@ class FakeNode {
 
   remove() {
     if (this.parentNode) this.parentNode.removeChild(this);
+  }
+
+  cloneNode(deep = false) {
+    const copy = new FakeNode(this.nodeType, this.nodeName, this.data);
+    copy.attributes = this.attributes.map((attribute) => ({ ...attribute }));
+    if (deep) {
+      for (const child of this.childNodes) copy.appendChild(child.cloneNode(true));
+      if (this.content) copy.content = this.content.cloneNode(true);
+    }
+    return copy;
   }
 
   addEventListener(type, listener, options = {}) {
@@ -489,6 +502,221 @@ describe("state-preserving markup patch", () => {
       element("DIV", {}, [text("kept")]),
     ]);
     expect(patchNode(live, before, renamed)).toBe("shape-changed");
+  });
+
+  test("a keyed insert patches in place, preserves node identity and keeps page state", () => {
+    const before = element("SECTION", {}, [
+      element("H2", {}, [text("Items")]),
+      element("INPUT", { "data-key": "name", name: "name" }),
+      element("UL", {}, [
+        element("LI", { "data-key": "a" }, [text("A")]),
+        element("LI", { "data-key": "b" }, [text("B")]),
+      ]),
+    ]);
+    const after = element("SECTION", {}, [
+      element("H2", {}, [text("Items")]),
+      element("INPUT", { "data-key": "name", name: "name" }),
+      element("P", { "data-key": "notice" }, [text("new note")]),
+      element("UL", {}, [
+        element("LI", { "data-key": "a" }, [text("A")]),
+        element("LI", { "data-key": "b" }, [text("B")]),
+      ]),
+    ]);
+    const live = clone(before);
+    const liveInput = live.childNodes[1];
+    const liveList = live.childNodes[2];
+    const liveA = liveList.childNodes[0];
+    liveInput.value = "typed by hand";
+    liveInput.checked = true;
+    liveA.setAttribute("data-script", "kept");
+    liveA.setAttribute("data-key", "a");
+    liveA.childNodes[0].data = "A clicked";
+
+    expect(patchNode(live, before, after)).toBeNull();
+    expect(live.childNodes.length).toBe(4);
+    expect(live.childNodes[1]).toBe(liveInput);
+    expect(live.childNodes[1].value).toBe("typed by hand");
+    expect(live.childNodes[1].checked).toBe(true);
+    expect(live.childNodes[2].getAttribute("data-key")).toBe("notice");
+    expect(live.childNodes[2].textContent).toBe("new note");
+    expect(live.childNodes[3]).toBe(liveList);
+    expect(liveList.childNodes[0]).toBe(liveA);
+    expect(liveA.getAttribute("data-script")).toBe("kept");
+    expect(liveA.textContent).toBe("A clicked");
+  });
+
+  test("a keyed remove drops only the removed element and keeps siblings", () => {
+    const withNotice = element("SECTION", {}, [
+      element("P", { "data-key": "notice" }, [text("notice")]),
+      element("INPUT", { id: "name" }),
+      element("P", { id: "status" }, [text("ready")]),
+    ]);
+    const withoutNotice = element("SECTION", {}, [
+      element("INPUT", { id: "name" }),
+      element("P", { id: "status" }, [text("ready")]),
+    ]);
+    const live = clone(withNotice);
+    const liveInput = live.childNodes[1];
+    const liveStatus = live.childNodes[2];
+    liveInput.value = "kept";
+    liveStatus.setAttribute("data-state", "alive");
+
+    expect(patchNode(live, withNotice, withoutNotice)).toBeNull();
+    expect(live.childNodes.length).toBe(2);
+    expect(live.childNodes[0]).toBe(liveInput);
+    expect(live.childNodes[0].value).toBe("kept");
+    expect(live.childNodes[1]).toBe(liveStatus);
+    expect(liveStatus.getAttribute("data-state")).toBe("alive");
+    expect(live.querySelector("[data-key='notice']")).toBeNull();
+  });
+
+  test("a keyed reorder moves the existing nodes without duplicates", () => {
+    const list = (keys) =>
+      element("UL", {}, keys.map((key) => element("LI", { "data-key": key }, [text(key.toUpperCase())])));
+    const before = list(["a", "b", "c"]);
+    const after = list(["c", "a", "b"]);
+    const live = clone(before);
+    const nodes = live.childNodes.slice();
+    for (const node of nodes) node.setAttribute("data-state", "kept");
+
+    expect(patchNode(live, before, after)).toBeNull();
+    expect(live.childNodes.length).toBe(3);
+    expect(live.childNodes.map((node) => node.getAttribute("data-key"))).toEqual(["c", "a", "b"]);
+    expect(live.childNodes[0]).toBe(nodes[2]);
+    expect(live.childNodes[1]).toBe(nodes[0]);
+    expect(live.childNodes[2]).toBe(nodes[1]);
+    for (const node of live.childNodes) expect(node.getAttribute("data-state")).toBe("kept");
+  });
+
+  test("a nested conditional block inserts and removes inside a keyed parent", () => {
+    const card = (nested, label) =>
+      element("ARTICLE", { id: "card" }, [
+        element("H3", {}, [text("Card")]),
+        element("DIV", { "data-key": "body" }, [
+          element("P", {}, [text(label)]),
+          ...(nested ? [element("P", { "data-key": "detail" }, [text("detail")])] : []),
+        ]),
+      ]);
+    const before = card(false, "one");
+    const withDetail = card(true, "two");
+    const live = clone(before);
+    const liveCard = live;
+    const liveBody = live.childNodes[1];
+    const liveText = liveBody.childNodes[0].childNodes[0];
+    liveCard.setAttribute("data-state", "kept");
+    liveText.data = "script text";
+
+    expect(patchNode(live, before, withDetail)).toBeNull();
+    expect(live).toBe(liveCard);
+    expect(live.childNodes[1]).toBe(liveBody);
+    expect(liveBody.childNodes[0].childNodes[0]).toBe(liveText);
+    expect(liveBody.childNodes[1].getAttribute("data-key")).toBe("detail");
+    expect(liveBody.childNodes[1].textContent).toBe("detail");
+
+    expect(patchNode(live, withDetail, before)).toBeNull();
+    expect(liveBody.childNodes.length).toBe(1);
+    expect(liveBody.childNodes[0].childNodes[0]).toBe(liveText);
+    expect(liveCard.getAttribute("data-state")).toBe("kept");
+  });
+
+  test("template content keyed insertion and removal keeps the template node", () => {
+    const before = templateElement([
+      element("LI", { "data-key": "a" }, [text("A")]),
+      element("LI", { "data-key": "b" }, [text("B")]),
+    ]);
+    const added = templateElement([
+      element("LI", { "data-key": "a" }, [text("A")]),
+      element("LI", { "data-key": "c" }, [text("C")]),
+      element("LI", { "data-key": "b" }, [text("B")]),
+    ]);
+    const live = clone(before);
+    const liveA = live.content.childNodes[0];
+    liveA.setAttribute("data-state", "kept");
+
+    expect(patchNode(live, before, added)).toBeNull();
+    expect(live.content.childNodes.map((node) => node.getAttribute("data-key"))).toEqual(["a", "c", "b"]);
+    expect(live.content.childNodes[0]).toBe(liveA);
+    expect(liveA.getAttribute("data-state")).toBe("kept");
+
+    expect(patchNode(live, added, before)).toBeNull();
+    expect(live.content.childNodes.length).toBe(2);
+    expect(live.content.childNodes[0]).toBe(liveA);
+  });
+
+  test("ambiguous keys and unkeyed structural edits fall back to shape-changed", () => {
+    const keyedList = (entries) =>
+      element("UL", {}, entries.map(([key, label]) => element("LI", { "data-key": key }, [text(label)])));
+    const duplicateBefore = keyedList([
+      ["a", "one"],
+      ["a", "two"],
+    ]);
+    const duplicateAfter = keyedList([
+      ["a", "one"],
+      ["a", "two"],
+      ["b", "three"],
+    ]);
+    expect(patchNode(clone(duplicateBefore), duplicateBefore, duplicateAfter)).toBe("shape-changed");
+
+    const duplicateAfterKeys = keyedList([
+      ["a", "one"],
+      ["b", "two"],
+      ["b", "three"],
+    ]);
+    expect(patchNode(keyedList([["a", "one"], ["b", "two"]]), keyedList([["a", "one"], ["b", "two"]]), duplicateAfterKeys)).toBe(
+      "shape-changed",
+    );
+
+    const before = keyedList([["a", "A"]]);
+    const renamed = clone(before);
+    renamed.childNodes[0] = element("DIV", { "data-key": "a" }, [text("A")]);
+    expect(patchNode(clone(before), before, renamed)).toBe("shape-changed");
+
+    const unkeyedBefore = element("DIV", {}, [element("P", {}, [text("one")])]);
+    const unkeyedAdded = element("DIV", {}, [
+      element("P", {}, [text("one")]),
+      element("P", {}, [text("two")]),
+    ]);
+    expect(patchNode(clone(unkeyedBefore), unkeyedBefore, unkeyedAdded)).toBe("shape-changed");
+    expect(patchNode(clone(unkeyedAdded), unkeyedAdded, unkeyedBefore)).toBe("shape-changed");
+  });
+
+  test("a new keyed script or element containing a script needs script-changed", () => {
+    const before = element("DIV", {}, [element("P", { "data-key": "copy" }, [text("before")])]);
+    const withScript = element("DIV", {}, [
+      element("P", { "data-key": "copy" }, [text("before")]),
+      element("SCRIPT", { "data-key": "script" }, [text("run()")]),
+    ]);
+    expect(patchNode(clone(before), before, withScript)).toBe("script-changed");
+
+    const withNestedScript = element("DIV", {}, [
+      element("P", { "data-key": "copy" }, [text("before")]),
+      element("SECTION", { "data-key": "wrap" }, [element("SCRIPT", {}, [text("run()")])]),
+    ]);
+    expect(patchNode(clone(before), before, withNestedScript)).toBe("script-changed");
+  });
+
+  test("whitespace around a keyed insert keeps script text inside other elements", () => {
+    const documentWith = (notice) =>
+      element("DIV", {}, [
+        text("\n  "),
+        ...(notice ? [element("P", { id: "notice" }, [text("notice")]), text("\n  ")] : []),
+        element("BUTTON", { id: "count" }, [text("Clicked 0 times")]),
+        text("\n  "),
+        element("P", { id: "copy" }, [text("before")]),
+        text("\n"),
+      ]);
+    const before = documentWith(false);
+    const after = documentWith(true);
+    const live = clone(before);
+    const liveButton = live.childNodes[1];
+    const liveCopy = live.childNodes[3];
+    liveButton.childNodes[0].data = "Clicked 3 times";
+
+    expect(patchNode(live, before, after)).toBeNull();
+    expect(live.querySelector("#count")).toBe(liveButton);
+    expect(liveButton.childNodes[0].data).toBe("Clicked 3 times");
+    expect(live.querySelector("#copy")).toBe(liveCopy);
+    expect(live.querySelector("#notice").textContent).toBe("notice");
   });
 
   test("a template without a content fragment needs a reload only when its markup changed", () => {
@@ -1234,6 +1462,294 @@ describe("stylesheet lane", () => {
     setDocument(sri);
     expect(swapStyles(1)).toBe(false);
     expect(integrity.href).toBe("/app.css");
+  });
+});
+
+describe("cancellable streamed reload transaction", () => {
+  function makeReloadHarness(initial = "v0") {
+    const state = {
+      dom: initial,
+      baseline: initial,
+      generation: 0,
+      writes: [],
+      swaps: 0,
+      progress: [],
+    };
+    const start = (options = {}) => {
+      const source = options.source === undefined ? "v1" : options.source;
+      const read =
+        options.read ||
+        (async () => source);
+      const transform =
+        options.transform ||
+        (async (raw) => {
+          await Promise.resolve();
+          return raw;
+        });
+      const write =
+        options.write ||
+        ((staged) => {
+          state.dom = staged;
+          state.writes.push(staged);
+          return staged;
+        });
+      const swap =
+        options.swap ||
+        ((staged) => {
+          state.baseline = staged;
+          state.generation += 1;
+          state.swaps += 1;
+        });
+      return startReloadTransaction({
+        id: options.id,
+        generation: options.generation,
+        controller: options.controller,
+        onProgress: (event) => {
+          state.progress.push(event);
+          if (options.onProgress) options.onProgress(event);
+        },
+        read,
+        transform,
+        write,
+        swap,
+      });
+    };
+    return { state, start };
+  }
+
+  test("the stage order is read, transform, write, swap", () => {
+    expect(RELOAD_STAGES).toEqual(["read", "transform", "write", "swap"]);
+  });
+
+  test("progress events carry the id, generation, stage and state for every stage", async () => {
+    const { state, start } = makeReloadHarness("before");
+    const handle = start({ id: 7, generation: 3, source: "after" });
+    const result = await handle.promise;
+    expect(result).toEqual({
+      status: "completed",
+      id: 7,
+      generation: 3,
+      stage: "swap",
+    });
+    expect(
+      state.progress.map(
+        (event) => `${event.id}:${event.generation}:${event.stage}:${event.state}`,
+      ),
+    ).toEqual([
+      "7:3:read:start",
+      "7:3:read:done",
+      "7:3:transform:start",
+      "7:3:transform:done",
+      "7:3:write:start",
+      "7:3:write:done",
+      "7:3:swap:start",
+      "7:3:swap:done",
+    ]);
+  });
+
+  test("the reload fast path has no OS-specific branch", () => {
+    const source = readFileSync(new URL("../src/live.js", import.meta.url), "utf8");
+    expect(source).not.toMatch(/process\.platform|navigator\.platform|os\.platform|win32|darwin/);
+  });
+
+  test("cancel before the write stops at write and leaves the DOM and baseline untouched", async () => {
+    const { state, start } = makeReloadHarness("before");
+    let handle;
+    handle = start({
+      onProgress: (event) => {
+        if (event.stage === "write" && event.state === "start") {
+          handle.cancel("before-write");
+        }
+      },
+    });
+    const result = await handle.promise;
+    expect(result.status).toBe("cancelled");
+    expect(result.stage).toBe("write");
+    expect(result.reason).toBe("before-write");
+    expect(state.dom).toBe("before");
+    expect(state.baseline).toBe("before");
+    expect(state.generation).toBe(0);
+    expect(state.writes).toEqual([]);
+    expect(state.swaps).toBe(0);
+    expect(state.progress.map((event) => `${event.stage}:${event.state}`)).toEqual([
+      "read:start",
+      "read:done",
+      "transform:start",
+      "transform:done",
+      "write:start",
+      "write:cancelled",
+    ]);
+    expect(handle.job.signal.aborted).toBe(true);
+    expect(handle.cancel("again")).toBe(false);
+  });
+
+  test("cancel after the swap is refused and the committed reload stays whole", async () => {
+    const { state, start } = makeReloadHarness("before");
+    let handle;
+    let cancelInSwap = null;
+    handle = start({
+      write: (staged) => {
+        state.dom = staged;
+        state.writes.push(staged);
+        return staged;
+      },
+      swap: (staged) => {
+        state.baseline = staged;
+        state.generation += 1;
+        state.swaps += 1;
+        cancelInSwap = handle.cancel("after-swap");
+      },
+    });
+    const result = await handle.promise;
+    expect(result.status).toBe("completed");
+    expect(cancelInSwap).toBe(false);
+    expect(handle.cancel("late")).toBe(false);
+    expect(state.dom).toBe("v1");
+    expect(state.baseline).toBe("v1");
+    expect(state.generation).toBe(1);
+    expect(state.writes).toEqual(["v1"]);
+    expect(state.swaps).toBe(1);
+    expect(state.progress.some((event) => event.state === "cancelled")).toBe(false);
+    expect(state.progress.slice(-4).map((event) => `${event.stage}:${event.state}`)).toEqual([
+      "write:start",
+      "write:done",
+      "swap:start",
+      "swap:done",
+    ]);
+  });
+
+  test("cancel during the streamed transform stops before write and releases its signal", async () => {
+    const { state, start } = makeReloadHarness("before");
+    const controller = new AbortController();
+    let abortCount = 0;
+    controller.signal.addEventListener("abort", () => {
+      abortCount += 1;
+    });
+    let markStarted;
+    const started = new Promise((resolve) => {
+      markStarted = resolve;
+    });
+    const handle = start({
+      controller,
+      transform: async (raw, job) => {
+        markStarted();
+        await new Promise((resolve) => {
+          if (job.signal.aborted) resolve();
+          else job.signal.addEventListener("abort", resolve, { once: true });
+        });
+        return raw + "|transformed";
+      },
+    });
+    await started;
+    expect(state.progress.map((event) => `${event.stage}:${event.state}`)).toEqual([
+      "read:start",
+      "read:done",
+      "transform:start",
+    ]);
+    expect(handle.cancel("mid-transform")).toBe(true);
+    const result = await handle.promise;
+    expect(result.status).toBe("cancelled");
+    expect(result.stage).toBe("transform");
+    expect(abortCount).toBe(1);
+    expect(handle.job.signal.aborted).toBe(true);
+    expect(state.dom).toBe("before");
+    expect(state.baseline).toBe("before");
+    expect(state.writes).toEqual([]);
+    expect(state.swaps).toBe(0);
+    expect(state.progress.map((event) => `${event.stage}:${event.state}`)).toEqual([
+      "read:start",
+      "read:done",
+      "transform:start",
+      "transform:cancelled",
+    ]);
+  });
+
+  test("a cancel followed by a fresh reload applies the patch once", async () => {
+    const { state, start } = makeReloadHarness("before");
+    let firstStarted;
+    const started = new Promise((resolve) => {
+      firstStarted = resolve;
+    });
+    const first = start({
+      id: 1,
+      transform: async (raw, job) => {
+        const staged = raw + "|patch";
+        firstStarted();
+        await new Promise((resolve) => {
+          if (job.signal.aborted) resolve();
+          else job.signal.addEventListener("abort", resolve, { once: true });
+        });
+        return staged;
+      },
+    });
+    await started;
+    expect(first.cancel("mid-transform")).toBe(true);
+    const firstResult = await first.promise;
+    expect(firstResult.status).toBe("cancelled");
+    expect(state.dom).toBe("before");
+    expect(state.baseline).toBe("before");
+    expect(state.writes).toEqual([]);
+    expect(state.swaps).toBe(0);
+
+    const second = start({
+      id: 2,
+      source: "before",
+      transform: async (raw) => {
+        await Promise.resolve();
+        return raw + "|patch";
+      },
+    });
+    const secondResult = await second.promise;
+    expect(secondResult.status).toBe("completed");
+    expect(state.dom).toBe("before|patch");
+    expect(state.baseline).toBe("before|patch");
+    expect(state.generation).toBe(1);
+    expect(state.writes).toEqual(["before|patch"]);
+    expect(state.swaps).toBe(1);
+    expect(state.progress.filter((event) => event.state === "cancelled").length).toBe(1);
+  });
+
+  test("two cancels in a row are idempotent and a later reload still works", async () => {
+    const { state, start } = makeReloadHarness("before");
+    const controller = new AbortController();
+    let abortCount = 0;
+    controller.signal.addEventListener("abort", () => {
+      abortCount += 1;
+    });
+    let readStarted;
+    const started = new Promise((resolve) => {
+      readStarted = resolve;
+    });
+    const first = start({
+      controller,
+      read: (job) => {
+        readStarted();
+        return new Promise((resolve) => {
+          if (job.signal.aborted) resolve("late");
+          else job.signal.addEventListener("abort", () => resolve("late"), { once: true });
+        });
+      },
+    });
+    await started;
+    expect(first.cancel("first")).toBe(true);
+    expect(first.cancel("second")).toBe(false);
+    const result = await first.promise;
+    expect(result.status).toBe("cancelled");
+    expect(result.stage).toBe("read");
+    expect(abortCount).toBe(1);
+    expect(first.cancel("third")).toBe(false);
+    expect(state.progress.filter((event) => event.state === "cancelled").length).toBe(1);
+    expect(state.dom).toBe("before");
+    expect(state.baseline).toBe("before");
+    expect(state.writes).toEqual([]);
+
+    const fresh = start({ id: 2, source: "after" });
+    const freshResult = await fresh.promise;
+    expect(freshResult.status).toBe("completed");
+    expect(state.dom).toBe("after");
+    expect(state.baseline).toBe("after");
+    expect(state.writes).toEqual(["after"]);
+    expect(state.swaps).toBe(1);
   });
 });
 

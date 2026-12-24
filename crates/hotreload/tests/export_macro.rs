@@ -13,6 +13,20 @@ fn app(request: Request) -> Response {
 
 hotreload::export_handler!(app);
 
+hotreload::export_manifest!(hotreload::WorkerManifest {
+    schema_version: hotreload::MANIFEST_SCHEMA_VERSION,
+    routes: vec![
+        hotreload::ManifestRoute::new("get", "/"),
+        hotreload::ManifestRoute::new("GET", "/stream"),
+    ],
+    health: Some(hotreload::ManifestHealth::get("/")),
+    migrations: vec!["0001_init".to_string()],
+    capabilities: hotreload::ManifestCapabilities {
+        stream: true,
+        ..Default::default()
+    },
+});
+
 struct Collected {
     reader: StreamReader,
     events: Vec<StreamEvent>,
@@ -28,6 +42,27 @@ unsafe extern "C" fn collect(context: *mut c_void, bytes: *const u8, len: usize)
         }
         Err(_) => -1,
     }
+}
+
+#[test]
+fn the_exported_manifest_macro_publishes_versioned_json() {
+    // SAFETY: the manifest export returns an owned buffer; the host frees it
+    // once after copying the bytes.
+    let buffer = hot_reload_manifest();
+    assert_eq!(buffer.status(), hotreload::guest::STATUS_OK);
+    let bytes = unsafe { buffer.bytes() };
+    let manifest = hotreload::WorkerManifest::parse_json(bytes).expect("manifest is valid");
+    assert_eq!(manifest.schema_version, hotreload::MANIFEST_SCHEMA_VERSION);
+    assert_eq!(manifest.routes.len(), 2);
+    assert_eq!(
+        manifest.routes[0].method, "GET",
+        "validator normalizes methods"
+    );
+    assert_eq!(manifest.health.as_ref().unwrap().path, "/");
+    assert_eq!(manifest.migrations, ["0001_init"]);
+    assert!(manifest.capabilities.stream);
+    // SAFETY: the buffer came from this export and is freed once.
+    unsafe { hot_reload_free(buffer) };
 }
 
 #[test]

@@ -5,7 +5,8 @@
 // browser: stamped baselines, route-scoped notices, unchanged-page no-ops,
 // combined CSS + markup edits, cache-safe reloads, CSP-safe overlays and
 // inline style patches, reload reason reporting, form/focus/selection
-// restore, `<template>` content patching, the silent-stream watchdog fallback
+// restore, `<template>` content patching, keyed conditional/list patches,
+// cancelling a streamed reload mid-flight, the silent-stream watchdog fallback
 // and the build-error overlay.
 //
 // Usage, against a server you already started:
@@ -95,8 +96,35 @@ const APP = {
   copyBefore: '<p id="gate-copy">before</p>',
   copyAfter: '<p id="gate-copy">after</p>',
   copyAfterCombined: '<p id="gate-copy">after combined</p>',
+  copyAfterCancelled: '<p id="gate-copy">after cancelled edit</p>',
   copyAfterSlow: '<p id="gate-copy">slow baseline</p>',
-  structuralSnippet: '\n<p id="gate-added">added</p>\n',
+  // No id and no data-key: adding an unkeyed element is ambiguous and must keep
+  // the shape-changed reload fallback.
+  structuralSnippet: '\n<p class="gate-added-unkeyed">added</p>\n',
+  dynamicSnippet:
+    '\n<section id="gate-dynamic">\n' +
+    '  <p id="gate-notice">notice on</p>\n' +
+    '  <ul id="gate-list">\n' +
+    '    <li data-key="a">A</li>\n' +
+    '    <li data-key="b">B</li>\n' +
+    '    <li data-key="c">C</li>\n' +
+    '  </ul>\n' +
+    "</section>\n",
+  dynamicOpen: '<section id="gate-dynamic">\n',
+  noticeLine: '  <p id="gate-notice">notice on</p>\n',
+  noticeBackLine: '  <p id="gate-notice">notice back</p>\n',
+  listBefore:
+    '  <ul id="gate-list">\n' +
+    '    <li data-key="a">A</li>\n' +
+    '    <li data-key="b">B</li>\n' +
+    '    <li data-key="c">C</li>\n' +
+    '  </ul>\n',
+  listAfter:
+    '  <ul id="gate-list">\n' +
+    '    <li data-key="c">C</li>\n' +
+    '    <li data-key="a">A</li>\n' +
+    '    <li data-key="b">B</li>\n' +
+    '  </ul>\n',
   inlineBefore: ".gate-inline-box { color: rgb(10, 20, 30); }",
   inlineAfter: ".gate-inline-box { color: rgb(30, 20, 10); }",
   scriptBefore: "let clicks = 0;",
@@ -138,7 +166,12 @@ const APP = {
     gateTemplate: "#gate-template",
     gateCount: "#gate-count",
     gateCopy: "#gate-copy",
-    gateAdded: "#gate-added",
+    reloadStep: "#__hotreload_reload_step",
+    reloadCancel: "#__hotreload_cancel",
+    gateAdded: "p.gate-added-unkeyed",
+    gateDynamic: "#gate-dynamic",
+    gateNotice: "#gate-notice",
+    gateList: "#gate-list",
     gateName: "#gate-name",
     gateNotes: "#gate-notes",
     gateColor: "#gate-color",
@@ -1376,6 +1409,450 @@ async function main() {
     );
     done();
 
+    // ------------------------- keyed conditional block and reordered list
+    done = begin("conditional-list-patch");
+    await page.evaluate((selectors) => {
+      window.__hotreloadGateMarker = "alive";
+      document.querySelector(selectors.gateName).value = "Ada Lovelace";
+      const notes = document.querySelector(selectors.gateNotes);
+      notes.focus();
+      notes.setSelectionRange(2, 6);
+      window.scrollTo(0, 300);
+    }, APP.selectors);
+    const keyedBefore = await page.evaluate(
+      (selectors) => ({
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        scroll: Math.round(window.scrollY),
+        active: document.activeElement?.id ?? "",
+        start: document.querySelector(selectors.gateNotes)?.selectionStart ?? -1,
+        end: document.querySelector(selectors.gateNotes)?.selectionEnd ?? -1,
+      }),
+      APP.selectors,
+    );
+    if (
+      keyedBefore.count !== "Clicked 3 times" ||
+      keyedBefore.scroll <= 200 ||
+      keyedBefore.active !== "gate-notes" ||
+      keyedBefore.start !== 2 ||
+      keyedBefore.end !== 6
+    ) {
+      throw new GateError(
+        "conditional-list-patch",
+        `unexpected state before the keyed insert: ${JSON.stringify(keyedBefore)}`,
+      );
+    }
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfterCombined)) {
+          throw new GateError("conditional-list-patch", `the template no longer contains ${APP.copyAfterCombined}`);
+        }
+        return text.replace(APP.copyAfterCombined, APP.copyAfterCombined + APP.dynamicSnippet);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "conditional-list-patch",
+      (selectors) => {
+        const section = document.querySelector(selectors.gateDynamic);
+        const list = document.querySelector(selectors.gateList);
+        const notes = document.querySelector(selectors.gateNotes);
+        return {
+          notice: document.querySelector(selectors.gateNotice)?.textContent ?? "",
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          sections: document.querySelectorAll(selectors.gateDynamic).length,
+          lists: document.querySelectorAll(selectors.gateList).length,
+          order: list ? Array.from(list.children).map((item) => item.dataset.key).join(",") : "",
+          items: list ? list.children.length : -1,
+          section: Boolean(section),
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+        };
+      },
+      (state) =>
+        state.notice === "notice on" &&
+        state.notices === 1 &&
+        state.sections === 1 &&
+        state.lists === 1 &&
+        state.order === "a,b,c" &&
+        state.items === 3 &&
+        state.section === true &&
+        state.marker === "alive" &&
+        state.count === keyedBefore.count &&
+        state.name === "Ada Lovelace" &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "a keyed conditional block reloaded the page, lost state or left duplicates",
+      APP.selectors,
+    );
+    await page.evaluate((selectors) => {
+      window.__gateDynamic = document.querySelector(selectors.gateDynamic);
+      window.__gateList = document.querySelector(selectors.gateList);
+    }, APP.selectors);
+    done();
+
+    done = begin("conditional-toggle-patch");
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.noticeLine)) {
+          throw new GateError("conditional-toggle-patch", `the template no longer contains ${APP.noticeLine}`);
+        }
+        return text.replace(APP.noticeLine, "");
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "conditional-toggle-patch",
+      (selectors) => {
+        const notes = document.querySelector(selectors.gateNotes);
+        return {
+          notice: document.querySelector(selectors.gateNotice)?.textContent ?? "",
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          sameSection: document.querySelector(selectors.gateDynamic) === window.__gateDynamic,
+          sameList: document.querySelector(selectors.gateList) === window.__gateList,
+          order: Array.from(document.querySelector(selectors.gateList)?.children || [])
+            .map((item) => item.dataset.key)
+            .join(","),
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+        };
+      },
+      (state) =>
+        state.notice === "" &&
+        state.notices === 0 &&
+        state.sameSection &&
+        state.sameList &&
+        state.order === "a,b,c" &&
+        state.marker === "alive" &&
+        state.count === keyedBefore.count &&
+        state.name === "Ada Lovelace" &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "removing a keyed conditional block reloaded the page or lost state",
+      APP.selectors,
+    );
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.dynamicOpen)) {
+          throw new GateError("conditional-toggle-patch", `the template no longer contains ${APP.dynamicOpen}`);
+        }
+        return text.replace(APP.dynamicOpen, APP.dynamicOpen + APP.noticeBackLine);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "conditional-toggle-patch",
+      (selectors) => {
+        const notes = document.querySelector(selectors.gateNotes);
+        return {
+          notice: document.querySelector(selectors.gateNotice)?.textContent ?? "",
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          sameSection: document.querySelector(selectors.gateDynamic) === window.__gateDynamic,
+          sameList: document.querySelector(selectors.gateList) === window.__gateList,
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+        };
+      },
+      (state) =>
+        state.notice === "notice back" &&
+        state.notices === 1 &&
+        state.sameSection &&
+        state.sameList &&
+        state.marker === "alive" &&
+        state.count === keyedBefore.count &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "adding a keyed conditional block back reloaded the page or left duplicates",
+      APP.selectors,
+    );
+    done();
+
+    done = begin("reordered-list-patch");
+    await page.evaluate((selectors) => {
+      window.__gateListItems = {};
+      for (const item of document.querySelectorAll(`${selectors.gateList} > li`)) {
+        item.dataset.state = "kept";
+        window.__gateListItems[item.dataset.key] = item;
+      }
+    }, APP.selectors);
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.listBefore)) {
+          throw new GateError("reordered-list-patch", `the template no longer contains ${APP.listBefore}`);
+        }
+        return text.replace(APP.listBefore, APP.listAfter);
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "reordered-list-patch",
+      (selectors) => {
+        const list = document.querySelector(selectors.gateList);
+        const notes = document.querySelector(selectors.gateNotes);
+        const items = list ? Array.from(list.children) : [];
+        const order = items.map((item) => item.dataset.key);
+        return {
+          order: order.join(","),
+          items: items.length,
+          unique: new Set(order).size === order.length && order.length === 3,
+          identity: items.every((item) => window.__gateListItems[item.dataset.key] === item),
+          state: items.every((item) => item.dataset.state === "kept"),
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          lists: document.querySelectorAll(selectors.gateList).length,
+          sameSection: document.querySelector(selectors.gateDynamic) === window.__gateDynamic,
+          sameList: list === window.__gateList,
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          active: document.activeElement?.id ?? "",
+          start: notes?.selectionStart ?? -1,
+          end: notes?.selectionEnd ?? -1,
+          scroll: Math.round(window.scrollY),
+        };
+      },
+      (state) =>
+        state.order === "c,a,b" &&
+        state.items === 3 &&
+        state.unique &&
+        state.identity &&
+        state.state &&
+        state.notices === 1 &&
+        state.lists === 1 &&
+        state.sameSection &&
+        state.sameList &&
+        state.marker === "alive" &&
+        state.count === keyedBefore.count &&
+        state.name === "Ada Lovelace" &&
+        state.active === "gate-notes" &&
+        state.start === 2 &&
+        state.end === 6 &&
+        state.scroll > 200,
+      options.stepTimeoutMs,
+      "a keyed reorder reloaded the page, lost state or left duplicates",
+      APP.selectors,
+    );
+    done();
+
+    // ------------------------------------------ cancel reload mid-stream
+    done = begin("cancel-reload-mid-stream");
+    await page.evaluate(
+      (selectors) => {
+        window.__hotreloadGateMarker = "alive";
+        window.__gateReloadProgress = [];
+        window.addEventListener("hotreload:progress", (event) => {
+          window.__gateReloadProgress.push(event.detail);
+        });
+      },
+      APP.selectors,
+    );
+    const homeRoute = `${baseUrl}${APP.route}`;
+    let heldReloadResolve;
+    const heldReload = new Promise((resolvePromise) => {
+      heldReloadResolve = resolvePromise;
+    });
+    let releaseReloadResolve;
+    const releaseReload = new Promise((resolvePromise) => {
+      releaseReloadResolve = resolvePromise;
+    });
+    const holdReloadRoute = async (route) => {
+      // Hold the reload fetch open so the test can cancel during the read.
+      heldReloadResolve();
+      await releaseReload;
+      try {
+        await route.continue();
+      } catch {
+        // Cancelling aborted the fetch; there is no live request to continue.
+      }
+    };
+    await page.route(homeRoute, holdReloadRoute);
+    try {
+      edit(
+        paths.template,
+        (text) => {
+          if (!text.includes(APP.copyAfterCombined)) {
+            throw new GateError("cancel-reload-mid-stream", `the template no longer contains ${APP.copyAfterCombined}`);
+          }
+          return text.replace(APP.copyAfterCombined, APP.copyAfterCancelled);
+        },
+        saved,
+        appDir,
+      );
+      await heldReload;
+      await page.waitForSelector(APP.selectors.reloadCancel, { timeout: options.stepTimeoutMs });
+      const beforeCancel = await page.evaluate(
+        (selectors) => ({
+          step: document.querySelector(selectors.reloadStep)?.textContent ?? "",
+          marker: window.__hotreloadGateMarker ?? null,
+          copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          active: document.activeElement?.id ?? "",
+        }),
+        APP.selectors,
+      );
+      if (
+        beforeCancel.step !== "Reloading (read)…" ||
+        beforeCancel.copy !== "after combined" ||
+        beforeCancel.marker !== "alive" ||
+        beforeCancel.count !== keyedBefore.count ||
+        beforeCancel.name !== "Ada Lovelace" ||
+        beforeCancel.notices !== 1 ||
+        beforeCancel.active !== "gate-notes"
+      ) {
+        throw new GateError(
+          "cancel-reload-mid-stream",
+          `the reload did not pause at read with the page whole: ${JSON.stringify(beforeCancel)}`,
+        );
+      }
+      await page.click(APP.selectors.reloadCancel);
+      await page.waitForFunction(
+        () =>
+          (window.__gateReloadProgress || []).some((event) => event.state === "cancelled") &&
+          (typeof window.__hotreloadReloadState !== "function" || window.__hotreloadReloadState() === null),
+        null,
+        { timeout: options.stepTimeoutMs },
+      );
+      const cancelled = await page.evaluate(
+        (selectors) => ({
+          copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+          copies: document.querySelectorAll(selectors.gateCopy).length,
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          name: document.querySelector(selectors.gateName)?.value ?? "",
+          notices: document.querySelectorAll(selectors.gateNotice).length,
+          sections: document.querySelectorAll(selectors.gateDynamic).length,
+          lists: document.querySelectorAll(selectors.gateList).length,
+          sameSection: document.querySelector(selectors.gateDynamic) === window.__gateDynamic,
+          sameList: document.querySelector(selectors.gateList) === window.__gateList,
+          order: Array.from(document.querySelector(selectors.gateList)?.children || [])
+            .map((item) => item.dataset.key)
+            .join(","),
+          active: document.activeElement?.id ?? "",
+          reload: typeof window.__hotreloadReloadState === "function" ? window.__hotreloadReloadState() : "missing",
+          progress: (window.__gateReloadProgress || []).map((event) => `${event.stage}:${event.state}`),
+        }),
+        APP.selectors,
+      );
+      if (
+        cancelled.copy !== "after combined" ||
+        cancelled.copies !== 1 ||
+        cancelled.marker !== "alive" ||
+        cancelled.count !== keyedBefore.count ||
+        cancelled.name !== "Ada Lovelace" ||
+        cancelled.notices !== 1 ||
+        cancelled.sections !== 1 ||
+        cancelled.lists !== 1 ||
+        !cancelled.sameSection ||
+        !cancelled.sameList ||
+        cancelled.order !== "c,a,b" ||
+        cancelled.active !== "gate-notes" ||
+        cancelled.reload !== null ||
+        !cancelled.progress.includes("read:cancelled")
+      ) {
+        throw new GateError(
+          "cancel-reload-mid-stream",
+          `a cancelled reload left the page changed or half written: ${JSON.stringify(cancelled)}`,
+        );
+      }
+    } finally {
+      await page.unroute(homeRoute, holdReloadRoute).catch(() => {});
+      releaseReloadResolve();
+    }
+    // A fresh reload after the cancel must still work and patch exactly once.
+    edit(
+      paths.template,
+      (text) => {
+        if (!text.includes(APP.copyAfterCancelled)) {
+          throw new GateError("cancel-reload-mid-stream", `the template no longer contains ${APP.copyAfterCancelled}`);
+        }
+        return text
+          .replace(APP.copyAfterCancelled, APP.copyAfterCombined)
+          .replace(APP.tplAfter, '<p id="gate-tpl-text">tpl fresh</p>');
+      },
+      saved,
+      appDir,
+    );
+    await waitFor(
+      page,
+      "cancel-reload-mid-stream",
+      (selectors) => ({
+        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+        copies: document.querySelectorAll(selectors.gateCopy).length,
+        tpl:
+          document.querySelector(selectors.gateTpl)?.content.querySelector(selectors.gateTplText)?.textContent ?? "",
+        marker: window.__hotreloadGateMarker ?? null,
+        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+        name: document.querySelector(selectors.gateName)?.value ?? "",
+        notices: document.querySelectorAll(selectors.gateNotice).length,
+        sections: document.querySelectorAll(selectors.gateDynamic).length,
+        lists: document.querySelectorAll(selectors.gateList).length,
+        sameSection: document.querySelector(selectors.gateDynamic) === window.__gateDynamic,
+        sameList: document.querySelector(selectors.gateList) === window.__gateList,
+        order: Array.from(document.querySelector(selectors.gateList)?.children || [])
+          .map((item) => item.dataset.key)
+          .join(","),
+        active: document.activeElement?.id ?? "",
+        progress: (window.__gateReloadProgress || []).map((event) => `${event.stage}:${event.state}`),
+      }),
+      (state) =>
+        state.copy === "after combined" &&
+        state.copies === 1 &&
+        state.tpl === "tpl fresh" &&
+        state.marker === "alive" &&
+        state.count === keyedBefore.count &&
+        state.name === "Ada Lovelace" &&
+        state.notices === 1 &&
+        state.sections === 1 &&
+        state.lists === 1 &&
+        state.sameSection &&
+        state.sameList &&
+        state.order === "c,a,b" &&
+        state.active === "gate-notes" &&
+        state.progress.includes("read:done") &&
+        state.progress.includes("transform:done") &&
+        state.progress.includes("write:done") &&
+        state.progress.filter((step) => step === "swap:done").length === 1,
+      options.stepTimeoutMs,
+      "a fresh reload after a cancel did not patch once and keep the page whole",
+      APP.selectors,
+    );
+    done();
+
     // --------------------------------------------------- reload reason codes
     done = begin("script-changed-reload");
     edit(
@@ -2019,7 +2496,7 @@ async function main() {
     }
   }
   console.log(
-    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content and watchdog",
+    "\nPASS browser gate: stamped baseline, route scope, no-op, combined edits, cache, CSP, reasons, form restore, inline styles, template content, keyed conditional/list patches, reload cancel/fresh reload and watchdog",
   );
   process.exit(0);
 }

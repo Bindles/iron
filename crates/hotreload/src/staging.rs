@@ -38,13 +38,14 @@
 //! When in doubt the sweep keeps a file, and a stale file costs disk, not
 //! correctness.
 
-use std::ffi::OsString;
 use std::fs;
 use std::hash::{DefaultHasher, Hasher};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::platform::{remove_library_file, staged_name_for};
 
 /// The directory under the system temp folder that holds staged links.
 pub const DIRECTORY_NAME: &str = "hotreload-generations";
@@ -214,12 +215,11 @@ pub fn sweep_stale_in(root: &Path, older_than: Duration) -> std::io::Result<Swee
             continue;
         }
         let size = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
-        match fs::remove_file(entry.path()) {
-            Ok(()) => {
-                report.removed += 1;
-                report.bytes += size;
-            }
-            Err(_) => report.kept += 1,
+        if remove_library_file(&entry.path()) {
+            report.removed += 1;
+            report.bytes += size;
+        } else {
+            report.kept += 1;
         }
     }
     Ok(report)
@@ -247,29 +247,8 @@ pub fn sweep_next_to(source: &Path, older_than: Duration) -> std::io::Result<Swe
 }
 
 /// The staged file name for a source artifact.
-fn staged_name(source: &Path, counter: u64, millis: u128) -> OsString {
+fn staged_name(source: &Path, counter: u64, millis: u128) -> std::ffi::OsString {
     staged_name_for(source, std::process::id(), counter, millis)
-}
-
-fn staged_name_for(source: &Path, pid: u32, counter: u64, millis: u128) -> OsString {
-    let stem = source
-        .file_stem()
-        .map(OsString::from)
-        .unwrap_or_else(|| OsString::from("generation"));
-    let suffix = source
-        .extension()
-        .map(|extension| {
-            let mut name = OsString::from(".");
-            name.push(extension);
-            name
-        })
-        .unwrap_or_default();
-    let mut name = stem;
-    name.push(format!(
-        "-{pid}-{counter}-{millis}{}",
-        suffix.to_string_lossy()
-    ));
-    name
 }
 
 /// The parts of a staged name that the sweep needs.

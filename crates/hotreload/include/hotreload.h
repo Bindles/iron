@@ -8,8 +8,10 @@
  * chunks. The only Rust-specific rule is that a buffer is allocated by the
  * worker and freed by the worker, never by the host.
  *
- * A worker may also export `hot_reload_shutdown` (below). It is optional, and
- * it lets a worker stop its own runtime before unload.
+  * A worker may also export `hot_reload_shutdown` and `hot_reload_manifest`
+ * (below). Both are optional: the shutdown hook lets a worker stop its own
+ * runtime before unload, and the manifest describes routes, a read-only health
+ * path, migration names and capability flags.
  *
  * Build a worker with an unwind-capable toolchain. A Rust worker must use
  * panic = "unwind"; a C worker simply must not let an exception cross
@@ -115,6 +117,42 @@ HOT_RELOAD_EXPORT int32_t hot_reload_dispatch_stream(
  * serving. The host calls it once, after the ABI and protocol checks.
  */
 HOT_RELOAD_EXPORT int32_t hot_reload_warm(void);
+
+/*
+ * Optional. Return the worker manifest as UTF-8 JSON in a hot_reload_buffer_t.
+ * Schema version 1:
+ *
+ *   {"schema_version":1,
+ *    "routes":[{"method":"GET","path":"/"}],
+ *    "health":{"method":"GET","path":"/health"},
+ *    "migrations":["0001_init"],
+ *    "capabilities":{"stream":true,"styles":true,"cancellation":false}}
+ *
+ * `routes` entries carry an HTTP method and an absolute path; the host uses
+ * them for route-removal warnings and browser route scoping. `health` is
+ * optional; when present it must be a read-only GET or HEAD probe (GET is the
+ * default), and the host uses it for pre-swap and canary promotion checks
+ * instead of its configured health path while keeping the host timeout and
+ * retries. `migrations` lists names in declaration order. `capabilities` is a
+ * map of boolean flags; `stream`, `styles` and `cancellation` are reserved and
+ * other names are kept. The host reads and validates the manifest once after
+ * warm. A malformed manifest refuses the load with a named error and calls
+ * `hot_reload_shutdown` when present. A worker with no manifest keeps the old
+ * behavior, including the legacy `hot_reload_routes` fallback below. Release
+ * the buffer with hot_reload_free.
+ */
+HOT_RELOAD_EXPORT hot_reload_buffer_t hot_reload_manifest(void);
+
+/*
+ * Legacy optional route listing, used only when `hot_reload_manifest` is
+ * absent. Return newline-separated readable route lines in a
+ * hot_reload_buffer_t. The host reads it once after warm, sorts and
+ * deduplicates the lines, records a stable fingerprint, and warns when a later
+ * generation adds, removes or changes routes. A non-zero status, invalid
+ * UTF-8 or a listing above 64 KiB is ignored, not fatal. Release the buffer
+ * with hot_reload_free.
+ */
+HOT_RELOAD_EXPORT hot_reload_buffer_t hot_reload_routes(void);
 
 /*
  * Optional. Reclaim the worker's own state (a runtime, a thread pool, a

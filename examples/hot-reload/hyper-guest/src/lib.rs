@@ -89,4 +89,21 @@ fn app(request: Request) -> Response {
     }
 }
 
-hotreload::export_handler!(app);
+hotreload::export_handler!(
+    app,
+    manifest = hotreload::WorkerManifest {
+        schema_version: hotreload::MANIFEST_SCHEMA_VERSION,
+        routes: vec![
+            hotreload::ManifestRoute::new("GET", "/"),
+            hotreload::ManifestRoute::new("GET", "/health"),
+        ],
+        health: Some(hotreload::ManifestHealth::get("/health")),
+        migrations: Vec::new(),
+        capabilities: hotreload::ManifestCapabilities {
+            stream: true,
+            styles: false,
+            cancellation: false,
+            ..Default::default()
+        },
+    }
+);

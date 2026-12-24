@@ -119,6 +119,10 @@ pub use live::{inject, LiveReload};
 /// request through the router, so the first real request is already warm.
 #[macro_export]
 macro_rules! export {
+    ($router:expr, manifest = $manifest:expr) => {
+        $crate::export!($router);
+        $crate::hotreload::export_manifest!($manifest);
+    };
     ($router:expr) => {
         fn __hotreload_handlers() -> &'static $crate::guest::Handlers {
             static HANDLERS: ::std::sync::OnceLock<$crate::guest::Handlers> =

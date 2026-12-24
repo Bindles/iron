@@ -29,6 +29,7 @@ use hotreload::protocol::{Request as ProtocolRequest, Response, StreamEvent};
 use hotreload::{GenerationSource, HandleError};
 use hotreload_axum::guest::{shutdown, streaming_handler};
 use hotreload_axum::HotReloadService;
+use hotreload_testkit::{free_port, wait_ready, HttpClient};
 use sha1::{Digest, Sha1};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
@@ -146,10 +147,13 @@ async fn a_raw_101_route_pushes_binary_frames_through_the_adapter() {
     let _guard = TEST_LOCK.lock().await;
     shutdown();
 
-    let app = Router::new().route("/ws", get(websocket_route));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+    let app = Router::new()
+        .route("/ws", get(websocket_route))
+        .route("/health", get(|| async { "ok" }));
+    let port = free_port().expect("a free test port");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
-        .expect("bind a test listener");
+        .expect("bind the selected test port");
     let address = listener.local_addr().expect("listener address");
     let host = Router::new().fallback_service(HotReloadService::new(source(app)));
     let server = tokio::spawn(async move {
@@ -157,6 +161,11 @@ async fn a_raw_101_route_pushes_binary_frames_through_the_adapter() {
             .await
             .expect("the test server runs");
     });
+
+    wait_ready(port, "/health", Duration::from_secs(2)).expect("the test server becomes ready");
+    let health = HttpClient::new(port).get("/health").expect("GET /health");
+    assert_eq!(health.status(), 200);
+    assert_eq!(health.text(), "ok");
 
     let (mut client, response) = connect_async(format!("ws://{address}/ws"))
         .await

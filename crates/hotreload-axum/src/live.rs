@@ -39,6 +39,7 @@
 //! are left alone.
 
 use std::convert::Infallible;
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -199,6 +200,36 @@ struct Status {
     last_reload: Option<ReloadReport>,
 }
 
+#[derive(Clone)]
+struct StatusExtension(Arc<dyn Fn() -> serde_json::Value + Send + Sync>);
+
+impl StatusExtension {
+    fn value(&self) -> serde_json::Value {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for StatusExtension {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("StatusExtension")
+    }
+}
+
+#[derive(Clone)]
+struct RouteProvider(Arc<dyn Fn() -> Vec<String> + Send + Sync>);
+
+impl RouteProvider {
+    fn paths(&self) -> Vec<String> {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for RouteProvider {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RouteProvider")
+    }
+}
+
 /// A reusable live-refresh and build-feedback handle for an Axum host.
 ///
 /// The handle is cheap to clone. The host keeps one clone for its watcher and
@@ -209,6 +240,8 @@ pub struct LiveReload {
     subscribers: Arc<Mutex<Vec<mpsc::Sender<String>>>>,
     max_html_bytes: usize,
     heartbeat: Duration,
+    status_extension: Option<StatusExtension>,
+    route_provider: Option<RouteProvider>,
 }
 
 impl Default for LiveReload {
@@ -225,7 +258,44 @@ impl LiveReload {
             subscribers: Arc::new(Mutex::new(Vec::new())),
             max_html_bytes: MAX_HTML_BYTES,
             heartbeat: DEFAULT_HEARTBEAT,
+            status_extension: None,
+            route_provider: None,
         }
+    }
+
+    /// Merge a host-provided JSON object into every status snapshot.
+    ///
+    /// The generic CLI uses this to expose the reload journal, health result,
+    /// route diff, generation counts and drain state on `/__hotreload/status`
+    /// without making the Axum live-refresh layer depend on the reloader.
+    pub fn with_status_extension<F>(mut self, extension: F) -> Self
+    where
+        F: Fn() -> serde_json::Value + Send + Sync + 'static,
+    {
+        self.status_extension = Some(StatusExtension(Arc::new(extension)));
+        self
+    }
+
+    /// Set a dynamic source of route pathnames from the serving worker
+    /// manifest. A successful build fills `status.paths` with these paths, and
+    /// an unscoped markup refresh uses them as its route scope so the client's
+    /// `skipForRoute` check applies to every adapter.
+    pub fn with_route_provider<F>(mut self, provider: F) -> Self
+    where
+        F: Fn() -> Vec<String> + Send + Sync + 'static,
+    {
+        self.route_provider = Some(RouteProvider(Arc::new(provider)));
+        self
+    }
+
+    /// Create a handle whose generation counter starts at `generation`.
+    ///
+    /// The generic CLI starts at 1 to match the reloader's first published
+    /// generation; a reload then advances both counters together.
+    pub fn new_at_generation(generation: u64) -> Self {
+        let live = Self::new();
+        live.lock().generation = generation;
+        live
     }
 
     /// Set the HTML injection cap in bytes. The default is 8 MiB.
@@ -246,6 +316,19 @@ impl LiveReload {
         self
     }
 
+    /// Fill `status.paths` from the route provider without changing the
+    /// generation or refresh change. The CLI calls this after opening the
+    /// first worker so the initial status already carries the manifest routes.
+    pub fn sync_route_scope(&self) {
+        let Some(provider) = &self.route_provider else {
+            return;
+        };
+        let paths = sanitize_paths(provider.paths());
+        let mut status = self.lock();
+        status.paths = paths;
+        self.publish(&status);
+    }
+
     /// Mark a build as started and clear the previous error.
     pub fn begin(&self) {
         let mut status = self.lock();
@@ -259,14 +342,30 @@ impl LiveReload {
     /// The generation increments, the error clears and the elapsed build time
     /// is recorded in milliseconds. An open page refreshes.
     pub fn success(&self, duration: Duration) {
+        let scoped_paths = self
+            .route_provider
+            .as_ref()
+            .map(|provider| sanitize_paths(provider.paths()))
+            .unwrap_or_default();
         let mut status = self.lock();
         status.building = false;
         status.error = None;
         status.runtime_error = None;
         status.mode = Mode::Reload;
         status.change = Change::Build;
-        status.paths.clear();
+        status.paths = scoped_paths;
         status.generation = status.generation.saturating_add(1);
+        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        self.publish(&status);
+    }
+
+    /// Mark a candidate load as finished without changing the published
+    /// generation. Canary mode uses this so the browser stops showing the
+    /// building state while the primary page stays untouched.
+    pub fn canary_loaded(&self, duration: Duration) {
+        let mut status = self.lock();
+        status.building = false;
+        status.error = None;
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
         self.publish(&status);
     }
@@ -332,6 +431,14 @@ impl LiveReload {
     /// as `/about`). An empty list means every page may have changed. A page
     /// outside the list skips the HTML fetch and stays alive.
     pub fn markup_paths(&self, paths: Vec<String>) {
+        let paths = if paths.is_empty() {
+            self.route_provider
+                .as_ref()
+                .map(|provider| provider.paths())
+                .unwrap_or_default()
+        } else {
+            paths
+        };
         let mut status = self.lock();
         if status.building {
             return;
@@ -358,6 +465,14 @@ impl LiveReload {
     /// markup changed. Styles still apply to every page; only the markup
     /// fetch is scoped to `paths`.
     pub fn markup_styles_paths(&self, paths: Vec<String>) {
+        let paths = if paths.is_empty() {
+            self.route_provider
+                .as_ref()
+                .map(|provider| provider.paths())
+                .unwrap_or_default()
+        } else {
+            paths
+        };
         let mut status = self.lock();
         if status.building {
             return;
@@ -412,7 +527,7 @@ impl LiveReload {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         subscribers.retain(|sender| !sender.is_closed());
         subscribers.push(sender);
-        status_json_value(&status)
+        status_json_value(&status, self.status_extension.as_ref())
     }
 
     /// Push one status object to every open client and drop closed channels.
@@ -421,7 +536,7 @@ impl LiveReload {
     /// is the order of the mutations. A full channel is skipped: the client is
     /// busy and the next status will arrive.
     fn publish(&self, status: &Status) {
-        let payload = status_json_value(status);
+        let payload = status_json_value(status, self.status_extension.as_ref());
         let mut subscribers = self
             .subscribers
             .lock()
@@ -438,6 +553,10 @@ impl LiveReload {
     /// one and fall back to polling.
     async fn events(&self) -> Response {
         let (sender, receiver) = mpsc::channel::<String>(64);
+        let cleanup = SubscriptionGuard {
+            subscribers: Arc::clone(&self.subscribers),
+            sender: sender.clone(),
+        };
         let initial = self.subscribe_with_status(sender);
         let heartbeat = self.heartbeat;
         let live = self.clone();
@@ -457,7 +576,13 @@ impl LiveReload {
         let stream = futures_util::stream::once(async move {
             Ok::<Event, Infallible>(Event::default().data(initial))
         })
-        .chain(merged);
+        .chain(merged)
+        .map(move |event| {
+            // Keep the guard in the stream so dropping the response body on a
+            // closed browser connection removes this subscriber at once.
+            let _cleanup = &cleanup;
+            event
+        });
         let mut response = Sse::new(stream)
             .keep_alive(KeepAlive::default())
             .into_response();
@@ -474,7 +599,7 @@ impl LiveReload {
 
     /// The build state as the JSON object the browser client reads.
     pub fn status_json(&self) -> String {
-        status_json(&self.status)
+        status_json(&self.status, self.status_extension.as_ref())
     }
 
     /// Add the live-refresh routes and HTML injection to `router`.
@@ -512,10 +637,13 @@ impl LiveReload {
             }
         });
         let status_status = Arc::clone(&self.status);
+        let status_extension = self.status_extension.clone();
         let status = get(move || {
             let status = Arc::clone(&status_status);
+            let status_extension = status_extension.clone();
             async move {
-                let mut response = Response::new(Body::from(status_json(&status)));
+                let mut response =
+                    Response::new(Body::from(status_json(&status, status_extension.as_ref())));
                 response.headers_mut().insert(
                     header::CONTENT_TYPE,
                     HeaderValue::from_static("application/json; charset=utf-8"),
@@ -598,15 +726,33 @@ impl LiveReload {
     }
 }
 
-fn status_json(status: &Arc<Mutex<Status>>) -> String {
+/// Removes one event-stream sender from the subscriber list when the browser
+/// closes or the response stream is dropped. Without this guard a sender for a
+/// closed client could stay in the list until the next publish.
+struct SubscriptionGuard {
+    subscribers: Arc<Mutex<Vec<mpsc::Sender<String>>>>,
+    sender: mpsc::Sender<String>,
+}
+
+impl Drop for SubscriptionGuard {
+    fn drop(&mut self) {
+        let mut subscribers = self
+            .subscribers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        subscribers.retain(|sender| !sender.same_channel(&self.sender));
+    }
+}
+
+fn status_json(status: &Arc<Mutex<Status>>, extension: Option<&StatusExtension>) -> String {
     let status = status
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    status_json_value(&status)
+    status_json_value(&status, extension)
 }
 
-fn status_json_value(status: &Status) -> String {
-    serde_json::json!({
+fn status_json_value(status: &Status, extension: Option<&StatusExtension>) -> String {
+    let mut value = serde_json::json!({
         "generation": status.generation,
         "building": status.building,
         "error": status.error,
@@ -619,8 +765,21 @@ fn status_json_value(status: &Status) -> String {
             "reason": report.reason,
             "generation": report.generation,
         })),
-    })
-    .to_string()
+    });
+    if let (Some(extension), Some(object)) = (extension, value.as_object_mut()) {
+        if let serde_json::Value::Object(extra) = extension.value() {
+            for (key, entry) in extra {
+                // Core live-refresh fields such as `generation` stay owned by
+                // the browser protocol; host fields that do not collide are
+                // merged at the top level, and the full journal is available
+                // as the extension's `journal` object.
+                if !object.contains_key(&key) {
+                    object.insert(key, entry);
+                }
+            }
+        }
+    }
+    value.to_string()
 }
 
 /// Keep only safe URL pathnames for a route-scoped notice. One invalid path
@@ -1651,6 +1810,74 @@ mod tests {
     }
 
     #[test]
+    fn route_provider_fills_status_paths_and_scopes_markup_refreshes() {
+        let live = LiveReload::new().with_route_provider(|| {
+            vec!["/".to_string(), "/users/:id".to_string(), "/".to_string()]
+        });
+        live.sync_route_scope();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["paths"], serde_json::json!(["/", "/users/:id"]));
+        assert_eq!(
+            value["generation"], 0,
+            "scoping does not bump the generation"
+        );
+
+        live.markup();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "markup");
+        assert_eq!(value["paths"], serde_json::json!(["/", "/users/:id"]));
+        assert_eq!(value["generation"], 1);
+
+        live.begin();
+        live.success(Duration::from_millis(2));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["change"], "build");
+        assert_eq!(value["paths"], serde_json::json!(["/", "/users/:id"]));
+
+        live.markup_paths(vec!["/about".to_string()]);
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(
+            value["paths"],
+            serde_json::json!(["/about"]),
+            "explicit paths override the manifest provider"
+        );
+    }
+
+    #[test]
+    fn status_extension_merges_host_journal_fields() {
+        let live = LiveReload::new().with_status_extension(|| {
+            serde_json::json!({
+                "schema_version": 1,
+                "state": "serving",
+                "route_fingerprint": "0123456789abcdef",
+                "loaded_generations": 2,
+            })
+        });
+        live.begin();
+        live.success(Duration::from_millis(3));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 1);
+        assert_eq!(value["schema_version"], 1);
+        assert_eq!(value["state"], "serving");
+        assert_eq!(value["route_fingerprint"], "0123456789abcdef");
+        assert_eq!(value["loaded_generations"], 2);
+        // A host key that collides with the browser protocol does not replace it.
+        let live_collision = LiveReload::new_at_generation(3)
+            .with_status_extension(|| serde_json::json!({"generation": 99, "state": "serving"}));
+        let collision: serde_json::Value =
+            serde_json::from_str(&live_collision.status_json()).unwrap();
+        assert_eq!(collision["generation"], 3);
+        assert_eq!(collision["state"], "serving");
+
+        live.begin();
+        live.canary_loaded(Duration::from_millis(4));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["generation"], 1);
+        assert_eq!(value["building"], false);
+        assert_eq!(value["last_build_ms"], 4);
+    }
+
+    #[test]
     fn success_records_time_and_increments_the_generation() {
         let live = LiveReload::new();
         live.begin();
@@ -2573,6 +2800,19 @@ mod tests {
             generations.windows(2).all(|window| window[0] < window[1]),
             "{generations:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn events_stream_releases_its_subscriber_when_the_client_closes() {
+        let live = LiveReload::new();
+        let app = live.clone().wrap(Router::new());
+        let response = app
+            .oneshot(Request::get(EVENTS_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(live.subscribers.lock().unwrap().len(), 1);
+        drop(response);
+        assert_eq!(live.subscribers.lock().unwrap().len(), 0);
     }
 
     #[tokio::test]

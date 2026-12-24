@@ -60,6 +60,31 @@ fn app() -> Router {
 hotreload_axum::export!(app());
 ```
 
+A worker may also publish an optional manifest with routes, a read-only health
+path, migration names and capability flags:
+
+```rust
+use hotreload_axum::hotreload::{ManifestHealth, ManifestRoute, WorkerManifest};
+
+hotreload_axum::export!(
+    app(),
+    manifest = WorkerManifest {
+        schema_version: 1,
+        routes: vec![ManifestRoute::new("GET", "/")],
+        health: Some(ManifestHealth::get("/health")),
+        migrations: Vec::new(),
+        capabilities: Default::default(),
+    }
+);
+```
+
+The same JSON can be exported under the `hot_reload_manifest` C symbol by any
+language; see `crates/hotreload/include/hotreload.h`. `export_handler!` accepts
+the same `manifest = ...` argument, and `hotreload::export_manifest!(json:
+"...")` publishes hand-written JSON for a non-Rust worker. Without a manifest
+the old behavior is unchanged. A malformed manifest refuses the load with a
+named error, and the previous generation keeps serving.
+
 The host owns the listener, the Tokio runtime and the sockets. The worker owns
 its router and application state. A reload builds a new library and swaps the
 handler. Requests that started on the old generation finish there.
@@ -91,6 +116,92 @@ A `--refresh` change reloads the browser without rebuilding Rust. Use
 `--css public` with a host that calls the stylesheet lane, or `iron dev
 --refresh` for the built-in CSS swap. The generic CLI's `--refresh` is a full
 page reload.
+
+### Optional safeguards
+
+The simple command above needs no extra flags. For projects that want the
+safer development loop, the generic host exposes the framework-neutral
+hotspike safeguards without tying the worker to iron:
+
+```bash
+hotreload \
+  --manifest examples/hot-reload/guest/Cargo.toml \
+  --package hotreload-demo-guest \
+  --health-path /health \
+  --health-timeout-ms 2000 \
+  --canary \
+  --test-window-ms 2000 \
+  --test-window-requests 5 \
+  --max-generations 64 \
+  --drain-warn-ms 10000 \
+  --drain-kill-ms 120000
+```
+
+* **Health gate:** `--health-path <absolute-path>` probes the candidate's own
+  handler with `GET` (or `HEAD` with `--health-method HEAD`) before it is
+  published. Non-2xx, errors and timeouts fail closed: the old generation
+  keeps serving and the journal says `quarantined`. Tune one attempt with
+  `--health-timeout-ms` and add `--health-retries` for transient failures. A
+  manifest `health` probe wins over `--health-path`; when the manifest has no
+  health block the host path is the fallback. The timeout and retries still
+  come from the host flags.
+* **Canary:** `--canary` loads a rebuild as a canary. Normal traffic stays on
+  the old generation; test the candidate with `X-HotReload-Canary: 1`. Run
+  `curl -X POST http://127.0.0.1:3000/__hotreload/canary/promote` to make it
+  primary, or `.../rollback` to discard it. A failed promotion health check
+  keeps the canary in place and leaves the primary serving.
+* **Test window and automatic rollback:** `--test-window` keeps the previous
+  generation ready for 5 s and 3 requests by default. Use `--test-window-ms`
+  and/or `--test-window-requests` for an explicit window, and
+  `--test-window-failures` to allow more than one failure before rollback
+  (default 1). A caught panic, worker error or HTTP 5xx on normal traffic
+  atomically restores the old generation, marks the candidate `quarantined`,
+  and journals the reason with `rollbacks` and `test_window_rollbacks`
+  incremented. Clean expiry releases the old generation through the normal
+  drain path; in-flight requests and streams keep their generation pinned.
+  Canary promotion starts the same window after its health check. The panic
+  contract covers panics caught by the worker boundary; a foreign abort still
+  needs the restart supervisor (exit code `75`).
+* **Worker manifest:** export the optional C ABI symbol `hot_reload_manifest`
+  returning UTF-8 JSON (`schema_version: 1`, `routes`, `health`, `migrations`,
+  `capabilities`). Rust workers can use `hotreload::export_manifest!` or the
+  `manifest = ...` arm of `export_handler!` and `hotreload_axum::export!`.
+  Status records `manifest_present`, `manifest_schema_version`, `capabilities`,
+  `route_paths` and the manifest route paths in browser status. A malformed
+  manifest refuses the load with a named error and calls
+  `hot_reload_shutdown` when present; the previous generation keeps serving.
+  Workers without the symbol still reload.
+* **Route warnings:** manifest routes use `METHOD /path` lines (for example
+  `GET /users/:id`). Otherwise the legacy `hot_reload_routes` export is used as
+  a fallback. Status records the sorted listing and fingerprint, and names
+  added or removed routes when a generation changes them.
+* **Client route scoping:** the CLI passes the primary generation's route paths
+  to `LiveReload::with_route_provider`, so `status.paths` carries the manifest
+  routes and the browser `skipForRoute` check works for every adapter. Explicit
+  `markup_paths` calls still override the scope.
+* **Journal and status:** `GET /__hotreload/status` merges the versioned
+  journal fields (and keeps the full copy under `journal`), while
+  `GET /__hotreload/journal` returns it alone. `hotreload status [--url
+  http://127.0.0.1:3000] [--json]` prints it from a terminal. The schema
+  (`schema_version: 1`) covers generation, state, failure reason
+  (`failure_reason`, with `last_error` as an alias), health result, route
+  diff, canary state, loaded/live/pinned generation counts, cap, in-flight
+  requests, drain state (`clear`, `draining`, `warning`, `restart_required`),
+  test window state and counts (`test_window_*`), manifest capabilities and
+  route paths, migration names declared by the manifest, and recent events.
+* **Drain bound:** in-flight requests pin their generation. The host warns
+  once after `--drain-warn-ms` and exits with code `75` after
+  `--drain-kill-ms` so a supervisor can restart it instead of hanging. Use
+  `0` to disable a bound.
+* **Generation cap:** `--max-generations` stops loading at the cap (startup,
+  canaries and quarantined attempts count), records `restart_required`, and
+  exits with code `75`; the default is 128 on Linux/macOS and unlimited
+  elsewhere.
+
+A supervisor that sees exit code `75` should restart the host with the same
+command. In Rust, the same controls are `ReloadPolicy`, `HealthGate`,
+`Reloader::open_with_policy`, `reload_from_outcome`, `promote_canary`,
+`rollback_canary`, `journal`, `journal_json` and `check_drain`.
 
 ## 4. Migrate from cargo-watch
 
@@ -134,6 +245,9 @@ Use this checklist before you call an adoption done:
 - [ ] The worker declares `crate-type = ["cdylib"]`.
 - [ ] The first request after a swap returns the new body.
 - [ ] A compile error leaves the old body serving and shows the overlay.
+- [ ] Optional: add `--health-path` and/or `--canary` if the app has a cheap
+      read-only health route; check `hotreload status` for the journal and
+      `state: serving` after a reload.
 - [ ] A template or asset edit reaches the browser with `--refresh`.
 - [ ] The CI job builds two worker generations and proves the second one
       serves after a swap; the in-repo `tower_hyper_guest` test is the model.

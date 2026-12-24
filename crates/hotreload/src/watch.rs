@@ -114,17 +114,10 @@ struct Stamp {
 impl Stamp {
     fn of(metadata: &std::fs::Metadata) -> Stamp {
         let modified = metadata.modified().ok();
-        #[cfg(unix)]
-        let changed = {
-            use std::os::unix::fs::MetadataExt;
-            Some(i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()))
-        };
-        #[cfg(not(unix))]
-        let changed = None;
         Stamp {
             len: metadata.len(),
             modified,
-            changed,
+            changed: crate::platform::change_time(metadata),
         }
     }
 

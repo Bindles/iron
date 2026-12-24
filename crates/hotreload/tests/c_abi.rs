@@ -13,44 +13,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use hotreload::protocol;
 use hotreload::{Generation, LoadError, Request};
+use hotreload_testkit::TempProject;
 use serde_json::Value;
-
-struct Temp(PathBuf);
-
-impl Temp {
-    fn new(label: &str) -> Temp {
-        // The tests run in parallel. A pid and a clock reading alone can repeat
-        // on a coarse Windows clock, and a shared directory means one test's
-        // cleanup deletes another test's fixture. The counter is unique inside
-        // this process; the label makes a leftover directory easy to identify.
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "hotreload-c-abi-{}-{serial}-{label}-{:x}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_nanos() as u64)
-                .unwrap_or(0)
-        ));
-        // `create_dir` fails if the name ever collides. `create_dir_all` would
-        // silently share an existing directory and hide the bug again.
-        std::fs::create_dir(&root).expect("a fresh fixture directory");
-        Temp(root)
-    }
-}
-
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -98,14 +67,14 @@ fn run_compiler(compiler: &str, arguments: &[&std::ffi::OsStr]) -> Result<(), St
 
 /// Build the fixture `cdylib`, with optional extra preprocessor defines.
 fn compile_worker(
-    temp: &Temp,
+    temp: &TempProject,
     compiler: &str,
     defines: &[&str],
     name: &str,
 ) -> Result<PathBuf, String> {
     let source = fixture_root().join("c_worker.c");
     let output = temp
-        .0
+        .path()
         .join(format!("{name}{}", std::env::consts::DLL_SUFFIX));
     let mut arguments: Vec<std::ffi::OsString> = vec![
         "-shared".into(),
@@ -133,7 +102,7 @@ fn compile_worker(
 }
 
 /// Build and load the fixture. Skips only when no compiler exists at all.
-fn load_worker(temp: &Temp) -> Option<Generation> {
+fn load_worker(temp: &TempProject) -> Option<Generation> {
     let candidates = compilers();
     if candidates.is_empty() {
         eprintln!("skipping C ABI test: no C compiler on PATH (set CC to require it)");
@@ -175,7 +144,7 @@ fn the_published_header_matches_the_rust_magic() {
 
 #[test]
 fn the_c_worker_passes_the_protocol_cases() {
-    let temp = Temp::new("protocol");
+    let temp = TempProject::new("protocol");
     let Some(c_worker) = load_worker(&temp) else {
         return;
     };
@@ -252,7 +221,7 @@ fn protocol_and_abi_mismatches_are_named_refusals() {
         return;
     }
     let compiler = &candidates[0];
-    let temp = Temp::new("mismatch");
+    let temp = TempProject::new("mismatch");
 
     let built = compile_worker(
         &temp,

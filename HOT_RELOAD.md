@@ -39,6 +39,7 @@ checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md).
 | [`hotreload-cabi`](crates/hotreload) | protocol, guest exports, loader, atomic `Reloader`, cargo builder, content watcher (imported as `hotreload`) |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum fallback service and `export!` macro for a worker `Router` |
 | [`hotreload-cli`](crates/hotreload-cli) | the `hotreload` server: build, watch and serve any worker without a bespoke host |
+| [`hotreload-testkit`](crates/hotreload-testkit) | dev-only test helpers: temp projects, worker start/ready/stop, browserless HTTP client and fake manifest |
 
 The flagship demo is [`examples/hot-reload`](examples/hot-reload): a host
 package and a guest package. A raw Tower/Hyper worker lives at
@@ -91,6 +92,150 @@ Point `--watch` at the artifact, not only at the source: an external build may
 write the source before it writes the library, and the artifact is the thing
 the host can actually load.
 
+### Shared test kit (dev-only)
+
+[`hotreload-testkit`](crates/hotreload-testkit) is the small shared test kit for
+worker, cabi and Axum integration tests. It has no regular dependencies, is
+`publish = false`, and is used only through `[dev-dependencies]`; it is not
+linked into the shipped host or worker binaries.
+
+Its public surface is deliberately small:
+
+* `TempProject` creates a unique temporary folder with `new(label)`, writes
+  files with `write(relative, contents)`, builds a small Rust fixture with
+  `compile_cdylib(crate_name, source)` or `compile_bin(crate_name, source)`, and
+  removes the folder on `Drop`.
+* `Worker` starts a child program with `Worker::start(program, args)` on a free
+  loopback port passed in `PORT` and `HOTRELOAD_TEST_PORT`. `port()`, `url()`, `client()`,
+  `wait_ready(path, timeout)`, `log()` and `stop()` cover the process life
+  cycle. `wait_ready` fails with a clear message that names the worker, port,
+  path, timeout, last attempt and captured log. `stop()` kills, reaps and joins
+  the log readers; calling it twice is allowed, and `Drop` calls it.
+* `HttpClient` and `HttpResponse` are a tiny blocking HTTP/1.1 client for
+  browserless tests: `get(path)` and `post(path, content_type, body)`, with
+  `status()`, `body()`, `text()` and `header(name)`. `with_timeout` changes the
+  default 5 second timeout.
+* `FakeManifest` builds a small schema version 1 worker manifest JSON block with
+  `route(method, path)`, `health(path)`, `migration(name)` and
+  `capability(name, enabled)`; `json()` returns the JSON.
+* `free_port()` picks an unused loopback port, and `wait_ready(port, path,
+  timeout)` is the same ready wait for tests that run a server in-process.
+
+The kit has its own tests in `crates/hotreload-testkit/tests/kit.rs`; run
+`cargo test -p hotreload-testkit`. The cabi and Axum tests use it for temp
+projects, fixture builds, port selection, ready waits and HTTP checks.
+
+### Safeguards for reloads
+
+The simple command above keeps its default load-and-swap behavior. The
+generic host and `Reloader` also carry the framework-neutral safeguards from
+the hotspike experiment. Each one is opt-in or default-safe:
+
+* **Health-gated swap.** `--health-path /health` enables a read-only gate on
+the candidate's own handler before publication; `--health-method GET|HEAD`
+(default `GET`), `--health-timeout-ms` (default `2000`) and
+`--health-retries` (default `0`) control it. Only 2xx passes. A timeout, a
+transport error, a non-2xx response or a refused promotion is fail-closed:
+the old generation keeps serving, the candidate is unloaded, and the journal
+records `quarantined` with the failing path. The startup generation is not
+gated. When the candidate's manifest declares a health probe, that probe is
+used instead of `--health-path`; the host timeout and retry settings still
+apply. In Rust, use `ReloadPolicy::with_health(HealthGate::...)` with
+`Reloader::open_with_policy`.
+* **Canary promote and rollback.** `--canary` loads a rebuilt artifact as a
+candidate instead of swapping it. Normal traffic stays on the primary; only a
+request carrying `X-HotReload-Canary: 1` (or `X-Hotspike-Canary: 1|true`)
+reaches the canary. `POST /__hotreload/canary/promote` rechecks the health gate
+when configured and promotes on success; a failed check keeps the candidate
+  ready and leaves the primary serving. `POST /__hotreload/canary/rollback`
+  discards the candidate and lets its in-flight requests finish before unload.
+  Both return JSON and 409 when there is no canary or promotion fails. In Rust,
+  use `Reloaded::Canary`, `promote_canary()` and `rollback_canary()`.
+* **Test window and automatic rollback.** `--test-window` (or
+  `TestWindowPolicy` / `ReloadPolicy::with_test_window`) keeps the previous
+  generation ready after a swap while normal traffic goes to the new
+  generation. `--test-window-ms` bounds the window by time,
+  `--test-window-requests` bounds it by request count, and both can be used
+  together; `--test-window` alone uses 5 s and 3 requests. A caught worker
+  panic, another worker error or an HTTP 5xx response never rolls back before
+  `--test-window-failures` is reached (default 1). The first failure at the
+  threshold atomically restores the previous generation, marks the candidate
+  quarantined in the journal, records the reason and increments `rollbacks`
+  and `test_window_rollbacks`. On success expiry the old generation is
+  released through the normal unload/drain path; in-flight requests and
+  streams keep their generation pinned until they finish. A stream 5xx head
+  triggers rollback without waiting for the body to end, and canary promotion
+  starts the same window after the health check. The panic contract covers
+  panics caught by the worker boundary; a foreign abort still needs the
+  restart supervisor.
+* **Worker manifest.** A worker may export the optional `hot_reload_manifest`
+  symbol returning versioned UTF-8 JSON in a `hot_reload_buffer_t`. The schema
+  has `schema_version: 1`, `routes` (`{"method","path"}` entries),
+  `health` (`{"method","path"}`; GET or HEAD only, GET default), `migrations`
+  (names in order) and `capabilities` (boolean flags with reserved `stream`,
+  `styles` and `cancellation`). Rust workers can use `export_manifest!`,
+  `hotreload::guest::manifest_buffer`, or the `manifest = ...` arm of
+  `export_handler!` and `hotreload_axum::export!`. The host validates the
+  manifest once after warm; a malformed manifest refuses the load with a named
+  error (for example `worker manifest: duplicate route GET /a`), calls
+  `hot_reload_shutdown` when present, and keeps the previous generation
+  serving. Workers without the symbol keep the old behavior and the legacy
+  `hot_reload_routes` export remains a fallback when no manifest is present.
+* **Route warnings.** When a manifest is present its `METHOD /path` routes are
+  the route table; otherwise the legacy `hot_reload_routes` lines are used.
+  The loader sorts and deduplicates the lines and records a stable FNV-1a
+  fingerprint. Status shows `route_count`, `route_fingerprint`, `route_changed`,
+  `routes_added` and `routes_removed`; a changed table prints a warning, and
+  removed routes are named. A worker with neither export records no fingerprint
+  and is never failed for it.
+* **Client route scoping.** `LiveReload::with_route_provider` fills
+  `status.paths` on startup and after successful swaps with the manifest route
+  paths, and uses those paths for unscoped markup refreshes. The browser's
+  existing `skipForRoute` check then scopes patches for every adapter. An
+  explicit `markup_paths`/`markup_styles_paths` call still wins.
+* **Reload journal.** `GET /__hotreload/status` merges the non-conflicting
+versioned journal fields (`schema_version: 1`) into the live-refresh status,
+keeps the browser's own `generation` field, and includes the complete journal
+as `journal`; `GET /__hotreload/journal` returns the journal alone.
+`hotreload status [--url http://127.0.0.1:3000] [--json]` prints the same
+journal. Fields cover `generation`, `state` (`serving`, `building`,
+  `loading`, `testing`, `canary_ready`, `quarantined`, `failed`,
+  `restart_required`), `failure_reason` (also exposed as `last_error`), health
+  result and counters, route fingerprint and diff, canary state, test window
+  state (`test_window_active`, `test_window_state`, `test_window_healthy`,
+  configured and seen request/failure/panic/5xx counts, deadline and
+  `test_window_rollbacks`), loaded/live/pinned generations and cap, in-flight
+  requests, drain bounds, warnings and `drain_state` (`clear`, `draining`,
+  `warning`, `restart_required`), `pinned_since_unix_ms`, manifest fields
+  (`manifest_present`, `manifest_schema_version`, `capabilities`,
+  `route_paths`), migration fields (`migrations_applied`, `migrations`) from the
+  primary manifest, and a bounded recent event list. The CLI starts the browser
+  generation counter at the reload journal's first generation so both advance
+  together on a swap or promotion. The generation kept for an active test
+  window shows in `live_generations` but is not counted as draining until the
+  window passes.
+* **Drain bound and in-flight accounting.** Requests and stream dispatches
+increment `in_flight` and pin the generation they started on until they
+finish. `--drain-warn-ms` (default `10000`) warns once when old generations
+remain pinned; `--drain-kill-ms` (default `120000`, `0` disables) makes the
+host exit with code `75` (temporary failure/restart) instead of hanging
+forever. `Reloader::check_drain(now_ms)` returns `Clear`, `Continue`, `Warn`
+or `Kill` for custom supervisors.
+* **Generation cap.** `--max-generations N` caps loaded generations,
+including startup, canary loads, quarantined candidates and failed loads
+(counting conservatively). The default is `128` on Linux and macOS and `0`
+(unlimited) elsewhere. Status shows `loaded_generations` and
+`max_generations`. Reaching the cap refuses the next load before it maps a
+new image, records `restart_required`, and exits the CLI with code `75` so a
+supervisor can restart it; the last good primary still serves until exit.
+
+The journal JSON schema is additive: consumers should ignore unknown fields.
+The status extension is attached through `LiveReload::with_status_extension`
+so the Axum live-refresh layer stays independent of the reloader. A request
+that is already in flight during a timeout may keep its candidate mapped until
+the worker call returns, so `live_generations` can briefly include that
+quarantined image before it drops to the primary count.
+
 ### Browser refresh and build feedback, for every worker served by the CLI
 
 The generic CLI host injects one client into HTML responses, including
@@ -108,9 +253,14 @@ change does one of five things:
 
 * `markup`: fetch the new page and patch changed text nodes and attributes in
   place, including `<template>` content and inline `<style>` text when the
-  element count and attributes match. Identical markup on a clean baseline is
-  a no-op, so other open tabs do not reload; if the baseline fetch crossed an
-  edit and is not known clean, identical markup reloads safely instead.
+  element count and attributes match. Child lists also use a keyed diff:
+  elements with `data-key` or a non-empty `id` can be inserted, removed or
+    reordered without a reload, including a nested conditional block. Existing
+  nodes keep their identity, focus, selection, form values and scroll
+  position, and the open EventSource stays connected. Identical markup on a
+  clean baseline is a no-op, so other open tabs do not reload; if the baseline
+  fetch crossed an edit and is not known clean, identical markup reloads
+  safely instead.
 * `markup-style`: swap stylesheet links, then patch markup. Reload only if the
   style lane cannot apply.
 * `style`: rewrite same-origin stylesheet links with the new generation
@@ -146,8 +296,9 @@ keeps failing, the client falls back to the 500 ms status poll.
 
 Every fallback reload reports a reason code to `POST /__hotreload/report`:
 `fetch-failed`, `no-baseline`, `redirect`, `non-html`, `head-changed`,
-`script-changed`, `shape-changed`, `asset`, `inline-style-csp`,
-`stylesheet-unpatchable` and the baseline-race codes. The endpoint accepts at
+`script-changed`, `shape-changed`, `template-changed`, `asset`,
+`inline-style-csp`, `stylesheet-unpatchable` and the baseline-race codes. The
+endpoint accepts at
 most 1024 bytes and answers `Cache-Control: no-store`. The last report appears
 as `last_reload: {reason, generation}` in the status JSON and as
 `Browser reload: <reason> (generation N)` in the `iron dev` log.
@@ -196,6 +347,57 @@ that allows the hashed client shows a styled overlay with working Copy and
 Dismiss buttons while the policy never gains `'unsafe-inline'`; when inline
 styles are already allowed the policy stays unchanged.
 
+A reload runs as a cancellable four-stage transaction and streams its stages
+as they happen: `read` (fetch the served HTML), `transform` (parse, validate
+the document and head plan, and dry-run the live patch on a clone), `write`
+(apply the patch to the live DOM), and `swap` (commit the baseline and
+generation stamp). The progress badge shows the current stage with a Cancel
+button, and the client dispatches `hotreload:progress` events with
+`{id, generation, stage, state}` for each `start`, `done`, `cancelled` or
+`failed` transition. `window.__hotreloadCancelReload()` cancels the active
+reload and `window.__hotreloadReloadState()` returns its current stage or
+`null`.
+
+The Cancel button, `pagehide` and `beforeunload` abort the in-flight fetch and
+resolve the transaction as `cancelled` with its stage name. A cancel during
+`read` or `transform` stops before `write`, so the live DOM, baseline, form
+state and scroll stay untouched. `write` and `swap` are one synchronous
+commit window: a cancel that arrives after `write` starts is refused, so a
+late cancel cannot leave a half-written page or run a second commit. A fresh
+reload after a cancel starts from the old baseline and applies its patch
+once; two cancels in a row are idempotent and the second returns `false`. When
+a browser closes the EventSource stream, the host removes that subscriber as
+soon as the response body is dropped instead of keeping it until the next
+status publish.
+
+### Platform support and the unload check
+
+The per-OS pieces live in one small module, `crates/hotreload/src/platform.rs`:
+the library handle, mapped-image probe, file deletion rule, staged-name path
+rule, watcher change time and linker choices. The rest of `hotreload` has no
+OS `cfg` forks.
+
+A retired generation is checked before the next load. Dropping the library
+handle unloads it and checks whether the staged path is still mapped. If it is,
+the staged file stays and its path is recorded. The next reload refuses with
+`LoadError::StillMapped` and names the path; when the image is gone the check
+clears and removes the staged file. Windows uses `GetModuleHandleW`; Linux reads
+`/proc/self/maps`; macOS asks dyld (`_dyld_image_count` and
+`_dyld_get_image_name`).
+
+The browser reload fast path (`read`, `transform`, `write`, `swap`, cancel rules
+and progress events) is one shared `live.js` file with no OS branch. The host
+routes and the `iron dev` proxy inject the same client on every OS.
+
+| Area | Windows | Linux | macOS |
+|---|---|---|---|
+| `hotreload` loader, reloader, kit platform tests | tested locally; real unload, file lock and path tests pass | library and tests compile-checked with `cargo check --target x86_64-unknown-linux-gnu`; not run on a Linux host here | library and tests compile-checked with `cargo check --target x86_64-apple-darwin`; not run on a macOS host here |
+| Real unload check | tested with `GetModuleHandleW` and a reloader swap | `/proc/self/maps` path; untested on a Linux host here | dyld path; untested on a macOS host here |
+| File locking while mapped | loaded DLL blocks deletion; tested | unlink works while mapped; untested here | unlink works while mapped; untested here |
+| Still-mapped refusal (`LoadError::StillMapped`) | simulated handle and real unload tests pass | simulated handle test compiles; not run here | simulated handle test compiles; not run here |
+| Browser fast reload (stages, cancel, progress) | shared `live.js`; Bun tests pass locally | same shared file and tests; not run on a Linux host here | same shared file and tests; not run on a macOS host here |
+| `iron dev` thin plugin / hot slices (PE) | Windows GNU path | not available; normal replay and process swap | not available; normal replay and process swap |
+
 This is a one-way Server-Sent Events stream, not a WebSocket: it matches the
 direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
@@ -219,7 +421,19 @@ survive a text edit. A structural edit reloads the page.
 
 Iron's client uses the same baseline-diff idea with its existing status
 stream: it keeps the HTML it was served, patches only changed text nodes and
-attributes, and leaves script-created text and attributes in place. The
+attributes, and leaves script-created text and attributes in place. Its keyed
+child diff also patches safe shape changes in place: an element with `data-key`
+or a non-empty `id` can be inserted, removed or reordered, and the children of
+matched elements are reconciled recursively so nested conditional blocks work.
+Text and comment nodes are anchored to the preceding element, so whitespace
+around one inserted keyed element does not move the text inside other
+elements. Unkeyed elements match by tag and ordinal and keep their tag counts:
+adding, removing or renaming an unkeyed element, a duplicate key inside one
+parent, a key that changes element name, or a script-added live DOM shape is
+ambiguous and returns `shape-changed`, which reloads the page. A changed or
+newly inserted script returns `script-changed`; a template without a content
+fragment still returns `template-changed` when its markup differs. Style-only
+swaps and the stylesheet load/removal order are unchanged. The
 status adds `change` kinds (`markup`, `markup-style`, `style`, `asset`,
 `build`), mirroring Rattle's split between markup, style and reload events:
 `iron dev` sends `markup` for a view edit, `markup-style` when a view and
@@ -236,9 +450,10 @@ Iron keeps its own content watcher, one JSON status stream, configurable HTML
 cap (8 MiB default) with chunked HTML injection, compiler and runtime overlays
 and CSP handling rather than Rattle's 250 ms polling watcher, per-kind SSE
 events and 4 MiB response cap. `scripts/browser-gate.mjs` checks every lane in
-Chromium, Firefox and WebKit, `scripts/hotreload-cli-gate.mjs` checks the
-generic CLI `--markup` and `--refresh` lanes, and the pure tree patch has
-`bun test crates/hotreload-axum/tests/live_client.test.mjs`.
+Chromium, Firefox and WebKit, including cancelling a streamed reload mid-read
+and a fresh reload after the cancel, `scripts/hotreload-cli-gate.mjs` checks
+the generic CLI `--markup` and `--refresh` lanes, and the pure tree patch and
+reload transaction have `bun test crates/hotreload-axum/tests/live_client.test.mjs`.
 
 #### `iron dev` reload loop
 
@@ -1017,7 +1232,7 @@ none of those are hidden behind the current feature.
 | Host refresh | generation counter, SSE push, HTML injection, stylesheet swap, `--refresh`, CSP-scoped injection and body guards | landed |
 | Build feedback | `/__hotreload/events` and `/__hotreload/status`, build timing, pushed error overlay | landed |
 | Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; recent-window A/B 7.7x/18.5x; warm steady state 1.2/5.0 ms | landed |
-| Browser state | scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes and page script state | landed |
+| Browser state | scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes, keyed inserted/removed/reordered nodes, focus, selection, form values, scroll and page script state | landed |
 | Reusable adapter | `hotreload-axum::LiveReload` for custom Axum hosts | landed |
 | iron dev | optional refresh proxy in front of the thin-plugin host (source-only edits) or supervised child restart fallback; style-only refresh lane | landed |
 | Framework adapters | Laravel Rust boots a real `Application` and exports its router; Tower/Hyper and C workers pass | landed |
@@ -1033,8 +1248,9 @@ Acceptance criteria for the landed lanes:
 
 * A successful swap or refresh change increments the generation exactly once
   and updates or reloads an open HTML page. A template edit patches changed
-  markup in place and keeps page script state; a public asset or generic
-  `--refresh` change reloads.
+  markup in place and keeps page script state; keyed insert, remove, reorder
+  and nested conditional edits also patch in place without duplicate nodes;
+  a public asset or generic `--refresh` change reloads.
 * A stylesheet-only change increments the generation once with `mode: styles`
   and `change: style`; same-origin stylesheet links swap, the page does not
   reload, and form state and scroll survive. A page with no usable stylesheet
@@ -1135,7 +1351,7 @@ without a bespoke reload loop.
 |---|---|---|
 | [`hotreload-cabi`](crates/hotreload) | worker and host authors | protocol v1 and v2, the required C symbols and the optional stream call; a new protocol is a new version, not a silent change |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum hosts and workers | `export!` for workers, `HotReload` for the service, `LiveReload` for browser feedback |
-| [`hotreload-cli`](crates/hotreload-cli) | framework users | `--manifest`, `--package`, `--library`, `--watch`, `--refresh`, `--markup`, `--css`, `--bind`, `--open`, `--poll` |
+| [`hotreload-cli`](crates/hotreload-cli) | framework users | `--manifest`, `--package`, `--library`, `--watch`, `--refresh`, `--markup`, `--css`, `--bind`, `--open`, `--poll`, `--health-*`, `--canary`, `--max-generations`, `--drain-*-ms`, and `status`; default simple reload unchanged |
 | `hotreload-tower` (planned) | Tower/Hyper hosts | maps one request/response to the four-symbol protocol |
 
 The generic crates must not depend on iron. iron is one adapter and one proof
