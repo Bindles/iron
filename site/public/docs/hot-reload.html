@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
@@ -293,6 +297,10 @@ checklist, read <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_AD
 <td><code>hotreload-cli</code></td>
 <td>the <code>hotreload</code> server: build, watch and serve any worker without a bespoke host</td>
 </tr>
+<tr>
+<td><code>hotreload-testkit</code></td>
+<td>dev-only test helpers: temp projects, worker start/ready/stop, browserless HTTP client and fake manifest</td>
+</tr>
 </tbody></table></div>
 <p>The flagship demo is <code>examples/hot-reload</code>: a host
 package and a guest package. A raw Tower/Hyper worker lives at
@@ -333,6 +341,144 @@ rewrite the file in place while an old generation is loaded.
 Point <code>--watch</code> at the artifact, not only at the source: an external build may
 write the source before it writes the library, and the artifact is the thing
 the host can actually load.</p>
+<h3 id="shared-test-kit-dev-only">Shared test kit (dev-only)</h3>
+<p><code>hotreload-testkit</code> is the small shared test kit for
+worker, cabi and Axum integration tests. It has no regular dependencies, is
+<code>publish = false</code>, and is used only through <code>[dev-dependencies]</code>; it is not
+linked into the shipped host or worker binaries.</p>
+<p>Its public surface is deliberately small:</p>
+<ul>
+<li><code>TempProject</code> creates a unique temporary folder with <code>new(label)</code>, writes
+files with <code>write(relative, contents)</code>, builds a small Rust fixture with
+<code>compile_cdylib(crate_name, source)</code> or <code>compile_bin(crate_name, source)</code>, and
+removes the folder on <code>Drop</code>.</li>
+<li><code>Worker</code> starts a child program with <code>Worker::start(program, args)</code> on a free
+loopback port passed in <code>PORT</code> and <code>HOTRELOAD_TEST_PORT</code>. <code>port()</code>, <code>url()</code>, <code>client()</code>,
+<code>wait_ready(path, timeout)</code>, <code>log()</code> and <code>stop()</code> cover the process life
+cycle. <code>wait_ready</code> fails with a clear message that names the worker, port,
+path, timeout, last attempt and captured log. <code>stop()</code> kills, reaps and joins
+the log readers; calling it twice is allowed, and <code>Drop</code> calls it.</li>
+<li><code>HttpClient</code> and <code>HttpResponse</code> are a tiny blocking HTTP/1.1 client for
+browserless tests: <code>get(path)</code> and <code>post(path, content_type, body)</code>, with
+<code>status()</code>, <code>body()</code>, <code>text()</code> and <code>header(name)</code>. <code>with_timeout</code> changes the
+default 5 second timeout.</li>
+<li><code>FakeManifest</code> builds a small schema version 1 worker manifest JSON block with
+<code>route(method, path)</code>, <code>health(path)</code>, <code>migration(name)</code> and
+<code>capability(name, enabled)</code>; <code>json()</code> returns the JSON.</li>
+<li><code>free_port()</code> picks an unused loopback port, and <code>wait_ready(port, path, timeout)</code> is the same ready wait for tests that run a server in-process.</li>
+</ul>
+<p>The kit has its own tests in <code>crates/hotreload-testkit/tests/kit.rs</code>; run
+<code>cargo test -p hotreload-testkit</code>. The cabi and Axum tests use it for temp
+projects, fixture builds, port selection, ready waits and HTTP checks.</p>
+<h3 id="safeguards-for-reloads">Safeguards for reloads</h3>
+<p>The simple command above keeps its default load-and-swap behavior. The
+generic host and <code>Reloader</code> also carry the framework-neutral safeguards from
+the hotspike experiment. Each one is opt-in or default-safe:</p>
+<ul>
+<li><strong>Health-gated swap.</strong> <code>--health-path /health</code> enables a read-only gate on
+the candidate&#39;s own handler before publication; <code>--health-method GET|HEAD</code>
+(default <code>GET</code>), <code>--health-timeout-ms</code> (default <code>2000</code>) and
+<code>--health-retries</code> (default <code>0</code>) control it. Only 2xx passes. A timeout, a
+transport error, a non-2xx response or a refused promotion is fail-closed:
+the old generation keeps serving, the candidate is unloaded, and the journal
+records <code>quarantined</code> with the failing path. The startup generation is not
+gated. When the candidate&#39;s manifest declares a health probe, that probe is
+used instead of <code>--health-path</code>; the host timeout and retry settings still
+apply. In Rust, use <code>ReloadPolicy::with_health(HealthGate::...)</code> with
+<code>Reloader::open_with_policy</code>.</li>
+<li><strong>Canary promote and rollback.</strong> <code>--canary</code> loads a rebuilt artifact as a
+candidate instead of swapping it. Normal traffic stays on the primary; only a
+request carrying <code>X-HotReload-Canary: 1</code> (or <code>X-Hotspike-Canary: 1|true</code>)
+reaches the canary. <code>POST /__hotreload/canary/promote</code> rechecks the health gate
+when configured and promotes on success; a failed check keeps the candidate
+ready and leaves the primary serving. <code>POST /__hotreload/canary/rollback</code>
+discards the candidate and lets its in-flight requests finish before unload.
+Both return JSON and 409 when there is no canary or promotion fails. In Rust,
+use <code>Reloaded::Canary</code>, <code>promote_canary()</code> and <code>rollback_canary()</code>.</li>
+<li><strong>Test window and automatic rollback.</strong> <code>--test-window</code> (or
+<code>TestWindowPolicy</code> / <code>ReloadPolicy::with_test_window</code>) keeps the previous
+generation ready after a swap while normal traffic goes to the new
+generation. <code>--test-window-ms</code> bounds the window by time,
+<code>--test-window-requests</code> bounds it by request count, and both can be used
+together; <code>--test-window</code> alone uses 5 s and 3 requests. A caught worker
+panic, another worker error or an HTTP 5xx response never rolls back before
+<code>--test-window-failures</code> is reached (default 1). The first failure at the
+threshold atomically restores the previous generation, marks the candidate
+quarantined in the journal, records the reason and increments <code>rollbacks</code>
+and <code>test_window_rollbacks</code>. On success expiry the old generation is
+released through the normal unload/drain path; in-flight requests and
+streams keep their generation pinned until they finish. A stream 5xx head
+triggers rollback without waiting for the body to end, and canary promotion
+starts the same window after the health check. The panic contract covers
+panics caught by the worker boundary; a foreign abort still needs the
+restart supervisor.</li>
+<li><strong>Worker manifest.</strong> A worker may export the optional <code>hot_reload_manifest</code>
+symbol returning versioned UTF-8 JSON in a <code>hot_reload_buffer_t</code>. The schema
+has <code>schema_version: 1</code>, <code>routes</code> (<code>{&quot;method&quot;,&quot;path&quot;}</code> entries),
+<code>health</code> (<code>{&quot;method&quot;,&quot;path&quot;}</code>; GET or HEAD only, GET default), <code>migrations</code>
+(names in order) and <code>capabilities</code> (boolean flags with reserved <code>stream</code>,
+<code>styles</code> and <code>cancellation</code>). Rust workers can use <code>export_manifest!</code>,
+<code>hotreload::guest::manifest_buffer</code>, or the <code>manifest = ...</code> arm of
+<code>export_handler!</code> and <code>hotreload_axum::export!</code>. The host validates the
+manifest once after warm; a malformed manifest refuses the load with a named
+error (for example <code>worker manifest: duplicate route GET /a</code>), calls
+<code>hot_reload_shutdown</code> when present, and keeps the previous generation
+serving. Workers without the symbol keep the old behavior and the legacy
+<code>hot_reload_routes</code> export remains a fallback when no manifest is present.</li>
+<li><strong>Route warnings.</strong> When a manifest is present its <code>METHOD /path</code> routes are
+the route table; otherwise the legacy <code>hot_reload_routes</code> lines are used.
+The loader sorts and deduplicates the lines and records a stable FNV-1a
+fingerprint. Status shows <code>route_count</code>, <code>route_fingerprint</code>, <code>route_changed</code>,
+<code>routes_added</code> and <code>routes_removed</code>; a changed table prints a warning, and
+removed routes are named. A worker with neither export records no fingerprint
+and is never failed for it.</li>
+<li><strong>Client route scoping.</strong> <code>LiveReload::with_route_provider</code> fills
+<code>status.paths</code> on startup and after successful swaps with the manifest route
+paths, and uses those paths for unscoped markup refreshes. The browser&#39;s
+existing <code>skipForRoute</code> check then scopes patches for every adapter. An
+explicit <code>markup_paths</code>/<code>markup_styles_paths</code> call still wins.</li>
+<li><strong>Reload journal.</strong> <code>GET /__hotreload/status</code> merges the non-conflicting
+versioned journal fields (<code>schema_version: 1</code>) into the live-refresh status,
+keeps the browser&#39;s own <code>generation</code> field, and includes the complete journal
+as <code>journal</code>; <code>GET /__hotreload/journal</code> returns the journal alone.
+<code>hotreload status [--url http://127.0.0.1:3000] [--json]</code> prints the same
+journal. Fields cover <code>generation</code>, <code>state</code> (<code>serving</code>, <code>building</code>,
+<code>loading</code>, <code>testing</code>, <code>canary_ready</code>, <code>quarantined</code>, <code>failed</code>,
+<code>restart_required</code>), <code>failure_reason</code> (also exposed as <code>last_error</code>), health
+result and counters, route fingerprint and diff, canary state, test window
+state (<code>test_window_active</code>, <code>test_window_state</code>, <code>test_window_healthy</code>,
+configured and seen request/failure/panic/5xx counts, deadline and
+<code>test_window_rollbacks</code>), loaded/live/pinned generations and cap, in-flight
+requests, drain bounds, warnings and <code>drain_state</code> (<code>clear</code>, <code>draining</code>,
+<code>warning</code>, <code>restart_required</code>), <code>pinned_since_unix_ms</code>, manifest fields
+(<code>manifest_present</code>, <code>manifest_schema_version</code>, <code>capabilities</code>,
+<code>route_paths</code>), migration fields (<code>migrations_applied</code>, <code>migrations</code>) from the
+primary manifest, and a bounded recent event list. The CLI starts the browser
+generation counter at the reload journal&#39;s first generation so both advance
+together on a swap or promotion. The generation kept for an active test
+window shows in <code>live_generations</code> but is not counted as draining until the
+window passes.</li>
+<li><strong>Drain bound and in-flight accounting.</strong> Requests and stream dispatches
+increment <code>in_flight</code> and pin the generation they started on until they
+finish. <code>--drain-warn-ms</code> (default <code>10000</code>) warns once when old generations
+remain pinned; <code>--drain-kill-ms</code> (default <code>120000</code>, <code>0</code> disables) makes the
+host exit with code <code>75</code> (temporary failure/restart) instead of hanging
+forever. <code>Reloader::check_drain(now_ms)</code> returns <code>Clear</code>, <code>Continue</code>, <code>Warn</code>
+or <code>Kill</code> for custom supervisors.</li>
+<li><strong>Generation cap.</strong> <code>--max-generations N</code> caps loaded generations,
+including startup, canary loads, quarantined candidates and failed loads
+(counting conservatively). The default is <code>128</code> on Linux and macOS and <code>0</code>
+(unlimited) elsewhere. Status shows <code>loaded_generations</code> and
+<code>max_generations</code>. Reaching the cap refuses the next load before it maps a
+new image, records <code>restart_required</code>, and exits the CLI with code <code>75</code> so a
+supervisor can restart it; the last good primary still serves until exit.</li>
+</ul>
+<p>The journal JSON schema is additive: consumers should ignore unknown fields.
+The status extension is attached through <code>LiveReload::with_status_extension</code>
+so the Axum live-refresh layer stays independent of the reloader. A request
+that is already in flight during a timeout may keep its candidate mapped until
+the worker call returns, so <code>live_generations</code> can briefly include that
+quarantined image before it drops to the primary count.</p>
 <h3 id="browser-refresh-and-build-feedback-for-every-worker-served-by-the-cli">Browser refresh and build feedback, for every worker served by the CLI</h3>
 <p>The generic CLI host injects one client into HTML responses, including
 chunked HTML with no <code>Content-Length</code> (buffered up to a configurable cap, 8
@@ -348,9 +494,14 @@ change does one of five things:</p>
 <ul>
 <li><code>markup</code>: fetch the new page and patch changed text nodes and attributes in
 place, including <code>&lt;template&gt;</code> content and inline <code>&lt;style&gt;</code> text when the
-element count and attributes match. Identical markup on a clean baseline is
-a no-op, so other open tabs do not reload; if the baseline fetch crossed an
-edit and is not known clean, identical markup reloads safely instead.</li>
+element count and attributes match. Child lists also use a keyed diff:
+elements with <code>data-key</code> or a non-empty <code>id</code> can be inserted, removed or
+  reordered without a reload, including a nested conditional block. Existing
+nodes keep their identity, focus, selection, form values and scroll
+position, and the open EventSource stays connected. Identical markup on a
+clean baseline is a no-op, so other open tabs do not reload; if the baseline
+fetch crossed an edit and is not known clean, identical markup reloads
+safely instead.</li>
 <li><code>markup-style</code>: swap stylesheet links, then patch markup. Reload only if the
 style lane cannot apply.</li>
 <li><code>style</code>: rewrite same-origin stylesheet links with the new generation
@@ -384,12 +535,13 @@ page does not need a framework integration. If EventSource is unavailable or
 keeps failing, the client falls back to the 500 ms status poll.</p>
 <p>Every fallback reload reports a reason code to <code>POST /__hotreload/report</code>:
 <code>fetch-failed</code>, <code>no-baseline</code>, <code>redirect</code>, <code>non-html</code>, <code>head-changed</code>,
-<code>script-changed</code>, <code>shape-changed</code>, <code>asset</code>, <code>inline-style-csp</code>,
-<code>stylesheet-unpatchable</code> and the baseline-race codes. The endpoint accepts at
+<code>script-changed</code>, <code>shape-changed</code>, <code>template-changed</code>, <code>asset</code>,
+<code>inline-style-csp</code>, <code>stylesheet-unpatchable</code>, the baseline-race codes and
+<code>server-restarted</code>. The endpoint accepts at
 most 1024 bytes and answers <code>Cache-Control: no-store</code>. The last report appears
-as <code>last_reload: {reason, generation}</code> in the status JSON and as
-<code>Browser reload: &lt;reason&gt; (generation N)</code> in the <code>iron dev</code> log.</p>
-<p>The five host routes are reserved:</p>
+as <code>last_reload: {reason, generation, reload_id, tag}</code> in the status JSON and
+as <code>Browser reload: &lt;reason&gt; (generation N) [&lt;tag&gt;]</code> in the <code>iron dev</code> log.</p>
+<p>The six host routes are reserved:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -417,12 +569,22 @@ as <code>last_reload: {reason, generation}</code> in the status JSON and as
 <td><code>POST /__hotreload/report</code></td>
 <td>last browser reload reason, capped at 1024 bytes, <code>Cache-Control: no-store</code></td>
 </tr>
+<tr>
+<td><code>GET /__hotreload/trace</code></td>
+<td>capped in-memory trace ring as JSON; also writes the configured trace file, <code>Cache-Control: no-store</code>. <code>?save=1</code> returns an attachment named <code>hotreload-trace-r&lt;id&gt;.json</code> and writes <code>&lt;stem&gt;-r&lt;id&gt;&lt;ext&gt;</code> when a trace file is configured</td>
+</tr>
 </tbody></table></div>
 <p>The status object is stable:</p>
-<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;,&quot;change&quot;:&quot;markup&quot;,&quot;paths&quot;:[&quot;/&quot;],&quot;last_reload&quot;:{&quot;reason&quot;:&quot;head-changed&quot;,&quot;generation&quot;:2}}
+<pre><code class="language-json">{&quot;session&quot;:&quot;1234-18f2a0c3d4e-1&quot;,&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;,&quot;change&quot;:&quot;markup&quot;,&quot;paths&quot;:[&quot;/&quot;],&quot;trace_tag&quot;:&quot;r3:g3:markup:6&quot;,&quot;last_reload&quot;:{&quot;reason&quot;:&quot;head-changed&quot;,&quot;generation&quot;:2,&quot;reload_id&quot;:2,&quot;tag&quot;:&quot;r2:g2:report:5&quot;}}
 </code></pre>
-<p><code>generation</code> changes only after a successful swap, a refresh-path change or a
-stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>. <code>change</code> says what caused
+<p><code>session</code> is an opaque id for one <code>LiveReload</code> host process. <code>generation</code>
+restarts at zero in a new process, so it is comparable only within one
+session. If an open page sees a new session in a status frame, it waits while
+<code>building</code> is true and then reloads once with reason <code>server-restarted</code>, so
+the page is produced by the new server even when the numeric generation is the
+same as or lower than the old one. A reconnect to the same session keeps the
+normal generation checks. <code>generation</code> changes only after a successful swap,
+a refresh-path change or a stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>. <code>change</code> says what caused
 it: <code>build</code> for a successful swap, <code>asset</code> for a generic refresh such as a
 non-CSS public file, <code>markup</code> for an <code>iron dev</code> template edit, <code>markup-style</code>
 for a template and stylesheet edit in one scan, and <code>style</code> for a stylesheet
@@ -448,11 +610,261 @@ in one injected <code>&lt;style&gt;</code> element whose hash the CSP gains, so 
 that allows the hashed client shows a styled overlay with working Copy and
 Dismiss buttons while the policy never gains <code>&#39;unsafe-inline&#39;</code>; when inline
 styles are already allowed the policy stays unchanged.</p>
+<p>A reload runs as a cancellable four-stage transaction and streams its stages
+as they happen: <code>read</code> (fetch the served HTML), <code>transform</code> (parse, validate
+the document and head plan, and dry-run the live patch on a clone), <code>write</code>
+(apply the patch to the live DOM), and <code>swap</code> (commit the baseline and
+generation stamp). The progress badge shows the current stage with a Cancel
+button, and the client dispatches <code>hotreload:progress</code> events with
+<code>{id, generation, stage, state, tag}</code> for each <code>start</code>, <code>done</code>, <code>cancelled</code> or
+<code>failed</code> transition. <code>window.__hotreloadCancelReload()</code> cancels the active
+reload and <code>window.__hotreloadReloadState()</code> returns its current stage or
+<code>null</code>.</p>
+<p>The Cancel button, <code>pagehide</code> and <code>beforeunload</code> abort the in-flight fetch and
+resolve the transaction as <code>cancelled</code> with its stage name. A cancel during
+<code>read</code> or <code>transform</code> stops before <code>write</code>, so the live DOM, baseline, form
+state and scroll stay untouched. <code>write</code> and <code>swap</code> are one synchronous
+commit window: a cancel that arrives after <code>write</code> starts is refused, so a
+late cancel cannot leave a half-written page or run a second commit. A fresh
+reload after a cancel starts from the old baseline and applies its patch
+once; two cancels in a row are idempotent and the second returns <code>false</code>. When
+a browser closes the EventSource stream, the host removes that subscriber as
+soon as the response body is dropped instead of keeping it until the next
+status publish.</p>
+<h3 id="platform-support-and-the-unload-check">Platform support and the unload check</h3>
+<p>The per-OS pieces live in one small module, <code>crates/hotreload/src/platform.rs</code>:
+the library handle, mapped-image probe, file deletion rule, staged-name path
+rule, watcher change time and linker choices. The rest of <code>hotreload</code> has no
+OS <code>cfg</code> forks.</p>
+<p>A retired generation is checked before the next load. Dropping the library
+handle unloads it and checks whether the staged path is still mapped. If it is,
+the staged file stays and its path is recorded. The next reload refuses with
+<code>LoadError::StillMapped</code> and names the path; when the image is gone the check
+clears and removes the staged file. Windows uses <code>GetModuleHandleW</code>; Linux reads
+<code>/proc/self/maps</code>; macOS asks dyld (<code>_dyld_image_count</code> and
+<code>_dyld_get_image_name</code>).</p>
+<p>The browser reload fast path (<code>read</code>, <code>transform</code>, <code>write</code>, <code>swap</code>, cancel rules
+and progress events) is one shared <code>live.js</code> file with no OS branch. The host
+routes and the <code>iron dev</code> proxy inject the same client on every OS.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Windows</th>
+<th>Linux</th>
+<th>macOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hotreload</code> loader, reloader, kit platform tests</td>
+<td>tested locally; real unload, file lock and path tests pass</td>
+<td>library and tests compile-checked with <code>cargo check --target x86_64-unknown-linux-gnu</code>; not run on a Linux host here</td>
+<td>library and tests compile-checked with <code>cargo check --target x86_64-apple-darwin</code>; not run on a macOS host here</td>
+</tr>
+<tr>
+<td>Real unload check</td>
+<td>tested with <code>GetModuleHandleW</code> and a reloader swap</td>
+<td><code>/proc/self/maps</code> path; untested on a Linux host here</td>
+<td>dyld path; untested on a macOS host here</td>
+</tr>
+<tr>
+<td>File locking while mapped</td>
+<td>loaded DLL blocks deletion; tested</td>
+<td>unlink works while mapped; untested here</td>
+<td>unlink works while mapped; untested here</td>
+</tr>
+<tr>
+<td>Still-mapped refusal (<code>LoadError::StillMapped</code>)</td>
+<td>simulated handle and real unload tests pass</td>
+<td>simulated handle test compiles; not run here</td>
+<td>simulated handle test compiles; not run here</td>
+</tr>
+<tr>
+<td>Browser fast reload (stages, cancel, progress)</td>
+<td>shared <code>live.js</code>; Bun tests pass locally</td>
+<td>same shared file and tests; not run on a Linux host here</td>
+<td>same shared file and tests; not run on a macOS host here</td>
+</tr>
+<tr>
+<td><code>iron dev</code> thin plugin / hot slices (PE)</td>
+<td>Windows GNU path</td>
+<td>not available; normal replay and process swap</td>
+<td>not available; normal replay and process swap</td>
+</tr>
+</tbody></table></div>
 <p>This is a one-way Server-Sent Events stream, not a WebSocket: it matches the
 direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.</p>
+<h4 id="browser-client-state-machine-and-seeded-fuzzer">Browser client state machine and seeded fuzzer</h4>
+<p><code>crates/hotreload-axum/src/live.js</code> defines the client lifecycle in one place:
+<code>LIVE_STATES</code>, <code>LIVE_EVENTS</code>, <code>LIVE_TRANSITIONS</code> and <code>nextLiveState</code>. The
+states are <code>idle</code>, <code>connecting</code>, <code>streaming</code>, <code>dropping</code>, <code>reloading</code>,
+<code>cancelled</code> and <code>applied</code>. <code>idle</code> accepts only <code>connect</code>. The event table
+covers open/status/change frames, style-only changes, stale-generation
+changes, complete/cancel, stream drop, poll fallback (<code>poll-status</code>,
+<code>poll-change</code>, <code>poll-timer</code>), stylesheet load cleanup, and late events from a
+closed socket (<code>late-open</code>, <code>late-change</code>). Events that do not apply to a
+state have an explicit self-loop; <code>reloading</code> moves to <code>cancelled</code> on <code>cancel</code>
+and to <code>applied</code> on <code>complete</code>. The shipped browser code reports its actual
+state through <code>window.__hotreloadClientState()</code>.</p>
+<p><code>crates/hotreload-axum/tests/live_fuzz.test.mjs</code> runs the real browser branch
+of <code>live.js</code> in a Bun VM with a small fake DOM, EventSource, timers and fetch.
+Each seed fires a random sequence of events at both the model and the shipped
+client and compares the real state with the model state after every step. It
+also checks these invariants after every step: one socket, no duplicate applied
+patch generation, DOM node count at or below the 64-node window cap, the draft
+input keeps its node and text, and <code>seen</code>, baseline, document generation and
+reload sequence numbers never move backwards. The default run is seeds 1 to
+120 with 48 steps each (<code>HOTRELOAD_FUZZ_SEEDS</code> and <code>HOTRELOAD_FUZZ_STEPS</code>
+override that for a longer local run); it finishes in about a second.</p>
+<p>Seeds and findings:</p>
+<ul>
+<li><strong>Stale generation accepted (seed 1):</strong> <code>change:1, status:building, stale-change:0</code> rolled <code>seen</code> back from 1 to 0 and started an older reload;
+minimized sequence <code>change:1, stale-change:0</code>. <code>apply()</code> now ignores a
+numeric generation below <code>seen</code>, so delayed SSE frames and older poll
+responses cannot regress the baseline or document. Regression test:
+<code>fuzz sequence change:1, stale-change:0 ignores the older generation</code>.</li>
+<li><strong>Closed socket handlers kept running after fallback (seeds 2, 3, 4, 5, 7,
+8):</strong> after <code>drop:error</code> the old EventSource could still run <code>onopen</code>
+(<code>late-open</code>) or deliver a frame (<code>late-change</code>), reviving <code>streaming</code> or
+starting a reload while the client was in <code>dropping</code>; minimized sequences
+<code>drop:error, late-open</code> and <code>drop:error, late-change:1</code>. The EventSource
+watchdog, <code>onopen</code>, <code>onmessage</code> and <code>onerror</code> now ignore events when
+<code>source !== eventSource</code>. Regression tests:
+<code>fuzz sequence drop:error, late-open keeps the dropped stream dropped</code> and
+<code>fuzz sequence drop:error, late-change:1 ignores the closed socket</code>.</li>
+<li><strong>Server restart reset the generation (R19):</strong> after a long outage the
+client fell back to polling, but the new server started again at generation
+1 (or 0 while building). An equal generation looked already seen, and a
+lower one was dropped as stale, so an open page kept its old document. The
+status now carries a <code>session</code> id; <code>apply()</code> holds a new session while the
+server builds and then reloads once with reason <code>server-restarted</code>. Tests
+drive the same states through the VM harness without real sleeps:
+<code>long outage: polling sees a new server session and reloads once the new app is ready</code> and <code>short outage: a reconnected stream with a new server session reloads with the same generation</code>.</li>
+<li><strong>Two tabs share one broadcast (R20):</strong> every tab opens its own EventSource
+to the same server endpoint, and the server broadcasts each change to all
+subscribers. One shared broadcast is right: an edit must reach every open
+tab. Each tab keeps its own baseline, DOM patch, form focus and selection,
+so a template or style edit lands once in each tab and an asset or Rust edit
+reloads each tab once. The trace ring is server-wide and records one report
+per reloading tab. A browser report now sends <code>reload_id: 0</code> so the server
+tags it with the generation reload id; a stale client transaction id used
+to make two tabs&#39; reports share an old <code>r1</code> on a later generation. Gate step
+<code>two-tabs-same-app</code> covers template, style and asset edits with two tabs;
+the VM test <code>a full reload after a DOM patch reports reload_id 0 so the server tags the generation</code> checks the report payload.</li>
+</ul>
+<p>After the R11 fixes the 120-seed default run and a wider local run of 300 seeds
+by 80 steps passed with every invariant holding. The browser gate step
+<code>fuzz-replay-drop-late-change</code> in <code>scripts/browser-gate.mjs</code> replays the
+shortest failing socket sequence: it drops the fake EventSource with
+<code>drop:error</code>, holds the fallback poll, sends <code>late-change</code> on the closed socket,
+and checks that the client stays in <code>dropping</code>, keeps the page and marker
+alive, and never fetches the page again.</p>
+<h4 id="trace-tags-the-trace-ring-and-replay">Trace tags, the trace ring and replay</h4>
+<p>Every reload and stream event carries a short tag:
+<code>r&lt;reload_id&gt;:g&lt;generation&gt;:&lt;stage&gt;:&lt;counter&gt;</code>. The client adds <code>tag</code> to every
+<code>hotreload:progress</code> event; its counter is monotonic for the page session and
+the reload id and generation come from the transaction. A new generation
+starts a new server-side reload id, and all status events of that generation
+(publish, initial stream snapshot, heartbeat, report) share it. A browser
+report sends <code>reload_id: 0</code>; the server fills in the generation reload id, so
+each tab&#39;s report lands in the trace ring under the same generation id. Every
+status JSON frame carries the newest tag as <code>trace_tag</code>. The server log lines in
+<code>iron dev</code> and <code>hotreload</code> carry the newest tag, for example
+<code>[r2:g2:report:5]</code> or <code>[r3:g3:success:7]</code>, so the client progress tags, the
+server log and the trace ring can be followed end to end.</p>
+<p>The host keeps a bounded in-memory trace ring per <code>LiveReload</code> session. It
+holds the last 64 events (<code>TRACE_RING_CAP</code>); each entry has <code>counter</code>,
+<code>reload_id</code>, <code>generation</code>, <code>stage</code>, <code>event</code> and <code>tag</code>. The counter never
+resets and the oldest event is dropped when the ring is full. No disk write
+happens by default. <code>GET /__hotreload/trace</code> returns the ring as JSON with
+schema 1; when the host was given a trace file, the same request writes the
+ring there. The flag is opt-in:</p>
+<ul>
+<li><code>iron dev --refresh --trace-file .iron/trace.json</code></li>
+<li><code>hotreload --manifest worker/Cargo.toml --package worker --trace-file trace.json</code></li>
+</ul>
+<p>Ask a running host for its trace with <code>GET /__hotreload/trace</code> or
+<code>hotreload trace [--url http://127.0.0.1:3000] [--out saved.json]</code>. The
+<code>hotreload trace</code> command fetches the ring and optionally saves it locally;
+<code>--out</code> writes only the capped document.</p>
+<p>The browser dev helper shows a <strong>Save trace</strong> button when the page has a trace
+(the status carries <code>trace_tag</code>). The button is in the bottom-left trace pill
+and on the error overlay, and <code>window.__hotreloadSaveTrace()</code> does the same
+thing from a test or the console. One click fetches the current trace and
+saves it as <code>hotreload-trace-r&lt;reload_id&gt;.json</code>, where the reload id is the
+newest one in the trace. The request also uses <code>GET /__hotreload/trace?save=1</code>:
+the response has <code>Content-Disposition: attachment</code> with that name, and if the
+host has a <code>--trace-file</code> path, the ring is written beside it as
+<code>&lt;stem&gt;-r&lt;reload_id&gt;&lt;ext&gt;</code> (for example <code>.iron/trace.json</code> becomes
+<code>.iron/trace-r3.json</code>). If the ring is empty, the button says <code>No trace</code>.</p>
+<p>Privacy and size: the ring stores only the numeric ids, the static stage and
+event labels, the counter and the tag. It never stores error text, message
+bodies, headers, query strings, form values or tokens. A typical short trace
+of 10 events is about 1 KiB (measured 1041 bytes with scalar tags); one event
+is about 100 bytes. The full ring and the saved file are capped at 4 KiB
+(<code>TRACE_FILE_CAP_BYTES</code>), so a long session keeps only the newest events that
+fit under the cap while <code>next_counter</code> records the last counter. The two
+fixtures are 318 and 344 bytes.</p>
+<p>The replay tool takes a saved trace file or a trace URL directly, replays it
+against the exported client state model, prints the state at each step, and
+prints a short summary at the end: event count, stages seen, first and last
+tag, final state and whether it ended in a bad state (<code>dropping</code> or
+<code>cancelled</code>, or a failed replay):</p>
+<pre><code>node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -&gt; reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -&gt; reloading
+final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
+</code></pre>
+<p>The two small R11 regression traces are
+<code>crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json</code> and
+<code>trace-r11-late-socket.json</code>. Replaying the second one prints:</p>
+<pre><code>trace: r11-late-socket
+initial: connecting
+1. drop [r1:g0:drop:1]: connecting -&gt; dropping
+2. late-open [r1:g0:open:2]: dropping -&gt; dropping
+3. late-change gen 1 [r1:g0:change:3]: dropping -&gt; dropping
+final: dropping
+summary: events=3 stages=drop,late-open,late-change firstTag=r1:g0:drop:1 lastTag=r1:g0:change:3 final=dropping bad=yes
+</code></pre>
+<p>A real server trace from a full asset reload starts in <code>connecting</code>, maps the
+initial stream event to <code>streaming</code>, treats the asset change as a completed
+reload, ends the reported reload and reopens the new page stream. It can be
+passed as a URL or a saved file:</p>
+<pre><code>node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+trace: ring-reload
+initial: connecting
+1. open gen 0 [r0:g0:initial:1]: connecting -&gt; streaming
+2. status gen 0 [r0:g0:sync:2]: streaming -&gt; streaming
+3. change+complete gen 1 [r1:g1:asset:3]: streaming -&gt; applied
+4. complete+open gen 1 [r1:g1:report:4]: applied -&gt; streaming
+5. open gen 1 [r1:g1:initial:5]: streaming -&gt; streaming
+final: streaming
+summary: events=5 stages=initial,sync,asset,report firstTag=r0:g0:initial:1 lastTag=r1:g1:initial:5 final=streaming bad=no
+</code></pre>
+<p>If an event has a missing or broken tag, replay still runs and prints a
+<code>bad tag:</code> line that names the event, for example
+<code>bad tag: event 2 (stale-change): missing tag</code>; the summary still prints at
+the end. The browser gate step <code>trace-save-replay</code> opens a page, forces one
+asset reload, clicks <strong>Save trace</strong>, replays the saved file and fails if the
+replay final state is not the same as the live client state.</p>
+<p>The first trace shows the fixed stale-generation state (<code>reloading</code>, not a
+regression to the older generation) and the second shows the fixed closed
+socket state (<code>dropping</code> for both late handlers). The tool also reads a trace file as a JSON string and exports
+<code>replayTrace()</code>, <code>loadTrace()</code>, <code>formatReplay()</code>, <code>formatSummary()</code>,
+<code>eventTypeOf()</code> and <code>parseTraceTag()</code> from
+<code>scripts/hotreload-trace-replay.mjs</code>, so tests can call it directly without a
+shell. It exits non-zero when the model forbids a transition, the URL cannot
+be read, or the final state does not match <code>expected_final</code>. Tests:
+<code>bun test crates/hotreload-axum/tests/trace_replay.test.mjs</code>; the server ring
+and tag order tests live in <code>crates/hotreload-axum/src/trace.rs</code> and
+<code>trace_ring_orders_tags_and_writes_the_capped_file_on_request</code> in <code>live.rs</code>;
+the URL, summary and bad-tag tests are in <code>trace_replay.test.mjs</code>.</p>
 <h4 id="state-preserving-markup-patch-from-open-rattle">State-preserving markup patch from Open Rattle</h4>
 <p>The refresh client takes its markup patch design from Open Rattle
 (<a href="https://github.com/openrattleorg/rattle" target="_blank" rel="noreferrer"><code>openrattleorg/rattle</code></a>), the open
@@ -468,7 +880,19 @@ and new markup differ, so a counter&#39;s clicks and script-set window values
 survive a text edit. A structural edit reloads the page.</p>
 <p>Iron&#39;s client uses the same baseline-diff idea with its existing status
 stream: it keeps the HTML it was served, patches only changed text nodes and
-attributes, and leaves script-created text and attributes in place. The
+attributes, and leaves script-created text and attributes in place. Its keyed
+child diff also patches safe shape changes in place: an element with <code>data-key</code>
+or a non-empty <code>id</code> can be inserted, removed or reordered, and the children of
+matched elements are reconciled recursively so nested conditional blocks work.
+Text and comment nodes are anchored to the preceding element, so whitespace
+around one inserted keyed element does not move the text inside other
+elements. Unkeyed elements match by tag and ordinal and keep their tag counts:
+adding, removing or renaming an unkeyed element, a duplicate key inside one
+parent, a key that changes element name, or a script-added live DOM shape is
+ambiguous and returns <code>shape-changed</code>, which reloads the page. A changed or
+newly inserted script returns <code>script-changed</code>; a template without a content
+fragment still returns <code>template-changed</code> when its markup differs. Style-only
+swaps and the stylesheet load/removal order are unchanged. The
 status adds <code>change</code> kinds (<code>markup</code>, <code>markup-style</code>, <code>style</code>, <code>asset</code>,
 <code>build</code>), mirroring Rattle&#39;s split between markup, style and reload events:
 <code>iron dev</code> sends <code>markup</code> for a view edit, <code>markup-style</code> when a view and
@@ -485,9 +909,10 @@ Iron keeps its own content watcher, one JSON status stream, configurable HTML
 cap (8 MiB default) with chunked HTML injection, compiler and runtime overlays
 and CSP handling rather than Rattle&#39;s 250 ms polling watcher, per-kind SSE
 events and 4 MiB response cap. <code>scripts/browser-gate.mjs</code> checks every lane in
-Chromium, Firefox and WebKit, <code>scripts/hotreload-cli-gate.mjs</code> checks the
-generic CLI <code>--markup</code> and <code>--refresh</code> lanes, and the pure tree patch has
-<code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code>.</p>
+Chromium, Firefox and WebKit, including cancelling a streamed reload mid-read
+and a fresh reload after the cancel, <code>scripts/hotreload-cli-gate.mjs</code> checks
+the generic CLI <code>--markup</code> and <code>--refresh</code> lanes, and the pure tree patch and
+reload transaction have <code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code>.</p>
 <h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
 <p><code>iron dev</code> runs the application as a child process and rebuilds it through
 Cargo. Its development build asks for a fast linker on the app binary only:
@@ -1170,8 +1595,8 @@ let app = live.clone().wrap(app);
 live.markup();
 </code></pre>
 <p><code>wrap</code> adds <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
-<code>/__hotreload/events</code>, <code>/__hotreload.js</code>, <code>POST /__hotreload/report</code> and the
-HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
+<code>/__hotreload/events</code>, <code>/__hotreload.js</code>, <code>POST /__hotreload/report</code>,
+<code>GET /__hotreload/trace</code> and the HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
 compressed or empty bodies; chunked HTML is buffered up to the configurable
 cap (8 MiB by default, <code>LiveReload::with_max_html_bytes</code>). A CSP header or
 meta tag is parsed rather than skipped: an already-permissive policy is
@@ -1358,7 +1783,7 @@ none of those are hidden behind the current feature.</p>
 </tr>
 <tr>
 <td>Browser state</td>
-<td>scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes and page script state</td>
+<td>scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes, keyed inserted/removed/reordered nodes, focus, selection, form values, scroll and page script state</td>
 <td>landed</td>
 </tr>
 <tr>
@@ -1395,8 +1820,9 @@ work land in parallel without a flag day.</p>
 <ul>
 <li>A successful swap or refresh change increments the generation exactly once
 and updates or reloads an open HTML page. A template edit patches changed
-markup in place and keeps page script state; a public asset or generic
-<code>--refresh</code> change reloads.</li>
+markup in place and keeps page script state; keyed insert, remove, reorder
+and nested conditional edits also patch in place without duplicate nodes;
+a public asset or generic <code>--refresh</code> change reloads.</li>
 <li>A stylesheet-only change increments the generation once with <code>mode: styles</code>
 and <code>change: style</code>; same-origin stylesheet links swap, the page does not
 reload, and form state and scroll survive. A page with no usable stylesheet
@@ -1507,7 +1933,7 @@ without a bespoke reload loop.</p>
 <tr>
 <td><code>hotreload-cli</code></td>
 <td>framework users</td>
-<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--markup</code>, <code>--css</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code></td>
+<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--markup</code>, <code>--css</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code>, <code>--health-*</code>, <code>--canary</code>, <code>--max-generations</code>, <code>--drain-*-ms</code>, and <code>status</code>; default simple reload unchanged</td>
 </tr>
 <tr>
 <td><code>hotreload-tower</code> (planned)</td>
@@ -1566,8 +1992,9 @@ C. A framework with no fixture is described as untested.</li>
 compatible Rust compiler is not required.</li>
 <li>The C ABI and protocol are the stable seam. <code>LiveReload</code> routes and status
 fields are a host API; a breaking change gets a new major version.</li>
-<li>The four reserved paths stay <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
-<code>/__hotreload/events</code> and <code>/__hotreload.js</code>.</li>
+<li>The six reserved paths stay <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
+<code>/__hotreload/events</code>, <code>/__hotreload/report</code>, <code>/__hotreload/trace</code> and
+<code>/__hotreload.js</code>.</li>
 <li>Development only: the loader trusts the worker and is not a sandbox.</li>
 <li>MSRV is 1.89, matching the workspace.</li>
 </ul>
@@ -1621,6 +2048,31 @@ falls back to a copy. The test
 <code>cdylib</code>, replaces the source path, and then serves the old request from the
 staged link. The <code>hotreload</code> job in <code>ci.yml</code> runs the staging tests and this
 replacement test on Ubuntu and macOS, where the Unix rule applies.</p>
+</li>
+<li><p><strong>Artifact identity and in-place rewrite detection.</strong> Each artifact has a
+fixed content identity: <code>hotreload-content-hash-v1</code>, the same fixed
+<code>feed</code>/seed/prime/mix primitive and 128 KiB block boundary the watcher uses.
+The streaming hasher keeps input chunk boundaries out of the result and does
+not use <code>std::hash::DefaultHasher</code>, so the same bytes get the same value
+across Rust versions and platforms. The identity text is <code>&lt;hash&gt;:&lt;length&gt;</code>
+(sixteen lowercase hex digits, a colon, decimal bytes). Staging snapshots
+size, mtime, ctime, device and inode before and after staging on Unix; on
+Windows, where <code>std</code> has no stable inode or change time, it snapshots size,
+mtime and creation time. The source snapshot is checked again on load. A
+same-size in-place rewrite changes <code>ctime</code> on Unix (and a replacement changes
+the inode); Windows also denies an in-place write to a loaded DLL. On Windows
+the loader also compares the staged bytes with the recorded hash before and
+after opening, which covers a same-size rewrite inside one filesystem clock
+tick that the size, mtime and creation time cannot show. A mismatch removes
+the staged name and returns the named <code>artifact-changed-in-place</code> error
+instead of loading unknown bytes. The hard link remains the fast path;
+the copy fallback verifies the source snapshot after copying and owns its
+bytes, so a later builder rewrite cannot change the staged copy. The status
+and journal expose <code>artifact_hash_algorithm</code>, <code>artifact_identity</code> and
+<code>canary_artifact_identity</code>; the host also sends <code>X-HotReload-Artifact</code> on
+responses when it provides the identity. The tests cover a stable stage,
+changed size, changed mtime, same-size rewrite, inode/file replacement and a
+copy fallback that shares no mutable bytes.</p>
 </li>
 <li><p><strong>Warm and reclaim.</strong> A worker may export <code>hot_reload_warm</code> and
 <code>hot_reload_shutdown</code>. The Axum <code>export!</code> macro emits both; the loader warms
@@ -1765,10 +2217,15 @@ creates its handler and current-thread runtime on first use. <code>export!</code
 <code>hot_reload_shutdown</code>; the loader calls it before unload, which drops the
 worker and stops the runtime. A hand-written worker that exports no hook
 keeps whatever its own statics hold until the library is unloaded.</li>
-<li><strong>An in-place artifact rewrite breaks the Unix snapshot.</strong> The staged name
-and the build output are one file. A builder that truncates or overwrites
-that path changes the loaded image on Unix. Cargo and the other supported
-builders replace the path; an external <code>--library</code> builder must do the same.</li>
+<li><strong>An in-place artifact rewrite is refused.</strong> The staged name and the build
+output are one file. Cargo and the other supported builders replace the path;
+an external <code>--library</code> builder must do the same. Staging snapshots the source
+before and after linking and checks it again before and after the load; a
+changed size, mtime, <code>ctime</code>, inode/device or Windows creation time removes
+the staged name and returns <code>artifact-changed-in-place</code>. A loader can still
+run a builder that replaces the source path normally: the staged link keeps
+the old image. The copy fallback has separate bytes, so it is immune to later
+builder writes.</li>
 <li><strong>A killed host can leave staged links.</strong> A generation removes its staged
 name when it drops. A process killed before the drop does not sweep
 <code>%TEMP%/hotreload-generations</code> at the next start, so names can stay behind.

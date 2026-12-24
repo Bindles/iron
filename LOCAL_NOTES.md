@@ -1,40 +1,48 @@
 # Local notes
 
-Worktree: `work/iron-auth-mail`, branch `feat/iron-core-roundtrip`.
+Worktree: `work/iron-auth-mail`, branch `feat/iron-core-roundtrip` (PR #2).
 Remote: `origin` = `https://github.com/Bindles/iron.git`.
-Base: `9b4052c` (`Refresh release provenance records after audit fixes`), still at `origin/feat/iron-core-roundtrip`.
+Base: `origin/main` `34cf2eb3`; previous remote head `9b4052c1`.
+Source of truth for status and the next card: [`ROADMAP.md`](ROADMAP.md).
 
 ## On this branch
 
-- `f01787e` Add earlier hot reload safeguards, manifest, journal and test kit (R04-R10 work that was uncommitted before R11)
-- `b74ab5d` Add the client state machine fuzzer and its two fixes (R11)
-- `4bfe7b3` Add the trace ring and replay tool (R12)
-- `c281cc6` Add the save-trace flow (R13)
-- `34c3852` Fix the conditional-list gate check and restore focus on cancel (R14)
-- `7174b53` Run the browser gate on all three browsers with a summary (R15)
+- `f01787ee` Add earlier hot reload safeguards, manifest, journal and test kit (R04–R10 groundwork committed before R11)
+- `b74ab5d0` R11 — client state machine fuzzer and two fixes
+- `4bfe7b32` R12 — trace ring and replay tool
+- `c281cc65` R13 — save-trace flow
+- `34c3852c` R14 — conditional-list gate regression and focus restore on Cancel
+- `7174b530` R15 — three-browser gate with a summary
+- `e93cd9ce` R16 — local branch notes
+- `9dc7c236` R17 — runnable `examples/hello-hot-reload` and example gate
+- `005ed979` R18 — Windows verification, path/process fixes, `windows-hot-reload-tests` CI job
+- `edd876df` R19 — reload after a server restart
+- `03e8e1bb` R20 — two tabs on one app, trace reload ids
+- `1f2bacfb` R21 — artifact identity and in-place rewrite rejection (roadmap card R13)
+- The 2026-12-24 full sync commit adds `ROADMAP.md`, the README/LOCAL_NOTES/scripts/CHANGELOG/AGENTS updates and the current site build.
 
-## Local only
+## Sync and push (2026-12-24)
 
-All commits after `9b4052c` (the seven above and the notes commit) are local only and have not been pushed. No remote ref, PR or other worktree was changed. PR #2 still points at `9b4052c` on GitHub.
+Nick approved a full sync: docs, site, Windows checks, commit, push the branch, inspect PRs #2–#7, publish the site preview and check the Windows CI job.
 
-## Open PRs (not rebased)
+- Push: fast-forward `feat/iron-core-roundtrip` to `origin` (no force push). PR #2 updates to this head. PRs #3–#7 are left as they are: all are based on current `origin/main` `34cf2eb3` and need no rebase; `work/iron-verify` was not touched.
+- Site: preview publish of `site/` at `https://iron-docs-hom6sa-preview.freebuff.site` (new site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`). The older `iron.freebuff.site` / preview site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` is not on the current Freebuff account; it served build `1218d474` from 2026-12-16. Checks: `cd site && bun run docs`, `bun run test:docs`, `bun run check:docs`, `bun run stamp`, `bun run check:live <preview-url>`, `bun run check:links <preview-url>`.
+- CI: `.github/workflows/browser-gate.yml` job `windows-hot-reload-tests` is new on this branch; it has not run on GitHub before this push. The push triggers the Browser gate workflow on PR #2.
 
-As of 2026-12-24:
+## Last verification on Windows (2026-12-24)
 
-- #2 Iron 2.0 roadmap pass, Go parity, and hot-reload slices (`feat/iron-core-roundtrip`, this branch)
-- #3 Contracts, spec views, Kani harnesses and mutation tests for five pure kernels (`feat/contract-spec-kani`)
-- #4 feat(hotreload): pure status and client plan with Kani harnesses (`feat/hotreload-plan`)
-- #5 feat(hotreload-csp): pure CSP policy core with contracts and Kani harnesses (`feat/hotreload-csp`)
-- #6 feat(hotreload-html): pure HTML scanner and response guard with contracts and Kani harnesses (`feat/hotreload-html`)
-- #7 Extract iron dev change classification into iron-dev-plan (`feat/iron-dev-classify`)
+- Bun: 75 pass, 0 fail across `live_client.test.mjs`, `live_fuzz.test.mjs`, `trace_replay.test.mjs`, `scripts/browser-gate.test.mjs`.
+- Trace replay: both R11 fixtures exit 0 (`reloading bad=no`; `dropping bad=yes` as the expected closed-socket trace).
+- Chromium browser gate: 30/30, 0 skipped, PASS (51.7 s).
+- Firefox browser gate: 30/30, 0 skipped, PASS (35.3 s).
+- WebKit browser gate: 30/30, 0 skipped, PASS (31.9 s).
+- Hello example gate: 5/5, PASS (22.9 s; rerun alone after a cold-build timeout while cargo test held the build lock).
+- Cargo test set: exit 0; 560 passed, 0 failed, 7 ignored.
+- Clippy hot reload crates: exit 0. Clippy `iron-cli`: exit 0. `cargo fmt --all -- --check`: exit 0.
+- Site docs: `bun run docs`, `bun run test:docs` (2 pass), `bun run check:docs` pass.
 
-None was rebased or modified in R16. `work/iron-verify` was not touched.
+Not run on this host: Linux and macOS checks, Kani proofs, Miri, fuzz, Docker.
 
-## Push later (only when Nick says yes)
+## Next open card
 
-1. `cd /c/Project/ironruby/work/iron-auth-mail`
-2. `git status --short` must print nothing.
-3. `git fetch origin feat/iron-core-roundtrip`, then `git merge-base --is-ancestor origin/feat/iron-core-roundtrip HEAD` must exit 0.
-4. `git push origin feat/iron-core-roundtrip`
-
-This fast-forwards the existing branch and updates PR #2. Do not force-push, rebase or open a new PR. If step 3 fails, stop and inspect the new remote commits.
+**R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** Details and the doc map are in [`ROADMAP.md`](ROADMAP.md).

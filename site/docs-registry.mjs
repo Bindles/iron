@@ -24,6 +24,16 @@ const pages = [
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
   },
   {
+    source: "ROADMAP.md",
+    url: "/docs/roadmap",
+    label: "Roadmap",
+    small: "Live status and rounds",
+    kicker: "Documentation · Roadmap · Current state",
+    title: "iron roadmap and current state — iron",
+    description:
+      "The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.",
+  },
+  {
     source: "ROADMAP_2.0.md",
     url: "/docs/roadmap-2",
     label: "Roadmap 2.0",
@@ -541,7 +551,7 @@ export const llmsTxt = () =>
   [
     "# iron",
     "",
-    "> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 work.",
+    "> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 and hot-reload work.",
     "",
     "A compact map of the published iron documentation for coding agents and other tools. Each link names one page and what it covers.",
     "",
@@ -566,6 +576,10 @@ const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 // Documents that stay in the repository. A link to one goes to GitHub,
 // because the site has no page for it.
 const githubSources = new Set([
+  "AGENTS.md",
+  "scripts/README.md",
+  "TESTING.md",
+  "site/DEPLOY.md",
   "AUTH_GOOGLE_SETUP.md",
   "go/GOOGLE_SETUP.md",
   "RELEASE.md",

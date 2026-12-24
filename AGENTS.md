@@ -3,6 +3,10 @@
 Read this before you change the tree. These rules keep every agent on the
 current code and keep every agent's work.
 
+The living status is in [ROADMAP.md](ROADMAP.md): what iron is now, the
+finished rounds, the next open card and the doc map. Every finished round
+updates `ROADMAP.md` and `LOCAL_NOTES.md` in the same turn.
+
 ## Several agents, one repo
 
 Every agent gets its own worktree and branch. Claim it before you edit. Never
@@ -224,3 +228,4 @@ Rust project. Run `bun agent2agent/check.mjs` before you stop.
 - The focused tests for what you touched pass.
 - `cd site && bun run check:docs` passes when you edit `README.md`.
 - `bash scripts/agent-sync.sh` passes.
+- `ROADMAP.md` and `LOCAL_NOTES.md` match the finished round.

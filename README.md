@@ -2,6 +2,8 @@
 
 iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.
 
+**Where things stand:** [`ROADMAP.md`](ROADMAP.md) is the source of truth for what iron is now, the finished rounds R11–R21, the next open card (R14) and the doc map. Every finished round updates it and `LOCAL_NOTES.md` in the same turn.
+
 ## Try hot reload
 
 Rust stable is the only prerequisite (on Windows, see [Windows](#windows)). From the repository root, run:
@@ -37,6 +39,8 @@ For a running example, click **Save trace** in the page, or replay the live ring
 
 The example, `iron dev --refresh`, the native file watcher, trace files and the Chromium gates work on Windows. Run the example from Git Bash (Git for Windows). In PowerShell, run `cargo build -p iron-cli`, then from `examples\hello-hot-reload` run `..\..\target\debug\iron.exe dev --refresh`.
 
+The `windows-hot-reload-tests` job in `.github/workflows/browser-gate.yml` runs the cargo set, the four Bun test files, the Chromium browser gate and the hello example gate on `windows-latest`.
+
 Install Rust stable and either Visual Studio Build Tools with **Desktop development with C++** (MSVC) or the GNU toolchain with WinLibs (see [Quick start](#quick-start)). Playwright is needed only for the browser gates. The first build is slower than on Linux or macOS.
 
 In Git Bash, quote a path with backslashes (`--trace-file 'C:\work\trace.json'`) or use forward slashes. The example gate accepts `--iron target/debug/iron` and finds `iron.exe`. The dev loop stages a hard link of the running `.exe` so a rebuild can replace it; the gates stop the process tree with `taskkill` and wait.
@@ -49,6 +53,7 @@ Unix only: the replay snapshot private-file-mode test (`0600`), plus the Linux `
 
 ## Contents
 
+- [Docs map](#docs-map)
 - [Try hot reload](#try-hot-reload)
 - [Trace and replay](#trace-and-replay)
 - [Windows](#windows)
@@ -90,6 +95,22 @@ Unix only: the replay snapshot private-file-mode test (`0600`), plus the Linux `
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
+
+---
+
+## Docs map
+
+- [`ROADMAP.md`](ROADMAP.md) — source of truth: what iron is now, finished rounds R11–R21, next open card R14 and the update rule.
+- [`README.md`](README.md) — this manual: install, the ten-minute tour, API reference and limits.
+- `LOCAL_NOTES.md` — work log for the current branch and its push state.
+- [`HOT_RELOAD.md`](HOT_RELOAD.md) — hot reload design, trace ring and replay, browser client, safeguards and limits.
+- [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md) — adopt the generic `hotreload` host in another project.
+- [`examples/hello-hot-reload/README.md`](examples/hello-hot-reload/README.md) — the four edits to try in the runnable example.
+- [`scripts/README.md`](scripts/README.md) — browser gate, example gate, trace replay, agent scripts and checks.
+- [`TESTING.md`](TESTING.md) — deep checks (Miri, Kani, fuzz).
+- [`ROADMAP_2.0.md`](ROADMAP_2.0.md), [`KANBAN.md`](KANBAN.md), [`RELEASE.md`](RELEASE.md) — the 2.0 plan, broader card board and completion record.
+- [`CHANGELOG.md`](CHANGELOG.md) — dated change log.
+- [`site/DEPLOY.md`](site/DEPLOY.md) — build, preview and deploy the static docs site.
 
 ---
 
@@ -245,7 +266,7 @@ and `mingw64\bin` on `PATH`. Without it the crates with C dependencies
 
 ```bash
 cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # full gate; 3,971 passing, 0 failures (2026-12-14)
+cargo test  --workspace                       # full gate (see Testing)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 ```
@@ -2905,7 +2926,43 @@ cargo test -p iron-cache
 cargo test -p iron-policy
 ```
 
-The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; the 2.0 slice adds tests that are listed with their commands in [`RELEASE.md`](RELEASE.md) and are not folded into these 1.0 counts yet. The tests include, among others:
+### Hot reload, gate and site checks
+
+The hot reload checks run on Windows, Linux and macOS; Playwright 1.55.0 is installed outside the repository. From the repository root:
+
+```sh
+# Bun client, fuzzer, replay and gate-regression tests
+bun test crates/hotreload-axum/tests/live_client.test.mjs \
+  crates/hotreload-axum/tests/live_fuzz.test.mjs \
+  crates/hotreload-axum/tests/trace_replay.test.mjs \
+  scripts/browser-gate.test.mjs
+
+# the cargo set in the Windows CI job
+cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit -p iron-cli --no-fail-fast
+cargo clippy -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit --all-targets -- -D warnings
+cargo clippy -p iron-cli --all-targets -- -D warnings
+cargo fmt --all -- --check
+
+# trace replay: saved fixture or live ring
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+
+# browser gate and the runnable example gate (see scripts/README.md for setup)
+cargo build -p iron-cli
+node scripts/hello-hot-reload-gate.mjs --iron target/debug/iron \
+  --playwright-dir /tmp/gate-tools --artifacts-dir /tmp/example-gate-artifacts \
+  --server-log /tmp/example-gate-artifacts/server.log --browser chromium --port 3101
+```
+
+[`scripts/README.md`](scripts/README.md) has the browser gate setup, its 30 steps and the three browsers. The static site checks are:
+
+```sh
+cd site
+bun run test:docs
+bun run check:docs
+```
+
+The last recorded full workspace run for the 1.0 baseline passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; later 2.0, Core Studio and hot-reload tests are listed with their commands in [`ROADMAP.md`](ROADMAP.md), [`RELEASE.md`](RELEASE.md) and [`HOT_RELOAD.md`](HOT_RELOAD.md) and are not folded into these 1.0 counts yet. The tests include, among others:
 
 - **667 unit tests** across params, routing (including shallow nesting,
   constraints, defaults and wildcards), controllers (around/skip filters,
@@ -3572,6 +3629,8 @@ large policy scope adds those conditions to its own query.
 
 ## Roadmap
 
+**Current state:** [`ROADMAP.md`](ROADMAP.md) is the living roadmap for this branch: what iron is now, the finished hot reload rounds R11–R21 (ending with artifact identity at `1f2bacfb`, roadmap card R13), the next open card R14 (adoption loop: `hotreload.toml`, scaffold and two external adopters), and the rule that each finished round updates it and `LOCAL_NOTES.md` in the same turn. The text below records the 1.0 and 2.0 horizon.
+
 The pagination and policy cards are landed; the ranking that chose them and
 the limits they keep are in [`PORTING.md`](PORTING.md#card--the-next-batteries-ranking-and-two-ports-done-853-tests-green).
 No other porting card is open. The cache crate is the first post-1.0 battery:
@@ -3596,8 +3655,6 @@ benchmark suite and [`UPGRADING.md`](UPGRADING.md). The remaining feature gaps
 are the list above, not undecided cards. The extracted `hotreload` crates are
 outside this five-crate criterion; their one runnable example and seven
 `ignore`d examples bring the workspace to 1,257 doc examples.
-outside this five-crate criterion; their one runnable example is included in
-the workspace total above.
 
 Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,

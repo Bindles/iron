@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
@@ -225,6 +229,10 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#try-hot-reload">Try hot reload</a></li>
+              <li><a href="#trace-and-replay">Trace and replay</a></li>
+              <li><a href="#windows">Windows</a></li>
+              <li><a href="#docs-map">Docs map</a></li>
               <li><a href="#what-this-is">What this is</a></li>
               <li><a href="#what-this-is-not">What this is not</a></li>
               <li><a href="#batteries">Batteries</a></li>
@@ -271,57 +279,40 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · README · v1.0.0</p>
 <h1 id="iron">iron</h1>
-<blockquote>
-<p><strong>Independent project.</strong> This project is independent of the original Iron
-framework (2014-2019). The <code>iron</code> name on crates.io belongs to that project,
-so the package name here is <code>iron-framework</code>. The library name stays <code>iron</code>:
-<code>use iron::...</code> and <code>#[iron::controller]</code> do not change.</p>
-</blockquote>
-<p><strong>Iron Core Studio (in-tree)</strong> · <a href="/docs/core-studio">Manual</a> · <a href="/docs/core-studio-blog">Story</a> · <a href="/docs/core-studio-demo">Example</a> · <a href="/docs/core-studio-2">Phase 2 plan</a> — edit a small app in UP or Ruby, translate to Iron Rust, hot reload with <code>iron dev</code> and read state over the read-only MCP bridge. Core v0, exact or refuse.</p>
-<p><strong>Iron Core lab (standalone experiment)</strong> · <a href="https://bindles.github.io/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://bindles.github.io/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://bindles.github.io/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
-<p>Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run <code>node preview.mjs</code> from <code>tools/iron-core</code> for background native checks. The <a href="https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md" target="_blank" rel="noreferrer">audit</a> describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.</p>
-<p><a href="https://github.com/Bindles/iron/actions/workflows/ci.yml" target="_blank" rel="noreferrer"><img src="https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
-<p><strong>Rails&#39; conventions, in Rust, on <a href="https://tokio.rs" target="_blank" rel="noreferrer">tokio</a> and <a href="https://github.com/tokio-rs/axum" target="_blank" rel="noreferrer">axum</a>.</strong></p>
-<p><code>iron</code> is a web framework built around the parts of Rails that make it
-productive — <code>resources</code> routing, controllers with filters, an
-ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
-sessions, CSRF and Devise-shaped authentication — expressed in Rust and sitting
-on axum&#39;s HTTP stack.</p>
-<pre><code class="language-rust">// src/routes.rs
-pub fn draw(app: &amp;mut Application) {
-    app.root::&lt;HomeController&gt;(&quot;index&quot;)
-        .resources::&lt;PostsController&gt;(&quot;posts&quot;)
-        .nested::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
-}
+<p>iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.</p>
+<p><strong>Where things stand:</strong> <a href="/docs/roadmap"><code>ROADMAP.md</code></a> is the source of truth for what iron is now, the finished rounds R11–R21, the next open card (R14) and the doc map. Every finished round updates it and <code>LOCAL_NOTES.md</code> in the same turn.</p>
+<h2 id="try-hot-reload">Try hot reload</h2>
+<p>Rust stable is the only prerequisite (on Windows, see <a href="#windows">Windows</a>). From the repository root, run:</p>
+<pre><code class="language-sh">bash examples/hello-hot-reload/run.sh
 </code></pre>
-<pre><code class="language-rust">// src/controllers/posts.rs
-pub struct PostsController { ctx: Context }
-
-#[iron::controller]
-impl PostsController {
-    fn filters(&amp;self) -&gt; Vec&lt;Filter&gt; {
-        vec![Filter::new(&quot;set_post&quot;).only(&amp;[&quot;show&quot;, &quot;edit&quot;, &quot;update&quot;, &quot;destroy&quot;])]
-    }
-
-    async fn index(&amp;mut self) -&gt; Result&lt;Response&gt; {
-        let posts = Post::query(self.ctx.db()).order_desc(&quot;created_at&quot;).all().await?;
-        self.ctx.assign_json(&quot;posts&quot;, &amp;posts)?;
-        self.ctx.render()            // renders views/posts/index.html.erb
-    }
-}
+<p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Edit <code>examples/hello-hot-reload/views/home/index.html.erb</code>, change <code>Hello from iron</code> to <code>Hello from hot reload</code>, and save. The browser updates the text in place without a full reload.</p>
+<p>The example page also shows a CSS style change, a keyed list insert and a form value that survives a full page reload. The exact edits are in <code>examples/hello-hot-reload/README.md</code>.</p>
+<h2 id="trace-and-replay">Trace and replay</h2>
+<p><code>iron dev --refresh</code> keeps a small trace ring of reload events at <code>/__hotreload/trace</code>. Replay a saved trace file or a live URL against the browser client state model:</p>
+<pre><code class="language-sh">node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
 </code></pre>
-<pre><code class="language-erb">&lt;% @posts.each do |post| %&gt;
-  &lt;a href=&quot;&lt;%= join_path(urls.posts, post.id) %&gt;&quot;&gt;&lt;%= post.title %&gt;&lt;/a&gt;
-&lt;% end %&gt;
+<pre><code class="language-text">trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -&gt; reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -&gt; reloading
+final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
 </code></pre>
-<ul>
-<li><strong>Status:</strong> 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, <code>iron certify --json</code>, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth) and the Iron Core Studio slice (<code>crates/up</code> four-form round trip, <code>iron core sync</code>, the <code>core/</code> loop in <code>iron dev</code>, <code>get_core_state</code> over MCP and <code>examples/core-studio</code>). The versioning rules are in <a href="/docs/versioning"><code>VERSIONING.md</code></a>; release checks and closure evidence are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <a href="/docs/provenance"><code>release/README.md</code></a>.</li>
-<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional <code>oauth</code> feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); <code>cargo check --workspace --all-targets --locked</code> passes on 2026-12-20, and the full <code>cargo test --workspace</code> plus <code>cargo clippy --workspace --all-targets</code> passed in live CI run <code>50629977150</code> at commit <code>f4d513c</code> on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same <code>cases_hash</code> (see <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a>); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit <code>ef7e5fc</code>. The Core Studio slice adds focused tests run on 2026-12-21: <code>cargo test -p iron-up</code> (32 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 8 Iron emitter, 8 round-trip), <code>cargo test -p core-studio</code> (7 pass: 3 app checks and 4 durable-store process tests), <code>cargo test -p iron-cli --bin iron -- core mcp parses_core_sync</code> (30 pass), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass: two probe-app tests and a real <code>examples/core-studio</code> app that serves a changed destroy guard <code>409</code> to <code>423</code> with full CRUD after a view edit) and <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass); <code>bash examples/core-studio/smoke.sh</code> passes. Live S3, the external security review and the canonical Go repo cards stay open.</li>
-<li><strong>License:</strong> MIT.</li>
-</ul>
+<p>For a running example, click <strong>Save trace</strong> in the page, or replay the live ring with <code>node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace</code>. See <code>HOT_RELOAD.md</code> for the tag format, save flow and limits.</p>
+<h2 id="windows">Windows</h2>
+<p>The example, <code>iron dev --refresh</code>, the native file watcher, trace files and the Chromium gates work on Windows. Run the example from Git Bash (Git for Windows). In PowerShell, run <code>cargo build -p iron-cli</code>, then from <code>examples\hello-hot-reload</code> run <code>..\..\target\debug\iron.exe dev --refresh</code>.</p>
+<p>The <code>windows-hot-reload-tests</code> job in <code>.github/workflows/browser-gate.yml</code> runs the cargo set, the four Bun test files, the Chromium browser gate and the hello example gate on <code>windows-latest</code>.</p>
+<p>Install Rust stable and either Visual Studio Build Tools with <strong>Desktop development with C++</strong> (MSVC) or the GNU toolchain with WinLibs (see <a href="#quick-start">Quick start</a>). Playwright is needed only for the browser gates. The first build is slower than on Linux or macOS.</p>
+<p>In Git Bash, quote a path with backslashes (<code>--trace-file &#39;C:\work\trace.json&#39;</code>) or use forward slashes. The example gate accepts <code>--iron target/debug/iron</code> and finds <code>iron.exe</code>. The dev loop stages a hard link of the running <code>.exe</code> so a rebuild can replace it; the gates stop the process tree with <code>taskkill</code> and wait.</p>
+<p>Unix only: the replay snapshot private-file-mode test (<code>0600</code>), plus the Linux <code>/proc/self/maps</code> and macOS <code>dyld</code> unload probes.</p>
+<p><sub>iron is independent of the original Iron framework (2014-2019); the crates.io package is <code>iron-framework</code>, the library import is <code>iron</code>.</sub></p>
 <hr>
 <h2 id="contents">Contents</h2>
 <ul>
+<li><a href="#docs-map">Docs map</a></li>
+<li><a href="#try-hot-reload">Try hot reload</a></li>
+<li><a href="#trace-and-replay">Trace and replay</a></li>
+<li><a href="#windows">Windows</a></li>
 <li><a href="#what-this-is">What this is</a></li>
 <li><a href="#what-this-is-not">What this is not</a></li>
 <li><a href="#batteries">Batteries</a></li>
@@ -360,6 +351,21 @@ impl PostsController {
 <li><a href="#roadmap">Roadmap</a></li>
 <li><a href="#contributing">Contributing</a></li>
 <li><a href="#license">License</a></li>
+</ul>
+<hr>
+<h2 id="docs-map">Docs map</h2>
+<ul>
+<li><a href="/docs/roadmap"><code>ROADMAP.md</code></a> — source of truth: what iron is now, finished rounds R11–R21, next open card R14 and the update rule.</li>
+<li><a href="/docs/readme"><code>README.md</code></a> — this manual: install, the ten-minute tour, API reference and limits.</li>
+<li><code>LOCAL_NOTES.md</code> — work log for the current branch and its push state.</li>
+<li><code>HOT_RELOAD.md</code> — hot reload design, trace ring and replay, browser client, safeguards and limits.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> — adopt the generic <code>hotreload</code> host in another project.</li>
+<li><code>examples/hello-hot-reload/README.md</code> — the four edits to try in the runnable example.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/scripts/README.md" target="_blank" rel="noreferrer"><code>scripts/README.md</code></a> — browser gate, example gate, trace replay, agent scripts and checks.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/TESTING.md" target="_blank" rel="noreferrer"><code>TESTING.md</code></a> — deep checks (Miri, Kani, fuzz).</li>
+<li><a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> — the 2.0 plan, broader card board and completion record.</li>
+<li><a href="/docs/changelog"><code>CHANGELOG.md</code></a> — dated change log.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/site/DEPLOY.md" target="_blank" rel="noreferrer"><code>site/DEPLOY.md</code></a> — build, preview and deploy the static docs site.</li>
 </ul>
 <hr>
 <h2 id="what-this-is">What this is</h2>
@@ -546,7 +552,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # full gate; 3,971 passing, 0 failures (2026-12-14)
+cargo test  --workspace                       # full gate (see Testing)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -3169,7 +3175,36 @@ cargo test -p iron-pagination
 cargo test -p iron-cache
 cargo test -p iron-policy
 </code></pre>
-<p>The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; the 2.0 slice adds tests that are listed with their commands in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and are not folded into these 1.0 counts yet. The tests include, among others:</p>
+<h3 id="hot-reload-gate-and-site-checks">Hot reload, gate and site checks</h3>
+<p>The hot reload checks run on Windows, Linux and macOS; Playwright 1.55.0 is installed outside the repository. From the repository root:</p>
+<pre><code class="language-sh"># Bun client, fuzzer, replay and gate-regression tests
+bun test crates/hotreload-axum/tests/live_client.test.mjs \
+  crates/hotreload-axum/tests/live_fuzz.test.mjs \
+  crates/hotreload-axum/tests/trace_replay.test.mjs \
+  scripts/browser-gate.test.mjs
+
+# the cargo set in the Windows CI job
+cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit -p iron-cli --no-fail-fast
+cargo clippy -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit --all-targets -- -D warnings
+cargo clippy -p iron-cli --all-targets -- -D warnings
+cargo fmt --all -- --check
+
+# trace replay: saved fixture or live ring
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+
+# browser gate and the runnable example gate (see scripts/README.md for setup)
+cargo build -p iron-cli
+node scripts/hello-hot-reload-gate.mjs --iron target/debug/iron \
+  --playwright-dir /tmp/gate-tools --artifacts-dir /tmp/example-gate-artifacts \
+  --server-log /tmp/example-gate-artifacts/server.log --browser chromium --port 3101
+</code></pre>
+<p><a href="https://github.com/Bindles/iron/blob/main/scripts/README.md" target="_blank" rel="noreferrer"><code>scripts/README.md</code></a> has the browser gate setup, its 30 steps and the three browsers. The static site checks are:</p>
+<pre><code class="language-sh">cd site
+bun run test:docs
+bun run check:docs
+</code></pre>
+<p>The last recorded full workspace run for the 1.0 baseline passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; later 2.0, Core Studio and hot-reload tests are listed with their commands in <a href="/docs/roadmap"><code>ROADMAP.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <code>HOT_RELOAD.md</code> and are not folded into these 1.0 counts yet. The tests include, among others:</p>
 <ul>
 <li><strong>667 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -4186,6 +4221,7 @@ comparison, no CI threshold and no &quot;fastest&quot; claim.</p>
 </ul>
 <hr>
 <h2 id="roadmap">Roadmap</h2>
+<p><strong>Current state:</strong> <a href="/docs/roadmap"><code>ROADMAP.md</code></a> is the living roadmap for this branch: what iron is now, the finished hot reload rounds R11–R21 (ending with artifact identity at <code>1f2bacfb</code>, roadmap card R13), the next open card R14 (adoption loop: <code>hotreload.toml</code>, scaffold and two external adopters), and the rule that each finished round updates it and <code>LOCAL_NOTES.md</code> in the same turn. The text below records the 1.0 and 2.0 horizon.</p>
 <p>The pagination and policy cards are landed; the ranking that chose them and
 the limits they keep are in <a href="/docs/porting#card--the-next-batteries-ranking-and-two-ports-done-853-tests-green"><code>PORTING.md</code></a>.
 No other porting card is open. The cache crate is the first post-1.0 battery:
@@ -4208,9 +4244,7 @@ checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
 outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,257 doc examples.
-outside this five-crate criterion; their one runnable example is included in
-the workspace total above.</p>
+<code>ignore</code>d examples bring the workspace to 1,257 doc examples.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,
@@ -4268,7 +4302,7 @@ call site;</li>
 endorses it.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-next" href="/docs/roadmap-2"><span>Next</span>Roadmap 2.0 →</a>
+<a class="doc-pager-next" href="/docs/roadmap"><span>Next</span>Roadmap →</a>
         </nav>
       </article>
     </div>

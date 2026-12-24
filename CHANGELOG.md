@@ -9,6 +9,22 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Hot reload rounds R11–R21 (2026-12-24): seeded browser-client state-machine
+  fuzzer; trace ring, generation tags, replay tool and Save trace flow;
+  conditional-list gate regression fix and focus restore on Cancel; three-browser
+  gate summary; `examples/hello-hot-reload` and its gate; Windows verification
+  with the `windows-hot-reload-tests` CI job; reload after a server restart;
+  two-tabs gate and trace reload ids; fixed artifact identity
+  (`hotreload-content-hash-v1`), staging snapshot check and
+  `artifact-changed-in-place`. Roadmap card R13 is done; next open card is R14.
+  Docs: new `ROADMAP.md` source of truth, README docs map, tests and gates,
+  `LOCAL_NOTES.md`, `scripts/README.md` (30 browser-gate steps and trace
+  replay), `AGENTS.md`, site roadmap page and home page. Checks on Windows
+  2026-12-24: Bun 75 pass, 0 fail across 4 files; browser gate 30/30 on
+  Chromium (51.7 s), Firefox (35.3 s) and WebKit (31.9 s); hello example gate
+  5/5 (22.9 s); cargo test set exit 0 (560 passed, 0 failed, 7 ignored); clippy
+  `hotreload-*` crates and `iron-cli` exit 0 with `-D warnings`; fmt check
+  exit 0; site docs, lint and `check:docs` pass.
 - Hot reload follow-up slices (2026-12-22): a stamped baseline makes identical
   markup on a clean page a no-op and reloads safely when a slow baseline
   crosses an edit; `iron dev --refresh` scopes changed views to URL route

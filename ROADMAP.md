@@ -1,0 +1,100 @@
+# iron roadmap and current state
+
+**This file is the one source of truth for where iron is now.** Read it before [`README.md`](README.md), [`ROADMAP_2.0.md`](ROADMAP_2.0.md) or any older board. It records what iron is today, the finished work rounds R11–R21, the next open card and the doc map.
+
+## What iron is now
+
+iron is a Rails-shaped web framework for Rust on tokio and axum: resource routes, controllers, an ActiveRecord-shaped ORM with five storage adapters (memory, JSON file, SQLite, PostgreSQL, MySQL), migrations, ERB views, sessions, flash, CSRF, a CLI, batteries (auth, mail, jobs, cable, storage, pagination, cache, throttle, admin, hosts) and a prover. The workspace version is **1.0.0**. The 1.0 board has 36 of 38 cards shipped; H17 (two external adopters) and D10 (an independent security review) stay open as external horizon items.
+
+The active work on `feat/iron-core-roundtrip` (PR #2) is **hot reload**:
+
+- `iron dev --refresh` reloads pages in the browser, patches markup, `<template>` content, keyed lists and styles in place when safe, restores form values, focus, selection and scroll across full reloads, and names every full-reload reason.
+- The generic `hotreload` crates (`hotreload-cabi`, `hotreload-axum`, `hotreload-cli`, `hotreload-testkit`) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI.
+- `examples/hello-hot-reload` is the runnable example. `scripts/browser-gate.mjs` proves 30 named steps; `scripts/hello-hot-reload-gate.mjs` proves the four example edits; `scripts/hotreload-trace-replay.mjs` replays a trace file or a live trace URL.
+- The static docs site lives in `site/` and is built from these Markdown files (`cd site && bun run docs`). Deployment and preview checks are in `site/DEPLOY.md`.
+
+The 2.0 plan (one executable contract, two certified runtimes, agent-native by default) is [`ROADMAP_2.0.md`](ROADMAP_2.0.md); its completion record, checks and open items are in [`RELEASE.md`](RELEASE.md) and the broader board is [`KANBAN.md`](KANBAN.md). Open owner or external items include the two external adopters (H17/card R14), the independent security review (D10), canonical Go auth (A2-05), the canonical Go brief (A2-19), live S3 and external signing.
+
+## Current branch and sync state
+
+- Branch: `feat/iron-core-roundtrip`, PR #2, base `origin/main` `34cf2eb3`.
+- HEAD before the 2026-12-24 sync commit: R21 at `1f2bacfb`.
+- This sync (2026-12-24, approved by Nick) adds the living docs and site build, runs the Windows checks, commits them, fast-forwards `origin/feat/iron-core-roundtrip` (no force push) and updates PR #2. PRs #3–#7 are left unchanged; they are based on current `origin/main` and merge cleanly.
+- Site preview: `https://iron-docs-hom6sa-preview.freebuff.site` (site **Iron docs**, id `8daaa0b8-a91e-4414-857c-43d2bee8407e`). The older `iron.freebuff.site` and its preview belong to site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, which the current Freebuff account cannot see; that host served build `1218d474` from 2026-12-16.
+- Work log: `LOCAL_NOTES.md` in the repository root.
+
+## Finished rounds R11–R21
+
+| Round | Commit | What finished | Area / card |
+|---|---|---|---|
+| R11 | `b74ab5d0` | Seeded browser-client state-machine fuzzer (120-seed default, regression seeds) and two client fixes | Roadmap card R11 |
+| R12 | `4bfe7b32` | Trace ring with generation and reload tags, plus `scripts/hotreload-trace-replay.mjs` | Roadmap card R12 |
+| R13 | `c281cc65` | Save trace flow: **Save trace** button, attachment download, capped trace file | Roadmap card R12 |
+| R14 | `34c3852c` | Conditional-list gate regression fixed; focus restored after **Cancel** | Gate / client fix |
+| R15 | `7174b530` | Browser gate on Chromium, Firefox and WebKit with one summary block (pass, skip, fail, time) | Gate |
+| R16 | `e93cd9ce` | `LOCAL_NOTES.md` branch work log | Docs |
+| R17 | `9dc7c236` | Runnable `examples/hello-hot-reload` and `scripts/hello-hot-reload-gate.mjs` | Adoption example |
+| R18 | `005ed979` | Windows verification: path and process fixes, platform tests, `windows-hot-reload-tests` CI job, README Windows notes | Windows / CI |
+| R19 | `edd876df` | Reload after a server restart (new server session and reconnect handling) | Client |
+| R20 | `03e8e1bb` | Two tabs on one app gate step; trace reload ids fixed; fuzz cases | Gate / card R12 |
+| R21 | `1f2bacfb` | Artifact identity: fixed `hotreload-content-hash-v1`, staging snapshot and verification, `artifact-changed-in-place`, identity in journal, status and `X-HotReload-Artifact` | **Roadmap card R13 done** |
+
+Earlier groundwork committed on this branch before R11: `f01787ee` (hot reload safeguards, worker manifest, journal and test kit — the R04–R10 groundwork). Earlier hot reload slices are `d745664`..`9b4052c1`; PR #2 and [`RELEASE.md`](RELEASE.md) hold the slice detail.
+
+## Next open card: R14
+
+**R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** Label: Open. Depends on R04, R05 and R09.
+
+What remains:
+
+- Design and implement `hotreload.toml`: manifest/package, watch paths, `--refresh` and `--css` lanes, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.
+- Add config validation with named errors and a `--config`/auto-discovery rule.
+- Add a generated-project scaffold or `hotreload init` flow that creates the config, worker `cdylib` skeleton and a smoke test.
+- Update [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md) with a minimal config example and a one-command start.
+- Recruit and document two external projects; each publishes its manifest/command, a CI job that builds two generations and proves the swap, and a link to the job. Record both adopters in H17 and remove "No external repository is listed yet" only after both links exist.
+
+Exit checks: `hotreload.toml` works for an in-repo fixture; the scaffold boots and reloads; two external repos publish live swap CI evidence. On this tree there is no `hotreload.toml` and no `hotreload init`; `HOT_RELOAD_ADOPTION.md` still says "No external repository is listed yet". The external-adopter part needs Nick and external repositories; the config, scaffold and docs parts are in-repo work.
+
+## Update rule
+
+**Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.
+
+<!-- repo-only -->
+On GitHub, the work log is [`LOCAL_NOTES.md`](LOCAL_NOTES.md).
+<!-- /repo-only -->
+
+## Verification snapshot (Windows, 2026-12-24)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1, Bun 1.4.2, Node 26.15.1. Commands ran from the repository root unless noted. Full command lines and flags are in `scripts/README.md`.
+
+| Check | Result |
+|---|---|
+| Bun tests (client, fuzzer, replay, gate regression) | 75 pass, 0 fail across 4 files |
+| Trace replay fixtures | `trace-r11-stale-generation.json` exit 0 (`final=reloading bad=no`); `trace-r11-late-socket.json` exit 0 (`final=dropping bad=yes`, the expected closed-socket trace) |
+| Browser gate, Chromium | 30/30 steps, 0 skipped, PASS (51.7 s) |
+| Browser gate, Firefox | 30/30 steps, 0 skipped, PASS (35.3 s) |
+| Browser gate, WebKit | 30/30 steps, 0 skipped, PASS (31.9 s) |
+| Hello example gate, Chromium | 5/5 steps (initial load plus the four edits), PASS (22.9 s) |
+| Cargo test set (`hotreload-*` + `iron-cli`) | exit 0; 560 passed, 0 failed, 7 ignored |
+| Clippy (`hotreload-*` crates) | exit 0, no warnings |
+| Clippy (`iron-cli`) | exit 0, no warnings |
+| `cargo fmt --all -- --check` | exit 0 |
+| Site docs (`docs`, `test:docs`, `check:docs`) | pass; 2 markdown-lint tests pass, pages current |
+
+The first hello example gate run hit its 2-minute startup timeout while the cargo test set held the build lock; rerun alone with `--timeout 300000` passed in 22.9 s. The browser gate was run on Chromium, Firefox and WebKit through Playwright 1.55.0 locally; CI runs Chromium on Windows.
+
+Not run here: Linux and macOS checks, the Linux `deep-checks` job (Kani proofs, Miri, fuzz), Docker, and live GitHub CI results. CI results are recorded after the push.
+
+## Doc map
+
+- [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.
+- [`README.md`](README.md) — the manual: install, the ten-minute tour, API reference and limits.
+- `LOCAL_NOTES.md` — branch work log and push state.
+- [`HOT_RELOAD.md`](HOT_RELOAD.md) — hot reload design, trace ring and replay, browser client, safeguards and limits.
+- [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md) — adopt the generic `hotreload` host in another project.
+- [`examples/hello-hot-reload/README.md`](examples/hello-hot-reload/README.md) — the four edits to try.
+- [`scripts/README.md`](scripts/README.md) — browser gate, example gate, trace replay and scripts.
+- [`TESTING.md`](TESTING.md) — deep checks (Miri, Kani, fuzz).
+- [`ROADMAP_2.0.md`](ROADMAP_2.0.md), [`KANBAN.md`](KANBAN.md), [`RELEASE.md`](RELEASE.md) — 2.0 plan, broader board and completion record.
+- [`CHANGELOG.md`](CHANGELOG.md) — dated change log.
+- [`site/DEPLOY.md`](site/DEPLOY.md) — build, preview and deploy the static docs site.

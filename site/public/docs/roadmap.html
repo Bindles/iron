@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iron roadmap and current state — iron</title>
+  <meta name="description" content="The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron.freebuff.site/docs/roadmap">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="iron roadmap and current state — iron">
+  <meta property="og:description" content="The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
+  <meta property="og:url" content="https://iron.freebuff.site/docs/roadmap">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap" aria-current="page" class="is-active">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-iron-is-now">What iron is now</a></li>
+              <li><a href="#current-branch-and-sync-state">Current branch and sync state</a></li>
+              <li><a href="#finished-rounds-r11r21">Finished rounds R11–R21</a></li>
+              <li><a href="#next-open-card-r14">Next open card: R14</a></li>
+              <li><a href="#update-rule">Update rule</a></li>
+              <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
+              <li><a href="#doc-map">Doc map</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Roadmap · Current state</p>
+<h1 id="iron-roadmap-and-current-state">iron roadmap and current state</h1>
+<p><strong>This file is the one source of truth for where iron is now.</strong> Read it before <a href="/docs/readme"><code>README.md</code></a>, <a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a> or any older board. It records what iron is today, the finished work rounds R11–R21, the next open card and the doc map.</p>
+<h2 id="what-iron-is-now">What iron is now</h2>
+<p>iron is a Rails-shaped web framework for Rust on tokio and axum: resource routes, controllers, an ActiveRecord-shaped ORM with five storage adapters (memory, JSON file, SQLite, PostgreSQL, MySQL), migrations, ERB views, sessions, flash, CSRF, a CLI, batteries (auth, mail, jobs, cable, storage, pagination, cache, throttle, admin, hosts) and a prover. The workspace version is <strong>1.0.0</strong>. The 1.0 board has 36 of 38 cards shipped; H17 (two external adopters) and D10 (an independent security review) stay open as external horizon items.</p>
+<p>The active work on <code>feat/iron-core-roundtrip</code> (PR #2) is <strong>hot reload</strong>:</p>
+<ul>
+<li><code>iron dev --refresh</code> reloads pages in the browser, patches markup, <code>&lt;template&gt;</code> content, keyed lists and styles in place when safe, restores form values, focus, selection and scroll across full reloads, and names every full-reload reason.</li>
+<li>The generic <code>hotreload</code> crates (<code>hotreload-cabi</code>, <code>hotreload-axum</code>, <code>hotreload-cli</code>, <code>hotreload-testkit</code>) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI.</li>
+<li><code>examples/hello-hot-reload</code> is the runnable example. <code>scripts/browser-gate.mjs</code> proves 30 named steps; <code>scripts/hello-hot-reload-gate.mjs</code> proves the four example edits; <code>scripts/hotreload-trace-replay.mjs</code> replays a trace file or a live trace URL.</li>
+<li>The static docs site lives in <code>site/</code> and is built from these Markdown files (<code>cd site &amp;&amp; bun run docs</code>). Deployment and preview checks are in <code>site/DEPLOY.md</code>.</li>
+</ul>
+<p>The 2.0 plan (one executable contract, two certified runtimes, agent-native by default) is <a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>; its completion record, checks and open items are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and the broader board is <a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>. Open owner or external items include the two external adopters (H17/card R14), the independent security review (D10), canonical Go auth (A2-05), the canonical Go brief (A2-19), live S3 and external signing.</p>
+<h2 id="current-branch-and-sync-state">Current branch and sync state</h2>
+<ul>
+<li>Branch: <code>feat/iron-core-roundtrip</code>, PR #2, base <code>origin/main</code> <code>34cf2eb3</code>.</li>
+<li>HEAD before the 2026-12-24 sync commit: R21 at <code>1f2bacfb</code>.</li>
+<li>This sync (2026-12-24, approved by Nick) adds the living docs and site build, runs the Windows checks, commits them, fast-forwards <code>origin/feat/iron-core-roundtrip</code> (no force push) and updates PR #2. PRs #3–#7 are left unchanged; they are based on current <code>origin/main</code> and merge cleanly.</li>
+<li>Site preview: <code>https://iron-docs-hom6sa-preview.freebuff.site</code> (site <strong>Iron docs</strong>, id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>). The older <code>iron.freebuff.site</code> and its preview belong to site id <code>5baa04af-eb1e-4d83-899a-8e64fd23b6c4</code>, which the current Freebuff account cannot see; that host served build <code>1218d474</code> from 2026-12-16.</li>
+<li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
+</ul>
+<h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Round</th>
+<th>Commit</th>
+<th>What finished</th>
+<th>Area / card</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>R11</td>
+<td><code>b74ab5d0</code></td>
+<td>Seeded browser-client state-machine fuzzer (120-seed default, regression seeds) and two client fixes</td>
+<td>Roadmap card R11</td>
+</tr>
+<tr>
+<td>R12</td>
+<td><code>4bfe7b32</code></td>
+<td>Trace ring with generation and reload tags, plus <code>scripts/hotreload-trace-replay.mjs</code></td>
+<td>Roadmap card R12</td>
+</tr>
+<tr>
+<td>R13</td>
+<td><code>c281cc65</code></td>
+<td>Save trace flow: <strong>Save trace</strong> button, attachment download, capped trace file</td>
+<td>Roadmap card R12</td>
+</tr>
+<tr>
+<td>R14</td>
+<td><code>34c3852c</code></td>
+<td>Conditional-list gate regression fixed; focus restored after <strong>Cancel</strong></td>
+<td>Gate / client fix</td>
+</tr>
+<tr>
+<td>R15</td>
+<td><code>7174b530</code></td>
+<td>Browser gate on Chromium, Firefox and WebKit with one summary block (pass, skip, fail, time)</td>
+<td>Gate</td>
+</tr>
+<tr>
+<td>R16</td>
+<td><code>e93cd9ce</code></td>
+<td><code>LOCAL_NOTES.md</code> branch work log</td>
+<td>Docs</td>
+</tr>
+<tr>
+<td>R17</td>
+<td><code>9dc7c236</code></td>
+<td>Runnable <code>examples/hello-hot-reload</code> and <code>scripts/hello-hot-reload-gate.mjs</code></td>
+<td>Adoption example</td>
+</tr>
+<tr>
+<td>R18</td>
+<td><code>005ed979</code></td>
+<td>Windows verification: path and process fixes, platform tests, <code>windows-hot-reload-tests</code> CI job, README Windows notes</td>
+<td>Windows / CI</td>
+</tr>
+<tr>
+<td>R19</td>
+<td><code>edd876df</code></td>
+<td>Reload after a server restart (new server session and reconnect handling)</td>
+<td>Client</td>
+</tr>
+<tr>
+<td>R20</td>
+<td><code>03e8e1bb</code></td>
+<td>Two tabs on one app gate step; trace reload ids fixed; fuzz cases</td>
+<td>Gate / card R12</td>
+</tr>
+<tr>
+<td>R21</td>
+<td><code>1f2bacfb</code></td>
+<td>Artifact identity: fixed <code>hotreload-content-hash-v1</code>, staging snapshot and verification, <code>artifact-changed-in-place</code>, identity in journal, status and <code>X-HotReload-Artifact</code></td>
+<td><strong>Roadmap card R13 done</strong></td>
+</tr>
+</tbody></table></div>
+<p>Earlier groundwork committed on this branch before R11: <code>f01787ee</code> (hot reload safeguards, worker manifest, journal and test kit — the R04–R10 groundwork). Earlier hot reload slices are <code>d745664</code>..<code>9b4052c1</code>; PR #2 and <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> hold the slice detail.</p>
+<h2 id="next-open-card-r14">Next open card: R14</h2>
+<p><strong>R14 — Close the adoption loop: <code>hotreload.toml</code>, scaffold, two external adopters.</strong> Label: Open. Depends on R04, R05 and R09.</p>
+<p>What remains:</p>
+<ul>
+<li>Design and implement <code>hotreload.toml</code>: manifest/package, watch paths, <code>--refresh</code> and <code>--css</code> lanes, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.</li>
+<li>Add config validation with named errors and a <code>--config</code>/auto-discovery rule.</li>
+<li>Add a generated-project scaffold or <code>hotreload init</code> flow that creates the config, worker <code>cdylib</code> skeleton and a smoke test.</li>
+<li>Update <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> with a minimal config example and a one-command start.</li>
+<li>Recruit and document two external projects; each publishes its manifest/command, a CI job that builds two generations and proves the swap, and a link to the job. Record both adopters in H17 and remove &quot;No external repository is listed yet&quot; only after both links exist.</li>
+</ul>
+<p>Exit checks: <code>hotreload.toml</code> works for an in-repo fixture; the scaffold boots and reloads; two external repos publish live swap CI evidence. On this tree there is no <code>hotreload.toml</code> and no <code>hotreload init</code>; <code>HOT_RELOAD_ADOPTION.md</code> still says &quot;No external repository is listed yet&quot;. The external-adopter part needs Nick and external repositories; the config, scaffold and docs parts are in-repo work.</p>
+<h2 id="update-rule">Update rule</h2>
+<p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
+<h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
+<p>Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1, Bun 1.4.2, Node 26.15.1. Commands ran from the repository root unless noted. Full command lines and flags are in <code>scripts/README.md</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Bun tests (client, fuzzer, replay, gate regression)</td>
+<td>75 pass, 0 fail across 4 files</td>
+</tr>
+<tr>
+<td>Trace replay fixtures</td>
+<td><code>trace-r11-stale-generation.json</code> exit 0 (<code>final=reloading bad=no</code>); <code>trace-r11-late-socket.json</code> exit 0 (<code>final=dropping bad=yes</code>, the expected closed-socket trace)</td>
+</tr>
+<tr>
+<td>Browser gate, Chromium</td>
+<td>30/30 steps, 0 skipped, PASS (51.7 s)</td>
+</tr>
+<tr>
+<td>Browser gate, Firefox</td>
+<td>30/30 steps, 0 skipped, PASS (35.3 s)</td>
+</tr>
+<tr>
+<td>Browser gate, WebKit</td>
+<td>30/30 steps, 0 skipped, PASS (31.9 s)</td>
+</tr>
+<tr>
+<td>Hello example gate, Chromium</td>
+<td>5/5 steps (initial load plus the four edits), PASS (22.9 s)</td>
+</tr>
+<tr>
+<td>Cargo test set (<code>hotreload-*</code> + <code>iron-cli</code>)</td>
+<td>exit 0; 560 passed, 0 failed, 7 ignored</td>
+</tr>
+<tr>
+<td>Clippy (<code>hotreload-*</code> crates)</td>
+<td>exit 0, no warnings</td>
+</tr>
+<tr>
+<td>Clippy (<code>iron-cli</code>)</td>
+<td>exit 0, no warnings</td>
+</tr>
+<tr>
+<td><code>cargo fmt --all -- --check</code></td>
+<td>exit 0</td>
+</tr>
+<tr>
+<td>Site docs (<code>docs</code>, <code>test:docs</code>, <code>check:docs</code>)</td>
+<td>pass; 2 markdown-lint tests pass, pages current</td>
+</tr>
+</tbody></table></div>
+<p>The first hello example gate run hit its 2-minute startup timeout while the cargo test set held the build lock; rerun alone with <code>--timeout 300000</code> passed in 22.9 s. The browser gate was run on Chromium, Firefox and WebKit through Playwright 1.55.0 locally; CI runs Chromium on Windows.</p>
+<p>Not run here: Linux and macOS checks, the Linux <code>deep-checks</code> job (Kani proofs, Miri, fuzz), Docker, and live GitHub CI results. CI results are recorded after the push.</p>
+<h2 id="doc-map">Doc map</h2>
+<ul>
+<li><a href="/docs/roadmap"><code>ROADMAP.md</code></a> — source of truth: this file.</li>
+<li><a href="/docs/readme"><code>README.md</code></a> — the manual: install, the ten-minute tour, API reference and limits.</li>
+<li><code>LOCAL_NOTES.md</code> — branch work log and push state.</li>
+<li><code>HOT_RELOAD.md</code> — hot reload design, trace ring and replay, browser client, safeguards and limits.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> — adopt the generic <code>hotreload</code> host in another project.</li>
+<li><code>examples/hello-hot-reload/README.md</code> — the four edits to try.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/scripts/README.md" target="_blank" rel="noreferrer"><code>scripts/README.md</code></a> — browser gate, example gate, trace replay and scripts.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/TESTING.md" target="_blank" rel="noreferrer"><code>TESTING.md</code></a> — deep checks (Miri, Kani, fuzz).</li>
+<li><a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> — 2.0 plan, broader board and completion record.</li>
+<li><a href="/docs/changelog"><code>CHANGELOG.md</code></a> — dated change log.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/site/DEPLOY.md" target="_blank" rel="noreferrer"><code>site/DEPLOY.md</code></a> — build, preview and deploy the static docs site.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/readme"><span>Previous</span>README</a>
+<a class="doc-pager-next" href="/docs/roadmap-2"><span>Next</span>Roadmap 2.0 →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

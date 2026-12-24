@@ -49,6 +49,10 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
@@ -241,6 +245,22 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot reload rounds R11–R21 (2026-12-24): seeded browser-client state-machine
+fuzzer; trace ring, generation tags, replay tool and Save trace flow;
+conditional-list gate regression fix and focus restore on Cancel; three-browser
+gate summary; <code>examples/hello-hot-reload</code> and its gate; Windows verification
+with the <code>windows-hot-reload-tests</code> CI job; reload after a server restart;
+two-tabs gate and trace reload ids; fixed artifact identity
+(<code>hotreload-content-hash-v1</code>), staging snapshot check and
+<code>artifact-changed-in-place</code>. Roadmap card R13 is done; next open card is R14.
+Docs: new <code>ROADMAP.md</code> source of truth, README docs map, tests and gates,
+<code>LOCAL_NOTES.md</code>, <code>scripts/README.md</code> (30 browser-gate steps and trace
+replay), <code>AGENTS.md</code>, site roadmap page and home page. Checks on Windows
+2026-12-24: Bun 75 pass, 0 fail across 4 files; browser gate 30/30 on
+Chromium (51.7 s), Firefox (35.3 s) and WebKit (31.9 s); hello example gate
+5/5 (22.9 s); cargo test set exit 0 (560 passed, 0 failed, 7 ignored); clippy
+<code>hotreload-*</code> crates and <code>iron-cli</code> exit 0 with <code>-D warnings</code>; fmt check
+exit 0; site docs, lint and <code>check:docs</code> pass.</li>
 <li>Hot reload follow-up slices (2026-12-22): a stamped baseline makes identical
 markup on a clean page a no-op and reloads safely when a slow baseline
 crosses an edit; <code>iron dev --refresh</code> scopes changed views to URL route

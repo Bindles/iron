@@ -161,7 +161,7 @@ failure. `--keep-edits` leaves them in place for debugging. Replacement files
 are written at the app root and renamed in, so the watcher never sees a
 temporary file in `views/` or `public/` and takes the wrong refresh lane.
 
-### R14 conditional-list-patch regression
+### Work round R14 conditional-list-patch regression
 
 The R14 Chromium failure at `conditional-list-patch` was a stale gate
 expectation, not a lost click or a batched patch. `script-setup` clicks the
@@ -235,14 +235,14 @@ any, and total time taken:
 Summary
   Browser: chromium
   Result: PASS
-  Steps passed: 29
+  Steps passed: 30
   Steps skipped: 0
   Time taken: 15.7 s
 ```
 
 A skipped step prints `SKIP <step>: <reason>` when it is reached, and the
 summary lists `- <step>: <reason>` under `Steps skipped`. No current step is
-Chromium-only or skipped; all 29 steps run on all three browsers.
+Chromium-only or skipped; all 30 steps run on all three browsers.
 
 ### Per-browser support
 
@@ -253,15 +253,13 @@ gate begins.
 
 | Browser | Result | Steps passed | Steps skipped | Time (warm) | Notes |
 |---|---|---|---|---|---|
-| Chromium | PASS | 29 | 0 | 15.7 s | Clipboard permission granted; all steps pass |
-| Firefox | PASS | 29 | 0 | 19.6 s | Uses the selection copy fallback; all steps pass |
-| WebKit | PASS | 29 | 0 | 18.9 s | Uses the selection copy fallback; all steps pass |
+| Chromium | PASS | 30 | 0 | 51.7 s | Clipboard permission granted; all steps pass |
+| Firefox | PASS | 30 | 0 | 35.3 s | Uses the selection copy fallback; all steps pass |
+| WebKit | PASS | 30 | 0 | 31.9 s | Uses the selection copy fallback; all steps pass |
 
 No browser failed a step in this run, so there are no browser-specific skips
-and no Chromium-only steps. Firefox and WebKit are slower than Chromium by
-about 4 s and 3 s. WebKit takes longer in the watchdog, script-setup and
-route-scoped-notice steps; Firefox takes longer in fuzz-replay and
-slow-baseline-race.
+and no Chromium-only steps. All three browsers pass every step; the times vary
+with host load. The run was on 2026-12-24 (Playwright 1.55.0, Windows).
 
 ### Limits
 
@@ -271,6 +269,17 @@ slow-baseline-race.
 - The gate edits `views/home/index.html.erb` and
   `src/controllers/home_controller.rs` by exact text. A scaffold change must
   update the block at the top of the script.
+
+## `hotreload-trace-replay.mjs`
+
+Replays a saved trace file or a live `GET /__hotreload/trace` URL against the browser client state model and prints each transition plus a summary. It exits non-zero when the model forbids a transition, the URL cannot be read or the final state does not match `expected_final`. It also exports `replayTrace()`, `loadTrace()`, `formatReplay()`, `formatSummary()`, `eventTypeOf()` and `parseTraceTag()` for tests.
+
+```sh
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+```
+
+The fixtures are `trace-r11-stale-generation.json` and `trace-r11-late-socket.json`. The Bun tests are in `crates/hotreload-axum/tests/trace_replay.test.mjs`; `HOT_RELOAD.md` has the tag format, the Save trace flow and limits.
 
 ## `hotreload-cli-gate.mjs`
 
@@ -334,8 +343,10 @@ uncommitted files. Run it before work and before a push.
 ## Workflows
 
 - `.github/workflows/browser-gate.yml` runs the browser gate on Chromium,
-  Firefox and WebKit against a freshly generated app, and runs the
-  `hello-hot-reload` example gate on Chromium.
+  Firefox and WebKit against a freshly generated app, runs the `hotreload-cli`
+  markup lane, runs the `hello-hot-reload` example gate on Chromium, and runs
+  `windows-hot-reload-tests` on `windows-latest` (cargo test set, the four Bun
+  test files, the Chromium browser gate and the example gate).
 - `.github/workflows/bench.yml` runs the worker-swap and auth benchmarks on
   Ubuntu, macOS and Windows, and uploads each output as an artifact.
 - `.github/workflows/ci.yml` runs the `hotreload-cabi` staging, staged-load and

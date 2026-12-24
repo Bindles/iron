@@ -20,27 +20,34 @@ already match the Markdown.
 ## Preview
 
 1. Deploy the `site` folder as a preview with the site deploy tool. The
-   manifest is `site/deploy.json`; the site id is
-   `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`.
-2. `cd site && bun run check:live https://ironrails-vision-rhkd1q-preview.freebuff.site/`
+   manifest is `site/deploy.json`; the site is **Iron docs**, id
+   `8daaa0b8-a91e-4414-857c-43d2bee8407e`.
+2. `cd site && bun run check:live https://iron-docs-hom6sa-preview.freebuff.site/`
    — the stamp commit and the page bytes must match this checkout.
-3. `cd site && bun run check:links https://ironrails-vision-rhkd1q-preview.freebuff.site/`
+3. `cd site && bun run check:links https://iron-docs-hom6sa-preview.freebuff.site/`
    — every internal link, fragment and external link must pass.
 
 ## Production
 
 1. Deploy the same files to production.
-2. `cd site && bun run check:live` — must print `ok` for the commit and every
-   page.
-3. `cd site && bun run check:links` — must exit 0.
+2. `cd site && bun run check:live https://iron-docs-hom6sa.freebuff.site/` —
+   must print `ok` for the commit and every page.
+3. `cd site && bun run check:links https://iron-docs-hom6sa.freebuff.site/` —
+   must exit 0.
 
 If `check:live` says the commit differs, the deploy is stale. Deploy again;
 do not edit the stamp by hand.
 
 ## Hosts
 
-- Production (canonical): <https://iron.freebuff.site>
-- Preview: <https://ironrails-vision-rhkd1q-preview.freebuff.site>
+- Preview (current site): <https://iron-docs-hom6sa-preview.freebuff.site>
+- New production URL (not published): <https://iron-docs-hom6sa.freebuff.site>
+- Existing canonical production: <https://iron.freebuff.site>. On 2026-12-24 it
+  served build `1218d474` (2026-12-16) from an older site id
+  `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` that the current Freebuff account
+  could not see or deploy. Reconnect that account or site before deploying it.
+  The old preview <https://ironrails-vision-rhkd1q-preview.freebuff.site>
+  served the same stale build.
 - <https://ironrails-vision-rhkd1q.freebuff.site> redirects to the canonical
   production host.
 - <https://bindles.github.io/iron-core/> is a mirror of the Iron Core demo. It

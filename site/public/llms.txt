@@ -1,12 +1,13 @@
 # iron
 
-> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 work.
+> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 and hot-reload work.
 
 A compact map of the published iron documentation for coding agents and other tools. Each link names one page and what it covers.
 
 ## Docs
 
 - [README — The manual](https://iron.freebuff.site/docs/readme): The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.
+- [Roadmap — Live status and rounds](https://iron.freebuff.site/docs/roadmap): The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.
 - [Roadmap 2.0 — The next horizon](https://iron.freebuff.site/docs/roadmap-2): The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.
 - [Metrics and drain — Production seams](https://iron.freebuff.site/docs/metrics): The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.
 - [Deploy and smoke — Docker and checks](https://iron.freebuff.site/docs/deploy): iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json (a core app gets IRON_CORE_DATA set); iron smoke builds and boots the app on a loopback port and checks /health, /ready, one route and, for a core app, GET /<segment> with its revision header, with no cloud credentials.
