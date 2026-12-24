@@ -230,6 +230,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotreload-cabi"
+version = "1.0.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hotreload-csp"
 version = "1.0.0"
 
@@ -295,6 +304,7 @@ dependencies = [
 name = "iron-kani"
 version = "0.1.0"
 dependencies = [
+ "hotreload-cabi",
  "hotreload-csp",
  "iron-auth-core",
  "iron-guard",
