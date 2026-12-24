@@ -28,9 +28,9 @@
 //! Public operations carry **Requires**, **Ensures**, **Panics**, **Effects**
 //! and **Termination** sections. The [`spec`] module holds total, panic-free
 //! reference rules for locale lookup, plural selection and interpolation.
-//! Kani proves `PluralRule::form` equal to the reference for every `i64` and
-//! every rule; the filesystem loaders and the thread-local render context are
-//! covered by tests, not Kani.
+//! Kani proves `PluralRule::form` equal to the reference for every rule over a
+//! bounded count range; the filesystem loaders and the thread-local render
+//! context are covered by tests, not Kani.
 
 pub use iron_foundation::error::{Error, Result};
 
@@ -152,7 +152,8 @@ impl PluralRule {
     /// The count is made positive with `unsigned_abs` before the rule runs. A
     /// negative count selects the same form as its positive value. The result
     /// is an allowed form for the rule (see [`spec::allowed_forms`]) and equals
-    /// [`spec::plural_form`] for every input; Kani proves this over all `i64`.
+    /// [`spec::plural_form`] for every input. Kani checks a bounded count range
+    /// because CBMC's 64-bit division encoding is slow for unbounded inputs.
     ///
     /// # Panics
     ///
@@ -654,10 +655,7 @@ impl Translations {
         let template = match value {
             Json::String(text) => text.as_str(),
             Json::Object(forms) => {
-                let form = match count {
-                    Some(count) => PluralRule::for_locale(locale).form(count),
-                    None => "other",
-                };
+                let form = spec::selected_form(PluralRule::for_locale(locale), count);
                 forms.get(form).or_else(|| forms.get("other"))?.as_str()?
             }
             _ => return None,

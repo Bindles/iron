@@ -8,62 +8,41 @@
 use iron_money::{spec, Currency, Error, Money};
 
 #[kani::proof]
-fn checked_add_matches_exact_sum() {
+fn checked_arithmetic_matches_exact_results() {
     let left: i64 = kani::any();
     let right: i64 = kani::any();
-    let result = Money::from_minor(left, Currency::USD)
-        .checked_add(Money::from_minor(right, Currency::USD));
-    match (result, spec::checked_add(left, right)) {
-        (Ok(money), Some(expected)) => {
-            assert_eq!(money.minor(), expected);
-            assert_eq!(money.currency(), Currency::USD);
-        }
-        (Err(Error::Overflow), None) => {}
-        _ => panic!("checked_add disagrees with the exact sum"),
+    let usd_left = Money::from_minor(left, Currency::USD);
+    let usd_right = Money::from_minor(right, Currency::USD);
+    for (actual, expected) in [
+        (
+            usd_left.checked_add(usd_right),
+            spec::checked_add(left, right),
+        ),
+        (
+            usd_left.checked_sub(usd_right),
+            spec::checked_sub(left, right),
+        ),
+        (usd_left.checked_neg(), spec::checked_neg(left)),
+    ] {
+        let expected = match expected {
+            Some(minor) => Ok(Money::from_minor(minor, Currency::USD)),
+            None => Err(Error::Overflow),
+        };
+        assert_eq!(actual, expected);
     }
+    let eur_right = Money::from_minor(right, Currency::EUR);
+    assert_eq!(
+        usd_left.checked_add(eur_right),
+        Err(Error::CurrencyMismatch)
+    );
+    assert_eq!(
+        usd_left.checked_sub(eur_right),
+        Err(Error::CurrencyMismatch)
+    );
 }
 
 #[kani::proof]
-fn checked_sub_matches_exact_difference() {
-    let left: i64 = kani::any();
-    let right: i64 = kani::any();
-    let result = Money::from_minor(left, Currency::USD)
-        .checked_sub(Money::from_minor(right, Currency::USD));
-    match (result, spec::checked_sub(left, right)) {
-        (Ok(money), Some(expected)) => {
-            assert_eq!(money.minor(), expected);
-            assert_eq!(money.currency(), Currency::USD);
-        }
-        (Err(Error::Overflow), None) => {}
-        _ => panic!("checked_sub disagrees with the exact difference"),
-    }
-}
-
-#[kani::proof]
-fn checked_neg_matches_exact_negation() {
-    let minor: i64 = kani::any();
-    let result = Money::from_minor(minor, Currency::USD).checked_neg();
-    match (result, spec::checked_neg(minor)) {
-        (Ok(money), Some(expected)) => {
-            assert_eq!(money.minor(), expected);
-            assert_eq!(money.currency(), Currency::USD);
-        }
-        (Err(Error::Overflow), None) => {}
-        _ => panic!("checked_neg disagrees with the exact negation"),
-    }
-}
-
-#[kani::proof]
-fn checked_arithmetic_refuses_currency_mismatch() {
-    let left: i64 = kani::any();
-    let right: i64 = kani::any();
-    let usd = Money::from_minor(left, Currency::USD);
-    let eur = Money::from_minor(right, Currency::EUR);
-    assert!(matches!(usd.checked_add(eur), Err(Error::CurrencyMismatch)));
-    assert!(matches!(usd.checked_sub(eur), Err(Error::CurrencyMismatch)));
-}
-
-#[kani::proof]
+#[kani::unwind(8)]
 fn currency_new_accepts_only_three_uppercase_letters() {
     let first: u8 = kani::any();
     let second: u8 = kani::any();
@@ -73,8 +52,7 @@ fn currency_new_accepts_only_three_uppercase_letters() {
     let Ok(code) = std::str::from_utf8(&bytes) else {
         return;
     };
-    let expected = bytes.iter().all(|byte| byte.is_ascii_uppercase())
-        && decimals <= iron_money::MAX_DECIMAL_PLACES;
+    let expected = spec::valid_currency_code(code) && spec::valid_decimals(decimals);
     match Currency::new(code, decimals) {
         Ok(currency) => {
             assert!(expected);
