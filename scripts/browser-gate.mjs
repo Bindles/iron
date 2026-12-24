@@ -2045,6 +2045,137 @@ async function main() {
     await silentContext.close();
     done();
 
+    // ------------------------- fuzz replay: drop, then a late socket change
+    // Shortest failing fuzzer sequence: drop the stream (drop:error), then let
+    // the closed EventSource deliver a late markup frame (late-change). The
+    // client must ignore the closed socket and leave the page and baseline
+    // alone.
+    done = begin("fuzz-replay-drop-late-change");
+    const replayContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await replayContext.addInitScript(() => {
+      window.__fuzzSockets = [];
+      window.EventSource = class {
+        constructor(url) {
+          this.url = url;
+          this.readyState = 0;
+          this.onopen = null;
+          this.onmessage = null;
+          this.onerror = null;
+          window.__fuzzSockets.push(this);
+        }
+        close() {
+          this.readyState = 2;
+        }
+      };
+      window.EventSource.CLOSED = 2;
+    });
+    const replayPage = await replayContext.newPage();
+    replayPage.setDefaultTimeout(10_000);
+    const replayRequests = [];
+    replayPage.on("request", (request) => {
+      try {
+        const url = new URL(request.url());
+        if (url.pathname === APP.route || url.pathname === "/__hotreload/status") {
+          replayRequests.push(url.pathname);
+        }
+      } catch {
+        // Ignore malformed URLs.
+      }
+    });
+    await replayPage.route(`${baseUrl}/__hotreload/status`, (route) =>
+      route.fulfill({ status: 503, contentType: "text/plain", body: "fuzz poll held" }),
+    );
+    await replayPage.goto(`${baseUrl}${APP.route}`, { waitUntil: "domcontentloaded" });
+    const replayBefore = await waitFor(
+      replayPage,
+      "fuzz-replay-drop-late-change",
+      () => {
+        const client =
+          typeof window.__hotreloadClientState === "function" ? window.__hotreloadClientState() : null;
+        const stampNode = document.querySelector("script[data-hr-generation]");
+        return {
+          ready: Boolean(client && client.baseline !== null && client.state === "connecting"),
+          state: client?.state ?? "missing",
+          baseline: client?.baseline ?? null,
+          sockets: (window.__fuzzSockets || []).length,
+          stamp: stampNode ? Number(stampNode.getAttribute("data-hr-generation")) : null,
+          copy: document.querySelector("#gate-copy")?.textContent ?? "",
+        };
+      },
+      (state) => state.ready && state.sockets === 1 && typeof state.stamp === "number",
+      options.stepTimeoutMs,
+      "the client did not reach connecting with one socket and a baseline",
+    );
+    await replayPage.evaluate(() => {
+      window.__fuzzMarker = "alive";
+      const socket = window.__fuzzSockets[0];
+      socket.readyState = 2;
+      if (socket.onerror) socket.onerror();
+    });
+    const afterDrop = await waitFor(
+      replayPage,
+      "fuzz-replay-drop-late-change",
+      () => ({
+        state: window.__hotreloadClientState().state,
+        marker: window.__fuzzMarker ?? null,
+      }),
+      (state) => state.state === "dropping" && state.marker === "alive",
+      options.stepTimeoutMs,
+      "drop:error did not move the client to dropping with the page alive",
+    );
+    const pollDeadline = Date.now() + options.stepTimeoutMs;
+    while (
+      Date.now() < pollDeadline &&
+      !replayRequests.includes("/__hotreload/status")
+    ) {
+      await sleep(50);
+    }
+    if (!replayRequests.includes("/__hotreload/status")) {
+      throw new GateError("fuzz-replay-drop-late-change", "the dropped stream did not start the status poll");
+    }
+    const pageRequestsBeforeLate = replayRequests.filter((path) => path === APP.route).length;
+    await replayPage.evaluate((generation) => {
+      const socket = window.__fuzzSockets[0];
+      if (socket.onmessage) {
+        socket.onmessage({
+          data: JSON.stringify({ generation, change: "markup" }),
+        });
+      }
+    }, replayBefore.stamp + 1);
+    await sleep(400);
+    const replayAfter = await replayPage.evaluate(() => {
+      const client = window.__hotreloadClientState();
+      return {
+        state: client.state,
+        seen: client.seen,
+        baseline: client.baseline,
+        reloadSerial: client.reloadSerial,
+        applied: client.applied,
+        marker: window.__fuzzMarker ?? null,
+        copy: document.querySelector("#gate-copy")?.textContent ?? "",
+        sockets: (window.__fuzzSockets || []).length,
+      };
+    });
+    const pageRequestsAfterLate = replayRequests.filter((path) => path === APP.route).length;
+    if (
+      replayAfter.state !== "dropping" ||
+      replayAfter.seen !== null ||
+      replayAfter.baseline !== replayBefore.baseline ||
+      replayAfter.reloadSerial !== 0 ||
+      replayAfter.applied.length !== 0 ||
+      replayAfter.marker !== "alive" ||
+      replayAfter.copy !== replayBefore.copy ||
+      replayAfter.sockets !== 1 ||
+      pageRequestsAfterLate !== pageRequestsBeforeLate
+    ) {
+      throw new GateError(
+        "fuzz-replay-drop-late-change",
+        `the late frame on the closed socket changed the dropped client: before=${JSON.stringify(replayBefore)} after=${JSON.stringify(replayAfter)} drop=${JSON.stringify(afterDrop)} homeRequests=${pageRequestsBeforeLate}->${pageRequestsAfterLate}`,
+      );
+    }
+    await replayContext.close();
+    done();
+
     // --------------------------------------------------------------- CSP page
     done = begin("csp-policy");
     const strictResponse = await fetch(`${baseUrl}${APP.cspRoute}`);

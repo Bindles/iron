@@ -18,6 +18,8 @@
   let activeReload = null;
   let reloadSerial = 0;
   let currentReloadId = 0;
+  let clientState = "idle";
+  const appliedReloads = [];
 
   const SCROLL_KEY = "__hotreload_scroll";
   const STATE_KEY = "__hotreload_state";
@@ -59,6 +61,143 @@
   // it into a validated plan, write the live DOM, then swap the baseline and
   // generation. A cancel is honoured until the write starts.
   const RELOAD_STAGES = ["read", "transform", "write", "swap"];
+
+  // The live client lifecycle model, written down in one place. The Bun
+  // state-machine fuzzer in tests/live_fuzz.test.mjs steps this table beside
+  // the shipped browser code and compares the real state after every event.
+  const LIVE_STATES = [
+    "idle",
+    "connecting",
+    "streaming",
+    "dropping",
+    "reloading",
+    "cancelled",
+    "applied",
+  ];
+  const LIVE_EVENTS = [
+    "connect",
+    "open",
+    "status",
+    "change",
+    "style-change",
+    "stale-change",
+    "complete",
+    "cancel",
+    "drop",
+    "poll-status",
+    "poll-change",
+    "poll-timer",
+    "style-load",
+    "late-open",
+    "late-change",
+  ];
+  const LIVE_TRANSITIONS = {
+    idle: { connect: "connecting" },
+    connecting: {
+      open: "streaming",
+      status: "streaming",
+      change: "reloading",
+      "style-change": "streaming",
+      "stale-change": "connecting",
+      complete: "connecting",
+      cancel: "connecting",
+      drop: "dropping",
+      "poll-status": "streaming",
+      "poll-change": "reloading",
+      "poll-timer": "connecting",
+      "style-load": "connecting",
+      "late-open": "connecting",
+      "late-change": "connecting",
+    },
+    streaming: {
+      open: "streaming",
+      status: "streaming",
+      change: "reloading",
+      "style-change": "streaming",
+      "stale-change": "streaming",
+      complete: "streaming",
+      cancel: "streaming",
+      drop: "dropping",
+      "poll-status": "streaming",
+      "poll-change": "reloading",
+      "poll-timer": "streaming",
+      "style-load": "streaming",
+      "late-open": "streaming",
+      "late-change": "streaming",
+    },
+    dropping: {
+      open: "dropping",
+      status: "dropping",
+      change: "dropping",
+      "style-change": "dropping",
+      "stale-change": "dropping",
+      complete: "dropping",
+      cancel: "dropping",
+      drop: "dropping",
+      "poll-status": "streaming",
+      "poll-change": "reloading",
+      "poll-timer": "dropping",
+      "style-load": "dropping",
+      "late-open": "dropping",
+      "late-change": "dropping",
+    },
+    reloading: {
+      open: "reloading",
+      status: "reloading",
+      change: "reloading",
+      "style-change": "reloading",
+      "stale-change": "reloading",
+      complete: "applied",
+      cancel: "cancelled",
+      drop: "reloading",
+      "poll-status": "reloading",
+      "poll-change": "reloading",
+      "poll-timer": "reloading",
+      "style-load": "reloading",
+      "late-open": "reloading",
+      "late-change": "reloading",
+    },
+    cancelled: {
+      open: "streaming",
+      status: "streaming",
+      change: "reloading",
+      "style-change": "streaming",
+      "stale-change": "cancelled",
+      complete: "cancelled",
+      cancel: "cancelled",
+      drop: "dropping",
+      "poll-status": "streaming",
+      "poll-change": "reloading",
+      "poll-timer": "cancelled",
+      "style-load": "cancelled",
+      "late-open": "cancelled",
+      "late-change": "cancelled",
+    },
+    applied: {
+      open: "streaming",
+      status: "streaming",
+      change: "reloading",
+      "style-change": "streaming",
+      "stale-change": "applied",
+      complete: "applied",
+      cancel: "applied",
+      drop: "dropping",
+      "poll-status": "streaming",
+      "poll-change": "reloading",
+      "poll-timer": "applied",
+      "style-load": "applied",
+      "late-open": "applied",
+      "late-change": "applied",
+    },
+  };
+  function nextLiveState(state, event) {
+    const row = LIVE_TRANSITIONS[state];
+    if (!row || !Object.prototype.hasOwnProperty.call(row, event)) return null;
+    return row[event];
+  }
+  function markStreaming() {
+    if (!activeReload) clientState = "streaming";
+  }
 
   function ensureStyle() {
     if (!STYLE_TEXT || STYLE_TEXT === STYLE_PLACEHOLDER) return;
@@ -1484,13 +1623,22 @@
       },
     });
     activeReload = handle;
+    clientState = "reloading";
     handle.promise.then(
       (result) => {
-        if (activeReload === handle) {
+        const current = activeReload === handle;
+        if (current) {
           activeReload = null;
           hideReloadProgress();
         }
-        if (result && result.status === "cancelled") return;
+        if (result && result.status === "cancelled") {
+          if (current) clientState = "cancelled";
+          return;
+        }
+        if (result && result.status === "completed" && current) {
+          clientState = "applied";
+          appliedReloads.push({ id: result.id, generation: result.generation });
+        }
       },
       (error) => {
         if (activeReload === handle) {
@@ -1530,13 +1678,26 @@
       return;
     }
     clearNotice();
-    if (plan.action === "skip" || plan.action === "styles") return;
+    if (plan.action === "skip" || plan.action === "styles") {
+      markStreaming();
+      return;
+    }
     // The stylesheet swap for markup-style already ran before the plan check.
     swapDocument(change);
   }
 
   function apply(status) {
     if (!status || typeof status !== "object") return;
+    // Generation numbers only move forward. A delayed SSE frame or an older
+    // poll response must not roll the baseline or the document back.
+    if (
+      typeof status.generation === "number" &&
+      typeof seen === "number" &&
+      status.generation < seen
+    ) {
+      return;
+    }
+    markStreaming();
     if (seen === null) {
       seen = status.generation;
       if (status.error) {
@@ -1640,6 +1801,7 @@
   }
 
   function connect() {
+    clientState = "connecting";
     if (typeof window.EventSource !== "function") {
       startPolling();
       return;
@@ -1658,21 +1820,26 @@
       (callback, delay) => window.setTimeout(callback, delay),
       (timer) => window.clearTimeout(timer),
       () => {
+        if (source !== eventSource) return;
         try {
           eventSource.close();
         } catch (_) {
           // Closing an already closed stream is fine.
         }
         source = null;
+        if (!activeReload) clientState = "dropping";
         startPolling();
       },
     );
     watchdog.touch();
     eventSource.onopen = () => {
+      if (source !== eventSource) return;
       failures = 0;
       if (watchdog) watchdog.touch();
+      if (!activeReload) clientState = "streaming";
     };
     eventSource.onmessage = (event) => {
+      if (source !== eventSource) return;
       if (watchdog) watchdog.touch();
       try {
         apply(JSON.parse(event.data));
@@ -1681,6 +1848,7 @@
       }
     };
     eventSource.onerror = () => {
+      if (source !== eventSource) return;
       failures += 1;
       const closed = eventSource.readyState === 2 || (typeof EventSource === "function" && eventSource.readyState === EventSource.CLOSED);
       if (closed || failures > 3) {
@@ -1690,6 +1858,7 @@
           // Closing an already closed stream is fine.
         }
         source = null;
+        if (!activeReload) clientState = "dropping";
         startPolling();
       }
     };
@@ -1733,6 +1902,10 @@
       safeField,
       swapStyles,
       startReloadTransaction,
+      LIVE_STATES,
+      LIVE_EVENTS,
+      LIVE_TRANSITIONS,
+      nextLiveState,
       RELOAD_REASONS,
       RELOAD_STAGES,
       STYLE_TEXT,
@@ -1763,6 +1936,14 @@
           cancelled: activeReload.job.cancelled,
         }
       : null;
+  window.__hotreloadClientState = () => ({
+    state: clientState,
+    seen,
+    baseline: baseline ? baseline.generation : null,
+    documentGeneration,
+    reloadSerial,
+    applied: appliedReloads.map((entry) => ({ ...entry })),
+  });
 
   readClientConfig();
   restoreReloadState();

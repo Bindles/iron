@@ -404,6 +404,57 @@ implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.
 
+#### Browser client state machine and seeded fuzzer
+
+`crates/hotreload-axum/src/live.js` defines the client lifecycle in one place:
+`LIVE_STATES`, `LIVE_EVENTS`, `LIVE_TRANSITIONS` and `nextLiveState`. The
+states are `idle`, `connecting`, `streaming`, `dropping`, `reloading`,
+`cancelled` and `applied`. `idle` accepts only `connect`. The event table
+covers open/status/change frames, style-only changes, stale-generation
+changes, complete/cancel, stream drop, poll fallback (`poll-status`,
+`poll-change`, `poll-timer`), stylesheet load cleanup, and late events from a
+closed socket (`late-open`, `late-change`). Events that do not apply to a
+state have an explicit self-loop; `reloading` moves to `cancelled` on `cancel`
+and to `applied` on `complete`. The shipped browser code reports its actual
+state through `window.__hotreloadClientState()`.
+
+`crates/hotreload-axum/tests/live_fuzz.test.mjs` runs the real browser branch
+of `live.js` in a Bun VM with a small fake DOM, EventSource, timers and fetch.
+Each seed fires a random sequence of events at both the model and the shipped
+client and compares the real state with the model state after every step. It
+also checks these invariants after every step: one socket, no duplicate applied
+patch generation, DOM node count at or below the 64-node window cap, the draft
+input keeps its node and text, and `seen`, baseline, document generation and
+reload sequence numbers never move backwards. The default run is seeds 1 to
+120 with 48 steps each (`HOTRELOAD_FUZZ_SEEDS` and `HOTRELOAD_FUZZ_STEPS`
+override that for a longer local run); it finishes in about a second.
+
+Seeds and findings:
+
+* **Stale generation accepted (seed 1):** `change:1, status:building,
+  stale-change:0` rolled `seen` back from 1 to 0 and started an older reload;
+  minimized sequence `change:1, stale-change:0`. `apply()` now ignores a
+  numeric generation below `seen`, so delayed SSE frames and older poll
+  responses cannot regress the baseline or document. Regression test:
+  `fuzz sequence change:1, stale-change:0 ignores the older generation`.
+* **Closed socket handlers kept running after fallback (seeds 2, 3, 4, 5, 7,
+  8):** after `drop:error` the old EventSource could still run `onopen`
+  (`late-open`) or deliver a frame (`late-change`), reviving `streaming` or
+  starting a reload while the client was in `dropping`; minimized sequences
+  `drop:error, late-open` and `drop:error, late-change:1`. The EventSource
+  watchdog, `onopen`, `onmessage` and `onerror` now ignore events when
+  `source !== eventSource`. Regression tests:
+  `fuzz sequence drop:error, late-open keeps the dropped stream dropped` and
+  `fuzz sequence drop:error, late-change:1 ignores the closed socket`.
+
+After both fixes the 120-seed default run and a wider local run of 300 seeds
+by 80 steps passed with every invariant holding. The browser gate step
+`fuzz-replay-drop-late-change` in `scripts/browser-gate.mjs` replays the
+shortest failing socket sequence: it drops the fake EventSource with
+`drop:error`, holds the fallback poll, sends `late-change` on the closed socket,
+and checks that the client stays in `dropping`, keeps the page and marker
+alive, and never fetches the page again.
+
 #### State-preserving markup patch from Open Rattle
 
 The refresh client takes its markup patch design from Open Rattle
