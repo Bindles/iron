@@ -194,6 +194,33 @@ const APP = {
 };
 // ---------------------------------------------------------------------------
 
+// The conditional-list-patch precondition. `previousCount` is the click count
+// measured by the previous template-content-patch step (three setup clicks plus
+// three template-patch clicks), not a fixed count from an earlier step.
+export function keyedInsertCheck(state, previousCount) {
+  if (previousCount !== "Clicked 6 times") {
+    return {
+      ok: false,
+      error: `expected 6 clicks before the keyed insert, got ${previousCount}`,
+    };
+  }
+  const ready = Boolean(
+    state &&
+      typeof state === "object" &&
+      state.count === previousCount &&
+      state.scroll > 200 &&
+      state.active === "gate-notes" &&
+      state.start === 2 &&
+      state.end === 6,
+  );
+  return ready
+    ? { ok: true }
+    : {
+        ok: false,
+        error: `unexpected state before the keyed insert: ${JSON.stringify(state)}`,
+      };
+}
+
 const ABOUT_VIEW = `<section class="hero">
   <h1>About page</h1>
   <p id="about-copy">about before</p>
@@ -712,6 +739,22 @@ async function main() {
         }
         return original.call(this, key, value);
       };
+      // Keep the DOM patch transaction log for failure capture. Each progress
+      // event is one read/transform/write/swap step with its trace tag.
+      window.__gatePatchLog = [];
+      window.addEventListener("hotreload:progress", (event) => {
+        const detail = event && event.detail ? event.detail : {};
+        const entry = {
+          id: detail.id ?? null,
+          generation: detail.generation ?? null,
+          stage: detail.stage ?? null,
+          state: detail.state ?? null,
+          tag: detail.tag ?? null,
+        };
+        if (detail.reason) entry.reason = detail.reason;
+        window.__gatePatchLog.push(entry);
+        if (window.__gatePatchLog.length > 200) window.__gatePatchLog.shift();
+      });
     });
     const pageRequests = [];
     page.on("request", (request) => {
@@ -1431,17 +1474,9 @@ async function main() {
       }),
       APP.selectors,
     );
-    if (
-      keyedBefore.count !== "Clicked 3 times" ||
-      keyedBefore.scroll <= 200 ||
-      keyedBefore.active !== "gate-notes" ||
-      keyedBefore.start !== 2 ||
-      keyedBefore.end !== 6
-    ) {
-      throw new GateError(
-        "conditional-list-patch",
-        `unexpected state before the keyed insert: ${JSON.stringify(keyedBefore)}`,
-      );
+    const keyedCheck = keyedInsertCheck(keyedBefore, tplBefore.count);
+    if (!keyedCheck.ok) {
+      throw new GateError("conditional-list-patch", keyedCheck.error);
     }
     edit(
       paths.template,
@@ -2666,6 +2701,56 @@ async function main() {
       current.ms = Date.now() - current.started;
     }
   } finally {
+    // Capture the page, DOM patch log and trace before restoreEdits writes to
+    // the watched folders and can trigger another reload.
+    let captured = null;
+    if (failure && page) {
+      try {
+        const failingState = await page.evaluate((selectors) => {
+          const notes = document.querySelector(selectors.gateNotes);
+          const list = document.querySelector(selectors.gateList);
+          return {
+            url: location.href,
+            count: document.querySelector(selectors.gateCount)?.textContent ?? null,
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? null,
+            marker: window.__hotreloadGateMarker ?? null,
+            active: document.activeElement?.id ?? null,
+            start: notes?.selectionStart ?? null,
+            end: notes?.selectionEnd ?? null,
+            scroll: Math.round(window.scrollY),
+            notices: document.querySelectorAll(selectors.gateNotice).length,
+            sections: document.querySelectorAll(selectors.gateDynamic).length,
+            lists: document.querySelectorAll(selectors.gateList).length,
+            order: list
+              ? Array.from(list.children).map((item) => item.dataset.key).join(",")
+              : "",
+            client:
+              typeof window.__hotreloadClientState === "function"
+                ? window.__hotreloadClientState()
+                : null,
+            domPatchLog: Array.isArray(window.__gatePatchLog) ? window.__gatePatchLog : [],
+          };
+        }, APP.selectors);
+        let trace = null;
+        try {
+          const traceResponse = await fetch(`${baseUrlOf(options)}/__hotreload/trace`, {
+            cache: "no-store",
+          });
+          trace = await traceResponse.json();
+        } catch {
+          trace = null;
+        }
+        let failingStatus = null;
+        try {
+          failingStatus = await readStatus(options);
+        } catch {
+          failingStatus = null;
+        }
+        captured = { failingState, trace, status: failingStatus };
+      } catch {
+        // Diagnostics must never replace the real failure.
+      }
+    }
     if (!options.keepEdits && saved.size > 0) {
       restoreEdits(saved, appDir);
     }
@@ -2691,11 +2776,13 @@ async function main() {
         // Diagnostics must never replace the real failure.
       }
     }
-    let status = null;
-    try {
-      status = await readStatus(options);
-    } catch {
-      status = null;
+    let status = captured?.status ?? null;
+    if (!status) {
+      try {
+        status = await readStatus(options);
+      } catch {
+        status = null;
+      }
     }
     if (failure) {
       console.error(`status: ${JSON.stringify(status)}`);
@@ -2712,12 +2799,35 @@ async function main() {
       serverLogTail: log.slice(-80),
       timestamp: new Date().toISOString(),
     };
+    if (captured) {
+      report.failingState = captured.failingState;
+      report.trace = captured.trace;
+    }
     try {
       mkdirSync(resolve(options.artifactsDir), { recursive: true });
       writeFileSync(
         resolve(options.artifactsDir, "browser-gate-report.json"),
         JSON.stringify(report, null, 2),
       );
+      if (failure && captured) {
+        writeFileSync(
+          resolve(options.artifactsDir, "browser-gate-failure.json"),
+          JSON.stringify(
+            {
+              schema: 1,
+              name: `browser-gate-${failure.step ?? "gate"}`,
+              browser: options.browser,
+              failedStep: failure.step ?? null,
+              error: failure.message,
+              failingState: captured.failingState,
+              trace: captured.trace,
+              status,
+            },
+            null,
+            2,
+          ),
+        );
+      }
     } catch {
       // The report is diagnostics; it must not hide the gate result.
     }
@@ -2736,7 +2846,15 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((error) => {
-  console.error(`FAIL ${error.step ?? "gate"}: ${error.message}`);
-  process.exit(1);
-});
+const isMainModule =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+
+if (isMainModule) {
+  main().catch((error) => {
+    console.error(`FAIL ${error.step ?? "gate"}: ${error.message}`);
+    process.exit(1);
+  });
+}

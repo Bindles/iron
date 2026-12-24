@@ -1,0 +1,459 @@
+{
+  "schema": 1,
+  "name": "browser-gate-conditional-list-patch",
+  "browser": "chromium",
+  "failedStep": "conditional-list-patch",
+  "error": "unexpected state before the keyed insert: {\"count\":\"Clicked 6 times\",\"scroll\":300,\"active\":\"gate-notes\",\"start\":2,\"end\":6}",
+  "failingState": {
+    "url": "http://127.0.0.1:3141/",
+    "count": "Clicked 6 times",
+    "copy": "after combined",
+    "marker": "alive",
+    "active": "gate-notes",
+    "start": 2,
+    "end": 6,
+    "scroll": 300,
+    "notices": 0,
+    "sections": 0,
+    "lists": 0,
+    "order": "",
+    "client": {
+      "state": "applied",
+      "seen": 11,
+      "baseline": 11,
+      "documentGeneration": 11,
+      "reloadSerial": 4,
+      "traceCounter": 32,
+      "applied": [
+        {
+          "id": 1,
+          "generation": 8
+        },
+        {
+          "id": 2,
+          "generation": 9
+        },
+        {
+          "id": 3,
+          "generation": 10
+        },
+        {
+          "id": 4,
+          "generation": 11
+        }
+      ]
+    },
+    "domPatchLog": [
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "read",
+        "state": "start",
+        "tag": "r1:g8:read:1"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "read",
+        "state": "done",
+        "tag": "r1:g8:read:2"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "transform",
+        "state": "start",
+        "tag": "r1:g8:transform:3"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "transform",
+        "state": "done",
+        "tag": "r1:g8:transform:4"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "write",
+        "state": "start",
+        "tag": "r1:g8:write:5"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "write",
+        "state": "done",
+        "tag": "r1:g8:write:6"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "swap",
+        "state": "start",
+        "tag": "r1:g8:swap:7"
+      },
+      {
+        "id": 1,
+        "generation": 8,
+        "stage": "swap",
+        "state": "done",
+        "tag": "r1:g8:swap:8"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "read",
+        "state": "start",
+        "tag": "r2:g9:read:9"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "read",
+        "state": "done",
+        "tag": "r2:g9:read:10"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "transform",
+        "state": "start",
+        "tag": "r2:g9:transform:11"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "transform",
+        "state": "done",
+        "tag": "r2:g9:transform:12"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "write",
+        "state": "start",
+        "tag": "r2:g9:write:13"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "write",
+        "state": "done",
+        "tag": "r2:g9:write:14"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "swap",
+        "state": "start",
+        "tag": "r2:g9:swap:15"
+      },
+      {
+        "id": 2,
+        "generation": 9,
+        "stage": "swap",
+        "state": "done",
+        "tag": "r2:g9:swap:16"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "read",
+        "state": "start",
+        "tag": "r3:g10:read:17"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "read",
+        "state": "done",
+        "tag": "r3:g10:read:18"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "transform",
+        "state": "start",
+        "tag": "r3:g10:transform:19"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "transform",
+        "state": "done",
+        "tag": "r3:g10:transform:20"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "write",
+        "state": "start",
+        "tag": "r3:g10:write:21"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "write",
+        "state": "done",
+        "tag": "r3:g10:write:22"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "swap",
+        "state": "start",
+        "tag": "r3:g10:swap:23"
+      },
+      {
+        "id": 3,
+        "generation": 10,
+        "stage": "swap",
+        "state": "done",
+        "tag": "r3:g10:swap:24"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "read",
+        "state": "start",
+        "tag": "r4:g11:read:25"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "read",
+        "state": "done",
+        "tag": "r4:g11:read:26"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "transform",
+        "state": "start",
+        "tag": "r4:g11:transform:27"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "transform",
+        "state": "done",
+        "tag": "r4:g11:transform:28"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "write",
+        "state": "start",
+        "tag": "r4:g11:write:29"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "write",
+        "state": "done",
+        "tag": "r4:g11:write:30"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "swap",
+        "state": "start",
+        "tag": "r4:g11:swap:31"
+      },
+      {
+        "id": 4,
+        "generation": 11,
+        "stage": "swap",
+        "state": "done",
+        "tag": "r4:g11:swap:32"
+      }
+    ]
+  },
+  "trace": {
+    "capacity": 64,
+    "events": [
+      {
+        "counter": 1,
+        "event": "status",
+        "generation": 0,
+        "reload_id": 0,
+        "stage": "begin",
+        "tag": "r0:g0:begin:1"
+      },
+      {
+        "counter": 2,
+        "event": "change",
+        "generation": 1,
+        "reload_id": 1,
+        "stage": "success",
+        "tag": "r1:g1:success:2"
+      },
+      {
+        "counter": 3,
+        "event": "status",
+        "generation": 1,
+        "reload_id": 1,
+        "stage": "initial",
+        "tag": "r1:g1:initial:3"
+      },
+      {
+        "counter": 4,
+        "event": "change",
+        "generation": 2,
+        "reload_id": 2,
+        "stage": "markup",
+        "tag": "r2:g2:markup:4"
+      },
+      {
+        "counter": 5,
+        "event": "status",
+        "generation": 2,
+        "reload_id": 1,
+        "stage": "report",
+        "tag": "r1:g2:report:5"
+      },
+      {
+        "counter": 6,
+        "event": "status",
+        "generation": 2,
+        "reload_id": 2,
+        "stage": "initial",
+        "tag": "r2:g2:initial:6"
+      },
+      {
+        "counter": 7,
+        "event": "status",
+        "generation": 2,
+        "reload_id": 2,
+        "stage": "initial",
+        "tag": "r2:g2:initial:7"
+      },
+      {
+        "counter": 8,
+        "event": "change",
+        "generation": 3,
+        "reload_id": 3,
+        "stage": "markup",
+        "tag": "r3:g3:markup:8"
+      },
+      {
+        "counter": 9,
+        "event": "change",
+        "generation": 4,
+        "reload_id": 4,
+        "stage": "markup",
+        "tag": "r4:g4:markup:9"
+      },
+      {
+        "counter": 10,
+        "event": "style-change",
+        "generation": 5,
+        "reload_id": 5,
+        "stage": "style",
+        "tag": "r5:g5:style:10"
+      },
+      {
+        "counter": 11,
+        "event": "style-change",
+        "generation": 6,
+        "reload_id": 6,
+        "stage": "style",
+        "tag": "r6:g6:style:11"
+      },
+      {
+        "counter": 12,
+        "event": "change",
+        "generation": 7,
+        "reload_id": 7,
+        "stage": "asset",
+        "tag": "r7:g7:asset:12"
+      },
+      {
+        "counter": 13,
+        "event": "status",
+        "generation": 7,
+        "reload_id": 2,
+        "stage": "report",
+        "tag": "r2:g7:report:13"
+      },
+      {
+        "counter": 14,
+        "event": "status",
+        "generation": 7,
+        "reload_id": 1,
+        "stage": "report",
+        "tag": "r1:g7:report:14"
+      },
+      {
+        "counter": 15,
+        "event": "status",
+        "generation": 7,
+        "reload_id": 7,
+        "stage": "initial",
+        "tag": "r7:g7:initial:15"
+      },
+      {
+        "counter": 16,
+        "event": "status",
+        "generation": 7,
+        "reload_id": 7,
+        "stage": "initial",
+        "tag": "r7:g7:initial:16"
+      },
+      {
+        "counter": 17,
+        "event": "change",
+        "generation": 8,
+        "reload_id": 8,
+        "stage": "markup",
+        "tag": "r8:g8:markup:17"
+      },
+      {
+        "counter": 18,
+        "event": "change",
+        "generation": 9,
+        "reload_id": 9,
+        "stage": "markup-style",
+        "tag": "r9:g9:markup-style:18"
+      },
+      {
+        "counter": 19,
+        "event": "change",
+        "generation": 10,
+        "reload_id": 10,
+        "stage": "markup",
+        "tag": "r10:g10:markup:19"
+      },
+      {
+        "counter": 20,
+        "event": "change",
+        "generation": 11,
+        "reload_id": 11,
+        "stage": "markup",
+        "tag": "r11:g11:markup:20"
+      }
+    ],
+    "next_counter": 20,
+    "schema": 1
+  },
+  "status": {
+    "building": false,
+    "change": "markup",
+    "error": null,
+    "generation": 11,
+    "last_build_ms": 2069,
+    "last_reload": {
+      "generation": 7,
+      "reason": "asset",
+      "reload_id": 1,
+      "tag": "r1:g7:report:14"
+    },
+    "mode": "reload",
+    "paths": [
+      "/"
+    ],
+    "runtime_error": null,
+    "trace_tag": "r11:g11:markup:20"
+  }
+}

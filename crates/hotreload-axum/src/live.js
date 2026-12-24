@@ -457,7 +457,22 @@
     ensureBadge().textContent = text;
   }
 
+  let progressFocus = null;
+
   function showReloadProgress(stage) {
+    // Keep the element the user was working in so hiding the Cancel button
+    // returns focus after the click that cancelled the reload.
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const insideBadge = active && badge && typeof badge.contains === "function" && badge.contains(active);
+    if (
+      active &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      !insideBadge &&
+      (progressFocus === null || !progressFocus.isConnected)
+    ) {
+      progressFocus = active;
+    }
     const element = ensureBadge();
     element.textContent = "";
     const label = document.createElement("span");
@@ -477,7 +492,15 @@
   function hideReloadProgress() {
     try {
       if (badge && typeof badge.querySelector === "function" && badge.querySelector("#__hotreload_cancel")) {
+        const target = progressFocus;
+        progressFocus = null;
         hideBadge();
+        if (target && target.isConnected && typeof target.focus === "function") {
+          const active = typeof document !== "undefined" ? document.activeElement : null;
+          if (!active || active === document.body || active === document.documentElement) {
+            target.focus({ preventScroll: true });
+          }
+        }
       }
     } catch (_) {
       // The progress badge is best effort; the reload state stays correct.

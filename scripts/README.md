@@ -154,6 +154,24 @@ failure. `--keep-edits` leaves them in place for debugging. Replacement files
 are written at the app root and renamed in, so the watcher never sees a
 temporary file in `views/` or `public/` and takes the wrong refresh lane.
 
+### R14 conditional-list-patch regression
+
+The R14 Chromium failure at `conditional-list-patch` was a stale gate
+expectation, not a lost click or a batched patch. `script-setup` clicks the
+counter three times, and `template-content-patch` clicks it three more times
+before the keyed insert; the gate still expected `Clicked 3 times` instead of
+the real `Clicked 6 times`. The step failed before it edited the keyed insert.
+The fix compares against `tplBefore.count` and still requires exactly six
+clicks. The capture is
+`crates/hotreload-axum/tests/fixtures/gate-r14-conditional-list-patch.json`
+(failing state, DOM patch log, trace and status). Run the regression test with
+`bun test scripts/browser-gate.test.mjs`.
+
+The subsequent `cancel-reload-mid-stream` step exposed a real client bug:
+clicking **Cancel** focused the button, and removing the progress badge left
+focus on `<body>`. The client now returns focus to the element that had focus
+before the progress badge appeared.
+
 Selectors, file paths and the title literals are in one marked block at the
 top of the file. Change that block when the scaffold changes.
 
@@ -193,9 +211,11 @@ CLI with Ctrl+C instead.
 Exit status is 0 only when every step passes. It writes
 `browser-gate-report.json` in `--artifacts-dir` and, on failure, prints
 `FAIL <step>`, the last 80 lines of the server log, the live
-`/__hotreload/status` value and a screenshot. CI runs the gate on Chromium,
-Firefox and WebKit and uploads the report, screenshot and server log on
-failure.
+`/__hotreload/status` value and a screenshot. On failure it also writes
+`browser-gate-failure.json` with the failing page state, the DOM patch log
+(`hotreload:progress` events) and the `/__hotreload/trace` document. CI runs
+the gate on Chromium, Firefox and WebKit and uploads the report, screenshot
+and server log on failure.
 
 ### Limits
 
