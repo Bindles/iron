@@ -136,16 +136,32 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     let (dylib, builder) = if let Some(library) = &options.library {
-        println!("Loading {}", library.display());
-        (library.clone(), None)
+        if let Some(command) = &options.build_command {
+            let working_dir = options
+                .config
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            let builder = Arc::new(Builder::Command {
+                command: command.clone(),
+                working_dir,
+                output: library.clone(),
+            });
+            println!("Running build command: {command}");
+            (builder.build()?, Some(builder))
+        } else {
+            println!("Loading {}", library.display());
+            (library.clone(), None)
+        }
     } else {
-        let builder = Arc::new(
+        let builder = Arc::new(Builder::Cargo(
             CargoBuilder::new(
                 options.manifest.as_ref().expect("checked by parse"),
                 options.package.as_ref().expect("checked by parse"),
             )
             .profile(options.profile),
-        );
+        ));
         println!(
             "Building {}…",
             options.package.as_deref().unwrap_or("worker")
@@ -325,10 +341,80 @@ trait Host {
     fn success(&mut self, elapsed: Duration);
 }
 
-/// The real host: a content watcher, cargo, and a reloader.
+/// How the host produces the next worker artifact.
+enum Builder {
+    /// Build a workspace package with cargo.
+    Cargo(CargoBuilder),
+    /// Run a shell command that replaces the library path.
+    Command {
+        command: String,
+        working_dir: PathBuf,
+        output: PathBuf,
+    },
+}
+
+impl Builder {
+    fn build(&self) -> Result<PathBuf, String> {
+        match self {
+            Builder::Cargo(builder) => builder.build().map_err(|error| error.to_string()),
+            Builder::Command {
+                command,
+                working_dir,
+                output,
+            } => {
+                let completed = command_process(command)
+                    .current_dir(working_dir)
+                    .output()
+                    .map_err(|error| format!("could not run build_command {command:?}: {error}"))?;
+                if !completed.status.success() {
+                    let stderr = String::from_utf8_lossy(&completed.stderr);
+                    let stdout = String::from_utf8_lossy(&completed.stdout);
+                    let detail = if stderr.trim().is_empty() {
+                        stdout.trim()
+                    } else {
+                        stderr.trim()
+                    };
+                    return Err(if detail.is_empty() {
+                        format!("build command failed ({})", completed.status)
+                    } else {
+                        format!("build command failed ({}):\n{detail}", completed.status)
+                    });
+                }
+                if !output.is_file() {
+                    return Err(format!(
+                        "build_command succeeded but library {} does not exist",
+                        output.display()
+                    ));
+                }
+                Ok(output.clone())
+            }
+        }
+    }
+}
+
+/// Run a user build command through the platform shell. On Windows the
+/// command is passed verbatim to `cmd /C`, so its own quotes reach `cmd`
+/// unchanged instead of getting the standard argument escaping.
+fn command_process(command: &str) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut process = Command::new("cmd");
+        process.raw_arg("/C").raw_arg(command);
+        process
+    }
+    #[cfg(not(windows))]
+    {
+        let mut process = Command::new("sh");
+        process.arg("-c").arg(command);
+        process
+    }
+}
+
+/// The real host: a content watcher, a builder, and a reloader.
 struct DevHost {
     watcher: Watcher,
-    builder: Option<Arc<CargoBuilder>>,
+    builder: Option<Arc<Builder>>,
     reloader: Arc<Reloader>,
     status: LiveReload,
     poll: Duration,
@@ -352,13 +438,15 @@ impl Host for DevHost {
 
     fn build(&mut self) -> Result<PathBuf, String> {
         match &self.builder {
-            Some(builder) => builder.build().map_err(|error| {
-                let message = error.to_string();
-                self.reloader.record_failure(format!(
-                    "Build failed; keeping the old generation:\n{message}"
-                ));
-                message
-            }),
+            Some(builder) => match builder.build() {
+                Ok(path) => Ok(path),
+                Err(message) => {
+                    self.reloader.record_failure(format!(
+                        "Build failed; keeping the old generation:\n{message}"
+                    ));
+                    Err(message)
+                }
+            },
             None => Ok(self.reloader.path()),
         }
     }
@@ -418,7 +506,7 @@ impl Host for DevHost {
 fn development_loop(
     watcher: Watcher,
     start: Fingerprint,
-    builder: Option<Arc<CargoBuilder>>,
+    builder: Option<Arc<Builder>>,
     reloader: Arc<Reloader>,
     status: LiveReload,
     poll: Duration,
@@ -622,6 +710,7 @@ struct Options {
     drain_kill_ms: u64,
     trace_file: Option<PathBuf>,
     config: Option<PathBuf>,
+    build_command: Option<String>,
     help: bool,
 }
 
@@ -641,6 +730,9 @@ impl Options {
             Some(path) => Some(ConfigFile::load(path)?),
             None => None,
         };
+        let build_command = config
+            .as_ref()
+            .and_then(|config| config.build_command.clone());
         // Config arguments come first and the command line comes second, so a
         // command-line flag overrides the same setting from the file.
         let config_flags = config
@@ -848,6 +940,7 @@ impl Options {
                 drain_kill_ms,
                 trace_file,
                 config: config_path.clone(),
+                build_command: None,
                 help,
             });
         }
@@ -858,13 +951,14 @@ impl Options {
             if release {
                 return Err("--release is only meaningful when building a Cargo worker".into());
             }
-            if !library.is_file() {
+            if build_command.is_none() && !library.is_file() {
                 return Err(format!("library {} does not exist", library.display()));
             }
             return Ok(Options {
                 manifest: None,
                 package: None,
                 library: Some(library),
+                build_command,
                 bind,
                 profile,
                 watch,
@@ -883,6 +977,20 @@ impl Options {
                 config: config_path.clone(),
                 help,
             });
+        }
+        if build_command.is_some() {
+            let prefix = config_path
+                .as_ref()
+                .map(|path| format!("{}: ", path.display()))
+                .unwrap_or_default();
+            if manifest.is_some() || package.is_some() {
+                return Err(format!(
+                    "{prefix}build_command cannot be combined with manifest or package; set library to the artifact the command writes"
+                ));
+            }
+            return Err(format!(
+                "{prefix}build_command needs library (the artifact the command writes)"
+            ));
         }
         let manifest = manifest.ok_or("--manifest is required unless --library is used")?;
         let package = package.ok_or("--package is required unless --library is used")?;
@@ -909,6 +1017,7 @@ impl Options {
             drain_kill_ms,
             trace_file,
             config: config_path.clone(),
+            build_command: None,
             help,
         })
     }
@@ -1311,13 +1420,14 @@ stays on the primary until POST /__hotreload/canary/promote.
 
 A hotreload.toml file is a flat TOML file with one key = value per line.
 Keys are the long flag names with underscores: manifest, package, library,
-bind, profile (\"dev\" or \"release\"), watch, refresh, css, markup, open,
-poll_ms, health_path, health_method, health_timeout_ms, health_retries,
-canary, test_window, test_window_ms, test_window_requests,
+build_command, bind, profile (\"dev\" or \"release\"), watch, refresh, css,
+markup, open, poll_ms, health_path, health_method, health_timeout_ms,
+health_retries, canary, test_window, test_window_ms, test_window_requests,
 test_window_failures, max_generations, drain_warn_ms, drain_kill_ms and
 trace_file. Paths in the file resolve from its folder. Command-line flags
 override config values; a command-line list replaces the config list for
-the same lane."
+the same lane. With library and build_command, each change runs the command
+in the config folder and loads the library path it writes."
 }
 
 #[cfg(test)]
@@ -2140,6 +2250,84 @@ mod tests {
             options.health.as_ref().expect("health gate").path,
             "/health"
         );
+    }
+
+    #[test]
+    fn a_build_command_config_builds_a_library_that_does_not_exist_yet() {
+        let temp = tempfile_dir();
+        let config = temp.join("hotreload.toml");
+        std::fs::write(
+            &config,
+            "library = \"worker.dll\"\nbuild_command = \"cargo build --lib\"\nwatch = [\"src\"]\nbind = \"127.0.0.1:4200\"\n",
+        )
+        .unwrap();
+        let options = parse(&["--config", config.to_str().unwrap()]).unwrap();
+        assert_eq!(options.library, Some(temp.join("worker.dll")));
+        assert_eq!(options.build_command.as_deref(), Some("cargo build --lib"));
+        assert_eq!(options.watch, [temp.join("src")]);
+        assert_eq!(options.bind, "127.0.0.1:4200");
+
+        std::fs::write(&config, "build_command = \"cargo build\"\n").unwrap();
+        let error = parse(&["--config", config.to_str().unwrap()]).unwrap_err();
+        assert!(error.contains("build_command needs library"), "{error}");
+
+        std::fs::write(temp.join("Cargo.toml"), "[package]\nname = \"guest\"\n").unwrap();
+        std::fs::write(
+            &config,
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbuild_command = \"cargo build\"\n",
+        )
+        .unwrap();
+        let error = parse(&["--config", config.to_str().unwrap()]).unwrap_err();
+        assert!(
+            error.contains("build_command cannot be combined"),
+            "{error}"
+        );
+        assert!(error.contains("hotreload.toml"), "{error}");
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn a_command_builder_runs_in_its_folder_and_reports_failures() {
+        let temp = tempfile_dir();
+        let source = temp.join("built.txt");
+        let output = temp.join("worker.bin");
+        std::fs::write(&source, "fresh generation").unwrap();
+        let source_text = source.to_string_lossy();
+        let output_text = output.to_string_lossy();
+        #[cfg(windows)]
+        let copy = format!("copy /Y \"{source_text}\" \"{output_text}\"");
+        #[cfg(not(windows))]
+        let copy = format!("cp \"{source_text}\" \"{output_text}\"");
+        let builder = Builder::Command {
+            command: copy,
+            working_dir: temp.clone(),
+            output: output.clone(),
+        };
+        let artifact = builder.build().expect("the command copies the library");
+        assert_eq!(artifact, output);
+        assert_eq!(
+            std::fs::read_to_string(&output).unwrap(),
+            "fresh generation"
+        );
+
+        let failing = Builder::Command {
+            command: "exit 3".to_string(),
+            working_dir: temp.clone(),
+            output: output.clone(),
+        };
+        let error = failing.build().unwrap_err();
+        assert!(error.contains("build command failed"), "{error}");
+
+        std::fs::remove_file(&source).unwrap();
+        std::fs::remove_file(&output).unwrap();
+        let missing = Builder::Command {
+            command: "exit 0".to_string(),
+            working_dir: temp.clone(),
+            output: output.clone(),
+        };
+        let error = missing.build().unwrap_err();
+        assert!(error.contains("does not exist"), "{error}");
+        std::fs::remove_dir_all(temp).ok();
     }
 
     fn tempfile_dir() -> PathBuf {

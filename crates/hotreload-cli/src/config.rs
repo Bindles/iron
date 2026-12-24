@@ -21,6 +21,7 @@ pub struct ConfigFile {
     pub manifest: Option<PathBuf>,
     pub package: Option<String>,
     pub library: Option<PathBuf>,
+    pub build_command: Option<String>,
     pub bind: Option<String>,
     pub profile: Option<Profile>,
     pub watch: Option<Vec<PathBuf>>,
@@ -76,6 +77,7 @@ impl ConfigFile {
         if let Some(library) = &self.library {
             flag(&mut args, "--library", path_text(library));
         }
+        // `build_command` has no command-line flag; it is carried on Options.
         if let Some(bind) = &self.bind {
             flag(&mut args, "--bind", bind.clone());
         }
@@ -354,6 +356,13 @@ fn apply(config: &mut ConfigFile, key: &str, value: Value, line: usize) -> Resul
         "manifest" => config.manifest = Some(PathBuf::from(string(key, value, line)?)),
         "package" => config.package = Some(string(key, value, line)?),
         "library" => config.library = Some(PathBuf::from(string(key, value, line)?)),
+        "build_command" => {
+            let command = string(key, value, line)?;
+            if command.trim().is_empty() {
+                return Err(format!("line {line}: build_command must not be empty"));
+            }
+            config.build_command = Some(command);
+        }
         "bind" => config.bind = Some(string(key, value, line)?),
         "profile" => {
             let text = string(key, value, line)?;
@@ -480,6 +489,7 @@ mod tests {
 # project settings
 manifest = "worker/Cargo.toml"   # relative to this file
 package = "demo-worker"
+build_command = "cargo build --lib"
 bind = "127.0.0.1:4100"
 profile = "release"
 watch = ["worker/Cargo.toml", "worker/src"]
@@ -505,6 +515,7 @@ trace_file = "trace.json"
         let config = parse(text).unwrap();
         assert_eq!(config.manifest, Some(PathBuf::from("worker/Cargo.toml")));
         assert_eq!(config.package.as_deref(), Some("demo-worker"));
+        assert_eq!(config.build_command.as_deref(), Some("cargo build --lib"));
         assert_eq!(config.bind.as_deref(), Some("127.0.0.1:4100"));
         assert_eq!(config.profile, Some(Profile::Release));
         assert_eq!(
@@ -569,6 +580,8 @@ trace_file = "trace.json"
     fn wrong_value_types_are_named_errors() {
         let cases = [
             ("package = 5", "package"),
+            ("build_command = 5", "build_command"),
+            ("build_command = \"  \"", "build_command must not be empty"),
             ("open = \"yes\"", "open needs true or false"),
             ("poll_ms = \"fast\"", "poll_ms needs a non-negative integer"),
             ("poll_ms = -1", "non-negative integer"),
