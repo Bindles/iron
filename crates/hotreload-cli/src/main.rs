@@ -29,10 +29,12 @@
 //! `'unsafe-inline'`, wildcard or whole origin is added. This is host-side
 //! behavior: a worker does not need to know that it is being live-reloaded.
 
+mod config;
+
 use std::error::Error;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -41,6 +43,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use config::ConfigFile;
 use hotreload::{
     CargoBuilder, DrainDecision, Fingerprint, HealthGate, HealthMethod, LoadError, Profile,
     ReloadPolicy, Reloaded, Reloader, TestWindowPolicy, Watcher, DEFAULT_DRAIN_KILL,
@@ -98,6 +101,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     if options.help {
         println!("{}", usage());
         return Ok(());
+    }
+    if let Some(config) = &options.config {
+        println!("Using config {}", config.display());
     }
 
     let watch_paths = options.watch_paths();
@@ -615,11 +621,33 @@ struct Options {
     drain_warn_ms: u64,
     drain_kill_ms: u64,
     trace_file: Option<PathBuf>,
+    config: Option<PathBuf>,
     help: bool,
 }
 
 impl Options {
     fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
+        let raw: Vec<String> = args.into_iter().collect();
+        let help_requested = raw
+            .iter()
+            .any(|argument| argument == "--help" || argument == "-h");
+        let (args, explicit_config) = extract_config(raw.clone())?;
+        let config_path = if help_requested {
+            None
+        } else {
+            discover_config(explicit_config.as_deref(), &args, Path::new("."))?
+        };
+        let config = match &config_path {
+            Some(path) => Some(ConfigFile::load(path)?),
+            None => None,
+        };
+        // Config arguments come first and the command line comes second, so a
+        // command-line flag overrides the same setting from the file.
+        let config_flags = config
+            .as_ref()
+            .map(|config| config.to_args(&raw))
+            .unwrap_or_default();
+        let mut args = config_flags.into_iter().chain(args);
         let mut manifest = None;
         let mut package = None;
         let mut library = None;
@@ -647,7 +675,6 @@ impl Options {
         let mut drain_kill_ms = u64::try_from(DEFAULT_DRAIN_KILL.as_millis()).unwrap_or(120_000);
         let mut trace_file = None;
         let mut help = false;
-        let mut args = args.into_iter();
         while let Some(argument) = args.next() {
             match argument.as_str() {
                 "--help" | "-h" => help = true,
@@ -820,6 +847,7 @@ impl Options {
                 drain_warn_ms,
                 drain_kill_ms,
                 trace_file,
+                config: config_path.clone(),
                 help,
             });
         }
@@ -852,6 +880,7 @@ impl Options {
                 drain_warn_ms,
                 drain_kill_ms,
                 trace_file,
+                config: config_path.clone(),
                 help,
             });
         }
@@ -879,6 +908,7 @@ impl Options {
             drain_warn_ms,
             drain_kill_ms,
             trace_file,
+            config: config_path.clone(),
             help,
         })
     }
@@ -919,6 +949,58 @@ impl Options {
         }
         paths
     }
+}
+
+/// Remove `--config <path>` from the arguments and return it on its own, so
+/// the existing flag parser does not see it as an unknown argument.
+fn extract_config(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let mut rest = Vec::new();
+    let mut config = None;
+    let mut arguments = args.into_iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "--config" {
+            let value = arguments.next().ok_or("--config needs a path")?;
+            if config.is_some() {
+                return Err("--config was given more than once".into());
+            }
+            config = Some(PathBuf::from(value));
+        } else {
+            rest.push(argument);
+        }
+    }
+    Ok((rest, config))
+}
+
+/// Find the config file: an explicit `--config`, else `hotreload.toml` in
+/// `cwd`, else `hotreload.toml` next to the worker manifest or library.
+fn discover_config(
+    explicit: Option<&Path>,
+    args: &[String],
+    cwd: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(path) = explicit {
+        if !path.is_file() {
+            return Err(format!("config {} does not exist", path.display()));
+        }
+        return Ok(Some(path.to_path_buf()));
+    }
+    let local = cwd.join("hotreload.toml");
+    if local.is_file() {
+        return Ok(Some(local));
+    }
+    let worker = flag_value(args, "--manifest").or_else(|| flag_value(args, "--library"));
+    if let Some(parent) = worker.as_deref().and_then(|path| Path::new(path).parent()) {
+        let candidate = parent.join("hotreload.toml");
+        if candidate.is_file() {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let index = args.iter().position(|argument| argument == flag)?;
+    args.get(index + 1).cloned()
 }
 
 #[derive(Debug)]
@@ -1163,6 +1245,9 @@ fn usage() -> &'static str {
   hotreload trace [--url <http://host:port>] [--out <file>]
 
 Options:
+  --config <path>    read settings from a hotreload.toml file; without
+                     --config, ./hotreload.toml or a hotreload.toml next to
+                     the worker manifest is used when it exists
   --bind <address>   address to listen on (default 127.0.0.1:3000)
   --release          build the worker with the release profile
   --watch <path>     file or directory to rebuild the worker from; repeatable
@@ -1222,7 +1307,17 @@ status endpoint is /__hotreload/status; /__hotreload/state stays a plain
 generation counter; /__hotreload/report records the last full-reload reason.
 /__hotreload/journal returns the versioned reload journal. In canary mode a
 request with X-HotReload-Canary: 1 reaches the candidate while normal traffic
-stays on the primary until POST /__hotreload/canary/promote."
+stays on the primary until POST /__hotreload/canary/promote.
+
+A hotreload.toml file is a flat TOML file with one key = value per line.
+Keys are the long flag names with underscores: manifest, package, library,
+bind, profile (\"dev\" or \"release\"), watch, refresh, css, markup, open,
+poll_ms, health_path, health_method, health_timeout_ms, health_retries,
+canary, test_window, test_window_ms, test_window_requests,
+test_window_failures, max_generations, drain_warn_ms, drain_kill_ms and
+trace_file. Paths in the file resolve from its folder. Command-line flags
+override config values; a command-line list replaces the config list for
+the same lane."
 }
 
 #[cfg(test)]
@@ -1876,6 +1971,175 @@ mod tests {
             }
         }
         root
+    }
+
+    #[test]
+    fn a_config_file_supplies_the_worker_and_lanes_without_flags() {
+        let temp = tempfile_dir();
+        std::fs::write(temp.join("Cargo.toml"), "[package]\nname = \"guest\"\n").unwrap();
+        let config = temp.join("hotreload.toml");
+        std::fs::write(
+            &config,
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\npoll_ms = 25\nwatch = [\"src\", \"Cargo.toml\"]\nmarkup = [\"views\"]\ncss = [\"public/app.css\"]\nrefresh = [\"public/images\"]\nhealth_path = \"/health\"\nhealth_method = \"HEAD\"\nhealth_timeout_ms = 750\nhealth_retries = 2\ncanary = true\ntest_window = true\ntest_window_ms = 250\ntest_window_requests = 4\ntest_window_failures = 2\nmax_generations = 8\ndrain_warn_ms = 10\ndrain_kill_ms = 20\ntrace_file = \"trace.json\"\n",
+        )
+        .unwrap();
+        let options = parse(&["--config", config.to_str().unwrap()]).unwrap();
+        assert_eq!(options.config.as_deref(), Some(config.as_path()));
+        assert_eq!(options.manifest, Some(temp.join("Cargo.toml")));
+        assert_eq!(options.package.as_deref(), Some("guest"));
+        assert_eq!(options.bind, "127.0.0.1:4100");
+        assert_eq!(options.poll_ms, 25);
+        assert_eq!(options.watch, [temp.join("src"), temp.join("Cargo.toml")]);
+        assert_eq!(options.markup, [temp.join("views")]);
+        assert_eq!(options.css, [temp.join("public/app.css")]);
+        assert_eq!(options.refresh, [temp.join("public/images")]);
+        assert_eq!(options.trace_file, Some(temp.join("trace.json")));
+        let policy = options.reload_policy();
+        let gate = policy.health.as_ref().expect("health gate");
+        assert_eq!(gate.method, HealthMethod::Head);
+        assert_eq!(gate.path, "/health");
+        assert_eq!(gate.timeout, Duration::from_millis(750));
+        assert_eq!(gate.retries, 2);
+        assert!(policy.canary);
+        assert_eq!(policy.max_generations, 8);
+        assert_eq!(policy.drain_warn, Duration::from_millis(10));
+        assert_eq!(policy.drain_kill, Duration::from_millis(20));
+        let window = policy.test_window.expect("test window");
+        assert_eq!(window.duration, Duration::from_millis(250));
+        assert_eq!(window.max_requests, 4);
+        assert_eq!(window.failure_threshold, 2);
+        assert!(usage().contains("--config <path>"));
+        assert!(usage().contains("hotreload.toml"));
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn command_line_flags_override_config_and_replace_their_list() {
+        let temp = tempfile_dir();
+        std::fs::write(temp.join("Cargo.toml"), "[package]\nname = \"guest\"\n").unwrap();
+        let config = temp.join("hotreload.toml");
+        std::fs::write(
+            &config,
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\nwatch = [\"src\"]\nmarkup = [\"views\"]\nhealth_path = \"/health\"\nhealth_timeout_ms = 750\nhealth_retries = 2\nmax_generations = 8\ntest_window = true\nprofile = \"release\"\n",
+        )
+        .unwrap();
+        let options = parse(&[
+            "--config",
+            config.to_str().unwrap(),
+            "--bind",
+            "127.0.0.1:4010",
+            "--watch",
+            "other",
+            "--health-timeout-ms",
+            "90",
+            "--max-generations",
+            "3",
+            "--test-window-failures",
+            "2",
+        ])
+        .unwrap();
+        assert_eq!(options.bind, "127.0.0.1:4010");
+        assert_eq!(options.watch, [PathBuf::from("other")]);
+        assert_eq!(options.markup, [temp.join("views")]);
+        assert_eq!(options.profile, Profile::Release);
+        let policy = options.reload_policy();
+        assert_eq!(
+            policy.health.as_ref().expect("health gate").timeout,
+            Duration::from_millis(90)
+        );
+        assert_eq!(policy.health.as_ref().expect("health gate").retries, 2);
+        assert_eq!(policy.max_generations, 3);
+        assert_eq!(
+            policy.test_window.expect("test window").failure_threshold,
+            2
+        );
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn config_auto_discovery_prefers_the_local_file_then_the_manifest_folder() {
+        let temp = tempfile_dir();
+        let cwd = temp.join("cwd");
+        let worker = temp.join("worker");
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::create_dir_all(&worker).unwrap();
+        std::fs::write(cwd.join("hotreload.toml"), "package = \"guest\"\n").unwrap();
+        std::fs::write(worker.join("hotreload.toml"), "package = \"guest\"\n").unwrap();
+        let manifest = worker.join("Cargo.toml");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        let args = vec![
+            "--manifest".to_string(),
+            manifest.to_string_lossy().into_owned(),
+        ];
+
+        let from_cwd = discover_config(None, &args, &cwd).unwrap().expect("config");
+        assert_eq!(from_cwd, cwd.join("hotreload.toml"));
+
+        std::fs::remove_file(cwd.join("hotreload.toml")).unwrap();
+        let from_manifest = discover_config(None, &args, &cwd)
+            .unwrap()
+            .expect("config next to the manifest");
+        assert_eq!(from_manifest, worker.join("hotreload.toml"));
+
+        std::fs::remove_file(worker.join("hotreload.toml")).unwrap();
+        assert_eq!(discover_config(None, &args, &cwd).unwrap(), None);
+
+        let explicit = discover_config(Some(&manifest), &[], &cwd)
+            .unwrap()
+            .unwrap();
+        assert_eq!(explicit, manifest);
+        let missing = discover_config(Some(&temp.join("missing.toml")), &[], &cwd).unwrap_err();
+        assert!(missing.contains("does not exist"), "{missing}");
+
+        // Auto-discovery reads the config with no flags at all.
+        let config = worker.join("hotreload.toml");
+        std::fs::write(&config, "manifest = \"Cargo.toml\"\npackage = \"guest\"\n").unwrap();
+        let options = parse(&["--config", config.to_str().unwrap()]).unwrap();
+        assert_eq!(options.package.as_deref(), Some("guest"));
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn config_errors_name_the_file_and_line_and_missing_config_fails() {
+        let temp = tempfile_dir();
+        let config = temp.join("hotreload.toml");
+        std::fs::write(&config, "manifest = \"Cargo.toml\"\nwotch = [\"src\"]\n").unwrap();
+        let error = parse(&["--config", config.to_str().unwrap()]).unwrap_err();
+        assert!(error.contains("hotreload.toml"), "{error}");
+        assert!(error.contains("line 2"), "{error}");
+        assert!(error.contains("unknown key"), "{error}");
+        assert!(error.contains("wotch"), "{error}");
+
+        std::fs::write(
+            &config,
+            "manifest = \"Cargo.toml\"\nbind = \"127.0.0.1:1\"\nbind = \"127.0.0.1:2\"\n",
+        )
+        .unwrap();
+        let error = parse(&["--config", config.to_str().unwrap()]).unwrap_err();
+        assert!(error.contains("line 3"), "{error}");
+        assert!(error.contains("duplicate key"), "{error}");
+
+        let error = parse(&["--config"]).unwrap_err();
+        assert!(error.contains("--config needs a path"), "{error}");
+        let error = parse(&["--config", temp.join("missing.toml").to_str().unwrap()]).unwrap_err();
+        assert!(error.contains("does not exist"), "{error}");
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn the_example_config_file_loads_for_the_in_repo_guest() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/hot-reload/guest/hotreload.toml");
+        let options = parse(&["--config", path.to_str().unwrap()]).unwrap();
+        assert_eq!(options.package.as_deref(), Some("hotreload-demo-guest"));
+        let manifest = options.manifest.expect("manifest");
+        assert!(manifest.is_file(), "manifest {} exists", manifest.display());
+        assert!(manifest.ends_with("examples/hot-reload/guest/Cargo.toml"));
+        assert_eq!(options.bind, "127.0.0.1:3000");
+        assert_eq!(
+            options.health.as_ref().expect("health gate").path,
+            "/health"
+        );
     }
 
     fn tempfile_dir() -> PathBuf {
