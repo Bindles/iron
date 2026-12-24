@@ -1,0 +1,52 @@
+<section class="hero">
+  <p class="eyebrow">hot reload example</p>
+  <h1 id="demo-title">Hello from iron</h1>
+  <p class="lede">
+    Edit a file and save. The four cards below show the four hot reload ways:
+    text, style, a keyed list insert and a form value that survives a reload.
+  </p>
+</section>
+
+<section class="grid">
+  <article class="card">
+    <h2>1. Text change</h2>
+    <p>
+      In <code>views/home/index.html.erb</code>, change
+      <strong>Hello from iron</strong> above and save. It patches in place.
+    </p>
+  </article>
+
+  <article class="card">
+    <h2>2. Style change</h2>
+    <p>
+      In <code>public/app.css</code>, change <code>--accent: #c2410c;</code>
+      to <code>--accent: #1d4ed8;</code> and save. The heading color changes.
+    </p>
+  </article>
+
+  <article class="card">
+    <h2>3. Keyed list insert</h2>
+    <p>
+      In this file, add <code>&lt;li data-key="three"&gt;Third item&lt;/li&gt;</code>
+      inside this list before <code>&lt;/ul&gt;</code> and save. The new keyed
+      item is inserted in place.
+    </p>
+    <ul id="demo-list">
+      <li data-key="one">First item</li>
+      <li data-key="two">Second item</li>
+    </ul>
+  </article>
+
+  <article class="card">
+    <h2>4. Form value across a reload</h2>
+    <p>
+      Type in the field, then change <code>"first"</code> to <code>"second"</code>
+      in <code>public/demo.js</code> and save. The page reloads and keeps the
+      value.
+    </p>
+    <label for="demo-name">Your name</label>
+    <input id="demo-name" name="name" type="text" placeholder="Type something">
+    <p class="muted">Asset file says: <span id="demo-asset-value">loading</span></p>
+    <script src="/demo.js"></script>
+  </article>
+</section>

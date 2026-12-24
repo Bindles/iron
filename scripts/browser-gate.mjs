@@ -306,7 +306,7 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-class GateError extends Error {
+export class GateError extends Error {
   constructor(step, message) {
     super(message);
     this.step = step;
@@ -408,7 +408,7 @@ function parseArgs(argv) {
   return options;
 }
 
-async function loadPlaywright(directory, browserName) {
+export async function loadPlaywright(directory, browserName) {
   const require = createRequire(resolve(directory, "gate-loader.cjs"));
   let entry;
   try {
@@ -432,7 +432,7 @@ async function loadPlaywright(directory, browserName) {
   return playwright;
 }
 
-function stopServer(child) {
+export function stopServer(child) {
   if (!child) return;
   // On Windows a plain kill can leave the app child alive, and that file lock
   // makes the next Rust restart fail. Kill the whole process tree.
@@ -453,7 +453,7 @@ function stopServer(child) {
   }
 }
 
-function startServer(options, log) {
+export function startServer(options, log) {
   // A bare name is looked up on PATH by spawn; a path must exist.
   const hasSeparator = options.iron.includes("/") || options.iron.includes("\\");
   if (hasSeparator && !existsSync(resolve(options.iron))) {
@@ -465,7 +465,7 @@ function startServer(options, log) {
   }
   const child = spawn(options.iron, ["dev", "--refresh"], {
     cwd: resolve(options.appDir),
-    env: { ...process.env, PORT: String(options.port) },
+    env: { ...process.env, ...(options.env ?? {}), PORT: String(options.port) },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
     detached: process.platform !== "win32",
@@ -490,7 +490,7 @@ function startServer(options, log) {
   return child;
 }
 
-async function waitForHttp(url, timeoutMs, needle = "__hotreload.js") {
+export async function waitForHttp(url, timeoutMs, needle = "__hotreload.js") {
   const deadline = Date.now() + timeoutMs;
   let last = "no response";
   while (Date.now() < deadline) {
@@ -510,7 +510,7 @@ async function waitForHttp(url, timeoutMs, needle = "__hotreload.js") {
 // Run one probe in the page until it returns an accepted value. A navigation
 // destroys the execution context; that is expected after a reload, so the
 // error is retried rather than reported.
-async function waitFor(page, step, probe, accept, timeoutMs, describe, arg) {
+export async function waitFor(page, step, probe, accept, timeoutMs, describe, arg) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
   let lastValue;
@@ -530,7 +530,7 @@ async function waitFor(page, step, probe, accept, timeoutMs, describe, arg) {
   throw new GateError(step, `${describe}.${suffix}`);
 }
 
-function restoreEdits(saved, scratch) {
+export function restoreEdits(saved, scratch) {
   for (const [path, contents] of saved) {
     // Keep the temporary file out of a watched folder: the dev loop would see
     // it as a template or asset change and take the reload lane.
@@ -553,7 +553,7 @@ function restoreEdits(saved, scratch) {
   }
 }
 
-function edit(file, transform, saved, scratch) {
+export function edit(file, transform, saved, scratch) {
   const original = readFileSync(file, "utf8");
   if (!saved.has(file)) saved.set(file, original);
   const next = transform(original);

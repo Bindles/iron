@@ -292,6 +292,37 @@ node scripts/hotreload-cli-gate.mjs \
 Options include `--hotreload PATH`, `--library PATH`, `--browser`, `--timeout`
 and `--keep-temp`. It writes `cli-gate-report.json` and a screenshot on failure.
 
+## `hello-hot-reload-gate.mjs`
+
+Runs `examples/hello-hot-reload` through the same `iron dev --refresh` server
+helper as `browser-gate.mjs` and checks the four edits the example asks a new
+person to make:
+
+| Step | What it proves |
+|---|---|
+| `initial-load` | the example page and refresh client load on `/` |
+| `text-change` | a template text edit patches in place and keeps the form value and marker |
+| `style-change` | a stylesheet edit swaps styles in place and changes the computed accent color |
+| `keyed-insert` | adding a `data-key` list item keeps existing item nodes, item state and the form value |
+| `form-reload` | a `public/` asset edit does a full reload, reruns the asset and restores the form value |
+
+Build `iron` first, then run:
+
+```sh
+cargo build -p iron-cli
+node scripts/hello-hot-reload-gate.mjs \
+  --iron target/debug/iron \
+  --playwright-dir /tmp/gate-tools \
+  --artifacts-dir /tmp/example-gate-artifacts \
+  --server-log /tmp/example-gate-artifacts/server.log \
+  --browser chromium
+```
+
+It sets `CARGO_TARGET_DIR` to the repository `target` so `iron dev` finds the
+example binary. It writes `hello-hot-reload-gate-report.json`, restores the
+edited files in a `finally` block and accepts `--app-dir`, `--port` and
+`--keep-edits`.
+
 ## `agent-sync.sh`
 
 Fails when the current branch does not contain `origin/main`, and warns about
@@ -299,8 +330,9 @@ uncommitted files. Run it before work and before a push.
 
 ## Workflows
 
-- `.github/workflows/browser-gate.yml` runs the script on `ubuntu-latest`
-  against a freshly generated app.
+- `.github/workflows/browser-gate.yml` runs the browser gate on Chromium,
+  Firefox and WebKit against a freshly generated app, and runs the
+  `hello-hot-reload` example gate on Chromium.
 - `.github/workflows/bench.yml` runs the worker-swap and auth benchmarks on
   Ubuntu, macOS and Windows, and uploads each output as an artifact.
 - `.github/workflows/ci.yml` runs the `hotreload-cabi` staging, staged-load and

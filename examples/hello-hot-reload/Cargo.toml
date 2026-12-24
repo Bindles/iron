@@ -1,0 +1,12 @@
+[package]
+name = "hello-hot-reload"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license.workspace = true
+description = "Small hot reload example: text, style, keyed list insert and form state across a reload."
+
+[dependencies]
+iron = { package = "iron-framework", path = "../../crates/iron" }
+serde_json = "1"
+tokio.workspace = true

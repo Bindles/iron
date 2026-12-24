@@ -66,6 +66,46 @@ jobs:
           path: ${{ runner.temp }}/gate-artifacts
           if-no-files-found: ignore
 
+  hello-hot-reload-example:
+    name: Hello hot reload example (chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build the iron CLI
+        run: cargo build -p iron-cli
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@${PLAYWRIGHT_VERSION}"
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run the example gate
+        run: |
+          mkdir -p "$RUNNER_TEMP/example-gate-artifacts"
+          node scripts/hello-hot-reload-gate.mjs \
+            --iron "$GITHUB_WORKSPACE/target/debug/iron" \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --artifacts-dir "$RUNNER_TEMP/example-gate-artifacts" \
+            --server-log "$RUNNER_TEMP/example-gate-artifacts/server.log" \
+            --browser chromium \
+            --port 3101
+      - name: Upload the report, screenshot and server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hello-hot-reload-example-artifacts
+          path: ${{ runner.temp }}/example-gate-artifacts
+          if-no-files-found: ignore
+
   hotreload-cli-browser:
     name: Generic hotreload CLI markup lane (chromium)
     runs-on: ubuntu-24.04

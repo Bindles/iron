@@ -1,71 +1,46 @@
 # iron
 
-<!-- repo-only -->
-**Website:** <https://iron.freebuff.site> · **Manual:** [readme](https://iron.freebuff.site/docs/readme) · **Auth:** [auth](https://iron.freebuff.site/docs/auth) · **Go port:** <https://ironauth.freebuff.site/>
-<!-- /repo-only -->
+iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.
 
-> **Independent project.** This project is independent of the original Iron
-> framework (2014-2019). The `iron` name on crates.io belongs to that project,
-> so the package name here is `iron-framework`. The library name stays `iron`:
-> `use iron::...` and `#[iron::controller]` do not change.
+## Try hot reload
 
-**Iron Core Studio (in-tree)** · [Manual](CORE_STUDIO.md) · [Story](CORE_STUDIO_BLOG.md) · [Example](examples/core-studio/README.md) · [Phase 2 plan](CORE_STUDIO_2.md) — edit a small app in UP or Ruby, translate to Iron Rust, hot reload with `iron dev` and read state over the read-only MCP bridge. Core v0, exact or refuse.
+Rust stable is the only prerequisite. From the repository root, run:
 
-**Iron Core lab (standalone experiment)** · [Live Ruby → UP → Rust](https://bindles.github.io/iron-core/#showcase) · [Learn UP](https://bindles.github.io/iron-core/#up) · [Run locally](https://github.com/Bindles/iron/tree/main/tools/iron-core) · [Build notes](https://bindles.github.io/iron-core/#journal)
-
-Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run `node preview.mjs` from `tools/iron-core` for background native checks. The [audit](https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md) describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.
-
-[![CI](https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg)](https://github.com/Bindles/iron/actions/workflows/ci.yml)
-
-**Rails' conventions, in Rust, on [tokio](https://tokio.rs) and [axum](https://github.com/tokio-rs/axum).**
-
-`iron` is a web framework built around the parts of Rails that make it
-productive — `resources` routing, controllers with filters, an
-ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
-sessions, CSRF and Devise-shaped authentication — expressed in Rust and sitting
-on axum's HTTP stack.
-
-```rust
-// src/routes.rs
-pub fn draw(app: &mut Application) {
-    app.root::<HomeController>("index")
-        .resources::<PostsController>("posts")
-        .nested::<CommentsController>("posts", "comments");
-}
+```sh
+bash examples/hello-hot-reload/run.sh
 ```
 
-```rust
-// src/controllers/posts.rs
-pub struct PostsController { ctx: Context }
+Open <http://127.0.0.1:3000>. Edit `examples/hello-hot-reload/views/home/index.html.erb`, change `Hello from iron` to `Hello from hot reload`, and save. The browser updates the text in place without a full reload.
 
-#[iron::controller]
-impl PostsController {
-    fn filters(&self) -> Vec<Filter> {
-        vec![Filter::new("set_post").only(&["show", "edit", "update", "destroy"])]
-    }
+The example page also shows a CSS style change, a keyed list insert and a form value that survives a full page reload. The exact edits are in [`examples/hello-hot-reload/README.md`](examples/hello-hot-reload/README.md).
 
-    async fn index(&mut self) -> Result<Response> {
-        let posts = Post::query(self.ctx.db()).order_desc("created_at").all().await?;
-        self.ctx.assign_json("posts", &posts)?;
-        self.ctx.render()            // renders views/posts/index.html.erb
-    }
-}
+## Trace and replay
+
+`iron dev --refresh` keeps a small trace ring of reload events at `/__hotreload/trace`. Replay a saved trace file or a live URL against the browser client state model:
+
+```sh
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
 ```
 
-```erb
-<% @posts.each do |post| %>
-  <a href="<%= join_path(urls.posts, post.id) %>"><%= post.title %></a>
-<% end %>
+```text
+trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -> reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -> reloading
+final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
 ```
 
-- **Status:** 1.0.0 plus the unreleased Iron 2.0 slice in this working tree (shared conformance, agent pack, passkey ceremony test, dev MCP bridge, `iron certify --json`, bounded drain, metrics seam, deploy/smoke, storage cases and ORM depth) and the Iron Core Studio slice (`crates/up` four-form round trip, `iron core sync`, the `core/` loop in `iron dev`, `get_core_state` over MCP and `examples/core-studio`). The versioning rules are in [`VERSIONING.md`](VERSIONING.md); release checks and closure evidence are in [`RELEASE.md`](RELEASE.md) and [`release/README.md`](release/README.md).
-- **Tests:** 3,971 passing tests and doc examples in 145 suites, 0 failures, from the last full workspace run on 2026-12-14. The optional `oauth` feature adds 18 more auth tests. The 2.0 slice adds focused and integration tests run on 2026-12-20 (shared conformance on iron and in-repo Go, drain and metrics, ORM constraints and callbacks on memory and SQLite, CLI/MCP/certify/deploy-smoke, and Go tests); `cargo check --workspace --all-targets --locked` passes on 2026-12-20, and the full `cargo test --workspace` plus `cargo clippy --workspace --all-targets` passed in live CI run `50629977150` at commit `f4d513c` on 2026-12-20 (the exact new test count has not been recorded here). The shared kit passes 100/100 on both hosts (99/99 core) with the same `cases_hash` (see [`CONFORMANCE.md`](CONFORMANCE.md)); the passkey ceremony passed locally in Chromium (Playwright 1.55.0) and in live CI (Passkey ceremony run 50629977190, job 156226327986, commit f4d513c; again run 50632354672, job 156233818302, commit ef7e5fc). The reload gate passes locally (11 tests; 30.3 ms latest clean run) and in live CI (CI run 50629977150, Reload gate job 156226328109, commit f4d513c: 11 gate tests; live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms; both safety checks; reload-live artifact; again CI run 50632354673, Reload gate job 156233818414, commit ef7e5fc: total 25.4 ms vs 270 ms; both safety checks; reload-live artifact). All seven pull-request workflows passed at commit `ef7e5fc`. The Core Studio slice adds focused tests run on 2026-12-21: `cargo test -p iron-up` (32 pass: 3 unit, 4 behavior, 3 demo, 6 refusals, 8 Iron emitter, 8 round-trip), `cargo test -p core-studio` (7 pass: 3 app checks and 4 durable-store process tests), `cargo test -p iron-cli --bin iron -- core mcp parses_core_sync` (30 pass), `cargo test -p iron-cli --test dev_core_process` (3 pass: two probe-app tests and a real `examples/core-studio` app that serves a changed destroy guard `409` to `423` with full CRUD after a view edit) and `cargo test -p iron-cli --test dev_mcp_process` (1 pass); `bash examples/core-studio/smoke.sh` passes. Live S3, the external security review and the canonical Go repo cards stay open.
-- **License:** MIT.
+For a running example, click **Save trace** in the page, or replay the live ring with `node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace`. See [`HOT_RELOAD.md`](HOT_RELOAD.md#trace-tags-the-trace-ring-and-replay) for the tag format, save flow and limits.
+
+<sub>iron is independent of the original Iron framework (2014-2019); the crates.io package is `iron-framework`, the library import is `iron`.</sub>
 
 ---
 
 ## Contents
 
+- [Try hot reload](#try-hot-reload)
+- [Trace and replay](#trace-and-replay)
 - [What this is](#what-this-is)
 - [What this is not](#what-this-is-not)
 - [Batteries](#batteries)
