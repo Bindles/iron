@@ -140,7 +140,7 @@ Usage: bun benchmarks/reload/measure.mjs [options]
   --playwright-dir DIR   directory holding node_modules/playwright (needed for paint)
   --out FILE             write the raw JSON result to FILE
   --trials N             measured reload trials (default 7)
-  --skip-prebuild        do not run cargo build --locked -p iron-cli -p reference first
+  --skip-prebuild        do not run the two prebuild cargo builds first
   --skip-checks          skip the old-generation-serves and failed-build checks
   --skip-paint           skip Chromium; paint_ms is null
   --no-warmup            skip the unmeasured warmup reload
@@ -367,29 +367,36 @@ function sourceWithEdition(edition) {
 }
 
 async function prebuild() {
-  // `iron dev` selects its fast linker for the app binary only (cargo rustc
-  // extra args), so dependency artifacts stay shared with this plain build.
-  const cargoArgs = ["build", "--locked", "-p", "iron-cli", "-p", "reference"];
-  log(`prebuild: cargo ${cargoArgs.join(" ")}`);
+  // `iron dev` builds the reference app alone, so iron-framework gets the
+  // app's features (`sqlite`, `auth`, `passkey`). One cargo call for both
+  // packages unifies features with the CLI's defaults, and the dev build then
+  // recompiles the framework and its dependencies on a cold cache. Build the
+  // two packages separately so their artifacts match the dev build; `iron
+  // dev` still shares them because its fast linker applies to the app binary
+  // only (cargo rustc extra args).
   const started = performance.now();
-  const build = spawnSync(
-    "cargo",
-    cargoArgs,
-    {
-      cwd: repoRoot,
-      env: { ...process.env, CARGO_TARGET_DIR: workspaceTarget },
-      encoding: "utf8",
-      windowsHide: true,
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
-  if (build.status !== 0) {
-    const tail = `${build.stdout ?? ""}\n${build.stderr ?? ""}`
-      .trim()
-      .split(/\r?\n/)
-      .slice(-25)
-      .join("\n");
-    throw new Error(`prebuild failed (exit ${build.status}):\n${tail}`);
+  for (const packageArgs of [["-p", "iron-cli"], ["-p", "reference"]]) {
+    const cargoArgs = ["build", "--locked", ...packageArgs];
+    log(`prebuild: cargo ${cargoArgs.join(" ")}`);
+    const build = spawnSync(
+      "cargo",
+      cargoArgs,
+      {
+        cwd: repoRoot,
+        env: { ...process.env, CARGO_TARGET_DIR: workspaceTarget },
+        encoding: "utf8",
+        windowsHide: true,
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    );
+    if (build.status !== 0) {
+      const tail = `${build.stdout ?? ""}\n${build.stderr ?? ""}`
+        .trim()
+        .split(/\r?\n/)
+        .slice(-25)
+        .join("\n");
+      throw new Error(`prebuild failed (exit ${build.status}):\n${tail}`);
+    }
   }
   log(`prebuild done in ${round((performance.now() - started) / 1000, 1)} s`);
   return join(workspaceTarget, "debug", ironExeName);

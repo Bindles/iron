@@ -893,10 +893,13 @@ bun benchmarks/reload/measure.mjs \
 ```
 
 `--playwright-dir` is a directory whose `node_modules/playwright` has Chromium
-installed. The harness runs `cargo build --locked -p iron-cli -p reference`
-first unless `--skip-prebuild` is given. That plain build shares dependency
-artifacts with `iron dev`, which passes its fast linker only to the final app
-compilation.
+installed. The harness first runs `cargo build --locked -p iron-cli` and then
+`cargo build --locked -p reference`, unless `--skip-prebuild` is given. The two
+separate builds keep the reference app's `iron-framework` features (and its
+dependency artifacts) the same as the `iron dev` build; one combined build
+would unify them with the CLI's defaults and rebuild on a cold cache. `iron
+dev` still shares those artifacts, because it passes its fast linker only to
+the final app compilation.
 
 Useful flags: `--skip-checks` skips the two old-generation checks,
 `--skip-paint` skips Chromium and leaves `paint_ms` null, `--no-warmup` skips

@@ -1,3 +1,4 @@
 site/public/docs/*.html text eol=lf
 examples/core-studio/** text eol=lf
 examples/core-catalog/** text eol=lf
+examples/hello-hot-reload/** text eol=lf
