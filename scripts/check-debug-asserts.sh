@@ -14,11 +14,12 @@ allowlist="verification/debug-asserts-allowlist.txt"
 pattern='debug_assert(_eq|_ne)?!'
 
 list_actual() {
-  for dir in crates examples fuzz verification; do
+  for dir in crates examples fuzz verification benchmarks tools; do
     [ -d "$dir" ] || continue
-    grep -rlE "$pattern" "$dir" --include='*.rs' --exclude-dir=target 2>/dev/null || true
+    grep -rlE "$pattern" "$dir" --include='*.rs' \
+      --exclude-dir=target --exclude-dir=node_modules 2>/dev/null || true
   done | sort -u | while IFS= read -r file; do
-    count="$(grep -cE "$pattern" "$file" || true)"
+    count="$(grep -oE "$pattern" "$file" | wc -l | tr -d ' ')"
     printf '%s\t%s\n' "$file" "$count"
   done
 }
