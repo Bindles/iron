@@ -90,6 +90,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     if arguments.first().map(String::as_str) == Some("status") {
         return run_status(arguments.into_iter().skip(1));
     }
+    if arguments.first().map(String::as_str) == Some("trace") {
+        return run_trace(arguments.into_iter().skip(1));
+    }
     let options = Options::parse(arguments)
         .map_err(|message| UsageError(format!("{message}\n\n{}", usage())))?;
     if options.help {
@@ -153,7 +156,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let settle = Duration::from_millis(SETTLE_MS);
     let status_reloader = Arc::clone(&reloader);
     let route_reloader = Arc::clone(&reloader);
-    let status = LiveReload::new_at_generation(reloader.journal().generation)
+    let mut status = LiveReload::new_at_generation(reloader.journal().generation)
         .with_route_provider(move || route_reloader.route_paths())
         .with_status_extension(move || {
             let journal = status_reloader.journal();
@@ -167,6 +170,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             value
         });
+    if let Some(path) = options.trace_file.clone() {
+        status = status.with_trace_file(path);
+    }
     status.sync_route_scope();
     if options.test_window.is_some() {
         let window_reloader = Arc::clone(&reloader);
@@ -387,14 +393,16 @@ impl Host for DevHost {
         // building state so a later promotion can publish normally.
         if !self.last_load_published {
             self.status.canary_loaded(elapsed);
+            let tag = self.status.last_trace_tag().unwrap_or_default();
             println!(
-                "Canary loaded in {} ms; primary generation unchanged.",
+                "[{tag}] Canary loaded in {} ms; primary generation unchanged.",
                 elapsed.as_millis()
             );
             return;
         }
         self.status.success(elapsed);
-        println!("Swapped generation in {} ms", elapsed.as_millis());
+        let tag = self.status.last_trace_tag().unwrap_or_default();
+        println!("[{tag}] Swapped generation in {} ms", elapsed.as_millis());
     }
 }
 
@@ -540,19 +548,24 @@ fn publish_refresh(status: &LiveReload, lane: Lane, files: usize) {
     match lane {
         Lane::Styles => {
             status.styles();
+            let tag = status.last_trace_tag().unwrap_or_default();
             println!(
-                "Styles: {files} file(s) changed; the browser swaps stylesheets without a reload."
+                "[{tag}] Styles: {files} file(s) changed; the browser swaps stylesheets without a reload."
             );
         }
         Lane::Markup => {
             status.markup();
+            let tag = status.last_trace_tag().unwrap_or_default();
             println!(
-                "Markup: {files} file(s) changed; the browser patches changed markup without a reload."
+                "[{tag}] Markup: {files} file(s) changed; the browser patches changed markup without a reload."
             );
         }
         Lane::Reload => {
             status.bump();
-            println!("Refresh: {files} file(s) changed; browser reloads without a worker rebuild.");
+            let tag = status.last_trace_tag().unwrap_or_default();
+            println!(
+                "[{tag}] Refresh: {files} file(s) changed; browser reloads without a worker rebuild."
+            );
         }
     }
 }
@@ -599,6 +612,7 @@ struct Options {
     max_generations: u64,
     drain_warn_ms: u64,
     drain_kill_ms: u64,
+    trace_file: Option<PathBuf>,
     help: bool,
 }
 
@@ -629,6 +643,7 @@ impl Options {
         let mut max_generations = DEFAULT_MAX_GENERATIONS;
         let mut drain_warn_ms = u64::try_from(DEFAULT_DRAIN_WARN.as_millis()).unwrap_or(10_000);
         let mut drain_kill_ms = u64::try_from(DEFAULT_DRAIN_KILL.as_millis()).unwrap_or(120_000);
+        let mut trace_file = None;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -717,6 +732,11 @@ impl Options {
                         format!("--drain-kill-ms needs a number of milliseconds, got {value}")
                     })?;
                 }
+                "--trace-file" => {
+                    trace_file = Some(PathBuf::from(
+                        args.next().ok_or("--trace-file needs a path")?,
+                    ));
+                }
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
                     poll_ms = value.parse::<u64>().map_err(|_| {
@@ -797,6 +817,7 @@ impl Options {
                 max_generations,
                 drain_warn_ms,
                 drain_kill_ms,
+                trace_file,
                 help,
             });
         }
@@ -828,6 +849,7 @@ impl Options {
                 max_generations,
                 drain_warn_ms,
                 drain_kill_ms,
+                trace_file,
                 help,
             });
         }
@@ -854,6 +876,7 @@ impl Options {
             max_generations,
             drain_warn_ms,
             drain_kill_ms,
+            trace_file,
             help,
         })
     }
@@ -959,7 +982,51 @@ fn status_host_port(url: &str) -> Result<String, String> {
     }
 }
 
+/// Fetch the trace ring from a running host. With `--out`, save the capped
+/// JSON document to that file as well.
+fn run_trace(args: impl IntoIterator<Item = String>) -> Result<(), Box<dyn Error>> {
+    let mut url = "http://127.0.0.1:3000".to_string();
+    let mut out: Option<PathBuf> = None;
+    let mut args = args.into_iter();
+    while let Some(argument) = args.next() {
+        match argument.as_str() {
+            "--url" => {
+                url = args.next().ok_or("trace --url needs an address")?;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(
+                    args.next().ok_or("trace --out needs a path")?,
+                ));
+            }
+            "--help" | "-h" => {
+                println!(
+                    "Usage:\n  hotreload trace [--url <http://host:port>] [--out <file>]\n\nFetch /__hotreload/trace from a running host. The host also writes\nits configured --trace-file when it receives this request. --out saves the\ncapped JSON document to a local file."
+                );
+                return Ok(());
+            }
+            other => return Err(format!("unknown trace argument {other}").into()),
+        }
+    }
+    let body = fetch_endpoint(&url, "/__hotreload/trace")?;
+    if let Some(path) = out {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        std::fs::write(&path, body.as_bytes())?;
+        println!("Wrote trace to {} ({} bytes)", path.display(), body.len());
+    } else {
+        println!("{body}");
+    }
+    Ok(())
+}
+
 fn fetch_journal(url: &str) -> Result<String, Box<dyn Error>> {
+    fetch_endpoint(url, "/__hotreload/journal")
+}
+
+fn fetch_endpoint(url: &str, path: &str) -> Result<String, Box<dyn Error>> {
     use std::io::{Read, Write};
     let host_port = status_host_port(url)?;
     let mut stream = std::net::TcpStream::connect(&host_port)?;
@@ -972,7 +1039,7 @@ fn fetch_journal(url: &str) -> Result<String, Box<dyn Error>> {
     };
     write!(
         stream,
-        "GET /__hotreload/journal HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
     )?;
     let mut response = Vec::new();
     stream.read_to_end(&mut response)?;
@@ -1091,6 +1158,7 @@ fn usage() -> &'static str {
   hotreload --manifest <worker/Cargo.toml> --package <worker-package> [options]
   hotreload --library <prebuilt-worker> [options]
   hotreload status [--url <http://host:port>] [--json]
+  hotreload trace [--url <http://host:port>] [--out <file>]
 
 Options:
   --bind <address>   address to listen on (default 127.0.0.1:3000)
@@ -1099,6 +1167,9 @@ Options:
                      (default: the manifest and its src/ directory)
   --refresh <path>   file or directory that reloads the browser without
                      rebuilding the worker; repeatable (images, public assets)
+  --trace-file <path>  opt in to writing the bounded trace ring to this file
+                     when a client requests /__hotreload/trace; no disk
+                     writes by default
   --markup <path>    template or markup file or directory that patches changed
                      markup in place and keeps page state; repeatable
   --css <path>       stylesheet file or directory that swaps links in place
@@ -1449,6 +1520,8 @@ mod tests {
             "public/app.css",
             "--css",
             "public/admin.css",
+            "--trace-file",
+            "trace.json",
         ])
         .unwrap();
         assert_eq!(
@@ -1458,6 +1531,9 @@ mod tests {
                 PathBuf::from("public/admin.css")
             ]
         );
+        assert_eq!(options.trace_file, Some(PathBuf::from("trace.json")));
+        assert!(usage().contains("--trace-file <path>"));
+        assert!(usage().contains("hotreload trace"));
         assert!(
             !options
                 .watch_paths()

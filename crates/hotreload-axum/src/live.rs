@@ -43,6 +43,8 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use std::path::{Path, PathBuf};
+
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
@@ -57,10 +59,13 @@ use futures_util::StreamExt as _;
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::trace::{write_trace_file, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES};
+
 const STATE_PATH: &str = "/__hotreload/state";
 const STATUS_PATH: &str = "/__hotreload/status";
 const EVENTS_PATH: &str = "/__hotreload/events";
 const REPORT_PATH: &str = "/__hotreload/report";
+const TRACE_PATH: &str = "/__hotreload/trace";
 const SCRIPT_PATH: &str = "/__hotreload.js";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 16 * 1024;
@@ -179,6 +184,8 @@ impl Change {
 pub struct ReloadReport {
     pub reason: String,
     pub generation: u64,
+    pub reload_id: u64,
+    pub tag: String,
 }
 
 /// A snapshot of the development host's build state.
@@ -198,6 +205,10 @@ struct Status {
     paths: Vec<String>,
     /// The last fallback reload reported through `/__hotreload/report`.
     last_reload: Option<ReloadReport>,
+    /// Monotonic id shared by the status events of one reload generation.
+    trace_reload_id: u64,
+    /// Tag of the newest trace event; carried by every status stream frame.
+    trace_tag: Option<String>,
 }
 
 #[derive(Clone)]
@@ -242,6 +253,8 @@ pub struct LiveReload {
     heartbeat: Duration,
     status_extension: Option<StatusExtension>,
     route_provider: Option<RouteProvider>,
+    trace: Arc<Mutex<TraceRing>>,
+    trace_file: Option<PathBuf>,
 }
 
 impl Default for LiveReload {
@@ -260,6 +273,8 @@ impl LiveReload {
             heartbeat: DEFAULT_HEARTBEAT,
             status_extension: None,
             route_provider: None,
+            trace: Arc::new(Mutex::new(TraceRing::new())),
+            trace_file: None,
         }
     }
 
@@ -316,6 +331,64 @@ impl LiveReload {
         self
     }
 
+    /// Opt into writing the bounded trace ring to `path` when a client asks
+    /// for `/__hotreload/trace`. The ring stays in memory when this is not set.
+    pub fn with_trace_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.trace_file = Some(path.into());
+        self
+    }
+
+    /// The configured trace file, if any.
+    pub fn trace_file_path(&self) -> Option<&Path> {
+        self.trace_file.as_deref()
+    }
+
+    /// The bounded in-memory trace ring entries, oldest first.
+    pub fn trace_events(&self) -> Vec<TraceEvent> {
+        self.trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .events()
+    }
+
+    /// The capped trace document for this session.
+    pub fn trace_json(&self) -> String {
+        self.trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .snapshot_json()
+    }
+
+    /// Tag of the newest recorded trace event.
+    pub fn last_trace_tag(&self) -> Option<String> {
+        self.trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last_tag()
+    }
+
+    /// Write the capped trace ring to an explicit path.
+    pub fn write_trace(&self, path: &Path) -> std::io::Result<String> {
+        let ring = self
+            .trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        write_trace_file(&ring, path, TRACE_FILE_CAP_BYTES)
+    }
+
+    fn record_trace(
+        &self,
+        reload_id: u64,
+        generation: u64,
+        stage: &'static str,
+        event: &'static str,
+    ) -> TraceEvent {
+        self.trace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .record(reload_id, generation, stage, event)
+    }
+
     /// Fill `status.paths` from the route provider without changing the
     /// generation or refresh change. The CLI calls this after opening the
     /// first worker so the initial status already carries the manifest routes.
@@ -326,7 +399,7 @@ impl LiveReload {
         let paths = sanitize_paths(provider.paths());
         let mut status = self.lock();
         status.paths = paths;
-        self.publish(&status);
+        self.publish(&mut status, "sync", "status");
     }
 
     /// Mark a build as started and clear the previous error.
@@ -334,7 +407,7 @@ impl LiveReload {
         let mut status = self.lock();
         status.building = true;
         status.error = None;
-        self.publish(&status);
+        self.publish(&mut status, "begin", "status");
     }
 
     /// Mark a build as successful.
@@ -355,8 +428,9 @@ impl LiveReload {
         status.change = Change::Build;
         status.paths = scoped_paths;
         status.generation = status.generation.saturating_add(1);
+        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
-        self.publish(&status);
+        self.publish(&mut status, "success", "change");
     }
 
     /// Mark a candidate load as finished without changing the published
@@ -367,7 +441,7 @@ impl LiveReload {
         status.building = false;
         status.error = None;
         status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
-        self.publish(&status);
+        self.publish(&mut status, "canary-loaded", "status");
     }
 
     /// Mark a build as failed.
@@ -378,7 +452,7 @@ impl LiveReload {
         let mut status = self.lock();
         status.building = false;
         status.error = Some(truncate_error(error));
-        self.publish(&status);
+        self.publish(&mut status, "failure", "status");
     }
 
     /// Record a runtime error from the serving application.
@@ -394,7 +468,7 @@ impl LiveReload {
             return;
         }
         status.runtime_error = Some(message);
-        self.publish(&status);
+        self.publish(&mut status, "runtime-error", "status");
     }
 
     /// Mark a generic refresh such as a non-CSS asset change.
@@ -412,7 +486,8 @@ impl LiveReload {
         status.change = Change::Asset;
         status.paths.clear();
         status.generation = status.generation.saturating_add(1);
-        self.publish(&status);
+        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        self.publish(&mut status, "asset", "change");
     }
 
     /// Mark a template or markup refresh for every page.
@@ -447,7 +522,8 @@ impl LiveReload {
         status.change = Change::Markup;
         status.paths = sanitize_paths(paths);
         status.generation = status.generation.saturating_add(1);
-        self.publish(&status);
+        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        self.publish(&mut status, "markup", "change");
     }
 
     /// Mark a view plus stylesheet refresh in one generation.
@@ -481,7 +557,8 @@ impl LiveReload {
         status.change = Change::MarkupStyle;
         status.paths = sanitize_paths(paths);
         status.generation = status.generation.saturating_add(1);
-        self.publish(&status);
+        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        self.publish(&mut status, "markup-style", "change");
     }
 
     /// Mark a stylesheet-only refresh.
@@ -502,7 +579,8 @@ impl LiveReload {
         status.change = Change::Style;
         status.paths.clear();
         status.generation = status.generation.saturating_add(1);
-        self.publish(&status);
+        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        self.publish(&mut status, "style", "style-change");
     }
 
     /// The current generation.
@@ -520,22 +598,36 @@ impl LiveReload {
     /// never sends a newer snapshot before an older queued event. Closed
     /// clients are pruned when the next one connects, not only on a publish.
     fn subscribe_with_status(&self, sender: mpsc::Sender<String>) -> String {
-        let status = self.lock();
+        let mut status = self.lock();
         let mut subscribers = self
             .subscribers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         subscribers.retain(|sender| !sender.is_closed());
         subscribers.push(sender);
+        let trace = self.record_trace(
+            status.trace_reload_id,
+            status.generation,
+            "initial",
+            "status",
+        );
+        status.trace_tag = Some(trace.tag);
         status_json_value(&status, self.status_extension.as_ref())
     }
 
-    /// Push one status object to every open client and drop closed channels.
+    /// Record one server trace event, then push the status object to every
+    /// open client and drop closed channels.
     ///
-    /// Called while the status lock is held, so the order of pushed snapshots
-    /// is the order of the mutations. A full channel is skipped: the client is
-    /// busy and the next status will arrive.
-    fn publish(&self, status: &Status) {
+    /// Called while the status lock is held, so the order of trace entries and
+    /// pushed snapshots is the order of the mutations. A full channel is
+    /// skipped: the client is busy and the next status will arrive.
+    fn publish(&self, status: &mut Status, stage: &'static str, event: &'static str) {
+        let trace = self.record_trace(status.trace_reload_id, status.generation, stage, event);
+        status.trace_tag = Some(trace.tag);
+        self.broadcast(status);
+    }
+
+    fn broadcast(&self, status: &Status) {
         let payload = status_json_value(status, self.status_extension.as_ref());
         let mut subscribers = self
             .subscribers
@@ -545,6 +637,18 @@ impl LiveReload {
         for sender in subscribers.iter() {
             let _ = sender.try_send(payload.clone());
         }
+    }
+
+    fn heartbeat_json(&self) -> String {
+        let mut status = self.lock();
+        let trace = self.record_trace(
+            status.trace_reload_id,
+            status.generation,
+            "heartbeat",
+            "status",
+        );
+        status.trace_tag = Some(trace.tag);
+        status_json_value(&status, self.status_extension.as_ref())
     }
 
     /// Serve one EventSource stream: the current status, then every change.
@@ -568,7 +672,7 @@ impl LiveReload {
             let live = live.clone();
             async move {
                 interval.tick().await;
-                Some((live.status_json(), interval))
+                Some((live.heartbeat_json(), interval))
             }
         });
         let merged = futures_util::stream::select(updates, ticks)
@@ -604,12 +708,14 @@ impl LiveReload {
 
     /// Add the live-refresh routes and HTML injection to `router`.
     ///
-    /// The five paths are reserved:
+    /// The six paths are reserved:
     ///
     /// * `GET /__hotreload/state` returns the counter with `no-store`.
     /// * `GET /__hotreload/status` returns JSON build state with `no-store`.
     /// * `GET /__hotreload/events` streams build state as Server-Sent Events.
     /// * `POST /__hotreload/report` records a capped full-reload reason.
+    /// * `GET /__hotreload/trace` returns the capped in-memory trace ring and
+    ///   writes the configured trace file, if any.
     /// * `GET /__hotreload.js` returns the client with `no-store`.
     ///
     /// Existing routes and the fallback are kept. A duplicate reserved route
@@ -675,11 +781,36 @@ impl LiveReload {
             let live = report_live.clone();
             async move { live.accept_report(request).await }
         });
+        let trace_live = self.clone();
+        let trace = get(move || {
+            let live = trace_live.clone();
+            async move {
+                let body = live.trace_json();
+                if let Some(path) = live.trace_file_path() {
+                    if live.write_trace(path).is_err() {
+                        return plain_status(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "trace file write failed",
+                        );
+                    }
+                }
+                let mut response = Response::new(Body::from(body));
+                response.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json; charset=utf-8"),
+                );
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                response
+            }
+        });
         router
             .route(STATE_PATH, state)
             .route(STATUS_PATH, status)
             .route(EVENTS_PATH, events)
             .route(REPORT_PATH, report)
+            .route(TRACE_PATH, trace)
             .route(SCRIPT_PATH, script)
             .layer(axum::middleware::from_fn_with_state(
                 self.clone(),
@@ -710,11 +841,20 @@ impl LiveReload {
             .unwrap_or(0);
         {
             let mut status = self.lock();
+            let reload_id = value
+                .get("reload_id")
+                .and_then(|value| value.as_u64())
+                .filter(|id| *id > 0)
+                .unwrap_or(status.trace_reload_id);
+            let trace = self.record_trace(reload_id, generation, "report", "status");
+            status.trace_tag = Some(trace.tag.clone());
             status.last_reload = Some(ReloadReport {
                 reason: reason.to_string(),
                 generation,
+                reload_id,
+                tag: trace.tag,
             });
-            self.publish(&status);
+            self.broadcast(&status);
         }
         plain_status(StatusCode::NO_CONTENT, "")
     }
@@ -761,9 +901,12 @@ fn status_json_value(status: &Status, extension: Option<&StatusExtension>) -> St
         "mode": status.mode.as_str(),
         "change": status.change.as_str(),
         "paths": status.paths,
+        "trace_tag": status.trace_tag,
         "last_reload": status.last_reload.as_ref().map(|report| serde_json::json!({
             "reason": report.reason,
             "generation": report.generation,
+            "reload_id": report.reload_id,
+            "tag": report.tag,
         })),
     });
     if let (Some(extension), Some(object)) = (extension, value.as_object_mut()) {
@@ -2836,11 +2979,19 @@ mod tests {
         let initial = next_event_frame(&mut body).await;
         assert!(initial.contains("\"generation\":0"), "{initial}");
         assert!(initial.contains("\"mode\":\"reload\""), "{initial}");
+        assert!(
+            initial.contains("\"trace_tag\":\"r0:g0:initial:1\""),
+            "{initial}"
+        );
 
         live.bump();
         let reload = next_event_frame(&mut body).await;
         assert!(reload.contains("\"generation\":1"), "{reload}");
         assert!(reload.contains("\"mode\":\"reload\""), "{reload}");
+        assert!(
+            reload.contains("\"trace_tag\":\"r1:g1:asset:2\""),
+            "{reload}"
+        );
 
         live.styles();
         let styles = next_event_frame(&mut body).await;
@@ -2891,5 +3042,102 @@ mod tests {
         let done = next_event_frame(&mut body).await;
         assert!(done.contains("\"runtime_error\":null"), "{done}");
         assert!(done.contains("\"generation\":1"), "{done}");
+    }
+
+    #[tokio::test]
+    async fn trace_ring_orders_tags_and_writes_the_capped_file_on_request() {
+        let path = std::env::temp_dir().join(format!(
+            "hotreload-live-trace-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        assert!(LiveReload::new().trace_file_path().is_none());
+        let live = LiveReload::new().with_trace_file(&path);
+        let app = live.clone().wrap(Router::new());
+        live.bump();
+        live.styles();
+        live.failure("secret-token-value must not enter the trace".to_string());
+        live.runtime_error("another secret message".to_string());
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(REPORT_PATH)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        "{\"reason\":\"script-changed\",\"generation\":2,\"reload_id\":2}",
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let report = live.last_reload().unwrap();
+        assert_eq!(report.reload_id, 2);
+        assert_eq!(report.tag, "r2:g2:report:5");
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(status["trace_tag"], "r2:g2:report:5");
+        assert_eq!(status["last_reload"]["tag"], "r2:g2:report:5");
+
+        let response = app
+            .clone()
+            .oneshot(Request::get(TRACE_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        let body_text = body(response).await;
+        assert!(body_text.len() <= TRACE_FILE_CAP_BYTES);
+        assert!(!body_text.contains("secret-token-value"));
+        assert!(!body_text.contains("another secret message"));
+        let value: serde_json::Value = serde_json::from_str(&body_text).unwrap();
+        assert_eq!(value["schema"], crate::trace::TRACE_SCHEMA);
+        assert_eq!(value["capacity"], crate::trace::TRACE_RING_CAP);
+        assert_eq!(value["next_counter"], 5);
+        let events = value["events"].as_array().unwrap();
+        assert_eq!(events.len(), 5);
+        let tags: Vec<&str> = events
+            .iter()
+            .map(|event| event["tag"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            tags,
+            vec![
+                "r1:g1:asset:1",
+                "r2:g2:style:2",
+                "r2:g2:failure:3",
+                "r2:g2:runtime-error:4",
+                "r2:g2:report:5",
+            ]
+        );
+        let counters: Vec<u64> = events
+            .iter()
+            .map(|event| event["counter"].as_u64().unwrap())
+            .collect();
+        assert_eq!(counters, vec![1, 2, 3, 4, 5]);
+        assert_eq!(
+            live.trace_events()
+                .iter()
+                .map(|event| event.tag.clone())
+                .collect::<Vec<_>>(),
+            tags
+        );
+
+        let written = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(written, body_text);
+        assert!(written.len() <= TRACE_FILE_CAP_BYTES);
     }
 }

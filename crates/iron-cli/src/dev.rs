@@ -145,7 +145,7 @@ pub fn run_rustc_worker() -> ! {
 /// This function does not return a successful status: the watcher runs until
 /// the process is interrupted, or it returns an error it cannot recover from
 /// (no `Cargo.toml`, no `src/main.rs`, an application that cannot be spawned).
-pub fn run(refresh: bool) -> Result<u8, String> {
+pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
     let root = Path::new(".");
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|error| {
         format!("could not read Cargo.toml ({error}); run `iron dev` inside an application")
@@ -155,7 +155,10 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     }
     let package = package_name(&manifest)
         .ok_or_else(|| "Cargo.toml has no [package] name; cannot find the binary".to_string())?;
-    let status = hotreload_axum::LiveReload::new();
+    let mut status = hotreload_axum::LiveReload::new();
+    if let Some(path) = trace_file {
+        status = status.with_trace_file(path);
+    }
     let app_port = refresh::configured_port(root).unwrap_or(3000);
     let trace_port = Arc::new(AtomicU16::new(0));
 
@@ -206,8 +209,8 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             let key = (report.reason.clone(), report.generation);
             if last_reported_reload.as_ref() != Some(&key) {
                 println!(
-                    "Browser reload: {} (generation {})",
-                    report.reason, report.generation
+                    "Browser reload: {} (generation {}) [{}]",
+                    report.reason, report.generation, report.tag
                 );
                 last_reported_reload = Some(key);
             }
@@ -326,35 +329,41 @@ pub fn run(refresh: bool) -> Result<u8, String> {
             // page runs, so a full reload is the safe lane even when a view or
             // stylesheet changed in the same scan.
             status.bump();
+            let tag = status.last_trace_tag().unwrap_or_default();
             if proxy.is_some() {
-                println!("Public asset changed; the page reloads.");
+                println!("[{tag}] Public asset changed; the page reloads.");
             } else {
-                println!("Public asset changed; reload the page to see it.");
+                println!("[{tag}] Public asset changed; reload the page to see it.");
             }
         } else if views && styles {
             // One generation swaps stylesheet links first and then patches
             // markup, so a template plus stylesheet edit keeps page state.
             status.markup_styles_paths(view_paths);
+            let tag = status.last_trace_tag().unwrap_or_default();
             if proxy.is_some() {
                 println!(
-                    "Template and stylesheet changed; the page swaps styles and patches changed markup in place."
+                    "[{tag}] Template and stylesheet changed; the page swaps styles and patches changed markup in place."
                 );
             } else {
-                println!("Template and stylesheet changed; reload the page to see them.");
+                println!("[{tag}] Template and stylesheet changed; reload the page to see them.");
             }
         } else if views {
             status.markup_paths(view_paths);
+            let tag = status.last_trace_tag().unwrap_or_default();
             if proxy.is_some() {
-                println!("Template changed; the page patches changed markup in place.");
+                println!("[{tag}] Template changed; the page patches changed markup in place.");
             } else {
-                println!("Template changed; reload the page to see it.");
+                println!("[{tag}] Template changed; reload the page to see it.");
             }
         } else if styles {
             status.styles();
+            let tag = status.last_trace_tag().unwrap_or_default();
             if proxy.is_some() {
-                println!("Stylesheet changed; the page updates its styles without a reload.");
+                println!(
+                    "[{tag}] Stylesheet changed; the page updates its styles without a reload."
+                );
             } else {
-                println!("Stylesheet changed; reload the page to see it.");
+                println!("[{tag}] Stylesheet changed; reload the page to see it.");
             }
         }
         stamp = next;

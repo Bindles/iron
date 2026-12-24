@@ -1545,6 +1545,24 @@ describe("cancellable streamed reload transaction", () => {
       "7:3:swap:start",
       "7:3:swap:done",
     ]);
+    const first = Number(state.progress[0].tag.split(":").at(-1));
+    const expectedTags = state.progress.map(
+      (event, index) => `r7:g3:${event.stage}:${first + index}`,
+    );
+    expect(state.progress.map((event) => event.tag)).toEqual(expectedTags);
+    expect(state.progress.every((event) => /^r7:g3:[a-z]+:\d+$/.test(event.tag))).toBe(true);
+  });
+
+  test("progress tags keep a monotonic counter across reloads", async () => {
+    const { state, start } = makeReloadHarness("before");
+    await start({ id: 1, generation: 1, source: "one" }).promise;
+    await start({ id: 2, generation: 2, source: "two" }).promise;
+    const tags = state.progress.map((event) => event.tag);
+    const counters = tags.map((tag) => Number(tag.split(":").at(-1)));
+    expect(tags[0]).toMatch(/^r1:g1:read:\d+$/);
+    expect(tags[8]).toMatch(/^r2:g2:read:\d+$/);
+    expect(counters).toEqual(counters.map((_, index) => counters[0] + index));
+    expect(tags.every((tag) => /^r\d+:g\d+:[a-z]+:\d+$/.test(tag))).toBe(true);
   });
 
   test("the reload fast path has no OS-specific branch", () => {

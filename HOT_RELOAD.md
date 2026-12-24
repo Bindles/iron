@@ -300,10 +300,10 @@ Every fallback reload reports a reason code to `POST /__hotreload/report`:
 `inline-style-csp`, `stylesheet-unpatchable` and the baseline-race codes. The
 endpoint accepts at
 most 1024 bytes and answers `Cache-Control: no-store`. The last report appears
-as `last_reload: {reason, generation}` in the status JSON and as
-`Browser reload: <reason> (generation N)` in the `iron dev` log.
+as `last_reload: {reason, generation, reload_id, tag}` in the status JSON and
+as `Browser reload: <reason> (generation N) [<tag>]` in the `iron dev` log.
 
-The five host routes are reserved:
+The six host routes are reserved:
 
 | Path | Response |
 |---|---|
@@ -312,11 +312,12 @@ The five host routes are reserved:
 | `GET /__hotreload/events` | build state as Server-Sent Events, `text/event-stream`, `Cache-Control: no-store` |
 | `GET /__hotreload.js` | the refresh client, `Cache-Control: no-store` |
 | `POST /__hotreload/report` | last browser reload reason, capped at 1024 bytes, `Cache-Control: no-store` |
+| `GET /__hotreload/trace` | capped in-memory trace ring as JSON; also writes the configured trace file, `Cache-Control: no-store` |
 
 The status object is stable:
 
 ```json
-{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload","change":"markup","paths":["/"],"last_reload":{"reason":"head-changed","generation":2}}
+{"generation":3,"building":false,"error":null,"runtime_error":null,"last_build_ms":412,"mode":"reload","change":"markup","paths":["/"],"trace_tag":"r3:g3:markup:6","last_reload":{"reason":"head-changed","generation":2,"reload_id":2,"tag":"r2:g2:report:5"}}
 ```
 
 `generation` changes only after a successful swap, a refresh-path change or a
@@ -353,7 +354,7 @@ the document and head plan, and dry-run the live patch on a clone), `write`
 (apply the patch to the live DOM), and `swap` (commit the baseline and
 generation stamp). The progress badge shows the current stage with a Cancel
 button, and the client dispatches `hotreload:progress` events with
-`{id, generation, stage, state}` for each `start`, `done`, `cancelled` or
+`{id, generation, stage, state, tag}` for each `start`, `done`, `cancelled` or
 `failed` transition. `window.__hotreloadCancelReload()` cancels the active
 reload and `window.__hotreloadReloadState()` returns its current stage or
 `null`.
@@ -454,6 +455,80 @@ shortest failing socket sequence: it drops the fake EventSource with
 `drop:error`, holds the fallback poll, sends `late-change` on the closed socket,
 and checks that the client stays in `dropping`, keeps the page and marker
 alive, and never fetches the page again.
+
+#### Trace tags, the trace ring and replay
+
+Every reload and stream event carries a short tag:
+`r<reload_id>:g<generation>:<stage>:<counter>`. The client adds `tag` to every
+`hotreload:progress` event; its counter is monotonic for the page session and
+the reload id and generation come from the transaction. A new generation
+starts a new server-side reload id, and all status events of that generation
+(publish, initial stream snapshot, heartbeat, report) share it. Every status
+JSON frame carries the newest tag as `trace_tag`. The server log lines in
+`iron dev` and `hotreload` carry the newest tag, for example
+`[r2:g2:report:5]` or `[r3:g3:success:7]`, so the client progress tags, the
+server log and the trace ring can be followed end to end.
+
+The host keeps a bounded in-memory trace ring per `LiveReload` session. It
+holds the last 64 events (`TRACE_RING_CAP`); each entry has `counter`,
+`reload_id`, `generation`, `stage`, `event` and `tag`. The counter never
+resets and the oldest event is dropped when the ring is full. No disk write
+happens by default. `GET /__hotreload/trace` returns the ring as JSON with
+schema 1; when the host was given a trace file, the same request writes the
+ring there. The flag is opt-in:
+
+* `iron dev --refresh --trace-file .iron/trace.json`
+* `hotreload --manifest worker/Cargo.toml --package worker --trace-file trace.json`
+
+Ask a running host for its trace with `GET /__hotreload/trace` or
+`hotreload trace [--url http://127.0.0.1:3000] [--out saved.json]`. The
+`hotreload trace` command fetches the ring and optionally saves it locally;
+`--out` writes only the capped document.
+
+Privacy and size: the ring stores only the numeric ids, the static stage and
+event labels, the counter and the tag. It never stores error text, message
+bodies, headers, query strings, form values or tokens. A typical short trace
+of 10 events is about 1 KiB (measured 1041 bytes with scalar tags); one event
+is about 100 bytes. The full ring and the saved file are capped at 4 KiB
+(`TRACE_FILE_CAP_BYTES`), so a long session keeps only the newest events that
+fit under the cap while `next_counter` records the last counter. The two
+fixtures are 318 and 344 bytes.
+
+The replay tool replays a saved trace against the exported client state model
+and prints the state at each step:
+
+```
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -> reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -> reloading
+final: reloading
+```
+
+The two small R11 regression traces are
+`crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json` and
+`trace-r11-late-socket.json`. Replaying the second one prints:
+
+```
+trace: r11-late-socket
+initial: connecting
+1. drop [r1:g0:drop:1]: connecting -> dropping
+2. late-open [r1:g0:open:2]: dropping -> dropping
+3. late-change gen 1 [r1:g0:change:3]: dropping -> dropping
+final: dropping
+```
+
+The first trace shows the fixed stale-generation state (`reloading`, not a
+regression to the older generation) and the second shows the fixed closed
+socket state (`dropping` for both late handlers). The tool also reads a trace
+file as a JSON string and exports `replayTrace()`, `formatReplay()` and
+`eventTypeOf()` from `scripts/hotreload-trace-replay.mjs`, so tests can call
+it directly without a shell. It exits non-zero when the model forbids a
+transition or the final state does not match `expected_final`. Tests:
+`bun test crates/hotreload-axum/tests/trace_replay.test.mjs`; the server ring
+and tag order tests live in `crates/hotreload-axum/src/trace.rs` and
+`trace_ring_orders_tags_and_writes_the_capped_file_on_request` in `live.rs`.
 
 #### State-preserving markup patch from Open Rattle
 
@@ -1112,8 +1187,8 @@ live.markup();
 ```
 
 `wrap` adds `/__hotreload/state`, `/__hotreload/status`,
-`/__hotreload/events`, `/__hotreload.js`, `POST /__hotreload/report` and the
-HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
+`/__hotreload/events`, `/__hotreload.js`, `POST /__hotreload/report`,
+`GET /__hotreload/trace` and the HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
 compressed or empty bodies; chunked HTML is buffered up to the configurable
 cap (8 MiB by default, `LiveReload::with_max_html_bytes`). A CSP header or
 meta tag is parsed rather than skipped: an already-permissive policy is
@@ -1457,8 +1532,9 @@ template without a bespoke host.
   compatible Rust compiler is not required.
 * The C ABI and protocol are the stable seam. `LiveReload` routes and status
   fields are a host API; a breaking change gets a new major version.
-* The four reserved paths stay `/__hotreload/state`, `/__hotreload/status`,
-  `/__hotreload/events` and `/__hotreload.js`.
+* The six reserved paths stay `/__hotreload/state`, `/__hotreload/status`,
+  `/__hotreload/events`, `/__hotreload/report`, `/__hotreload/trace` and
+  `/__hotreload.js`.
 * Development only: the loader trusts the worker and is not a sandbox.
 * MSRV is 1.89, matching the workspace.
 

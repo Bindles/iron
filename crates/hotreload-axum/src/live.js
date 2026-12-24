@@ -18,6 +18,7 @@
   let activeReload = null;
   let reloadSerial = 0;
   let currentReloadId = 0;
+  let traceCounter = 0;
   let clientState = "idle";
   const appliedReloads = [];
 
@@ -61,6 +62,16 @@
   // it into a validated plan, write the live DOM, then swap the baseline and
   // generation. A cancel is honoured until the write starts.
   const RELOAD_STAGES = ["read", "transform", "write", "swap"];
+
+  // Every reload progress event carries a short trace tag with the reload id,
+  // generation, stage and a per-page monotonic counter. The server uses the
+  // same shape for its trace ring and log lines.
+  function nextTraceTag(reloadId, generation, stage) {
+    traceCounter += 1;
+    const id = typeof reloadId === "number" ? reloadId : 0;
+    const gen = typeof generation === "number" ? generation : 0;
+    return `r${id}:g${gen}:${stage}:${traceCounter}`;
+  }
 
   // The live client lifecycle model, written down in one place. The Bun
   // state-machine fuzzer in tests/live_fuzz.test.mjs steps this table beside
@@ -1239,6 +1250,7 @@
         generation: job.generation,
         stage,
         state,
+        tag: nextTraceTag(job.id, job.generation, stage),
       };
       if (extra && typeof extra === "object") Object.assign(event, extra);
       try {
@@ -1409,6 +1421,7 @@
     const payload = JSON.stringify({
       reason,
       generation: typeof generation === "number" ? generation : 0,
+      reload_id: currentReloadId || reloadSerial || 0,
     });
     try {
       if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function" && typeof Blob === "function") {
@@ -1902,6 +1915,7 @@
       safeField,
       swapStyles,
       startReloadTransaction,
+      nextTraceTag,
       LIVE_STATES,
       LIVE_EVENTS,
       LIVE_TRANSITIONS,
@@ -1942,6 +1956,7 @@
     baseline: baseline ? baseline.generation : null,
     documentGeneration,
     reloadSerial,
+    traceCounter,
     applied: appliedReloads.map((entry) => ({ ...entry })),
   });
 

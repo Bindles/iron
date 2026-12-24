@@ -99,9 +99,13 @@ mod host;
 #[cfg(feature = "host")]
 mod live;
 #[cfg(feature = "host")]
+pub mod trace;
+#[cfg(feature = "host")]
 pub use host::{HotReload, HotReloadService};
 #[cfg(feature = "host")]
 pub use live::{inject, LiveReload};
+#[cfg(feature = "host")]
+pub use trace::{format_trace_tag, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES, TRACE_RING_CAP};
 
 /// Export an Axum router from a worker `cdylib`.
 ///

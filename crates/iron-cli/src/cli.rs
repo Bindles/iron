@@ -227,6 +227,7 @@ pub enum Command {
     Smoke,
     Dev {
         refresh: bool,
+        trace_file: Option<String>,
     },
     CoreSync {
         from: Option<String>,
@@ -296,10 +297,13 @@ COMMANDS:
 
     console                              Open the application console: routes, the
                                          database and migrations, loaded from the app
-    dev [--refresh]                      Build and run the app, rebuilding on Rust,
+    dev [--refresh] [--trace-file <path>]
+                                         Build and run the app, rebuilding on Rust,
                                          config, .env or Cargo.toml changes;
                                          templates reload live. --refresh adds
-                                         browser reload through a loopback proxy
+                                         browser reload through a loopback proxy.
+                                         --trace-file writes the bounded trace
+                                         ring to that file on request
     core sync [--from VIEW] [--check] [--dry-run]
                                          Print core/views and src/generated_core.rs from
                                          core/app.up; --from VIEW accepts a .rb, .py
@@ -690,20 +694,32 @@ fn parse_core(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// `dev` accepts one optional browser-refresh switch.
+/// `dev` accepts the browser-refresh switch and an optional trace file.
 fn parse_dev(args: &[String]) -> Result<Command, String> {
     let mut refresh = false;
-    for arg in args {
+    let mut trace_file = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--refresh" => refresh = true,
+            "--trace-file" => {
+                trace_file = Some(
+                    args.next()
+                        .ok_or("--trace-file needs a path".to_string())?
+                        .clone(),
+                );
+            }
             other => {
                 return Err(format!(
-                    "unknown dev argument `{other}`; expected --refresh"
+                    "unknown dev argument `{other}`; expected --refresh or --trace-file <path>"
                 ))
             }
         }
     }
-    Ok(Command::Dev { refresh })
+    Ok(Command::Dev {
+        refresh,
+        trace_file,
+    })
 }
 
 /// `trace` accepts `--json`, `--request-id ID` and `--url URL` in any order.
@@ -1516,16 +1532,31 @@ mod tests {
     fn parses_dev() {
         assert_eq!(
             parse(&args(&["dev"])).unwrap(),
-            Command::Dev { refresh: false }
+            Command::Dev {
+                refresh: false,
+                trace_file: None,
+            }
         );
         assert_eq!(
             parse(&args(&["dev", "--refresh"])).unwrap(),
-            Command::Dev { refresh: true }
+            Command::Dev {
+                refresh: true,
+                trace_file: None,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["dev", "--trace-file", "trace.json", "--refresh"])).unwrap(),
+            Command::Dev {
+                refresh: true,
+                trace_file: Some("trace.json".to_string()),
+            }
         );
         assert!(parse(&args(&["dev", "extra"])).is_err());
         assert!(parse(&args(&["dev", "--refresh", "extra"])).is_err());
+        assert!(parse(&args(&["dev", "--trace-file"])).is_err());
         assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
         assert!(HELP.contains("--refresh"));
+        assert!(HELP.contains("--trace-file"));
     }
 
     #[test]

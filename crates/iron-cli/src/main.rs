@@ -238,7 +238,10 @@ fn execute(command: cli::Command, json: bool) -> Result<u8, String> {
             Ok(0)
         }
         cli::Command::Smoke => smoke::run(Path::new(".")),
-        cli::Command::Dev { refresh } => dev::run(refresh),
+        cli::Command::Dev {
+            refresh,
+            trace_file,
+        } => dev::run(refresh, trace_file.as_deref()),
         cli::Command::CoreSync {
             from,
             check,
