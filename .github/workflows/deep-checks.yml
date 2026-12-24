@@ -49,7 +49,7 @@ jobs:
       - name: Set up Kani
         run: cargo kani setup
       - name: Run the Kani harnesses
-        run: cargo kani --manifest-path verification/kani/Cargo.toml
+        run: bash verification/kani/run-all.sh
 
   fuzz-smoke:
     name: Fuzz smoke (60 seconds)

@@ -22,6 +22,9 @@ fn any_rule() -> PluralRule {
 
 /// The production rule matches the independent CLDR reference over all rules
 /// and counts in `-1000..=1000`, and the result is an allowed form.
+///
+/// Unwind 8 bounds the `memcmp` loop over the longest form (5 bytes) plus the
+/// scan of the longest allowed-form list (6 entries).
 #[kani::proof]
 #[kani::unwind(8)]
 fn plural_form_matches_the_cldr_reference() {
@@ -34,6 +37,7 @@ fn plural_form_matches_the_cldr_reference() {
 }
 
 /// A missing count selects `other`; a present count selects the rule form.
+/// Unwind 8 bounds the `memcmp` loop over the longest form (5 bytes).
 #[kani::proof]
 #[kani::unwind(8)]
 fn selected_form_follows_the_count() {
@@ -50,6 +54,7 @@ fn selected_form_follows_the_count() {
 }
 
 /// A negative count in `-1..=-1000` selects the same form as its positive value.
+/// Unwind 8 bounds the `memcmp` loop over the longest form (5 bytes).
 #[kani::proof]
 #[kani::unwind(8)]
 fn negative_counts_match_their_magnitude() {
