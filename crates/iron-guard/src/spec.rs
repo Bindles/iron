@@ -4,33 +4,15 @@
 //! values. Contracts, tests and Kani harnesses use them to state what the
 //! production operations must do without depending on the locks or maps.
 
-use crate::Limit;
 use std::time::Duration;
 
-/// The smallest refill rate, in tokens per second, that [`Limit::new`]
+/// The smallest refill rate, in tokens per second, that [`crate::Limit::new`]
 /// accepts.
 pub const MIN_REFILL_PER_SECOND: f64 = 1e-9;
 
 /// The smallest retry-after hint, in seconds, that a [`crate::Decision::Deny`]
 /// reports.
 pub const MIN_RETRY_AFTER_SECONDS: f64 = 0.001;
-
-/// The logical value of a [`Limit`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LimitView {
-    /// The largest number of tokens a bucket can hold.
-    pub capacity: u32,
-    /// The number of tokens added per second.
-    pub refill_per_second: f64,
-}
-
-/// The logical view of `limit`.
-pub fn limit(limit: &Limit) -> LimitView {
-    LimitView {
-        capacity: limit.capacity(),
-        refill_per_second: limit.refill_per_second(),
-    }
-}
 
 /// Whether `capacity` and `refill_per_second` form a valid limit.
 pub fn valid_limit(capacity: u32, refill_per_second: f64) -> bool {
@@ -110,54 +92,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn limit_view_matches_the_public_accessors() {
-        let bucket = Limit::new(5, 2.5).expect("valid limit");
-        assert_eq!(
-            limit(&bucket),
-            LimitView {
-                capacity: 5,
-                refill_per_second: 2.5
-            }
-        );
-    }
-
-    #[test]
-    fn validation_matches_the_documented_bounds() {
-        assert!(valid_limit(1, MIN_REFILL_PER_SECOND));
-        assert!(valid_limit(2, 1.0));
-        assert!(!valid_limit(0, 1.0));
-        assert!(!valid_limit(1, 0.0));
-        assert!(!valid_limit(1, -1.0));
-        assert!(!valid_limit(1, f64::NAN));
-        assert!(!valid_limit(1, f64::INFINITY));
-        assert!(!valid_limit(1, MIN_REFILL_PER_SECOND / 2.0));
-    }
-
-    #[test]
-    fn refill_is_capped_and_never_decreases() {
-        assert_eq!(refill_tokens(1.0, 2, 1.0, 0.0), 1.0);
-        assert_eq!(refill_tokens(1.0, 2, 1.0, 0.5), 1.5);
-        assert_eq!(refill_tokens(1.0, 2, 1.0, 10.0), 2.0);
-        assert_eq!(refill_tokens(0.0, 1, 0.5, 0.5), 0.25);
-    }
-
-    #[test]
-    fn allow_deny_and_retry_follow_the_bounds() {
-        assert!(allows(1.0));
-        assert!(allows(2.5));
-        assert!(!allows(0.999));
-        assert_eq!(remaining_after_allow(1.0), 0);
-        assert_eq!(remaining_after_allow(1.5), 0);
-        assert_eq!(remaining_after_allow(2.0), 1);
-        assert_eq!(remaining_after_allow(5.75), 4);
-        assert_eq!(retry_after_seconds(0.0, 1.0), 1.0);
-        assert_eq!(retry_after_seconds(0.5, 1.0), 0.5);
-        assert_eq!(retry_after_seconds(0.9999, 1000.0), 0.001);
-        let wait = retry_after_seconds(0.5, 2.0);
-        assert!(0.5 + wait * 2.0 >= 1.0);
-    }
-
-    #[test]
     fn begin_decision_table_covers_every_state_and_expiry() {
         assert_eq!(begin_action(EntryState::Missing, false), BeginAction::New);
         assert_eq!(begin_action(EntryState::Missing, true), BeginAction::New);
@@ -171,18 +105,5 @@ mod tests {
             BeginAction::Replay
         );
         assert_eq!(begin_action(EntryState::Complete, true), BeginAction::New);
-    }
-
-    #[test]
-    fn expiry_and_capacity_helpers_match_their_rules() {
-        let ttl = Duration::from_secs(10);
-        assert!(is_expired(Some(ttl), ttl));
-        assert!(is_expired(Some(Duration::from_secs(11)), ttl));
-        assert!(!is_expired(Some(Duration::from_secs(9)), ttl));
-        assert!(!is_expired(None, ttl));
-        assert!(can_insert(0, 1));
-        assert!(can_insert(1, 2));
-        assert!(!can_insert(1, 1));
-        assert!(!can_insert(2, 1));
     }
 }

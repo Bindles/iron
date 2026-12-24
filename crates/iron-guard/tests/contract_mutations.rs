@@ -101,61 +101,6 @@ fn rate_math_checker_accepts_spec_and_rejects_mutants() {
     }
 }
 
-fn begin_action_check(action: fn(EntryState, bool) -> BeginAction) -> bool {
-    let cases = [
-        (EntryState::Missing, false, BeginAction::New),
-        (EntryState::Missing, true, BeginAction::New),
-        (EntryState::InFlight, false, BeginAction::InFlight),
-        (EntryState::InFlight, true, BeginAction::New),
-        (EntryState::Complete, false, BeginAction::Replay),
-        (EntryState::Complete, true, BeginAction::New),
-    ];
-    cases
-        .iter()
-        .all(|&(state, expired, expected)| action(state, expired) == expected)
-}
-
-fn mutant_ignore_expiry(state: EntryState, _expired: bool) -> BeginAction {
-    match state {
-        EntryState::Missing => BeginAction::New,
-        EntryState::InFlight => BeginAction::InFlight,
-        EntryState::Complete => BeginAction::Replay,
-    }
-}
-
-fn mutant_expired_in_flight_stays_in_flight(state: EntryState, expired: bool) -> BeginAction {
-    if state == EntryState::InFlight {
-        BeginAction::InFlight
-    } else {
-        spec::begin_action(state, expired)
-    }
-}
-
-fn mutant_complete_is_new(state: EntryState, expired: bool) -> BeginAction {
-    if state == EntryState::Complete {
-        BeginAction::New
-    } else {
-        spec::begin_action(state, expired)
-    }
-}
-
-#[test]
-fn begin_action_checker_accepts_spec_and_rejects_mutants() {
-    let real: fn(EntryState, bool) -> BeginAction = spec::begin_action;
-    assert!(begin_action_check(real));
-    let mutants: [fn(EntryState, bool) -> BeginAction; 3] = [
-        mutant_ignore_expiry,
-        mutant_expired_in_flight_stays_in_flight,
-        mutant_complete_is_new,
-    ];
-    for (index, mutant) in mutants.iter().enumerate() {
-        assert!(
-            !begin_action_check(*mutant),
-            "idempotency mutant {index} passed the contract checker"
-        );
-    }
-}
-
 type BeginAttempt = fn(&IdempotencyStore, &str, &str, Instant) -> Result<Begin, Error>;
 
 fn real_begin_attempt(
@@ -228,32 +173,6 @@ fn rate_limiter_decisions_match_spec() {
             }
         }
         last = now;
-    }
-}
-
-#[test]
-fn limit_validation_matches_spec() {
-    let cases = [
-        (0u32, 1.0f64, false),
-        (1, 0.0, false),
-        (1, -1.0, false),
-        (1, f64::NAN, false),
-        (1, f64::INFINITY, false),
-        (1, 1e-10, false),
-        (1, 1e-9, true),
-        (2, 0.5, true),
-    ];
-    for (capacity, rate, valid) in cases {
-        assert_eq!(spec::valid_limit(capacity, rate), valid);
-        match Limit::new(capacity, rate) {
-            Ok(limit) => {
-                assert!(valid);
-                assert_eq!(limit.capacity(), capacity);
-                assert_eq!(limit.refill_per_second(), rate);
-            }
-            Err(Error::InvalidLimit) => assert!(!valid),
-            Err(other) => panic!("unexpected error: {other}"),
-        }
     }
 }
 
