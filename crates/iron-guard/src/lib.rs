@@ -621,11 +621,11 @@ impl IdempotencyStore {
     /// Let the key state be Missing, InFlight or Complete and let `expired`
     /// mean `now - recorded_at >= ttl` (saturating; the exact TTL counts as
     /// expired). [`spec::begin_action`] fixes the result:
-    /// - Missing, or InFlight/Complete with `expired`: remove any old entry.
-    ///   After purging expired entries, insert `InFlight { started: now }` and
-    ///   return `New` when `len < max_entries`; otherwise return
-    ///   [`Error::Capacity`] and leave the map unchanged (no live or in-flight
-    ///   entry is evicted).
+    /// - Missing, or InFlight/Complete with `expired`: remove the old entry for
+    ///   `key` and purge expired entries when the map is at its cap. Insert
+    ///   `InFlight { started: now }` and return `New` when the map has room;
+    ///   otherwise return [`Error::Capacity`] without inserting and without
+    ///   evicting any live entry. Expired entries may already be gone.
     /// - Live in-flight: return [`Begin::InFlight`].
     /// - Live complete: return [`Begin::Replay`] with a clone of the response.
     ///
