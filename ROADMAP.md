@@ -36,6 +36,14 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   p99 at 20k/s with 8.0 MiB (bare axum 49.0 µs p50), against the 80 µs target.
   No server request path changed. Raw samples are in
   `benchmarks/results/2026-12-25-windows-load-precise.json`.
+- 2026-12-25 Research 2027 route-table pass (`33aabc40`): `RouteTable` now
+  carries runtime dispatch data and handler indirections; built routers
+  dispatch iron routes through a swappable table and
+  `Application::swap_route_table` changes routes without rebuilding axum.
+  Thin-host route/action hot slices swap the table into the previous
+  generation. Benches: routed `GET /` 2.43 µs (1.32 µs over axum), 19.00
+  allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
+  swaps still replace their router.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -94,6 +102,38 @@ scripts/reproducible-build.mjs --compare` pass (identical rebuilds, sha256
 external GPG signing and GitHub workflow runs stay unrun on this host (no
 Docker, no signing key).
 The next open card is still R14, on its external-adopter part.
+
+## Research 2027 route-table pass (2026-12-25)
+
+Commit `33aabc40` makes the route table runtime dispatch data instead of a
+main-time route registration graph. `RouteTable` now carries each route's
+handler indirection, route metadata and a prebuilt static path map plus
+matchit matcher. `Application::build_router` mounts iron routes through the
+axum fallback and reads a swappable table handle; the additive
+`Application::swap_route_table` changes routes, handlers, 404s and 405s on an
+already built router without rebuilding axum. State fixtures, route metadata,
+mounted routers, custom fallback, development trace, CORS, HEAD-to-GET,
+percent-decoded params and metrics route labels keep their behaviour. The
+thin host's route and action hot slices now swap the new table into the
+previous generation instead of replacing the whole application.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-framework` passed 681 library
+tests plus all integration and doc tests (including the new
+`swapping_the_route_table_changes_routes_in_a_built_router` test);
+`cargo test -p iron-cli --bin iron` passed 335; `cargo clippy -p iron-framework
+-p iron-cli --all-targets -- -D warnings` passed; `cargo fmt --all --check`
+passed. Benches with the committed harness: routed `GET /` 2,425.8 ns (bare
+axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations / 4,869 bytes;
+`node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth
+--skip-load` passed every check, inside the 2.5 µs, 1.5 µs, 20 and 5,500
+Research targets. The published baseline remains `47d9d457` (2,372.7 ns, 19.00
+allocations / 4,837 bytes); this pass is 2.2% slower routed, 32 bytes higher
+and the same allocation count, within budget.
+
+Still left: full-plugin generation swaps and the generic `hotreload-axum`
+worker still replace their host router, and route declarations still compile
+`routes.rs` through the hot slice before the table swap instead of being
+interpreted as data. Site docs were regenerated after this section.
 
 ## Update rule
 

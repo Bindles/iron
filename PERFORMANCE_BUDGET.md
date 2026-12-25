@@ -8,10 +8,10 @@ host. The numbers are machine-dependent.
 
 | Check | Source | Budget | Why |
 |---|---|---:|---|
-| Routed `GET /`, prebuilt router | `cargo bench -p iron-framework --bench request` | 5,000 ns/op | The last recorded run (2026-12-25, `47d9d457`) is 2.37 µs, down from 3.41 µs at `f3552407`. The `RESEARCH_2027.md` target of 2.5 µs is met. |
-| Iron overhead over bare axum | same bench | 3,500 ns/op | The last recorded run is 1.28 µs, down from 2.30 µs at `f3552407`. The target of 1.5 µs is met. |
+| Routed `GET /`, prebuilt router | `cargo bench -p iron-framework --bench request` | 5,000 ns/op | The last recorded run (2026-12-25 route-table pass, `33aabc40`) is 2.43 µs (2,425.8 ns; 2.37 µs at `47d9d457`). The `RESEARCH_2027.md` target of 2.5 µs is met. |
+| Iron overhead over bare axum | same bench | 3,500 ns/op | The last recorded run is 1.32 µs (1,320.4 ns; 1.28 µs at `47d9d457`). The target of 1.5 µs is met. |
 | Routed allocations | `cargo bench -p iron-framework --bench alloc` | 24 allocs/op | The last recorded run is 19.00, down from 23.00 at `f3552407`. The target of 20 is met. |
-| Routed allocation bytes | same bench | 7,200 bytes/op | The last recorded run is 4,837, down from 11,969 at `f3552407`. The target of 5,500 is met. |
+| Routed allocation bytes | same bench | 7,200 bytes/op | The last recorded run is 4,869 (4,837 at `47d9d457`), down from 11,969 at `f3552407`. The target of 5,500 is met. |
 | `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Seven-round median is 0.61 µs (0.73 before the request-path change). |
 | API-token auth p50 | same bench | 20 µs | Seven-round median is 1.35 µs (1.53 before). |
 | Load p50, logging off | `cargo bench -p iron-framework --bench load` | 500 µs | The 2026-12-25 precise fixed-rate run is 48.7 µs on the Windows reference host (97.8 µs with the earlier sleep-scheduled client; 99.0 µs before). The 2027 target of 80 µs is met. |

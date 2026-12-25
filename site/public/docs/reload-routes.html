@@ -357,7 +357,9 @@ import resolution binary-searches the sorted PE export name table. It sets
 the route slot before the scaffold build, restores the previous route slot
 through a drop guard on any build or prepare failure, and validates and writes
 action slots only after build and prepare succeed, immediately before the
-generation swap.</li>
+generation swap. For a hot route or action payload the host swaps the new
+route table into the previous generation (<code>Application::swap_route_table</code>),
+keeping its built axum router instead of replacing the application.</li>
 <li><strong>Routes slice.</strong> Setup writes <code>routes_lib.rs</code>: the action stub, aliases for
 the same pub modules as the controller slice, <code>#[path] pub mod routes;</code> and
 <code>__iron_hot_routes(&amp;mut Application)</code> which calls <code>routes::draw</code>. The routes
@@ -401,10 +403,13 @@ to one of those files, or to <code>models</code>, <code>lib.rs</code>, the manif
 uses the full plugin fallback and retires the hot plan for the session.
 <code>routes.rs</code> can use the aliased pub modules, crate-root items through
 <code>pub use {app_crate}::*</code> and <code>iron</code> items.</li>
-<li>The route slice compiles the route table with rustc on every routes edit, on
-its persistent worker when available; it does not store the route table as
-runtime data. That alternative would not cover
-<code>app.get::&lt;C&gt;(&quot;/about&quot;, &quot;index&quot;)</code> calls without a second parser. A route
+<li>The route slice still compiles <code>routes.rs</code> with rustc on every routes edit,
+on its persistent worker when available. Iron&#39;s <code>RouteTable</code> is now runtime
+dispatch data (commit <code>33aabc40</code>), so host activation swaps the new table into
+the previous generation instead of rebuilding its axum router. Route
+declaration itself is still Rust DSL compiled by rustc; interpreting
+<code>app.get::&lt;C&gt;(&quot;/about&quot;, &quot;index&quot;)</code> as runtime data would need a second parser.
+A route
 compile error aborts the worker, keeps the old generation serving while the
 fallback runs, and still retires the hot plan for the session (full-plugin
 recovery, 505 ms in the <code>8b7d1d1</code> soak; 533 ms in the <code>1a95111</code> soak at code

@@ -245,6 +245,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Route-table-as-data runtime dispatch (<code>33aabc40</code>, 2026-12-25): <code>RouteTable</code>
+carries each route&#39;s handler indirection, route metadata, static path map and
+matchit matcher; <code>Application::build_router</code> dispatches iron routes through
+the fallback from a swappable table handle and the additive
+<code>Application::swap_route_table</code> changes routes, handlers, 404s and 405s on an
+already built router without rebuilding axum. Mounted routers, fallback, dev
+trace, CORS, HEAD, 405 Allow, decoded params and metrics labels keep their
+behaviour. Thin-host route/action hot slices swap the table into the previous
+generation instead of replacing the application. Checks on Windows:
+<code>cargo test -p iron-framework</code> 681 lib plus integration and doc tests pass;
+<code>cargo test -p iron-cli --bin iron</code> 335 pass; scoped clippy <code>-D warnings</code> and
+<code>cargo fmt --all --check</code> pass. Benches: routed <code>GET /</code> 2,425.8 ns (axum
+1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations / 4,869 bytes; all inside
+the 2.5 µs, 1.5 µs, 20 and 5,500 targets and the perf-budget gate. Full
+plugin swaps and generic <code>hotreload-axum</code> workers still replace their router.</li>
 <li>Core Studio Phase 3 handoff board closed (2026-12-25): the twelve
 <code>agent2agent/BOARD.md</code> cards CS3-Q1 (query filters) through CS3-R2 (release
 workflow and deploy) were already shipped in <code>db7aa82b</code> (slices 5-11). Each

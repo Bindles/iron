@@ -104,7 +104,9 @@ controller `EDITION` path through `measure.mjs`.
   the route slot before the scaffold build, restores the previous route slot
   through a drop guard on any build or prepare failure, and validates and writes
   action slots only after build and prepare succeed, immediately before the
-  generation swap.
+  generation swap. For a hot route or action payload the host swaps the new
+  route table into the previous generation (`Application::swap_route_table`),
+  keeping its built axum router instead of replacing the application.
 - **Routes slice.** Setup writes `routes_lib.rs`: the action stub, aliases for
   the same pub modules as the controller slice, `#[path] pub mod routes;` and
   `__iron_hot_routes(&mut Application)` which calls `routes::draw`. The routes
@@ -148,10 +150,13 @@ controller `EDITION` path through `measure.mjs`.
   uses the full plugin fallback and retires the hot plan for the session.
   `routes.rs` can use the aliased pub modules, crate-root items through
   `pub use {app_crate}::*` and `iron` items.
-- The route slice compiles the route table with rustc on every routes edit, on
-  its persistent worker when available; it does not store the route table as
-  runtime data. That alternative would not cover
-  `app.get::<C>("/about", "index")` calls without a second parser. A route
+- The route slice still compiles `routes.rs` with rustc on every routes edit,
+  on its persistent worker when available. Iron's `RouteTable` is now runtime
+  dispatch data (commit `33aabc40`), so host activation swaps the new table into
+  the previous generation instead of rebuilding its axum router. Route
+  declaration itself is still Rust DSL compiled by rustc; interpreting
+  `app.get::<C>("/about", "index")` as runtime data would need a second parser.
+  A route
   compile error aborts the worker, keeps the old generation serving while the
   fallback runs, and still retires the hot plan for the session (full-plugin
   recovery, 505 ms in the `8b7d1d1` soak; 533 ms in the `1a95111` soak at code

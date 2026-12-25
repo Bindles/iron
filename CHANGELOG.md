@@ -9,6 +9,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Route-table-as-data runtime dispatch (`33aabc40`, 2026-12-25): `RouteTable`
+  carries each route's handler indirection, route metadata, static path map and
+  matchit matcher; `Application::build_router` dispatches iron routes through
+  the fallback from a swappable table handle and the additive
+  `Application::swap_route_table` changes routes, handlers, 404s and 405s on an
+  already built router without rebuilding axum. Mounted routers, fallback, dev
+  trace, CORS, HEAD, 405 Allow, decoded params and metrics labels keep their
+  behaviour. Thin-host route/action hot slices swap the table into the previous
+  generation instead of replacing the application. Checks on Windows:
+  `cargo test -p iron-framework` 681 lib plus integration and doc tests pass;
+  `cargo test -p iron-cli --bin iron` 335 pass; scoped clippy `-D warnings` and
+  `cargo fmt --all --check` pass. Benches: routed `GET /` 2,425.8 ns (axum
+  1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations / 4,869 bytes; all inside
+  the 2.5 µs, 1.5 µs, 20 and 5,500 targets and the perf-budget gate. Full
+  plugin swaps and generic `hotreload-axum` workers still replace their router.
 - Core Studio Phase 3 handoff board closed (2026-12-25): the twelve
   `agent2agent/BOARD.md` cards CS3-Q1 (query filters) through CS3-R2 (release
   workflow and deploy) were already shipped in `db7aa82b` (slices 5-11). Each

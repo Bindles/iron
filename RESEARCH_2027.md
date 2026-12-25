@@ -96,8 +96,21 @@ the open items are the remaining 2027 work.
   host; no jemalloc result is claimed.
 - [ ] Passkey routes and pages in the main auth router, and passkeys in Go; the
   ceremony layer itself is in `iron-auth-passkey`.
-- [ ] The route-table-as-data refactor (a generation swap still replaces the
-  whole worker router).
+- [x] The route-table-as-data refactor for iron hot reload (`33aabc40`,
+  2026-12-25). `RouteTable` carries each route's handler indirection, route
+  metadata and a prebuilt static map plus matchit matcher; a built axum router
+  dispatches iron routes through a swappable table handle and
+  `Application::swap_route_table` changes routes, handlers, 404s and 405s
+  without rebuilding it. Thin-host route and action hot slices swap the new
+  table into the previous generation. Public API, tests and behaviour
+  (matching, HEAD, 405 Allow, decoded params, mounted routers, fallback, dev
+  trace, metrics labels) are unchanged. Benches at `33aabc40`: routed GET /
+  2,425.8 ns (axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations /
+  4,869 bytes, all within the 2.5 µs, 1.5 µs, 20 and 5,500 targets; the perf
+  budget gate passed.
+- [ ] Swap the route table on full-plugin generation changes and in the
+  generic `hotreload-axum` worker (today those still replace their host
+  router), and define routes as data without compiling `routes.rs` per edit.
 - [ ] A full browser-route adapter for Actix (the native Actix
   bearer/Principal extractor is in the tree); a 30-day continuous fuzz campaign
   and a clean long-running Miri/Kani record.
@@ -766,7 +779,7 @@ overhead, allocation-count, allocation-byte, working-set and load p50 targets
 are met.
 
 The next pieces of work are the items still open above: jemalloc on a host
-where it links, passkey parity in Go (owner decision), the route-table reload,
-the Actix browser-route adapter, 30-day fuzzing, Miri/Kani and the build-level
-levers. Do not call the project production ready, and do not claim a
+where it links, passkey parity in Go (owner decision), route-table swaps for
+full-plugin and generic-worker generations, the Actix browser-route adapter,
+30-day fuzzing, Miri/Kani and the build-level levers. Do not call the project production ready, and do not claim a
 cross-framework win from this brief.

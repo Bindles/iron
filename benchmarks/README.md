@@ -25,6 +25,11 @@ overhead and 23.00 allocations / 11,969 bytes. Raw request and allocation runs:
 [request](results/2026-12-25-windows-request.txt),
 [alloc](results/2026-12-25-windows-alloc.txt).
 
+A later 2026-12-25 route-table pass at `33aabc40` re-ran the same harness:
+2,425.8 ns routed (1,105.4 ns bare axum, 1,320.4 ns overhead), 19.00
+allocations / 4,869 bytes, all within the 2.5 µs / 1.5 µs / 20 / 5,500
+targets; the published baseline above stays from `47d9d457`.
+
 The load figure uses the corrected fixed-rate client (`fc355492`): the bench
 worker now sleeps for long waits and spins for the final scheduling window
 (1 ms on Windows, 100 µs elsewhere). The earlier sleep-scheduled client woke

@@ -163,3 +163,43 @@ feature); the route-table-as-data refactor; the full browser-route Actix
 adapter; 30-day fuzzing and a long Miri/Kani record (Linux-only tools and
 long campaigns); PGO/BOLT, static musl artifacts and WASI policy components.
 R14's two external adopters also need Bear Bear.
+
+## Research 2027 route-table pass (2026-12-25)
+
+Commit `33aabc40` makes the route table runtime dispatch data that can be
+swapped in place. `RouteTable` now carries each route's handler indirection,
+route metadata and a prebuilt static path map plus matchit matcher.
+`Application::build_router` dispatches iron routes through the axum fallback
+from a swappable table handle; the additive `Application::swap_route_table`
+changes routes, handlers, 404s and 405s on an already built router without
+rebuilding axum. Matching, HEAD-to-GET, 405 `Allow` headers, percent-decoded
+params, mounted routers, custom fallback, development trace, CORS and metrics
+labels keep their behaviour. Thin-host route/action hot slices swap the new
+table into the previous generation instead of replacing the whole application
+(`crates/iron-cli/src/dev/thin_host.rs`).
+
+Files: `crates/iron/src/router.rs` (runtime entries, static map, matchit
+dispatcher), `crates/iron/src/application.rs` (swappable handle, fallback
+dispatch, metrics `RouteLabel`, swap test), `crates/iron/Cargo.toml` and
+`Cargo.lock` (direct `matchit` dependency), `crates/iron-cli/src/dev/thin_host.rs`
+(hot-slice table swap).
+
+Checks on Windows 2026-12-25: `cargo test -p iron-framework` passed 681 library
+tests, all integration tests (including metrics, trace and trace endpoint)
+and doc tests (including the `swap_route_table` example); `cargo test -p
+iron-cli --bin iron` passed 335; `cargo clippy -p iron-framework -p iron-cli
+--all-targets -- -D warnings` passed; `cargo fmt --all --check` passed. Benches
+with `cargo bench -p iron-framework --bench request` and `--bench alloc`: routed
+`GET /` 2,425.8 ns (axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations /
+4,869 bytes; `node scripts/perf-budget.mjs --request-file ... --alloc-file ...
+--skip-auth --skip-load` passed every check, inside the 2.5 µs, 1.5 µs, 20 and
+5,500 targets. The published baseline stays at `47d9d457` (2,372.7 ns, 19.00
+allocations / 4,837 bytes); this pass is 2.2% slower routed and 32 bytes higher,
+within the budgets.
+
+Still left: full-plugin generation swaps and the generic `hotreload-axum`
+worker still replace their host router, and route declarations still compile
+`routes.rs` through the hot slice before the table swap instead of being
+interpreted as data. Site docs regenerated and branch pushed; the next open
+Research item is the full browser-route Actix adapter and the long fuzz/Miri/Kani
+campaigns.

@@ -234,6 +234,7 @@
               <li><a href="#finished-rounds-r11r21">Finished rounds R11–R21</a></li>
               <li><a href="#next-open-card-r14">Next open card: R14</a></li>
               <li><a href="#agent-handoff-board-closure-2026-12-25">Agent handoff board closure (2026-12-25)</a></li>
+              <li><a href="#research-2027-route-table-pass-2026-12-25">Research 2027 route-table pass (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -276,6 +277,14 @@ and bunched requests. Load p50 logging off measured 48.7 µs p50 / 130.8 µs
 p99 at 20k/s with 8.0 MiB (bare axum 49.0 µs p50), against the 80 µs target.
 No server request path changed. Raw samples are in
 <code>benchmarks/results/2026-12-25-windows-load-precise.json</code>.</li>
+<li>2026-12-25 Research 2027 route-table pass (<code>33aabc40</code>): <code>RouteTable</code> now
+carries runtime dispatch data and handler indirections; built routers
+dispatch iron routes through a swappable table and
+<code>Application::swap_route_table</code> changes routes without rebuilding axum.
+Thin-host route/action hot slices swap the table into the previous
+generation. Benches: routed <code>GET /</code> 2.43 µs (1.32 µs over axum), 19.00
+allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
+swaps still replace their router.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -386,6 +395,32 @@ source code changed. Checks: <code>cargo test -p iron-up --tests</code> 46 pass;
 external GPG signing and GitHub workflow runs stay unrun on this host (no
 Docker, no signing key).
 The next open card is still R14, on its external-adopter part.</p>
+<h2 id="research-2027-route-table-pass-2026-12-25">Research 2027 route-table pass (2026-12-25)</h2>
+<p>Commit <code>33aabc40</code> makes the route table runtime dispatch data instead of a
+main-time route registration graph. <code>RouteTable</code> now carries each route&#39;s
+handler indirection, route metadata and a prebuilt static path map plus
+matchit matcher. <code>Application::build_router</code> mounts iron routes through the
+axum fallback and reads a swappable table handle; the additive
+<code>Application::swap_route_table</code> changes routes, handlers, 404s and 405s on an
+already built router without rebuilding axum. State fixtures, route metadata,
+mounted routers, custom fallback, development trace, CORS, HEAD-to-GET,
+percent-decoded params and metrics route labels keep their behaviour. The
+thin host&#39;s route and action hot slices now swap the new table into the
+previous generation instead of replacing the whole application.</p>
+<p>Checks on Windows 2026-12-25: <code>cargo test -p iron-framework</code> passed 681 library
+tests plus all integration and doc tests (including the new
+<code>swapping_the_route_table_changes_routes_in_a_built_router</code> test);
+<code>cargo test -p iron-cli --bin iron</code> passed 335; <code>cargo clippy -p iron-framework -p iron-cli --all-targets -- -D warnings</code> passed; <code>cargo fmt --all --check</code>
+passed. Benches with the committed harness: routed <code>GET /</code> 2,425.8 ns (bare
+axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations / 4,869 bytes;
+<code>node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth --skip-load</code> passed every check, inside the 2.5 µs, 1.5 µs, 20 and 5,500
+Research targets. The published baseline remains <code>47d9d457</code> (2,372.7 ns, 19.00
+allocations / 4,837 bytes); this pass is 2.2% slower routed, 32 bytes higher
+and the same allocation count, within budget.</p>
+<p>Still left: full-plugin generation swaps and the generic <code>hotreload-axum</code>
+worker still replace their host router, and route declarations still compile
+<code>routes.rs</code> through the hot slice before the table swap instead of being
+interpreted as data. Site docs were regenerated after this section.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
