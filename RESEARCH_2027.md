@@ -145,6 +145,20 @@ the open items are the remaining 2027 work.
   2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes. Allocations and bytes
   pass; the perf-budget routed ceiling (5,000 ns) failed on all three runs and
   the overhead ceiling (3,500 ns) on one.
+- [x] SQLx stores for SQLite, PostgreSQL and MySQL (`f4fc0724`, 2026-12-25).
+  `iron-auth-sqlx` implements `AuthStore` over SQLx 0.9.1 with per-backend SQL
+  and `sqlx::migrate!` migrators over `migrations/<backend>/0001_auth.sql` and
+  `0002_totp_step.sql`, matching `iron_auth_core::SCHEMA`. SQLite runs the full
+  store contract plus rollback-trigger tests; schema parity checks all three
+  SQL sets and the live SQLite catalogue; PostgreSQL and MySQL contract tests
+  skip locally without URLs and run in the `auth-sqlx` CI job with PostgreSQL
+  16 and MySQL 8.0 services. The workspace keeps `rusqlite` 0.44 /
+  `libsqlite3-sys` 0.41 with a local `sqlx-sqlite` patch that widens only its
+  dependency range; the crate needs Rust 1.94. The perf re-run at `24adda72`
+  on a busy host failed the routed and overhead ceilings again (routed
+  6,609.7-7,914.5 ns, overhead 3,541.1-4,265 ns; bare axum 3,025.5-3,649.5 ns
+  against the 1,092.5 ns baseline); `iron-framework` and the ceilings are
+  unchanged.
 - [ ] A 30-day continuous fuzz campaign and a clean long-running Miri/Kani
   record.
 - [ ] PGO/BOLT, static musl release artifacts and WASI policy components.

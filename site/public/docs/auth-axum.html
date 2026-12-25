@@ -482,7 +482,8 @@ a proxy that overwrites those headers; a direct client can spoof the IP.</li>
 <h2 id="what-this-does-not-do">What this does not do</h2>
 <ul>
 <li>It does not persist users, tokens or sessions across a restart.</li>
-<li>It does not ship a SQL store. SQLx is Phase 2 work.</li>
+<li>It does not ship a SQL store; the separate <code>iron-auth-sqlx</code> crate provides
+SQLite, PostgreSQL and MySQL stores and their migrations.</li>
 <li>The demo sends no email. Reset, confirmation, unlock and magic-link routes
 exist and work when <code>Auth::new_with_mailer</code> gets a real <code>Mailer</code>; the demo
 uses the default discarding mailer.</li>
@@ -513,8 +514,9 @@ session bridge, form, JSON and query parsing, and response mapping. Run
 <h2 id="next">Next</h2>
 <p>Phase 1 is complete: the core, the Axum adapter, the core-backed <code>iron::auth</code>
 service, the Axum/iron HTTP parity harness and the external API fixture are in
-the tree. SQLx stores and the remaining hosts stay in Phase 2 and Phase 3, as
-the map says.</p>
+the tree. The SQLx stores are now in <code>iron-auth-sqlx</code>; the remaining hosts
+(Actix, Poem and Rocket) are in the tree too. See <a href="/docs/auth-crates">AUTH_CRATES.md</a>
+for the full crate map.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-crates"><span>Previous</span>Auth crates</a>

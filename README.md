@@ -2115,9 +2115,11 @@ response; `iron-auth-poem` owns `route(auth)`, the `poem::session` bridge,
 `CurrentUser`, `current_user` and its bearer extractor and challenge response;
 `iron-auth-rocket` owns `routes(auth)`, the `Fairing`/`RocketSessions` bridge,
 `CurrentUser`, `current_user` and its bearer guard and challenge response.
-`examples/auth-actix`, `examples/auth-poem` and `examples/auth-rocket` are the
-runnable demos. `iron-auth-http` owns status, headers, cookies, security
-headers and body bytes. API tokens now carry optional scopes
+`iron-auth-sqlx` owns the SQLite, PostgreSQL and MySQL stores, their SQL
+migrations and schema parity checks. `examples/auth-actix`, `examples/auth-poem`
+and `examples/auth-rocket` are the runnable demos. `iron-auth-http` owns status,
+headers, cookies, security headers and body bytes. API tokens now carry optional
+scopes
 and can rotate with an explicit overlap. `iron-auth-passkey` adds WebAuthn
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default `passkey` feature and `AuthConfig::passkey`
@@ -2128,8 +2130,8 @@ Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
 and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
 (Passkey ceremony run `50629977190`, job `156226327986`, commit `f4d513c`;
 again run `50632354672`, job `156233818302`, commit `ef7e5fc`).
-[`AUTH.md`](AUTH.md) documents the passkey routes and ceremony. The SQLx,
-SeaORM and Diesel stores are still open. Read
+[`AUTH.md`](AUTH.md) documents the passkey routes and ceremony. The SeaORM and
+Diesel stores are still open. Read
 [the product map](AUTH_MULTI_FRAMEWORK.md),
 [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
 [the build log](AUTH_BUILD_LOG.md).

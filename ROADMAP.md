@@ -62,6 +62,14 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   noisy/slower host: 5,891.9-7,853.2 ns routed (axum 2,926.1-3,146.5 ns,
   overhead 2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes; perf budget
   failed the routed ceiling and one overhead run.
+- 2026-12-25 Research 2027 SQLx store pass (`f4fc0724`): `iron-auth-sqlx` adds
+  `AuthStore` implementations for SQLite, PostgreSQL and MySQL, SQL migrations
+  per backend, schema parity tests and an `auth-sqlx` CI job with PostgreSQL 16
+  and MySQL 8.0 services. The perf budget re-run on the busy host failed the
+  routed (7,914.5 ns, 6,609.7 ns) and overhead (4,265 ns, 3,541.1 ns) ceilings
+  again; bare axum ran 3,025.5-3,649.5 ns against the 1,092.5 ns baseline and
+  allocations stayed 19.00 / 4,869 bytes. No `iron-framework` or ceiling
+  change.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -295,11 +303,66 @@ committed harness ran on a host that was 2.7-2.9x slower than the Poem pass
 the third; allocations and bytes passed. `iron-framework` is unchanged.
 
 Still left: Rocket session listing/revocation needs a host session directory
-(the adapter exposes a `SessionStore` but no listing API yet); SQLx stores;
-full-plugin and generic `hotreload-axum` worker route-table swaps and routes as
-data; jemalloc on a host where it links; Go passkeys; the 30-day fuzz campaign
-and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy
-components. R14's two external adopters still need Nick and external
+(the adapter exposes a `SessionStore` but no listing API yet); full-plugin and
+generic `hotreload-axum` worker route-table swaps and routes as data; jemalloc
+on a host where it links; Go passkeys; the 30-day fuzz campaign and long
+Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy components.
+R14's two external adopters still need Nick and external repositories.
+
+## Research 2027 SQLx store pass (2026-12-25)
+
+Commit `f4fc0724` adds `crates/iron-auth-sqlx`: `SqliteStore`, `PostgresStore`
+and `MySqlStore` implement `AuthStore` over SQLx 0.9.1, selected by the
+`sqlite` (default), `postgres` and `mysql` features. Each backend has its own
+SQL and its `sqlx::migrate::Migrator` (`sqlite::MIGRATOR`, `postgres::MIGRATOR`,
+`mysql::MIGRATOR`) built from `migrations/<backend>/0001_auth.sql` and
+`0002_totp_step.sql`; the application runs migrations, never the store
+constructor. `consume_token` is one atomic delete (MySQL uses `SELECT ... FOR
+UPDATE` then `DELETE` in one transaction); `claim_totp_step` uses one
+conditional update; dynamic `update_user` patches bind every value. The
+`mysql` feature enables `sqlx/mysql-rsa` for MySQL 8 accounts without TLS.
+
+Cargo allows one `links = "sqlite3"` package; the workspace keeps the RustSec
+fix `rusqlite` 0.44 / `libsqlite3-sys` 0.41 and patches `sqlx-sqlite` 0.9.1
+locally (`crates/iron-auth-sqlx/vendor/sqlx-sqlite`) only to widen its
+`libsqlite3-sys` range to `<0.42`. The crate declares Rust 1.94 (SQLx 0.9.1
+MSRV). CI adds the `auth-sqlx` job with PostgreSQL 16 and MySQL 8.0 services
+and runs clippy plus the SQLite, PostgreSQL and MySQL suites.
+
+Files: `crates/iron-auth-sqlx/{Cargo.toml,README.md,src,migrations,tests,vendor/sqlx-sqlite}`,
+`Cargo.toml`, `Cargo.lock`, `.github/workflows/auth-core.yml`,
+`benchmarks/results/2026-12-25-windows-rocket-rerun-*`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket` and
+`cargo test -p iron-auth-sqlx --features sqlite,postgres,mysql` passed;
+`cargo test -p iron-framework --test auth_http_parity` passed 3; `cargo check
+-p auth-axum -p auth-actix -p auth-poem -p auth-rocket` and `cargo check -p
+iron-auth-sqlx --features sqlite,postgres,mysql` passed; scoped clippy with `-D
+warnings` and `cargo fmt --all -- --check` passed. The SQLite store runs 14
+tests (12 contract + 2 rollback-trigger tests), schema parity runs 2 (three SQL
+sets and the live SQLite catalogue), the time helper runs 1 and the doc test is
+ignored. PostgreSQL and MySQL tests compile but skip locally because
+`IRON_AUTH_SQLX_POSTGRES_URL` and `IRON_AUTH_SQLX_MYSQL_URL` were unset; the CI
+job supplies both services.
+
+Perf re-run before this work, at HEAD `24adda72`: the host was not quiet
+(LoadPercentage 100, `node` about 103% and many `sshd` workers at 90-100%), so
+bare axum ran 3,025.5-3,649.5 ns against the 1,092.5 ns baseline and every row
+was 2.7-3.3x slower. Two budget runs failed the routed ceiling (7,914.5 and
+6,609.7 ns against 5,000) and the overhead ceiling (4,265 and 3,541.1 ns
+against 3,500); allocations and bytes passed at 19.00 / 4,869 bytes. Two
+request runs measured prebuilt 6,385.2 and 6,459.0 ns, signed-in 8,125.8 and
+7,535.8 ns, test-helper 8,459.0 and 7,998.4 ns, bare axum 3,217.7 and
+3,025.5 ns. `iron-framework` and the ceilings are unchanged. The ceiling failed
+again; because the host was not quiet (bare axum itself was 2.7-3.3x slower),
+this does not show an iron code regression.
+
+Still left: full-plugin and generic `hotreload-axum` worker route-table swaps
+and routes as data; jemalloc on a host where it links; Go passkeys; the 30-day
+fuzz campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and
+WASI policy components; Rocket session listing/revocation needs a host session
+directory. R14's two external adopters still need Nick and external
 repositories.
 
 ## Update rule

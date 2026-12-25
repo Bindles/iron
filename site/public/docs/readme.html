@@ -2324,9 +2324,11 @@ response; <code>iron-auth-poem</code> owns <code>route(auth)</code>, the <code>p
 <code>CurrentUser</code>, <code>current_user</code> and its bearer extractor and challenge response;
 <code>iron-auth-rocket</code> owns <code>routes(auth)</code>, the <code>Fairing</code>/<code>RocketSessions</code> bridge,
 <code>CurrentUser</code>, <code>current_user</code> and its bearer guard and challenge response.
-<code>examples/auth-actix</code>, <code>examples/auth-poem</code> and <code>examples/auth-rocket</code> are the
-runnable demos. <code>iron-auth-http</code> owns status, headers, cookies, security
-headers and body bytes. API tokens now carry optional scopes
+<code>iron-auth-sqlx</code> owns the SQLite, PostgreSQL and MySQL stores, their SQL
+migrations and schema parity checks. <code>examples/auth-actix</code>, <code>examples/auth-poem</code>
+and <code>examples/auth-rocket</code> are the runnable demos. <code>iron-auth-http</code> owns status,
+headers, cookies, security headers and body bytes. API tokens now carry optional
+scopes
 and can rotate with an explicit overlap. <code>iron-auth-passkey</code> adds WebAuthn
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default <code>passkey</code> feature and <code>AuthConfig::passkey</code>
@@ -2337,8 +2339,8 @@ Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
 and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
 (Passkey ceremony run <code>50629977190</code>, job <code>156226327986</code>, commit <code>f4d513c</code>;
 again run <code>50632354672</code>, job <code>156233818302</code>, commit <code>ef7e5fc</code>).
-<a href="/docs/auth"><code>AUTH.md</code></a> documents the passkey routes and ceremony. The SQLx,
-SeaORM and Diesel stores are still open. Read
+<a href="/docs/auth"><code>AUTH.md</code></a> documents the passkey routes and ceremony. The SeaORM and
+Diesel stores are still open. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>

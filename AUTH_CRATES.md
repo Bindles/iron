@@ -1,4 +1,4 @@
-# Auth crates: core, HTTP, Axum, Actix, Poem, Rocket and iron
+# Auth crates: core, HTTP, Axum, Actix, Poem, Rocket, SQLx and iron
 
 Status: **Phase 1 core, typed decisions, passkey ceremonies and four native
 adapters are in the tree; the passkey UI is not wired into the main router.**
@@ -12,8 +12,10 @@ registration, password and Google sign-in/out, server-side sessions,
 remember-me, CSRF, reset, confirmation, unlock, magic links, TOTP, account
 editing, scoped API tokens, durable audit events and the JSON session endpoint.
 The Axum, Actix, Poem, Rocket and iron adapters pass the HTTP parity checks, and
-`crates/iron-auth-api-fixture` type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/Actix/Poem/Rocket/iron slice of
+`crates/iron-auth-api-fixture` type-checks the external service surface.
+`iron-auth-sqlx` adds SQLite, PostgreSQL and MySQL stores with SQL migrations,
+store contract tests and schema parity checks (SQLx 0.9.1, Rust 1.94). This
+page is the core/Axum/Actix/Poem/Rocket/SQLx/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
@@ -30,9 +32,9 @@ The hosts and the shared HTTP seam are:
 | Rocket | `iron-auth-rocket` | `routes(auth)`, `Fairing`/`RocketSessions` bridge over a private cookie, `CurrentUser` request guard, `current_user`; native bearer guard and challenge response |
 | iron | `iron::auth` module | Core-backed adapter over iron's `Database` and `SessionStore` |
 
-`iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
-store. Without it, an Axum app only has the core's in-memory store, which is for
-tests and demos.
+`iron-auth-sqlx` is the optional store crate. It gives the Axum path a real SQL
+store on SQLite, PostgreSQL or MySQL. Without it, an Axum app only has the
+core's in-memory store, which is for tests and demos.
 
 ```text
                          iron-auth-core
@@ -748,9 +750,9 @@ Rules:
 
 ## `iron-auth-sqlx`
 
-Status: planned for Phase 2; this crate is not in the Phase 1 preview.
+Status: in the tree (`f4fc0724`, 2026-12-25); SQLx 0.9.1, Rust 1.94.
 
-The SQLx crate gives the Axum path a real store:
+The SQLx crate gives the Axum path a real SQL store:
 
 ```rust
 pub struct SqliteStore { /* sqlx::SqlitePool */ }
@@ -759,11 +761,15 @@ pub struct MySqlStore { /* sqlx::MySqlPool */ }
 
 impl SqliteStore {
     pub fn new(pool: sqlx::SqlitePool) -> Self;
+    pub fn pool(&self) -> &sqlx::SqlitePool;
 }
 ```
 
-Each type implements `AuthStore`. Each backend ships its own SQL because
-placeholders, upserts and `RETURNING` differ:
+The `sqlite` (default), `postgres` and `mysql` features select the compiled
+backends; `sqlite`, `postgres` and `mysql` modules hold each store and its
+`MIGRATOR`, and the crate root re-exports `SqliteStore`, `PostgresStore` and
+`MySqlStore`. Each type implements `AuthStore`. Each backend ships its own SQL
+because placeholders, upserts and `RETURNING` differ:
 
 | Backend | `consume_token` | `replace_tokens` |
 |---|---|---|
@@ -775,15 +781,16 @@ The follow-up adds `claim_totp_step` to each backend. It uses a conditional
 `UPDATE ... WHERE last_used_step IS NULL OR last_used_step < ?` and returns the
 number of changed rows. One winner, no read-then-write window.
 
-Migrations are SQL files:
+Migrations are SQL files per backend:
 
 ```text
 migrations/sqlite/0001_auth.sql
+migrations/sqlite/0002_totp_step.sql
 migrations/postgres/0001_auth.sql
+migrations/postgres/0002_totp_step.sql
 migrations/mysql/0001_auth.sql
+migrations/mysql/0002_totp_step.sql
 ```
-
-The follow-up adds `0002_totp_step.sql` to each backend.
 
 The app runs them, not the library:
 
@@ -793,7 +800,16 @@ iron_auth_sqlx::sqlite::MIGRATOR.run(&pool).await?;
 
 `MIGRATOR` is a `sqlx::migrate::Migrator` built with `sqlx::migrate!` at compile
 time. The app can also copy the SQL into its own migrator. The crate never runs
-a migration on construction.
+a migration on construction. The `mysql` feature also enables `sqlx/mysql-rsa`
+so MySQL 8 accounts authenticate without TLS. The workspace patches
+`sqlx-sqlite` 0.9.1 locally (`crates/iron-auth-sqlx/vendor/sqlx-sqlite`) only to
+accept `libsqlite3-sys` 0.41.0, the version `rusqlite` 0.44 requires for the
+RustSec fix; Cargo allows one `links = "sqlite3"` package. Tests on Windows
+2026-12-25: SQLite store 14 (12 contract + 2 rollback-trigger tests), schema
+parity 2 (three SQL sets and the live SQLite catalogue), time helper 1, doc test
+ignored; PostgreSQL and MySQL contract suites compile and skip without
+`IRON_AUTH_SQLX_POSTGRES_URL` / `IRON_AUTH_SQLX_MYSQL_URL`; the `auth-sqlx` CI
+job runs them against PostgreSQL 16 and MySQL 8.0 services.
 
 ## `iron` adapter
 
@@ -1049,8 +1065,10 @@ Rules:
    it; the built-in stores do not guess.
 5. **The schema is one contract.** `crates/iron/tests/auth_schema_parity.rs`
    compares the core schema with the iron migrations today: table, column,
-   type, nullability, primary key and index names. The SQLx SQL comparison lands
-   with the SQLx store. Drift fails the build.
+   type, nullability, primary key and index names. The SQLx migrations are
+   compared in `crates/iron-auth-sqlx/tests/schema_parity.rs` against `SCHEMA`
+   (all three SQL sets, plus the live SQLite catalogue after `MIGRATOR.run`).
+   Drift fails the build.
 6. **Pick one migration owner per database.** The iron migrations and the SQLx
    migrations create the same tables. Run one set, not both. Moving an existing
    iron database to the SQLx store means keeping the tables and recording the
@@ -1224,7 +1242,8 @@ Also:
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"`
-- the MSRV check at `1.89`
+- the MSRV check at `1.89` for the core/adapter crates (`iron-auth-sqlx`
+  requires Rust 1.94 for SQLx 0.9.1)
 - `examples/auth-demo` unchanged
 - the 45 auth cases unchanged; a few helpers may read through the store
 - `cargo test -p iron-auth-api-fixture`
@@ -1263,8 +1282,8 @@ Also:
    OAuth. Add `MemoryStore` and `MemorySession`. Port the service tests.
 3. **Axum (1.5 weeks).** Add `router`, the `tower-sessions` adapter and
    `CurrentUser`. Build the HTTP parity harness.
-4. **SQLx (2–2.5 weeks).** Add the three stores, the SQL migrations and the
-   store contract tests.
+4. **SQLx (done, `f4fc0724`).** Added the three stores, the SQL migrations and
+   the store contract tests.
 5. **Iron adapter (1–1.5 weeks).** Swap `Auth` onto the core, add the error and
    mail adapters and the router glue, and keep the 45 tests green.
 6. **Follow-up: TOTP step (0.5 week, after the refactor).** Add the column, the

@@ -228,7 +228,8 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 ## What this does not do
 
 - It does not persist users, tokens or sessions across a restart.
-- It does not ship a SQL store. SQLx is Phase 2 work.
+- It does not ship a SQL store; the separate `iron-auth-sqlx` crate provides
+  SQLite, PostgreSQL and MySQL stores and their migrations.
 - The demo sends no email. Reset, confirmation, unlock and magic-link routes
   exist and work when `Auth::new_with_mailer` gets a real `Mailer`; the demo
   uses the default discarding mailer.
@@ -264,5 +265,6 @@ session bridge, form, JSON and query parsing, and response mapping. Run
 
 Phase 1 is complete: the core, the Axum adapter, the core-backed `iron::auth`
 service, the Axum/iron HTTP parity harness and the external API fixture are in
-the tree. SQLx stores and the remaining hosts stay in Phase 2 and Phase 3, as
-the map says.
+the tree. The SQLx stores are now in `iron-auth-sqlx`; the remaining hosts
+(Actix, Poem and Rocket) are in the tree too. See [AUTH_CRATES.md](AUTH_CRATES.md)
+for the full crate map.

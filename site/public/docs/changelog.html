@@ -245,6 +245,26 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>SQLx store crate (<code>f4fc0724</code>, 2026-12-25): <code>iron-auth-sqlx</code> adds
+<code>SqliteStore</code>, <code>PostgresStore</code> and <code>MySqlStore</code> implementing <code>AuthStore</code> over
+SQLx 0.9.1 behind the <code>sqlite</code> (default), <code>postgres</code> and <code>mysql</code> features.
+Each backend has hand-written SQL and its own <code>sqlx::migrate!</code> <code>MIGRATOR</code>
+over <code>migrations/&lt;backend&gt;/{0001_auth,0002_totp_step}.sql</code>; constructing a
+store never migrates. <code>consume_token</code> is atomic (<code>DELETE ... RETURNING</code> on
+SQLite/PostgreSQL, <code>SELECT ... FOR UPDATE</code> plus <code>DELETE</code> on MySQL),
+<code>claim_totp_step</code> is one conditional update, and dynamic <code>update_user</code>
+patches bind every value. <code>mysql</code> enables <code>sqlx/mysql-rsa</code> for MySQL 8
+accounts without TLS. The workspace keeps <code>rusqlite</code> 0.44 /
+<code>libsqlite3-sys</code> 0.41 and patches <code>sqlx-sqlite</code> 0.9.1 locally only to widen
+its <code>libsqlite3-sys</code> range to <code>&lt;0.42</code>; the crate needs Rust 1.94. Adds
+schema-parity tests, SQLite contract and rollback-trigger tests, PostgreSQL
+and MySQL contract suites (skipped without URLs) and an <code>auth-sqlx</code> CI job
+with PostgreSQL 16 and MySQL 8.0 services. Checks on Windows 2026-12-25:
+crate tests, <code>auth_http_parity</code>, scoped <code>cargo check</code>, scoped clippy <code>-D warnings</code> and <code>cargo fmt --all -- --check</code> pass. Perf re-runs at <code>24adda72</code> on
+a busy host failed the routed (7,914.5 and 6,609.7 ns against 5,000) and
+overhead (4,265 and 3,541.1 ns against 3,500) ceilings again; bare axum ran
+3,025.5-3,649.5 ns against the 1,092.5 ns baseline and allocations stayed
+19.00 / 4,869 bytes. <code>iron-framework</code> and the ceilings are unchanged.</li>
 <li>Full browser-route Rocket adapter (<code>f3447184</code>, 2026-12-25): <code>iron-auth-rocket</code>
 exports <code>routes(auth)</code> (with a <code>route(auth)</code> alias) for every core auth route
 below the configured prefix, a <code>CurrentUser</code> request guard, a <code>current_user</code>

@@ -265,8 +265,8 @@ the product spec and the build map. The core service, the typed
 <code>Principal</code>/<code>Decision</code> API, the Axum adapter, the full Actix, Poem and Rocket
 browser-route adapters with their bearer seams, the core-backed <code>iron::auth</code>
 service, the HTTP parity harnesses and the external API fixture are in the
-tree. The 45 old iron tests pass unchanged. SQLx stores are Phase 2 work. This
-is not a released product.</p>
+tree. The 45 old iron tests pass unchanged. <code>iron-auth-sqlx</code> adds the SQLite,
+PostgreSQL and MySQL SQLx stores and migrations. This is not a released product.</p>
 <p>Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.</p>
 <p>Read <a href="/docs/auth">the current auth manual</a> for what ships today.
@@ -863,13 +863,12 @@ docs check catch the rest.</p>
 </tr>
 </tbody></table></div>
 <p><code>SCHEMA</code> is data in <code>iron-auth-core</code>: tables, columns, types, nullability,
-primary keys and indexes. The planned <code>iron-auth-migrations</code> crate will ship
-one SQL file per backend.
+primary keys and indexes. <code>iron-auth-sqlx</code> ships one SQL file set per backend.
 The iron module renders the same data into <code>orm::Migration</code> values.
 <code>crates/iron/tests/auth_schema_parity.rs</code> renders both and compares every table,
-column, type, nullability, key and index. The SQLx comparison lands with the
-SQLx store. A schema change is a change in one place and a failing test
-everywhere else.</p>
+column, type, nullability, key and index. <code>crates/iron-auth-sqlx/tests/schema_parity.rs</code>
+compares all three SQL sets (and the live SQLite catalogue) with <code>SCHEMA</code>. A
+schema change is a change in one place and a failing test everywhere else.</p>
 <p>The refactor keeps the current schema and <code>migrations() -&gt; [Migration; 5]</code>. The
 API-token table is the third migration, the audit table is the fourth and the
 TOTP replay column is the fifth; all are additive and do not block the split.</p>
@@ -890,13 +889,8 @@ contract&#39;s schema case runs against every backend.</p>
 <td>Nobody</td>
 </tr>
 <tr>
-<td><code>iron-auth-migrations</code></td>
-<td>SQL files per backend</td>
-<td>The application</td>
-</tr>
-<tr>
 <td><code>iron-auth-sqlx</code></td>
-<td><code>sqlx::migrate::Migrator</code> over those files</td>
+<td>SQL files per backend and <code>sqlx::migrate::Migrator</code></td>
 <td>The application</td>
 </tr>
 <tr>
@@ -1242,7 +1236,7 @@ adapter lives in <code>crates/iron/src/auth/</code>.</p>
 <tr>
 <td><code>iron-auth-sqlx</code></td>
 <td>SQLite, PostgreSQL, MySQL</td>
-<td>Committed</td>
+<td>In tree (<code>f4fc0724</code>)</td>
 <td>Same three files</td>
 </tr>
 <tr>

@@ -5,8 +5,8 @@ the product spec and the build map. The core service, the typed
 `Principal`/`Decision` API, the Axum adapter, the full Actix, Poem and Rocket
 browser-route adapters with their bearer seams, the core-backed `iron::auth`
 service, the HTTP parity harnesses and the external API fixture are in the
-tree. The 45 old iron tests pass unchanged. SQLx stores are Phase 2 work. This
-is not a released product.
+tree. The 45 old iron tests pass unchanged. `iron-auth-sqlx` adds the SQLite,
+PostgreSQL and MySQL SQLx stores and migrations. This is not a released product.
 
 Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.
@@ -345,13 +345,12 @@ Five tables, owned by the auth layer:
 | `audit_events` | Durable auth security events, with indexes for user, action and time |
 
 `SCHEMA` is data in `iron-auth-core`: tables, columns, types, nullability,
-primary keys and indexes. The planned `iron-auth-migrations` crate will ship
-one SQL file per backend.
+primary keys and indexes. `iron-auth-sqlx` ships one SQL file set per backend.
 The iron module renders the same data into `orm::Migration` values.
 `crates/iron/tests/auth_schema_parity.rs` renders both and compares every table,
-column, type, nullability, key and index. The SQLx comparison lands with the
-SQLx store. A schema change is a change in one place and a failing test
-everywhere else.
+column, type, nullability, key and index. `crates/iron-auth-sqlx/tests/schema_parity.rs`
+compares all three SQL sets (and the live SQLite catalogue) with `SCHEMA`. A
+schema change is a change in one place and a failing test everywhere else.
 
 The refactor keeps the current schema and `migrations() -> [Migration; 5]`. The
 API-token table is the third migration, the audit table is the fourth and the
@@ -365,8 +364,7 @@ contract's schema case runs against every backend.
 | Owner | Format | Who runs it |
 |---|---|---|
 | `iron-auth-core` | `SCHEMA` data | Nobody |
-| `iron-auth-migrations` | SQL files per backend | The application |
-| `iron-auth-sqlx` | `sqlx::migrate::Migrator` over those files | The application |
+| `iron-auth-sqlx` | SQL files per backend and `sqlx::migrate::Migrator` | The application |
 | `iron-auth-sea-orm` | `sea-orm-migration` over the same SQL | The application |
 | `iron-auth-diesel` | `diesel_migrations` over the same SQL | The application |
 | `iron` module | `orm::Migration` values | `Application::migrate()` |
@@ -651,7 +649,7 @@ adapter lives in `crates/iron/src/auth/`.
 | Store | Backends | Status | SQL |
 |---|---|---|---|
 | `MemoryStore` | Process memory | Core | None |
-| `iron-auth-sqlx` | SQLite, PostgreSQL, MySQL | Committed | Same three files |
+| `iron-auth-sqlx` | SQLite, PostgreSQL, MySQL | In tree (`f4fc0724`) | Same three files |
 | `iron-auth-sea-orm` | SQLite, PostgreSQL, MySQL | Committed | Same three files |
 | `iron-auth-diesel` | SQLite, PostgreSQL, MySQL | Go/no-go | Same three files |
 

@@ -42,7 +42,7 @@ The auth routes are:
 ## Limits
 
 - Users and sessions are in memory. Restarting the process loses both.
-- No SQL store is connected. SQLx is Phase 2 work; SeaORM is Phase 4.
+- No SQL store is connected; the separate `iron-auth-sqlx` crate provides one. SeaORM is Phase 4.
 - The demo injects no mailer and no Google provider. Reset, confirmation and
   magic-link routes exist, but their mail is discarded. TOTP works without a
   mailer. Google is unconfigured. Use `Auth::new_with_mailer` for mail or

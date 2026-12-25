@@ -9,6 +9,27 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- SQLx store crate (`f4fc0724`, 2026-12-25): `iron-auth-sqlx` adds
+  `SqliteStore`, `PostgresStore` and `MySqlStore` implementing `AuthStore` over
+  SQLx 0.9.1 behind the `sqlite` (default), `postgres` and `mysql` features.
+  Each backend has hand-written SQL and its own `sqlx::migrate!` `MIGRATOR`
+  over `migrations/<backend>/{0001_auth,0002_totp_step}.sql`; constructing a
+  store never migrates. `consume_token` is atomic (`DELETE ... RETURNING` on
+  SQLite/PostgreSQL, `SELECT ... FOR UPDATE` plus `DELETE` on MySQL),
+  `claim_totp_step` is one conditional update, and dynamic `update_user`
+  patches bind every value. `mysql` enables `sqlx/mysql-rsa` for MySQL 8
+  accounts without TLS. The workspace keeps `rusqlite` 0.44 /
+  `libsqlite3-sys` 0.41 and patches `sqlx-sqlite` 0.9.1 locally only to widen
+  its `libsqlite3-sys` range to `<0.42`; the crate needs Rust 1.94. Adds
+  schema-parity tests, SQLite contract and rollback-trigger tests, PostgreSQL
+  and MySQL contract suites (skipped without URLs) and an `auth-sqlx` CI job
+  with PostgreSQL 16 and MySQL 8.0 services. Checks on Windows 2026-12-25:
+  crate tests, `auth_http_parity`, scoped `cargo check`, scoped clippy `-D
+  warnings` and `cargo fmt --all -- --check` pass. Perf re-runs at `24adda72` on
+  a busy host failed the routed (7,914.5 and 6,609.7 ns against 5,000) and
+  overhead (4,265 and 3,541.1 ns against 3,500) ceilings again; bare axum ran
+  3,025.5-3,649.5 ns against the 1,092.5 ns baseline and allocations stayed
+  19.00 / 4,869 bytes. `iron-framework` and the ceilings are unchanged.
 - Full browser-route Rocket adapter (`f3447184`, 2026-12-25): `iron-auth-rocket`
   exports `routes(auth)` (with a `route(auth)` alias) for every core auth route
   below the configured prefix, a `CurrentUser` request guard, a `current_user`

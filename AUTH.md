@@ -3,8 +3,10 @@
 Rails without Devise means writing registration, password hashing, sessions,
 password recovery, confirmation, lockout and remember-me yourself. iron ships
 those as `iron::auth`, a Devise-shaped layer that works in an iron application
-and in an axum service that mounts its router. It is not standalone: the service
-still uses iron's database and session store.
+and in an axum service that mounts its router. `iron::auth` is not standalone:
+the service still uses iron's database and session store. The `iron-auth-*`
+crates (core, HTTP, Axum/Actix/Poem/Rocket adapters and SQLx stores) are the
+standalone path.
 
 It is a Rust implementation, not a Ruby compatibility layer. Passwords use
 Argon2id, sessions live on the server, one-time tokens are stored as SHA-256
@@ -12,15 +14,18 @@ digests, and every mutation is CSRF-protected. The Rust and Go ports share one
 core contract; this manual is the Rust side, and the
 [canonical Go README](https://github.com/Bindles/ironauth) is the Go side.
 
-> **Build status, December 13, 2026.** Phase 1 is complete. `iron-auth-core`
-> owns the full auth service, `iron-auth-axum` mounts it on Tower sessions, and
-> `iron::auth` is now a thin wrapper over the same core with the 45 old tests
-> unchanged. The external API fixture is in the tree. The five auth migrations
-> create five tables: `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` and
-> `audit_events`. `iron-auth-sqlx` is not
-> released yet; SQLx is Phase 2. The iron adapter uses iron's own database
-> adapters. This manual describes the current iron and Axum product. Read
-> [the product map](AUTH_MULTI_FRAMEWORK.md),
+> **Build status, December 25, 2026.** Phase 1 is complete and the framework
+> adapters and SQLx stores are in the tree. `iron-auth-core` owns the full auth
+> service, `iron-auth-http` is the neutral HTTP seam, `iron-auth-axum`,
+> `iron-auth-actix`, `iron-auth-poem` and `iron-auth-rocket` mount it on their
+> hosts, `iron-auth-sqlx` provides SQLite, PostgreSQL and MySQL stores over
+> SQLx 0.9.1, and `iron::auth` is a thin wrapper over the same core with the 45
+> old tests unchanged. The external API fixture is in the tree. The five auth
+> migrations create five tables: `users`, `auth_tokens`, `auth_api_tokens`,
+> `auth_totp` and `audit_events`; the SQLx crate ships the same tables as SQL
+> files per backend. The iron adapter uses iron's own database adapters. This
+> manual describes the current iron, Axum, Actix, Poem, Rocket and SQLx product.
+> Read [the product map](AUTH_MULTI_FRAMEWORK.md),
 > [the kickoff story](AUTH_MULTI_FRAMEWORK_BLOG.md) and
 > [the build log](AUTH_BUILD_LOG.md).
 
@@ -214,33 +219,56 @@ types, and the five migrations are iron migrations. You skip the controller
 pipeline and the `Application` container. You do not skip iron's storage or
 session layer.
 
-#### What true standalone support would require
+#### The standalone crates
 
-A framework-agnostic version needs five pieces:
+The five pieces are in the tree:
 
-1. **A store interface.** `AuthStore` for users, one-time tokens and TOTP rows.
-   iron's ORM implements it today. A SQLx implementation would let an axum app
-   use its own database. `consume_token` must stay one atomic operation.
-2. **A session interface.** A small trait with get, set, remove, regenerate and
-   destroy. iron's `SessionStore` implements it. `tower-sessions` implements it
-   for axum. The core keeps the CSRF rotation and the TOTP challenge keys.
-3. **A neutral HTTP layer.** The core needs its own error and status type, for
-   example `http::StatusCode`. An axum adapter must parse forms, read cookies,
-   set headers and map errors. Today `http.rs` uses iron's request and response
-   types throughout.
-4. **Host-owned migrations.** The schema must be a migration the host can run,
-   as SQL files or through a migrator it calls. It must not be an
-   `iron::orm::Migration`. The tables stay `users`, `auth_tokens`, `auth_api_tokens`,
-   `auth_totp` and `audit_events`.
-5. **Tests without iron.** The auth tests must run without iron. Test the
-   service directly, and test the axum adapter separately. The iron adapter
-   must keep the current tests.
+1. **A store interface.** `iron_auth_core::AuthStore` covers users, one-time
+   tokens, API tokens, TOTP rows and audit events. `iron::auth` implements it
+   over iron's ORM, and `iron-auth-sqlx` implements it for SQLite, PostgreSQL
+   and MySQL. `consume_token` is one atomic operation.
+2. **A session interface.** `iron_auth_core::Session` has get, set, remove,
+   regenerate and destroy; the host adapters bridge `tower-sessions`,
+   `actix-session`, Poem's `ServerSession` and Rocket private-cookie sessions.
+   The core keeps the CSRF rotation and the TOTP challenge keys.
+3. **A neutral HTTP layer.** `iron-auth-http` owns status, headers, cookies,
+   security headers and body bytes; `iron-auth-axum`, `iron-auth-actix`,
+   `iron-auth-poem` and `iron-auth-rocket` parse forms, read cookies and render
+   the shared `Reply`.
+4. **Host-owned migrations.** `iron-auth-sqlx` ships
+   `migrations/{sqlite,postgres,mysql}/{0001_auth,0002_totp_step}.sql` and a
+   `sqlx::migrate::Migrator` per backend. The application runs it; the tables
+   stay `users`, `auth_tokens`, `auth_api_tokens`, `auth_totp` and
+   `audit_events`.
+5. **Tests without iron.** The core, SQLx store, schema parity and adapter
+   suites run without iron. `iron::auth` keeps its tests unchanged.
 
-That is the `iron-auth-core` plus `iron-auth-axum` split. Phase 1 implements
-the core service, the Axum adapter and the core-backed iron service; see
-[AUTH_AXUM.md](AUTH_AXUM.md) and [AUTH_CRATES.md](AUTH_CRATES.md). The remaining
-work is a SQL store and the other framework adapters, not the route table or
-the pages. This manual describes the current iron code.
+An Axum app can use a SQL database without iron:
+
+```toml
+iron-auth-core = "1.0"
+iron-auth-axum = "1.0"
+iron-auth-sqlx = { version = "1.0", features = ["postgres"] }
+```
+
+```rust
+use std::sync::Arc;
+use iron_auth_core::{Auth, AuthConfig, CookieConfig};
+use iron_auth_sqlx::postgres::{PostgresStore, MIGRATOR};
+
+MIGRATOR.run(&pool).await?;
+let auth = Auth::new(
+    Arc::new(PostgresStore::new(pool)),
+    AuthConfig::default(),
+    CookieConfig::default(),
+)?;
+```
+
+`iron-auth-sqlx` uses SQLx 0.9.1 and needs Rust 1.94. The `sqlite` feature is the
+default; `postgres` and `mysql` select the other stores, and `mysql` enables
+`sqlx/mysql-rsa` for MySQL 8 accounts without TLS. See
+[AUTH_AXUM.md](AUTH_AXUM.md) and [AUTH_CRATES.md](AUTH_CRATES.md). `iron::auth`
+remains the iron-integrated path described above.
 
 ## Upgrade from 0.2
 
