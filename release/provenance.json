@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "6aa2762930560d9b68875207148c08e2be756391",
+    "commit": "498ce9caa9bc5b40348904f9ba50df2b7d0449c6",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-25T03:27:31.494Z",
+  "generated_at_utc": "2026-12-25T03:31:29.372Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -3997,8 +3997,8 @@
     },
     {
       "path": "crates/iron/src/orm/active_record.rs",
-      "bytes": 14828,
-      "sha256": "c7ec5117372803db88229de4e85e68c237e0ab04dc066067044f64f98d3180eb"
+      "bytes": 14853,
+      "sha256": "bcf3143093ccd3de0e3597b2e7baeda7156fdac1ed0d72741ba3b71353ef0274"
     },
     {
       "path": "crates/iron/src/orm/adapter.rs",
@@ -4232,8 +4232,8 @@
     },
     {
       "path": "crates/iron/src/session.rs",
-      "bytes": 56406,
-      "sha256": "44ee7c676e17bca7da9a9f7d7fc57822d499d9134a9c83ded7826f73a4bd6afa"
+      "bytes": 56611,
+      "sha256": "4539aba57631482a570fd05bccc883073420964dcda84710301a315c1d1aa218"
     },
     {
       "path": "crates/iron/src/sse.rs",
