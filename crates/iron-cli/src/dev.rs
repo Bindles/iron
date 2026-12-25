@@ -235,8 +235,17 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
         }
         // Core edits come first: a sync can rewrite src/generated_core.rs and
         // src/routes.rs, and the Rust scan below must see those writes.
-        let next_core = core::snapshot(root);
+        let mut next_core = core::snapshot(root);
         let mut synced: Option<SyncReport> = None;
+        if next_core != core_snapshot {
+            // A watched write can be mid-flight (truncate then write). Wait for
+            // the core/ files to settle so we do not parse a partial file.
+            next_core = settle_core_snapshot(
+                next_core,
+                || core::snapshot(root),
+                || std::thread::sleep(BURST_STEP),
+            );
+        }
         if next_core != core_snapshot {
             let change = core::apply_change(root, &core_snapshot, &next_core);
             // Consume the sync's own writes so the next scan does not treat
@@ -1291,6 +1300,35 @@ fn settle_save_burst(
     current
 }
 
+/// Hold a core change until the `core/` files stop moving. Editors and
+/// `std::fs::write` can expose a mid-write window (truncate then write); on
+/// Windows the watcher can wake the loop inside that window and the snapshot
+/// would read an empty or partial file. The same quiet/cap policy as
+/// template bursts keeps a real edit responsive while avoiding a spurious
+/// refusal.
+fn settle_core_snapshot(
+    first: core::Snapshot,
+    mut scan: impl FnMut() -> core::Snapshot,
+    mut pause: impl FnMut(),
+) -> core::Snapshot {
+    let mut current = first;
+    let mut quiet = 0;
+    for _ in 0..BURST_MAX_STEPS {
+        pause();
+        let settled = scan();
+        if settled == current {
+            quiet += 1;
+            if quiet >= BURST_QUIET_STEPS {
+                break;
+            }
+        } else {
+            current = settled;
+            quiet = 0;
+        }
+    }
+    current
+}
+
 /// Whether only `src/**/*.rs` changed, so the captured rustc calls can be
 /// replayed instead of starting cargo again.
 impl ChangeStamp {
@@ -2142,6 +2180,33 @@ mod tests {
         assert_eq!(scans, 2 + BURST_QUIET_STEPS);
         assert!(views_changed(&before, &settled));
         assert!(styles_changed(&before, &settled));
+    }
+
+    #[test]
+    fn a_mid_write_core_snapshot_settles_to_the_final_state() {
+        let temp = Temp::new("core-burst");
+        temp.write("core/app.up", "version \"0\"\n");
+        let before = core::snapshot(&temp.0);
+        temp.write("core/app.up", "");
+        let mid_write = core::snapshot(&temp.0);
+        temp.write("core/app.up", "version \"0\"\n\n# changed\n");
+        let final_state = core::snapshot(&temp.0);
+        let mut scans = 0;
+        let settled = settle_core_snapshot(
+            mid_write.clone(),
+            || {
+                scans += 1;
+                if scans == 1 {
+                    mid_write.clone()
+                } else {
+                    final_state.clone()
+                }
+            },
+            || {},
+        );
+        assert_eq!(scans, 2 + BURST_QUIET_STEPS);
+        assert_ne!(settled, before);
+        assert_eq!(settled, final_state);
     }
 
     #[test]
