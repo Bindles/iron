@@ -443,9 +443,11 @@ fn with_recorder<R>(work: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
         .ok()
 }
 
-/// Start a controller span; returns `None` when tracing is off.
-pub(crate) fn begin_controller(name: String) -> Option<usize> {
-    with_recorder(|recorder| recorder.begin(Phase::Controller, name))
+/// Start a controller span from its two parts. The `controller#action` name is
+/// formatted inside the recorder only, so a request without an active trace
+/// allocates nothing.
+pub(crate) fn begin_controller_parts(controller: &str, action: &str) -> Option<usize> {
+    with_recorder(|recorder| recorder.begin(Phase::Controller, format!("{controller}#{action}")))
 }
 
 /// End one span started with [`begin_controller`].

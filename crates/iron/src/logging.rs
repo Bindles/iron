@@ -305,6 +305,12 @@ impl RequestLog {
         self.logger.is_verbose()
     }
 
+    /// Whether this request's log will write anything. A disabled logger
+    /// needs no handle in the controller context.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.logger.enabled
+    }
+
     /// Append the `Started` line. The pipeline calls this only in verbose
     /// mode; the public `Logger::started` calls it directly and keeps its old
     /// output.

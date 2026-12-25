@@ -52,7 +52,7 @@ pub struct Database {
     /// built from an arbitrary `Arc<dyn Adapter>` leaves this empty and keeps
     /// the JSON boundary.
     #[cfg(feature = "sqlite")]
-    sqlite: Option<sqlite::SqliteAdapter>,
+    sqlite: Option<Arc<sqlite::SqliteAdapter>>,
 }
 
 impl Database {
@@ -71,14 +71,14 @@ impl Database {
     #[cfg(feature = "sqlite")]
     fn from_sqlite(adapter: sqlite::SqliteAdapter) -> Database {
         let mut database = Database::from_adapter(Arc::new(adapter.clone()));
-        database.sqlite = Some(adapter);
+        database.sqlite = Some(Arc::new(adapter));
         database
     }
 
     /// The concrete adapter for the typed-row seam, when one is attached.
     #[cfg(feature = "sqlite")]
     pub(crate) fn sqlite_adapter(&self) -> Option<&sqlite::SqliteAdapter> {
-        self.sqlite.as_ref()
+        self.sqlite.as_deref()
     }
 
     /// A handle whose auth models use `prefix` for their four tables.

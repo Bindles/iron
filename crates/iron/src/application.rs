@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::body::Body;
-use axum::extract::Path;
 use tower::ServiceExt;
 
 use crate::config::Config;
@@ -1147,6 +1146,7 @@ impl Application {
         });
 
         let trace_buffer = self.trace.clone();
+        let trace_enabled = trace::enabled(&self.config);
         let metrics = self.metrics.clone();
         let layers: Arc<Vec<&'static str>> = Arc::new(if self.cors.is_some() {
             vec!["cors"]
@@ -1172,32 +1172,60 @@ impl Application {
 
             let buffer = trace_buffer.clone();
             let layers = layers.clone();
-            let endpoint = move |Path(path_params): Path<HashMap<String, String>>,
-                                 request: axum::extract::Request| {
-                let state = state.clone();
-                let endpoint_state = endpoint_state.clone();
-                let buffer = buffer.clone();
-                let layers = layers.clone();
-                async move {
-                    handle_request(state, endpoint_state, path_params, request, buffer, layers)
-                        .await
-                }
-            };
-
-            let method_router = match route.method {
-                Method::Get => axum::routing::get(endpoint),
-                Method::Post => axum::routing::post(endpoint),
-                Method::Put => axum::routing::put(endpoint),
-                Method::Patch => axum::routing::patch(endpoint),
-                Method::Delete => axum::routing::delete(endpoint),
-                Method::Head => axum::routing::on(axum::routing::MethodFilter::HEAD, endpoint),
-                Method::Options => {
-                    axum::routing::on(axum::routing::MethodFilter::OPTIONS, endpoint)
-                }
-                Method::Trace => axum::routing::on(axum::routing::MethodFilter::TRACE, endpoint),
-                Method::Connect => {
-                    axum::routing::on(axum::routing::MethodFilter::CONNECT, endpoint)
-                }
+            // Only a route with a capture needs the path-parameter extractor.
+            // A static route reads none, so it pays for no extraction at all.
+            let method_router = if route.axum_pattern.contains('{') {
+                let endpoint =
+                    move |raw_params: axum::extract::RawPathParams,
+                          request: axum::extract::Request| {
+                        let state = state.clone();
+                        let endpoint_state = endpoint_state.clone();
+                        let buffer = buffer.clone();
+                        let layers = layers.clone();
+                        let path_params = path_params_map(&raw_params);
+                        async move {
+                            if trace_enabled {
+                                // The traced branch is boxed so its state is not part
+                                // of every future in the request path: tracing is off
+                                // in production and in the benchmarks.
+                                Box::pin(handle_traced(
+                                    state,
+                                    endpoint_state,
+                                    path_params,
+                                    request,
+                                    buffer,
+                                    layers,
+                                ))
+                                .await
+                            } else {
+                                dispatch_request(state, endpoint_state, path_params, request).await
+                            }
+                        }
+                    };
+                method_router(route.method, endpoint)
+            } else {
+                let endpoint = move |request: axum::extract::Request| {
+                    let state = state.clone();
+                    let endpoint_state = endpoint_state.clone();
+                    let buffer = buffer.clone();
+                    let layers = layers.clone();
+                    async move {
+                        if trace_enabled {
+                            Box::pin(handle_traced(
+                                state,
+                                endpoint_state,
+                                HashMap::new(),
+                                request,
+                                buffer,
+                                layers,
+                            ))
+                            .await
+                        } else {
+                            dispatch_request(state, endpoint_state, HashMap::new(), request).await
+                        }
+                    }
+                };
+                method_router(route.method, endpoint)
             };
 
             router = router.route(&route.axum_pattern, method_router);
@@ -1592,6 +1620,40 @@ async fn observe_http_metrics(
     response
 }
 
+/// The axum method router for one iron route and its endpoint handler.
+fn method_router<H, T>(method: Method, endpoint: H) -> axum::routing::MethodRouter<()>
+where
+    H: axum::handler::Handler<T, ()>,
+    T: 'static,
+{
+    match method {
+        Method::Get => axum::routing::get(endpoint),
+        Method::Post => axum::routing::post(endpoint),
+        Method::Put => axum::routing::put(endpoint),
+        Method::Patch => axum::routing::patch(endpoint),
+        Method::Delete => axum::routing::delete(endpoint),
+        Method::Head => axum::routing::on(axum::routing::MethodFilter::HEAD, endpoint),
+        Method::Options => axum::routing::on(axum::routing::MethodFilter::OPTIONS, endpoint),
+        Method::Trace => axum::routing::on(axum::routing::MethodFilter::TRACE, endpoint),
+        Method::Connect => axum::routing::on(axum::routing::MethodFilter::CONNECT, endpoint),
+    }
+}
+
+/// The route's captured parameters as owned strings. An empty capture list
+/// builds the empty map without touching serde: a static route costs no
+/// deserialization and no allocation.
+fn path_params_map(raw: &axum::extract::RawPathParams) -> HashMap<String, String> {
+    let count = raw.iter().count();
+    if count == 0 {
+        return HashMap::new();
+    }
+    let mut map = HashMap::with_capacity(count);
+    for (key, value) in raw.iter() {
+        map.insert(key.to_owned(), value.to_owned());
+    }
+    map
+}
+
 /// Convert an axum matched pattern (`/posts/{id}`, `/files/{*path}`) to the
 /// iron spelling (`/posts/:id`, `/files/*path`) used in request metrics.
 fn iron_route_label(matched: &str) -> String {
@@ -1618,7 +1680,7 @@ fn iron_route_label(matched: &str) -> String {
     label
 }
 
-async fn handle_request(
+async fn handle_traced(
     state: SharedState,
     endpoint: Endpoint,
     path_params: HashMap<String, String>,
@@ -1626,9 +1688,6 @@ async fn handle_request(
     buffer: TraceBuffer,
     layers: Arc<Vec<&'static str>>,
 ) -> axum::response::Response {
-    if !trace::enabled(&state.config) {
-        return dispatch_request(state, endpoint, path_params, request).await;
-    }
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
     let path = crate::http::normalize_path(request.uri().path());
     let request_id = trace::request_id(
@@ -1684,43 +1743,28 @@ async fn dispatch_request(
         .unwrap_or(state.config.request_timeout);
     let mut log = RequestLog::new(&state.logger);
 
-    // A zero timeout means no deadline. Skipping the wrapper also skips the
-    // timer that the runtime would otherwise insert for every request.
+    // One inner future for both paths: building it once keeps a single copy
+    // of the request state in this future. A zero timeout means no deadline;
+    // skipping the wrapper also skips the timer the runtime would otherwise
+    // insert for every request.
+    let inner = handle_request_inner(
+        state.clone(),
+        endpoint,
+        path_params,
+        request,
+        RequestFacts {
+            method,
+            path: &path,
+            format,
+            started,
+        },
+        &mut log,
+    );
     if timeout.is_zero() {
-        return handle_request_inner(
-            state,
-            endpoint,
-            path_params,
-            request,
-            RequestFacts {
-                method,
-                path: &path,
-                format,
-                started,
-            },
-            &mut log,
-        )
-        .await;
+        return Box::pin(inner).await;
     }
 
-    match tokio::time::timeout(
-        timeout,
-        handle_request_inner(
-            state.clone(),
-            endpoint,
-            path_params,
-            request,
-            RequestFacts {
-                method,
-                path: &path,
-                format,
-                started,
-            },
-            &mut log,
-        ),
-    )
-    .await
-    {
+    match tokio::time::timeout(timeout, inner).await {
         Ok(response) => response,
         Err(_) => {
             let error = Error::request_timeout(format!(
@@ -1740,11 +1784,17 @@ async fn dispatch_request(
 /// header into a probe `Request`. A body read error still answers in the
 /// format the client asked for.
 fn format_of(headers: &axum::http::HeaderMap) -> Format {
+    // No headers means no content type and no `Accept`: the default format.
+    if headers.is_empty() {
+        return Format::Html;
+    }
     let content_type = headers
-        .get("content-type")
+        .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(|value| value.split(';').next().unwrap_or(value).trim());
-    let accept = headers.get("accept").and_then(|value| value.to_str().ok());
+    let accept = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|value| value.to_str().ok());
     Format::detect_parts(content_type, accept)
 }
 
@@ -1791,7 +1841,7 @@ async fn handle_request_inner(
 
     let (mut request, body_stream) = if route.stream_request_body {
         match server::to_request_streaming_preparsed(request, body_limit, method, path) {
-            Ok((request, body_stream)) => (request, Some(body_stream)),
+            Ok((request, body_stream)) => (request, Some(Box::new(body_stream) as Box<_>)),
             Err(error) => {
                 log.completed(method, path, error.status(), started.elapsed());
                 return server::to_response(server::error_response(
@@ -1802,7 +1852,11 @@ async fn handle_request_inner(
             }
         }
     } else {
-        match server::to_request_with_limit_preparsed(request, body_limit, method, path).await {
+        let converted = match server::convert_preparsed(request, body_limit, method, path) {
+            server::Converted::Ready(result) => result,
+            server::Converted::Pending(future) => future.await,
+        };
+        match converted {
             Ok(request) => (request, None),
             Err(error) => {
                 // A body that never became a request is still one completed
@@ -1889,28 +1943,23 @@ async fn handle_request_inner(
     // signed in. Without one there is nothing to resume, so a public request
     // that never asks for the user pays no auth read at all.
     #[cfg(feature = "auth")]
-    let mut resumed_user = None;
+    let mut resumed_user: Option<Option<Box<crate::auth::PublicUser>>> = None;
     #[cfg(feature = "auth")]
-    let mut renewed_remember = None;
+    let mut renewed_remember: Option<Box<str>> = None;
     #[cfg(feature = "auth")]
     if let Some(auth) = state.auth.as_deref() {
         if let Some(raw) = request.cookie(auth.remember_cookie_name()) {
             if !raw.is_empty() {
-                match auth.current_user(&session).await {
-                    Ok(Some(user)) => resumed_user = Some(Some(user)),
-                    _ => match auth.resume(&raw, &mut session).await {
-                        Ok(Some(resumed)) => {
-                            renewed_remember = Some(resumed.remember_token);
-                            resumed_user = Some(Some(resumed.user));
-                        }
-                        Ok(None) => resumed_user = Some(None),
-                        Err(_) => {}
-                    },
-                }
+                // The resume path is cold: a public request carries no
+                // remember cookie. Boxing it keeps its future out of the
+                // common request state.
+                let (user, remember) = Box::pin(resume_remember(auth, &raw, &mut session)).await;
+                resumed_user = user;
+                renewed_remember = remember;
             }
         }
     }
-    let controller_name = format!("{}#{}", target.controller, target.action);
+    let controller_span = trace::begin_controller_parts(&target.controller, &target.action);
     let mut context = Context::new_with_format(
         request,
         params,
@@ -1922,9 +1971,11 @@ async fn handle_request_inner(
     );
     #[cfg(feature = "auth")]
     if let Some(user) = resumed_user {
-        context.preload_current_user(user);
+        context.preload_current_user_boxed(user);
     }
-    context.attach_request_log(log.handle());
+    if log.is_enabled() {
+        context.attach_request_log(log.handle());
+    }
     if let Some(body_stream) = body_stream {
         context.attach_body_stream(body_stream);
     }
@@ -1935,7 +1986,6 @@ async fn handle_request_inner(
     // A controller action and its filters can use the Rails-style model calls
     // without passing the database: the task-local scope lives for exactly
     // this dispatch.
-    let controller_span = trace::begin_controller(controller_name);
     let response =
         match crate::orm::active_record::with_database(state.db.clone(), handler(context)).await {
             Ok(response) => {
@@ -1971,8 +2021,34 @@ async fn handle_request_inner(
         }
     }
 
-    log.completed(method, path, response.status, started.elapsed());
+    if log.is_enabled() {
+        log.completed(method, path, response.status, started.elapsed());
+    }
     server::to_response(response)
+}
+
+/// Check the remember cookie and resume its account, returning the user to
+/// preload and the replacement remember token to set.
+#[cfg(feature = "auth")]
+async fn resume_remember(
+    auth: &crate::auth::Auth,
+    raw: &str,
+    session: &mut crate::session::Session,
+) -> (
+    Option<Option<Box<crate::auth::PublicUser>>>,
+    Option<Box<str>>,
+) {
+    match auth.current_user(session).await {
+        Ok(Some(user)) => (Some(Some(Box::new(user))), None),
+        _ => match auth.resume(raw, session).await {
+            Ok(Some(resumed)) => (
+                Some(Some(Box::new(resumed.user))),
+                Some(resumed.remember_token.into_boxed_str()),
+            ),
+            Ok(None) => (Some(None), None),
+            Err(_) => (None, None),
+        },
+    }
 }
 
 async fn into_iron_response(response: axum::response::Response) -> Response {

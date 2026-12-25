@@ -164,12 +164,12 @@ fn empty_data() -> Arc<BTreeMap<String, String>> {
 /// ```
 pub struct Session {
     /// Formatted only when this session is actually used. A request that
-    /// never reads the id or the CSRF token does not pay for one.
-    id: OnceLock<String>,
-    /// The same 128 bits as `id`, used as the store key. Keeping the number
-    /// beside the text means a mint does not clone the text for the map.
-    key: u128,
-    previous_ids: Vec<u128>,
+    /// never reads the id or the CSRF token does not pay for one, and a new
+    /// session does not draw its random UUID until then either. The store key
+    /// is parsed back from this text when the session is written.
+    id: OnceLock<Box<str>>,
+    previous_ids: Option<Box<Vec<u128>>>,
+
     created: bool,
     destroyed: bool,
     /// True when this request changed the data, flash or token. A clean
@@ -191,7 +191,6 @@ impl Clone for Session {
     fn clone(&self) -> Session {
         Session {
             id: self.id.clone(),
-            key: self.key,
             previous_ids: self.previous_ids.clone(),
             created: self.created,
             destroyed: self.destroyed,
@@ -219,8 +218,16 @@ impl Session {
     pub fn id(&self) -> &str {
         self.used.store(true, Ordering::Relaxed);
         self.id
-            .get_or_init(|| format!("{:032x}", self.key))
-            .as_str()
+            .get_or_init(|| {
+                let id = uuid::Uuid::new_v4();
+                format!("{:032x}", key_for_uuid(&id)).into_boxed_str()
+            })
+            .as_ref()
+    }
+
+    /// The store key for this session, from its id text.
+    fn key(&self) -> u128 {
+        key_for(self.id()).expect("a session id is 32 lowercase hex characters")
     }
 
     /// True when this request minted a new session.
@@ -421,10 +428,13 @@ impl Session {
     /// assert_ne!(session.id(), old_id);
     /// ```
     pub fn regenerate(&mut self) {
-        self.previous_ids.push(self.key);
+        if let Some(old) = self.id.get().and_then(|id| key_for(id)) {
+            self.previous_ids
+                .get_or_insert_with(|| Box::new(Vec::new()))
+                .push(old);
+        }
         let id = uuid::Uuid::new_v4();
-        self.key = key_for_uuid(&id);
-        self.id = OnceLock::from(id.simple().to_string());
+        self.id = OnceLock::from(id.simple().to_string().into_boxed_str());
         self.csrf = CsrfToken::new();
         self.created = true;
         self.destroyed = false;
@@ -509,34 +519,36 @@ fn key_for(id: &str) -> Option<u128> {
 }
 
 /// A CSRF token's UUID and, once a form or the verifier asks for it, the hex
-/// text. A normal anonymous request mints the UUID but does not render a
-/// form, so it does not format an unused 32-character string.
+/// text. A normal anonymous request renders no form and verifies no token, so
+/// neither the random UUID nor its 32-character text is created for it.
 #[derive(Debug, Clone)]
 struct CsrfToken {
-    uuid: uuid::Uuid,
-    text: OnceLock<String>,
+    uuid: OnceLock<uuid::Uuid>,
+    text: OnceLock<Box<str>>,
 }
 
 impl CsrfToken {
     fn new() -> CsrfToken {
-        CsrfToken::from_uuid(uuid::Uuid::new_v4())
-    }
-
-    fn from_uuid(uuid: uuid::Uuid) -> CsrfToken {
         CsrfToken {
-            uuid,
+            uuid: OnceLock::new(),
             text: OnceLock::new(),
         }
     }
 
+    fn from_uuid(uuid: uuid::Uuid) -> CsrfToken {
+        let token = CsrfToken::new();
+        let _ = token.uuid.set(uuid);
+        token
+    }
+
     fn uuid(&self) -> uuid::Uuid {
-        self.uuid
+        *self.uuid.get_or_init(uuid::Uuid::new_v4)
     }
 
     fn text(&self) -> &str {
         self.text
-            .get_or_init(|| self.uuid.simple().to_string())
-            .as_str()
+            .get_or_init(|| self.uuid().simple().to_string().into_boxed_str())
+            .as_ref()
     }
 }
 
@@ -774,9 +786,8 @@ impl SessionStore {
                     entry.last_seen = now;
                     let flash = Flash::from_pending(std::mem::take(&mut entry.flash));
                     return Session {
-                        id: OnceLock::from(id),
-                        key,
-                        previous_ids: Vec::new(),
+                        id: OnceLock::from(id.into_boxed_str()),
+                        previous_ids: None,
                         created: false,
                         destroyed: false,
                         dirty: false,
@@ -791,13 +802,12 @@ impl SessionStore {
 
         // Unknown or missing cookie: start a fresh session without inserting
         // it yet. The framework's finish step skips `commit` while the session
-        // is unused, so a plain GET allocates no id string and no store entry.
-        // An explicit `SessionStore::commit` still persists it.
-        let key = key_for_uuid(&uuid::Uuid::new_v4());
+        // is unused, so a plain GET draws no random id, allocates no id string
+        // and stores no entry. An explicit `SessionStore::commit` still
+        // persists it.
         Session {
             id: OnceLock::new(),
-            key,
-            previous_ids: Vec::new(),
+            previous_ids: None,
             created: true,
             destroyed: false,
             dirty: false,
@@ -822,11 +832,14 @@ impl SessionStore {
     /// assert!(response.headers.get("set-cookie").is_some());
     /// ```
     pub fn commit(&self, session: &mut Session, response: &mut Response) {
-        for key in std::mem::take(&mut session.previous_ids) {
-            self.lock_shard(key).remove(&key);
+        if let Some(previous) = std::mem::take(&mut session.previous_ids) {
+            for key in previous.iter() {
+                self.lock_shard(*key).remove(key);
+            }
         }
+        let key = session.key();
         if session.destroyed {
-            self.lock_shard(session.key).remove(&session.key);
+            self.lock_shard(key).remove(&key);
             response
                 .headers
                 .append("set-cookie", self.cookie_header(""));
@@ -835,7 +848,7 @@ impl SessionStore {
 
         let now = time::now_unix();
         {
-            let mut guard = self.lock_shard(session.key);
+            let mut guard = self.lock_shard(key);
             // Every clean session, newly minted or loaded, refreshes its idle
             // clock. If a sweep dropped the entry during a very long request,
             // put the view back rather than silently ending the session. A
@@ -843,15 +856,15 @@ impl SessionStore {
             // copied, until the next mutation copies it.
             if session.dirty {
                 let entry = entry_for(session, now);
-                if let Some(current) = guard.get_mut(&session.key) {
+                if let Some(current) = guard.get_mut(&key) {
                     *current = entry;
                 } else {
-                    guard.insert(session.key, entry);
+                    guard.insert(key, entry);
                 }
-            } else if let Some(entry) = guard.get_mut(&session.key) {
+            } else if let Some(entry) = guard.get_mut(&key) {
                 entry.last_seen = now;
             } else {
-                guard.insert(session.key, entry_for(session, now));
+                guard.insert(key, entry_for(session, now));
             }
         }
 

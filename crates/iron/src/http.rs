@@ -426,7 +426,13 @@ impl HeaderMap {
     /// The names must be lowercase, as every stored name is.
     pub(crate) fn insert_static(&mut self, name: &'static str, value: &'static str) {
         debug_assert!(!name.bytes().any(|byte| byte.is_ascii_uppercase()));
-        let name = HeaderName::from_static(name);
+        // The common name is a ready-made constant: no parse or validation
+        // pass per response.
+        let name = if name == "content-type" {
+            axum::http::header::CONTENT_TYPE
+        } else {
+            HeaderName::from_static(name)
+        };
         self.entries.insert(name, HeaderValue::from_static(value));
     }
 
@@ -455,14 +461,23 @@ impl HeaderMap {
             return;
         };
         self.entries
-            .insert(HeaderName::from_static("content-length"), value);
+            .insert(axum::http::header::CONTENT_LENGTH, value);
+    }
+
+    /// Whether a `content-length` header is present, without parsing the
+    /// header name again on every response.
+    pub(crate) fn has_content_length(&self) -> bool {
+        self.entries
+            .contains_key(axum::http::header::CONTENT_LENGTH)
     }
 
     /// Move an axum header map into this map, keeping only values that are
     /// visible text. Header names and values are already validated, so the
     /// move costs no per-header allocation. Repeated values keep their order.
     pub(crate) fn from_axum(mut headers: AxumHeaderMap) -> HeaderMap {
-        headers.retain(|_, value| value.to_str().is_ok());
+        if !headers.is_empty() {
+            headers.retain(|_, value| value.to_str().is_ok());
+        }
         HeaderMap { entries: headers }
     }
 
@@ -688,7 +703,7 @@ impl HeaderMap {
     /// The session store asks for one cookie on every request; parsing every
     /// cookie and allocating a pair for each was work with no reader.
     pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
-        for value in self.entries.get_all("cookie") {
+        for value in self.entries.get_all(axum::http::header::COOKIE) {
             let Ok(value) = value.to_str() else {
                 continue;
             };

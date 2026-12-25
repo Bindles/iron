@@ -284,6 +284,32 @@ impl Action {
     }
 }
 
+/// The parts of a request context that most requests never touch: view
+/// assignments, a layout override, an unread body, a multipart form, the log
+/// line shared with the error page, and the memoized signed-in user.
+///
+/// They live behind one lazy box so a plain request does not carry two empty
+/// trees, a layout slot, and the auth cache inline in every request future.
+#[derive(Debug, Default)]
+struct ContextExtras {
+    body_stream: Option<Box<crate::http::RequestBodyStream>>,
+    multipart: Option<Box<MultipartForm>>,
+    assigns: Assigns,
+    layout: Option<Box<str>>,
+    layout_explicit: bool,
+    request_log: Option<Box<crate::logging::LogHandle>>,
+    /// The signed-in user this request already loaded, or `Some(None)` when it
+    /// loaded and found no one. Devise memoizes `current_user` for the same
+    /// reason: a layout, a policy and an action should not each pay a read.
+    #[cfg(feature = "auth")]
+    auth_user: std::sync::Mutex<Option<Option<Box<crate::auth::PublicUser>>>>,
+}
+
+fn empty_assigns() -> &'static Assigns {
+    static EMPTY: std::sync::OnceLock<Assigns> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(Assigns::new)
+}
+
 /// Everything an action can see about the current request.
 ///
 /// # Examples
@@ -298,9 +324,6 @@ impl Action {
 pub struct Context {
     /// The inbound request, including its headers and body.
     pub request: Request,
-    /// The unread body, when the route streams it. A buffered route has
-    /// already read the body into `request.body` and leaves this `None`.
-    body_stream: Option<crate::http::RequestBodyStream>,
     /// The parsed parameters, including the captured path segments.
     pub params: Params,
     /// The session loaded for this request.
@@ -310,21 +333,10 @@ pub struct Context {
     pub target: Action,
     /// The negotiated response format.
     pub format: Format,
-    /// The parsed multipart body, when the request had one. The dispatcher
-    /// parses it once for `Params` and attaches the same value here.
-    multipart: Option<MultipartForm>,
     state: SharedState,
     routes: Arc<RouteTable>,
-    assigns: Assigns,
     status: Status,
-    layout: Option<String>,
-    layout_explicit: bool,
-    request_log: Option<crate::logging::LogHandle>,
-    /// The signed-in user this request already loaded, or `Some(None)` when it
-    /// loaded and found no one. Devise memoizes `current_user` for the same
-    /// reason: a layout, a policy and an action should not each pay a read.
-    #[cfg(feature = "auth")]
-    auth_user: std::sync::Mutex<Option<Option<crate::auth::PublicUser>>>,
+    extras: std::sync::OnceLock<Box<ContextExtras>>,
 }
 
 impl Context {
@@ -379,22 +391,28 @@ impl Context {
     ) -> Context {
         Context {
             request,
-            body_stream: None,
             params,
             session,
             target,
             format,
-            multipart: None,
             state,
             routes,
-            assigns: Assigns::new(),
             status: Status::OK,
-            layout: None,
-            layout_explicit: false,
-            request_log: None,
-            #[cfg(feature = "auth")]
-            auth_user: std::sync::Mutex::new(None),
+            extras: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The cold parts, created on first use.
+    fn extras(&self) -> &ContextExtras {
+        self.extras
+            .get_or_init(|| Box::new(ContextExtras::default()))
+    }
+
+    fn extras_mut(&mut self) -> &mut ContextExtras {
+        let _ = self
+            .extras
+            .get_or_init(|| Box::new(ContextExtras::default()));
+        self.extras.get_mut().expect("extras just initialised")
     }
 
     // ----- services -------------------------------------------------------
@@ -495,11 +513,11 @@ impl Context {
     /// # }
     /// ```
     pub fn take_body_stream(&mut self) -> Option<crate::http::RequestBodyStream> {
-        self.body_stream.take()
+        self.extras_mut().body_stream.take().map(|body| *body)
     }
 
-    pub(crate) fn attach_body_stream(&mut self, body: crate::http::RequestBodyStream) {
-        self.body_stream = Some(body);
+    pub(crate) fn attach_body_stream(&mut self, body: Box<crate::http::RequestBodyStream>) {
+        self.extras_mut().body_stream = Some(body);
     }
 
     // ----- params ---------------------------------------------------------
@@ -660,25 +678,31 @@ impl Context {
 
     #[cfg(feature = "auth")]
     fn cached_current_user(&self) -> Option<Option<crate::auth::PublicUser>> {
-        self.auth_user
+        self.extras
+            .get()?
+            .auth_user
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .as_ref()
+            .map(|cached| cached.as_ref().map(|user| (**user).clone()))
     }
 
     #[cfg(feature = "auth")]
     fn cache_current_user(&self, user: Option<crate::auth::PublicUser>) {
-        *self
-            .auth_user
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(user);
+        self.preload_current_user_boxed(user.map(Box::new));
     }
 
     /// Seed the request cache when the dispatcher already loaded the user for
-    /// remember-me resume. Internal to the request pipeline.
+    /// remember-me resume. Internal to the request pipeline. The user is boxed
+    /// so the request pipeline does not carry the user's inline fields in its
+    /// future state.
     #[cfg(feature = "auth")]
-    pub(crate) fn preload_current_user(&self, user: Option<crate::auth::PublicUser>) {
-        self.cache_current_user(user);
+    pub(crate) fn preload_current_user_boxed(&self, user: Option<Box<crate::auth::PublicUser>>) {
+        *self
+            .extras()
+            .auth_user
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(user);
     }
 
     /// The session, mutably, for a filter or action that writes to it.
@@ -696,10 +720,12 @@ impl Context {
         {
             // A controller that signs in, signs out or rotates the session must
             // not keep the user loaded before that change.
-            *self
-                .auth_user
-                .get_mut()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            if let Some(extras) = self.extras.get_mut() {
+                *extras
+                    .auth_user
+                    .get_mut()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            }
         }
         &mut self.session
     }
@@ -794,7 +820,7 @@ impl Context {
     /// }
     /// ```
     pub fn assign(&mut self, name: impl Into<String>, value: Json) {
-        self.assigns.insert(name.into(), value);
+        self.extras_mut().assigns.insert(name.into(), value);
     }
 
     /// Assign any serialisable value, which is the usual case for models.
@@ -829,7 +855,10 @@ impl Context {
     /// }
     /// ```
     pub fn assigns(&self) -> &Assigns {
-        &self.assigns
+        match self.extras.get() {
+            Some(extras) => &extras.assigns,
+            None => empty_assigns(),
+        }
     }
 
     /// Read a view variable back, useful in filter chains.
@@ -844,7 +873,9 @@ impl Context {
     /// }
     /// ```
     pub fn assigned(&self, name: &str) -> Option<&Json> {
-        self.assigns.get(name)
+        self.extras
+            .get()
+            .and_then(|extras| extras.assigns.get(name))
     }
 
     // ----- responses ------------------------------------------------------
@@ -939,8 +970,9 @@ impl Context {
     /// }
     /// ```
     pub fn set_layout(&mut self, layout: impl Into<String>) {
-        self.layout = Some(layout.into());
-        self.layout_explicit = true;
+        let extras = self.extras_mut();
+        extras.layout = Some(layout.into().into_boxed_str());
+        extras.layout_explicit = true;
     }
 
     /// Render without any layout.
@@ -954,8 +986,9 @@ impl Context {
     /// }
     /// ```
     pub fn without_layout(&mut self) {
-        self.layout = None;
-        self.layout_explicit = true;
+        let extras = self.extras_mut();
+        extras.layout = None;
+        extras.layout_explicit = true;
     }
 
     /// The template this action renders by convention: `posts/index`.
@@ -1063,14 +1096,11 @@ impl Context {
     /// ```
     pub fn render_to_string(&mut self, template: &str) -> Result<String> {
         let assigns = self.view_assigns();
-        let layout = if self.layout_explicit {
-            self.layout.clone()
-        } else {
-            self.state.config.default_layout.clone()
+        let layout = match self.extras.get() {
+            Some(extras) if extras.layout_explicit => extras.layout.as_deref(),
+            _ => self.state.config.default_layout.as_deref(),
         };
-        self.state
-            .views
-            .render_layout(template, layout.as_deref(), &assigns)
+        self.state.views.render_layout(template, layout, &assigns)
     }
 
     /// Every variable a template can see, including the framework's own.
@@ -1084,7 +1114,7 @@ impl Context {
     /// }
     /// ```
     pub fn view_assigns(&self) -> Assigns {
-        let mut assigns = self.assigns.clone();
+        let mut assigns = self.assigns().clone();
         assigns.insert("flash".to_string(), self.session.flash().to_json());
         assigns.insert(
             "csrf_token".to_string(),
@@ -1348,7 +1378,11 @@ impl Context {
     /// }
     /// ```
     pub fn error_page(&self, error: &Error) -> Response {
-        if let Some(log) = &self.request_log {
+        if let Some(log) = self
+            .extras
+            .get()
+            .and_then(|extras| extras.request_log.as_deref())
+        {
             log.error(
                 &self.target.controller,
                 &self.target.action,
@@ -1408,8 +1442,9 @@ impl Context {
     /// }
     /// ```
     pub fn multipart(&self) -> Result<&MultipartForm> {
-        self.multipart
-            .as_ref()
+        self.extras
+            .get()
+            .and_then(|extras| extras.multipart.as_deref())
             .ok_or_else(|| Error::bad_request("expected a multipart/form-data request body"))
     }
 
@@ -1425,12 +1460,12 @@ impl Context {
     /// }
     /// ```
     pub fn attach_multipart(&mut self, form: MultipartForm) {
-        self.multipart = Some(form);
+        self.extras_mut().multipart = Some(Box::new(form));
     }
 
     /// Attach the request's log buffer, so an error line shares its write.
     pub(crate) fn attach_request_log(&mut self, log: crate::logging::LogHandle) {
-        self.request_log = Some(log);
+        self.extras_mut().request_log = Some(Box::new(log));
     }
 
     /// One request header, if present.
@@ -2372,7 +2407,7 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
 
     if let Err(error) = controller.context().verify_csrf() {
         let response = handle_error(&mut controller, &error);
-        return finish(&mut controller, response).await;
+        return finish(&mut controller, response);
     }
 
     let skips = controller.skipped_filters();
@@ -2389,16 +2424,16 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         }
         if let Err(error) = controller.run_filter(filter.name).await {
             let response = handle_error(&mut controller, &error);
-            return finish(&mut controller, response).await;
+            return finish(&mut controller, response);
         }
     }
 
     let arounds = controller.around_filters();
     let mut entered: Vec<&'static str> = Vec::new();
-    let mut stopped = false;
-    // Overwritten on every path below; the value only lets the compiler
-    // see the assignment, and is never returned.
-    let mut result: Result<Response> = Err(Error::internal("around filters did not run"));
+    // `None` means no around filter stopped the action. A stopped result is
+    // stored only when one does, so the common request allocates no error
+    // string for a result that is always replaced.
+    let mut stopped: Option<Result<Response>> = None;
     for filter in &arounds {
         if !filter.applies_to(action.as_ref()) {
             continue;
@@ -2406,29 +2441,28 @@ pub async fn dispatch<C: Controller>(context: Context) -> Result<Response> {
         match controller.around_filter(filter.name).await {
             Ok(AroundDecision::Continue) => entered.push(filter.name),
             Ok(AroundDecision::Respond(response)) => {
-                result = Ok(response);
-                stopped = true;
+                stopped = Some(Ok(response));
                 break;
             }
             Err(error) => {
-                result = Err(error);
-                stopped = true;
+                stopped = Some(Err(error));
                 break;
             }
         }
     }
-    if !stopped {
-        result = run_action(&mut controller, action.as_ref()).await;
-    }
+    let mut result = match stopped {
+        Some(result) => result,
+        None => run_action(&mut controller, action.as_ref()).await,
+    };
     for name in entered.iter().rev() {
         controller.after_around_filter(name, &mut result).await;
     }
 
     match result {
-        Ok(response) => finish(&mut controller, response).await,
+        Ok(response) => finish(&mut controller, response),
         Err(error) => {
             let response = handle_error(&mut controller, &error);
-            finish(&mut controller, response).await
+            finish(&mut controller, response)
         }
     }
 }
@@ -2467,7 +2501,7 @@ fn handle_error<C: Controller>(controller: &mut C, error: &Error) -> Response {
     }
 }
 
-async fn finish<C: Controller>(controller: &mut C, mut response: Response) -> Result<Response> {
+fn finish<C: Controller>(controller: &mut C, mut response: Response) -> Result<Response> {
     if !controller.context().session().is_unused() {
         controller.context_mut().commit_session(&mut response);
     }
@@ -2568,7 +2602,7 @@ mod tests {
             email: "ada@example.com".to_string(),
             ..crate::auth::PublicUser::default()
         };
-        ctx.preload_current_user(Some(user.clone()));
+        ctx.preload_current_user_boxed(Some(Box::new(user.clone())));
 
         // The test state has no auth service, so a second success can only come
         // from the request cache.

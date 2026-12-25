@@ -10,11 +10,20 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map as JsonMap, Value as Json};
 
+/// The two maps behind a non-empty [`Flash`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct FlashState {
+    current: BTreeMap<String, String>,
+    pending: BTreeMap<String, String>,
+}
+
 /// One request's worth of flash state.
 ///
 /// `current` holds messages left by the previous request; `pending` holds
-/// messages this request wants the next one to see.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// messages this request wants the next one to see. The maps live behind an
+/// optional box: a request with no flash message carries one pointer, not two
+/// empty trees, in the session it is part of.
+#[derive(Debug, Clone, Default)]
 ///
 /// # Examples
 ///
@@ -24,11 +33,24 @@ use serde_json::{Map as JsonMap, Value as Json};
 /// assert!(flash.is_empty());
 /// ```
 pub struct Flash {
-    current: BTreeMap<String, String>,
-    pending: BTreeMap<String, String>,
+    inner: Option<Box<FlashState>>,
 }
 
+static EMPTY_FLASH_PENDING: BTreeMap<String, String> = BTreeMap::new();
+
+impl PartialEq for Flash {
+    fn eq(&self, other: &Flash) -> bool {
+        self.pending() == other.pending() && self.iter().eq(other.iter())
+    }
+}
+
+impl Eq for Flash {}
+
 impl Flash {
+    fn state(&mut self) -> &mut FlashState {
+        self.inner
+            .get_or_insert_with(|| Box::new(FlashState::default()))
+    }
     /// An empty flash state.
     ///
     /// # Examples
@@ -54,9 +76,14 @@ impl Flash {
     /// assert_eq!(flash.get("notice"), Some("Saved"));
     /// ```
     pub fn from_pending(pending: BTreeMap<String, String>) -> Flash {
+        if pending.is_empty() {
+            return Flash::new();
+        }
         Flash {
-            current: pending,
-            pending: BTreeMap::new(),
+            inner: Some(Box::new(FlashState {
+                current: pending,
+                pending: BTreeMap::new(),
+            })),
         }
     }
 
@@ -71,7 +98,10 @@ impl Flash {
     /// assert_eq!(flash.get("notice"), Some("Saved"));
     /// ```
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.current.get(key).map(|value| value.as_str())
+        self.inner
+            .as_ref()
+            .and_then(|state| state.current.get(key))
+            .map(|value| value.as_str())
     }
 
     /// Read and consume a message.
@@ -86,7 +116,9 @@ impl Flash {
     /// assert_eq!(flash.get("notice"), None);
     /// ```
     pub fn take(&mut self, key: &str) -> Option<String> {
-        self.current.remove(key)
+        self.inner
+            .as_mut()
+            .and_then(|state| state.current.remove(key))
     }
 
     /// Set a message that is visible immediately *and* on the next request.
@@ -106,8 +138,9 @@ impl Flash {
     pub fn set(&mut self, key: impl Into<String>, message: impl Into<String>) {
         let key = key.into();
         let message = message.into();
-        self.current.insert(key.clone(), message.clone());
-        self.pending.insert(key, message);
+        let state = self.state();
+        state.current.insert(key.clone(), message.clone());
+        state.pending.insert(key, message);
     }
 
     /// Set a message that is only visible on the next request.
@@ -122,7 +155,7 @@ impl Flash {
     /// assert_eq!(flash.pending().get("notice").map(String::as_str), Some("Saved"));
     /// ```
     pub fn keep(&mut self, key: impl Into<String>, message: impl Into<String>) {
-        self.pending.insert(key.into(), message.into());
+        self.state().pending.insert(key.into(), message.into());
     }
 
     /// `flash.now[:notice] = "..."`: visible in *this* request only.
@@ -144,7 +177,7 @@ impl Flash {
     /// assert_eq!(flash.pending().get("notice"), None);
     /// ```
     pub fn now(&mut self, kind: impl Into<String>, message: impl Into<String>) {
-        self.current.insert(kind.into(), message.into());
+        self.state().current.insert(kind.into(), message.into());
     }
 
     /// `flash.notice`: a message for the next request.
@@ -191,8 +224,8 @@ impl Flash {
     /// assert_eq!(flash.pending().get("notice").map(String::as_str), Some("Saved"));
     /// ```
     pub fn keep_existing(&mut self, key: &str) {
-        if let Some(value) = self.current.get(key).cloned() {
-            self.pending.insert(key.to_string(), value);
+        if let Some(value) = self.get(key).map(str::to_owned) {
+            self.state().pending.insert(key.to_string(), value);
         }
     }
 
@@ -208,8 +241,9 @@ impl Flash {
     /// assert!(flash.is_empty());
     /// ```
     pub fn remove(&mut self, key: &str) -> Option<String> {
-        self.pending.remove(key);
-        self.current.remove(key)
+        let state = self.inner.as_mut()?;
+        state.pending.remove(key);
+        state.current.remove(key)
     }
 
     /// Remove every current and pending message.
@@ -224,8 +258,7 @@ impl Flash {
     /// assert!(flash.is_empty());
     /// ```
     pub fn clear(&mut self) {
-        self.current.clear();
-        self.pending.clear();
+        self.inner = None;
     }
 
     /// Whether no message is visible in this request.
@@ -240,7 +273,9 @@ impl Flash {
     /// assert!(!flash.is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
-        self.current.is_empty()
+        self.inner
+            .as_ref()
+            .is_none_or(|state| state.current.is_empty())
     }
 
     /// How many messages are visible in this request.
@@ -255,7 +290,7 @@ impl Flash {
     /// assert_eq!(flash.len(), 2);
     /// ```
     pub fn len(&self) -> usize {
-        self.current.len()
+        self.inner.as_ref().map_or(0, |state| state.current.len())
     }
 
     /// The visible messages, in key order.
@@ -270,8 +305,9 @@ impl Flash {
     /// assert_eq!(messages, vec![("notice", "Saved")]);
     /// ```
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.current
+        self.inner
             .iter()
+            .flat_map(|state| state.current.iter())
             .map(|(key, value)| (key.as_str(), value.as_str()))
     }
 
@@ -286,7 +322,9 @@ impl Flash {
     /// assert_eq!(flash.pending().get("notice").map(String::as_str), Some("Saved"));
     /// ```
     pub fn pending(&self) -> &BTreeMap<String, String> {
-        &self.pending
+        self.inner
+            .as_ref()
+            .map_or(&EMPTY_FLASH_PENDING, |state| &state.pending)
     }
 
     /// The visible messages as a JSON object, for templates.
@@ -301,8 +339,10 @@ impl Flash {
     /// ```
     pub fn to_json(&self) -> Json {
         let mut object = JsonMap::new();
-        for (key, value) in &self.current {
-            object.insert(key.clone(), Json::String(value.clone()));
+        if let Some(state) = &self.inner {
+            for (key, value) in &state.current {
+                object.insert(key.clone(), Json::String(value.clone()));
+            }
         }
         Json::Object(object)
     }

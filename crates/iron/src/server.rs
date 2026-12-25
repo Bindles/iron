@@ -133,6 +133,14 @@ pub async fn to_request_with_limit(
     request_from_parts(parts, path_params, body)
 }
 
+/// The result of converting a routed request whose method and normalized path
+/// the dispatcher already read. An empty or in-process body finishes on the
+/// spot; only a route that really streams a body allocates a future.
+pub(crate) enum Converted {
+    Ready(Result<Request>),
+    Pending(std::pin::Pin<Box<dyn std::future::Future<Output = Result<Request>> + Send>>),
+}
+
 /// Convert a routed request whose method and normalized path the dispatcher
 /// already read. The body still goes through the same cap and streaming
 /// path; only the second parse of `parts.method` and the second
@@ -140,21 +148,56 @@ pub async fn to_request_with_limit(
 ///
 /// The route's captured path parameters are attached by the caller after the
 /// constraint check. Until then the request carries none.
-pub(crate) async fn to_request_with_limit_preparsed(
+pub(crate) fn convert_preparsed(
     request: AxumRequest,
     limit: usize,
     method: Method,
     path: &str,
-) -> Result<Request> {
-    let (parts, body) = read_body_with_limit(request, limit).await?;
-    request_from_parts_with(parts, method, path.to_owned(), body, Vec::new())
+) -> Converted {
+    use axum::body::HttpBody as _;
+
+    let (mut parts, body) = request.into_parts();
+    let in_process = parts.extensions.remove::<InProcessBody>();
+    let announced = parts
+        .headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    if let Some(body) = in_process {
+        if body.0.len() > limit {
+            return Converted::Ready(Err(Error::payload_too_large("request body is too large")));
+        }
+        return Converted::Ready(request_from_parts_with(
+            parts,
+            method,
+            path.to_owned(),
+            body.0,
+            Vec::new(),
+        ));
+    }
+    if body.is_end_stream() {
+        return Converted::Ready(request_from_parts_with(
+            parts,
+            method,
+            path.to_owned(),
+            Vec::new(),
+            Vec::new(),
+        ));
+    }
+    let capacity = body_prealloc(announced, limit);
+    let path = path.to_owned();
+    Converted::Pending(Box::pin(async move {
+        let bytes = read_body_stream(body, capacity, limit).await?;
+        request_from_parts_with(parts, method, path, bytes, Vec::new())
+    }))
 }
 
 async fn read_body_with_limit(
     request: AxumRequest,
     limit: usize,
 ) -> Result<(axum::http::request::Parts, Vec<u8>)> {
-    use futures_util::StreamExt as _;
+    use axum::body::HttpBody as _;
 
     let (mut parts, body) = request.into_parts();
     let in_process = parts.extensions.remove::<InProcessBody>();
@@ -174,22 +217,38 @@ async fn read_body_with_limit(
             return Err(Error::payload_too_large("request body is too large"));
         }
         body.0
+    } else if body.is_end_stream() {
+        // No body: do not set up a data stream or poll it once.
+        Vec::new()
     } else {
-        let mut bytes = Vec::with_capacity(body_prealloc(announced, limit));
-        let mut chunks = body.into_data_stream();
-        while let Some(chunk) = chunks.next().await {
-            let chunk = chunk.map_err(|error| {
-                Error::bad_request(format!("could not read the request body: {error}"))
-            })?;
-            if bytes.len().saturating_add(chunk.len()) > limit {
-                return Err(Error::payload_too_large("request body is too large"));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        bytes
+        // The streaming read lives in its own boxed future, so an empty
+        // request does not carry the stream state in the request future.
+        Box::pin(read_body_stream(
+            body,
+            body_prealloc(announced, limit),
+            limit,
+        ))
+        .await?
     };
 
     Ok((parts, bytes))
+}
+
+async fn read_body_stream(body: Body, capacity: usize, limit: usize) -> Result<Vec<u8>> {
+    use futures_util::StreamExt as _;
+
+    let mut bytes = Vec::with_capacity(capacity);
+    let mut chunks = body.into_data_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|error| {
+            Error::bad_request(format!("could not read the request body: {error}"))
+        })?;
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(Error::payload_too_large("request body is too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 fn request_from_parts(
@@ -304,11 +363,7 @@ pub fn to_response(response: Response) -> axum::response::Response {
     // is framed by the transport instead. Bodies that must not have one (304,
     // 204) keep their absence.
     let mut headers = headers;
-    if buffered
-        && !headers.contains("content-length")
-        && status.code() != 304
-        && status.code() != 204
-    {
+    if buffered && !headers.has_content_length() && status.code() != 304 && status.code() != 204 {
         headers.insert_content_length(body.len());
     }
     let body = match stream.and_then(|stream| stream.take()) {
@@ -319,15 +374,11 @@ pub fn to_response(response: Response) -> axum::response::Response {
         })),
         None => Body::from(body),
     };
-    let mut response = axum::http::Response::builder()
-        .status(status.code())
-        .body(body)
-        .unwrap_or_else(|_| {
-            axum::http::Response::builder()
-                .status(500)
-                .body(Body::from("response could not be built"))
-                .expect("static response")
-        });
+    // Build the response directly: a builder adds a fallible wrapper and an
+    // empty header map that is replaced on the next line.
+    let mut response = axum::http::Response::new(body);
+    *response.status_mut() = axum::http::StatusCode::from_u16(status.code())
+        .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
     // The header map already holds validated names and values; move it in
     // instead of parsing every name and value again.
     *response.headers_mut() = headers.into_axum();
