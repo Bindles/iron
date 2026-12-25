@@ -43,3 +43,7 @@ tokio-tungstenite = { version = "0.30", optional = true }
 hotreload-testkit = { path = "../hotreload-testkit" }
 sha1 = "0.11"
 base64 = "0.22"
+
+[[bench]]
+name = "route_table"
+harness = false

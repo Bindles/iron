@@ -92,6 +92,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod guest;
+pub mod routes;
 pub use hotreload;
 
 #[cfg(feature = "host")]

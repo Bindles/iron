@@ -3537,6 +3537,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn swapping_the_route_table_drops_the_old_table_and_serves_the_new_one() {
+        let first = Application::new("test");
+        let old_alive = {
+            let mut router = Router::new();
+            router.redirect("/old", "/gone");
+            let handler = router.handler("__redirect:/old").expect("redirect handler");
+            let old_alive = Arc::downgrade(&handler);
+            drop(handler);
+            first.swap_route_table(router.table());
+            old_alive
+        };
+        // The first call builds and caches the axum router on the old table.
+        let old = first.call(Request::get("/old")).await;
+        assert_eq!(old.status, Status::FOUND);
+        assert!(old_alive.upgrade().is_some(), "the old table is live");
+
+        let mut next = Application::new("test");
+        next.redirect("/newer", "/new");
+        first.swap_route_table(next.route_table());
+        assert!(
+            old_alive.upgrade().is_none(),
+            "the old route table must drop after the swap"
+        );
+
+        let added = first.call(Request::get("/newer")).await;
+        assert_eq!(added.status, Status::FOUND);
+        let gone = first.call(Request::get("/old")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn production_404s_do_not_name_the_missing_path() {
         let config = Config::new("test")
             .with_environment(Environment::Production)

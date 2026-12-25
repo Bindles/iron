@@ -362,6 +362,27 @@ fn main() {
         black_box(response.status());
     });
 
+    // A generation swap carries a new route table. Swapping the table into an
+    // application with a built router avoids rebuilding axum; the two rows
+    // measure both sides of that path.
+    let mut swap_app =
+        Application::with_config(Config::new("swap-bench").with_environment(Environment::Test))
+            .expect("swap benchmark application");
+    swap_app.routes().root::<BenchController>("index");
+    let mut next_app =
+        Application::with_config(Config::new("swap-bench").with_environment(Environment::Test))
+            .expect("swap benchmark application");
+    next_app.routes().root::<BenchController>("index");
+    let next_table = next_app.route_table();
+    let _swap_router = swap_app.build_router();
+    measure("route table swap", 20_000 / scale, rounds, || {
+        swap_app.swap_route_table(next_table.clone());
+        black_box(swap_app.route_table());
+    });
+    measure("router rebuild", 2_000 / scale, rounds, || {
+        let _ = black_box(next_app.build_router());
+    });
+
     // A same-runtime baseline with no iron controller pipeline. The gap is
     // the framework's own cost, not a comparison with another platform.
     let plain = axum::Router::new().route("/", axum::routing::get(|| async { "ok" }));

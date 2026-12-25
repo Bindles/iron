@@ -534,7 +534,6 @@ async fn activate_common(
     // The route slot is already active for the new scaffold. Switch the
     // action slots only after build and prepare succeeded, just before the
     // current-generation swap, so a failed activation leaves them untouched.
-    let hot_activation = hot_patch.is_some();
     if let Some(patch) = hot_patch {
         write_hot_action_slots(&patch.actions)?;
         if !patch.actions.is_empty() {
@@ -547,26 +546,7 @@ async fn activate_common(
         rollback.disarm();
     }
     let generation_number = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    // A route or action hot slice only changes routes and handlers: swap its
-    // route table into the previous generation, which keeps the built axum
-    // router and the host-side state. Full plugin activations still replace
-    // the whole generation because they can change configuration, mounts or
-    // services.
-    if hot_activation {
-        let mut current = state.current.write().unwrap();
-        if let Some(previous) = current.as_ref() {
-            previous.app.swap_route_table(app.route_table());
-        } else {
-            *current = Some(Arc::new(Generation { app }));
-        }
-    } else {
-        let new_generation = Arc::new(Generation { app });
-        let previous = {
-            let mut current = state.current.write().unwrap();
-            current.replace(new_generation)
-        };
-        drop(previous);
-    }
+    swap_generation(state, app);
     let total_ms = total_start.elapsed().as_secs_f64() * 1000.0;
     let label = if path.is_empty() {
         "plugin-bytes"
@@ -578,6 +558,23 @@ async fn activate_common(
         if skip_prepare { " skipped" } else { "" }
     );
     Ok(generation_number)
+}
+
+/// Publish a generation's routes into the serving application.
+///
+/// A route or action hot slice and a full plugin activation both carry a new
+/// route table. The previous generation already has its axum router built and
+/// its host-side state prepared, so swap the table into it instead of
+/// replacing the whole application. The old table drops when its last request
+/// finishes. The first activation stores the application itself.
+fn swap_generation(state: &Host, app: Box<Application>) {
+    let new_table = app.route_table();
+    let mut current = state.current.write().unwrap();
+    if let Some(previous) = current.as_ref() {
+        previous.app.swap_route_table(new_table);
+    } else {
+        *current = Some(Arc::new(Generation { app }));
+    }
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -1121,6 +1118,54 @@ mod tests {
 
     fn set_test_rollback_slot(value: usize) {
         TEST_ROLLBACK_SLOT.store(value, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_generation_swap_replaces_the_route_table_and_keeps_the_application() {
+        use iron::{Application, Method, Request};
+        use std::sync::Arc;
+
+        let state = super::Host::new();
+        let first = Box::new(Application::new("swap-host"));
+        let mut old_router = iron::router::Router::new();
+        old_router.redirect("/old", "/gone");
+        let old_handler = old_router.handler("__redirect:/old").expect("handler");
+        let old_alive = Arc::downgrade(&old_handler);
+        drop(old_handler);
+        first.swap_route_table(old_router.table());
+        drop(old_router);
+        super::swap_generation(&state, first);
+
+        let mut second = Box::new(Application::new("swap-host"));
+        second.redirect("/new", "/target");
+        // Build the first application's router on the old table before the
+        // generation change, as the dev host does for a live request.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let old_response = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/old")).await
+        });
+        assert_eq!(old_response.status.code(), 302);
+        assert!(old_alive.upgrade().is_some(), "the old table is live");
+
+        super::swap_generation(&state, second);
+        assert!(
+            old_alive.upgrade().is_none(),
+            "the old route table must drop after the swap"
+        );
+        let new_response = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/new")).await
+        });
+        assert_eq!(new_response.status.code(), 302);
+        let missing = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/old")).await
+        });
+        assert_eq!(missing.status.code(), 404);
     }
 
     #[test]
