@@ -168,6 +168,10 @@ pub struct Session {
     /// session does not draw its random UUID until then either. The store key
     /// is parsed back from this text when the session is written.
     id: OnceLock<Box<str>>,
+    // Boxed so the common empty case costs one pointer in every request
+    // future instead of a three-word Vec. Only a regenerated session pays
+    // for the box.
+    #[allow(clippy::box_collection)]
     previous_ids: Option<Box<Vec<u128>>>,
 
     created: bool,

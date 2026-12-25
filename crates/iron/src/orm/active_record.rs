@@ -54,12 +54,12 @@ use serde_json::Value as Json;
 use super::{Database, Model, QueryBuilder};
 use crate::error::{Error, Result};
 
+// The database active on this thread while a request action is polled. A scope
+// future sets the pointer only around `poll` and the drop of the inner future,
+// and restores the previous value before it returns, so a value never leaks
+// into another task that runs on the same thread.
 thread_local! {
-    /// The database active on this thread while a request action is polled.
-    ///
-    /// A scope future sets the pointer only around `poll` and the drop of the
-    /// inner future, and restores the previous value before it returns, so a
-    /// value never leaks into another task that runs on the same thread.
+    #[allow(clippy::missing_const_for_thread_local)]
     static CURRENT_DATABASE: Cell<*const Database> = const { Cell::new(std::ptr::null()) };
 }
 
