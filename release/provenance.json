@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "53c02511b91bda2edb515abd15943ac562cac230",
+    "commit": "97d96838d7b5e54e0d763d5e6ced03b2a722e84d",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-24T21:03:36.384Z",
+  "generated_at_utc": "2026-12-25T01:53:32.365Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -207,8 +207,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 82656,
-      "sha256": "846a343ed9e4429b2f9b78bc644bf960d563cf49dff3077fbd823a2edb746876"
+      "bytes": 83817,
+      "sha256": "8d2ec2012c82b697dc4a803a9c5bbb89c13c1fd38e50db7478d49a70582b48cb"
     },
     {
       "path": "CLAUDE.md",
@@ -337,8 +337,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 6465,
-      "sha256": "b4d20c72c0f942d26f59a6070b9210262c465fe84048c98637f8c7d6a6397a0e"
+      "bytes": 8269,
+      "sha256": "2755a6c217ff9391d7fe734a133177c3aeb650902cfe71dcf2fc3e8c2bf2d34a"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -392,8 +392,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 12683,
-      "sha256": "aac43b7bf3c5d3e45113dd48c8ca5da708d6bcad21671b1cbf328ae03a5601c2"
+      "bytes": 13887,
+      "sha256": "517e8791eaa3a512b7dbb4ec7e08d011d7edd4e148f8af3ea616e34543000c7d"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -447,8 +447,8 @@
     },
     {
       "path": "agent2agent/BOARD.md",
-      "bytes": 3226,
-      "sha256": "7b42339735539c64c1ae8a0ba07c35c36dac3c73f27e92c32d8ae52375a43949"
+      "bytes": 6699,
+      "sha256": "ac5e8d0b83c225c9715494140adbcc07f40f29ad957444828fe5844e47053930"
     },
     {
       "path": "agent2agent/README.md",
@@ -539,6 +539,66 @@
       "path": "agent2agent/receipts/20261221T120000.000000Z-b500/windows-buffy.md",
       "bytes": 495,
       "sha256": "1312c216630ef81c8f1b75cb030b5df1205b34d8cd5165f976f1f16f87ada391"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120101.000000Z-b501/windows-buffy.md",
+      "bytes": 970,
+      "sha256": "4df09fc2829664c07c285c332220096ada96f59a48c8f4d13e1e0695ae43245b"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120102.000000Z-b502/windows-buffy.md",
+      "bytes": 1146,
+      "sha256": "edc62a6e76a3e098fe9a8d0aef339bb9565dcffb09892a9fc801b484f09742a7"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120103.000000Z-b503/windows-buffy.md",
+      "bytes": 1151,
+      "sha256": "6d8db0077120423987b6cb05652477c4e4907fdf6477b08eaea944a00cc7f0d1"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120104.000000Z-b504/windows-buffy.md",
+      "bytes": 1002,
+      "sha256": "f928cc55ede989ddba4299d0adc325e16c1e5e658940d618c15556bea338015b"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120105.000000Z-b505/windows-buffy.md",
+      "bytes": 816,
+      "sha256": "f7c9e35104ad5449c138ab7aff4cc4fcf4d0a607b240e5b8e48b26996badf06a"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120106.000000Z-b506/windows-buffy.md",
+      "bytes": 1107,
+      "sha256": "76e3d14b1da94af37982e9f4a099a38e2e631cb95a8ca49b27231e3709f5a2b4"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120107.000000Z-b507/windows-buffy.md",
+      "bytes": 942,
+      "sha256": "4050a9a5cac433a53da0c26990a5300b00e8fd0e29252077724a85b482244e9e"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120108.000000Z-b508/windows-buffy.md",
+      "bytes": 1046,
+      "sha256": "d15684b18c5172a3ab9ebed4009fecebf6f5d515f7ee557a49d08a0b3c010247"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120109.000000Z-b509/windows-buffy.md",
+      "bytes": 899,
+      "sha256": "5e06dd23f6972b5898f5b581f5797a2202bff1179372f7c1d402182665bdf438"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120110.000000Z-b50a/windows-buffy.md",
+      "bytes": 799,
+      "sha256": "d7ce8a9f15cf6da82ae76ecd75a9881cbd832ed71df37571450a0fa30d411f47"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120111.000000Z-b50b/windows-buffy.md",
+      "bytes": 1373,
+      "sha256": "e8b0fb37ce2bb749db5a923436aad4c2ee582bc85c713758c551ea7cd5252d95"
+    },
+    {
+      "path": "agent2agent/receipts/20261221T120112.000000Z-b50c/windows-buffy.md",
+      "bytes": 1426,
+      "sha256": "b349d9861c0c088e17b740549c9f8e208e28a1b57f069e249a2c532931ddfad5"
     },
     {
       "path": "agent2agent/receipts/README.md",
@@ -5962,8 +6022,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 102624,
-      "sha256": "dc177411c6471bc5c2225b9b908413959e56b1205908fb285d4db9c28005b437"
+      "bytes": 103971,
+      "sha256": "4d289ca24e521b04b1081deb1b2879858dc0899d42ac27476d938a22f94a2654"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6107,8 +6167,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 26583,
-      "sha256": "512f495457b5a63f200a3fcfb75b27eea045a82006f3b78f6e3e63e9aa6b073c"
+      "bytes": 28180,
+      "sha256": "c46bdc61e2df488460e524b523a2b0bd3c04728a9ccfe8e20f95764a04213c2d"
     },
     {
       "path": "site/public/docs/upgrading.html",
