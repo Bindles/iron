@@ -17,8 +17,9 @@ The preview covers:
 The adapter also routes password reset, confirmation, unlock, magic links, TOTP,
 account editing and Google. The demo injects no mailer and no Google provider,
 so it shows those pages without sending mail or contacting Google. It
-does **not** cover SQL stores or Rocket; the Actix and Poem browser-route
-adapters live in `iron-auth-actix` and `iron-auth-poem`. The iron adapter over
+does **not** cover SQL stores; the Actix, Poem and Rocket browser-route
+adapters live in `iron-auth-actix`, `iron-auth-poem` and `iron-auth-rocket`.
+The iron adapter over
 `IronStore` shares the same HTTP contract and now runs the full core behind
 `iron::auth`; its 45 old tests pass unchanged. Those later phases are in
 [the product map](AUTH_MULTI_FRAMEWORK.md).

@@ -9,6 +9,27 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Full browser-route Rocket adapter (`f3447184`, 2026-12-25): `iron-auth-rocket`
+  exports `routes(auth)` (with a `route(auth)` alias) for every core auth route
+  below the configured prefix, a `CurrentUser` request guard, a `current_user`
+  helper, `Authenticated`/`AuthFailure` with the bearer/scope checks, and a
+  `Fairing` over an adapter `SessionStore` (`MemorySessionStore` default,
+  `RocketSessions`) keyed by a Rocket private cookie. The session bridge
+  snapshots server-side entries, commits only changed keys, rotates on sign-in
+  and destroys on sign-out, so non-auth application data survives. Statuses,
+  redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD` and the 64 KiB
+  `413` cap go through `iron-auth-http` and match Axum in parity tests. Adds the
+  runnable `examples/auth-rocket` demo, 10 browser tests and 2 Axum/Rocket
+  parity tests. Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p
+  iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p
+  iron-auth-rocket` pass (including 18 Rocket tests and doctests); `cargo test
+  -p iron-framework --test auth_http_parity` 3 pass; `cargo check -p auth-axum
+  -p auth-actix -p auth-poem -p auth-rocket` pass; scoped clippy `-D warnings`
+  and `cargo fmt --all --check` pass. Benches ran on a host 2.7-2.9x slower than
+  the Poem pass and the perf-budget gate failed: three runs measured routed
+  `GET /` 5,937.5, 5,891.9 and 7,853.2 ns against the 5,000 ns ceiling (overhead
+  2,961.9, 2,965.8 and 4,706.7 ns, the last over 3,500 ns), while bare axum ran
+  2,926.1-3,146.5 ns against 1,100.1 ns; allocations stayed 19.00 / 4,869 bytes.
 - Full browser-route Poem adapter (`40b71f79`, 2026-12-25): `iron-auth-poem`
   now exports `route(auth)` with every core auth route below the configured
   prefix, a `CurrentUser` extractor, a `current_user` helper and a bridge over

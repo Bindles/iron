@@ -245,6 +245,23 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Full browser-route Rocket adapter (<code>f3447184</code>, 2026-12-25): <code>iron-auth-rocket</code>
+exports <code>routes(auth)</code> (with a <code>route(auth)</code> alias) for every core auth route
+below the configured prefix, a <code>CurrentUser</code> request guard, a <code>current_user</code>
+helper, <code>Authenticated</code>/<code>AuthFailure</code> with the bearer/scope checks, and a
+<code>Fairing</code> over an adapter <code>SessionStore</code> (<code>MemorySessionStore</code> default,
+<code>RocketSessions</code>) keyed by a Rocket private cookie. The session bridge
+snapshots server-side entries, commits only changed keys, rotates on sign-in
+and destroys on sign-out, so non-auth application data survives. Statuses,
+redirects, HTML, JSON, cookies, CSRF, security headers, <code>HEAD</code> and the 64 KiB
+<code>413</code> cap go through <code>iron-auth-http</code> and match Axum in parity tests. Adds the
+runnable <code>examples/auth-rocket</code> demo, 10 browser tests and 2 Axum/Rocket
+parity tests. Checks on Windows 2026-12-25: <code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket</code> pass (including 18 Rocket tests and doctests); <code>cargo test -p iron-framework --test auth_http_parity</code> 3 pass; <code>cargo check -p auth-axum -p auth-actix -p auth-poem -p auth-rocket</code> pass; scoped clippy <code>-D warnings</code>
+and <code>cargo fmt --all --check</code> pass. Benches ran on a host 2.7-2.9x slower than
+the Poem pass and the perf-budget gate failed: three runs measured routed
+<code>GET /</code> 5,937.5, 5,891.9 and 7,853.2 ns against the 5,000 ns ceiling (overhead
+2,961.9, 2,965.8 and 4,706.7 ns, the last over 3,500 ns), while bare axum ran
+2,926.1-3,146.5 ns against 1,100.1 ns; allocations stayed 19.00 / 4,869 bytes.</li>
 <li>Full browser-route Poem adapter (<code>40b71f79</code>, 2026-12-25): <code>iron-auth-poem</code>
 now exports <code>route(auth)</code> with every core auth route below the configured
 prefix, a <code>CurrentUser</code> extractor, a <code>current_user</code> helper and a bridge over

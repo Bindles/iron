@@ -55,6 +55,13 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   Axum/Poem parity and browser tests. Benches: 2,506.8 ns routed (1,100.1 ns
   bare axum, 1,406.7 ns overhead), 19.00 allocations / 4,869 bytes; perf budget
   passed.
+- 2026-12-25 Research 2027 Rocket browser-route pass (`f3447184`): full
+  `iron-auth-rocket` adapter (`routes(auth)`, `Fairing`/`RocketSessions`
+  private-cookie session store, `CurrentUser`, `current_user`, bearer seam,
+  `examples/auth-rocket`), Axum/Rocket parity and browser tests. Benches on a
+  noisy/slower host: 5,891.9-7,853.2 ns routed (axum 2,926.1-3,146.5 ns,
+  overhead 2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes; perf budget
+  failed the routed ceiling and one overhead run.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -246,6 +253,54 @@ route-table swaps and routes as data, jemalloc on a host where it links, Go
 passkeys, the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static
 musl artifacts and WASI policy components remain open. R14's two external
 adopters are still open.
+
+## Research 2027 Rocket browser-route pass (2026-12-25)
+
+Commit `f3447184` finishes the full browser-route Rocket adapter from
+`RESEARCH_2027.md`. `iron-auth-rocket` exports `routes(auth)` (with a
+`route(auth)` alias), returning `Vec<rocket::Route>` for every core auth route
+below `AuthConfig::path_prefix`; host routes mount separately at `/`. The
+adapter maps a Rocket request into core `RequestData`, calls `Auth::handle` and
+renders the `Reply` through `iron-auth-http`. A `Fairing` installs
+`RocketSessions` in Rocket state; the session id lives in a Rocket private
+cookie (`CookieConfig::session_name`) and the entries stay in a `SessionStore`
+(`MemorySessionStore` by default, swappable with `RocketSessions::from_arc`).
+The adapter snapshots entries into a `BTreeMap`, commits only changed or removed
+keys, regenerates the session id and CSRF token on sign-in and destroys the
+session on sign-out, so non-auth application data survives. Without the fairing
+no cookie is written and state-changing POSTs fail CSRF. `CurrentUser` and
+`Authenticated` are `FromRequest` guards; `AuthFailure` is a `Responder` with
+`WWW-Authenticate`; `current_user(&auth, &jar, sessions)` and
+`session_get`/`session_set` are the application helpers.
+
+Files: `crates/iron-auth-rocket/src/lib.rs`,
+`crates/iron-auth-rocket/Cargo.toml`, `crates/iron-auth-rocket/README.md`,
+`crates/iron-auth-rocket/tests/{support/mod.rs,browser.rs,axum_parity.rs}`,
+`examples/auth-rocket/{Cargo.toml,src/main.rs,README.md}`, `Cargo.toml`,
+`Cargo.lock`, `.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket`
+passed (Rocket: 4 lib, 10 browser, 2 Axum/Rocket parity and 2 doc tests);
+`cargo test -p iron-framework --test auth_http_parity` passed 3; `cargo check
+-p auth-axum -p auth-actix -p auth-poem -p auth-rocket` passed; `cargo build -p
+auth-rocket` linked and the demo served `/`, `/auth/login`, a form registration
+(303), a signed-in dashboard, `/auth/session` and `/auth/account`; scoped clippy
+`-D warnings` passed; `cargo fmt --all -- --check` passed. Benches with the
+committed harness ran on a host that was 2.7-2.9x slower than the Poem pass
+(bare axum 2,926.1-3,146.5 ns against 1,100.1 ns): three runs measured routed
+`GET /` 5,937.5, 5,891.9 and 7,853.2 ns (overhead 2,961.9, 2,965.8 and
+4,706.7 ns), 19.00 allocations / 4,869 bytes. The perf-budget gate failed the
+5,000 ns routed ceiling on all three runs and the 3,500 ns overhead ceiling on
+the third; allocations and bytes passed. `iron-framework` is unchanged.
+
+Still left: Rocket session listing/revocation needs a host session directory
+(the adapter exposes a `SessionStore` but no listing API yet); SQLx stores;
+full-plugin and generic `hotreload-axum` worker route-table swaps and routes as
+data; jemalloc on a host where it links; Go passkeys; the 30-day fuzz campaign
+and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy
+components. R14's two external adopters still need Nick and external
+repositories.
 
 ## Update rule
 

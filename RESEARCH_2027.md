@@ -43,8 +43,8 @@ the open items are the remaining 2027 work.
   `iron-auth-core`, with `iron-auth-http` rendering challenges and native
   adapters keeping their own extractors.
 - [x] `iron-auth-http`, the neutral status/header/cookie/security-header seam,
-  with the Axum adapter and the full Actix and Poem browser-route adapters
-  using it.
+  with the Axum adapter and the full Actix, Poem and Rocket browser-route
+  adapters using it.
 - [x] API-token scopes and rotation with overlap, owner security notices, and
   session revocation on password reset and TOTP recovery-code use.
 - [x] A 15-character default password floor and 160-bit recovery codes;
@@ -131,6 +131,20 @@ the open items are the remaining 2027 work.
   2,506.8 ns (axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869
   bytes; the perf budget gate passed (routed is 0.3% over the 2.5 µs Research
   target on this run, the other targets hold).
+- [x] A full browser-route adapter for Rocket (`f3447184`, 2026-12-25).
+  `iron-auth-rocket` exports `routes(auth)` (alias `route(auth)`) with every
+  core auth route below `AuthConfig::path_prefix`, a `Fairing` and
+  `SessionStore` bridge (`MemorySessionStore`, managed `RocketSessions`) keyed
+  by a Rocket private cookie, a `CurrentUser` request guard, a `current_user`
+  helper and a native bearer/Principal seam (`Authenticated`, `AuthFailure`).
+  Host routes mount at `/` with `rocket::routes![...]`; statuses, redirects,
+  HTML, JSON, cookies, CSRF, security headers, `HEAD` and the 64 KiB cap match
+  the Axum path in parity tests; `examples/auth-rocket` is runnable. Benches at
+  `f3447184` on a host that ran 2.7-2.9x slower than the Poem pass: routed
+  `GET /` 5,891.9-7,853.2 ns (bare axum 2,926.1-3,146.5 ns, overhead
+  2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes. Allocations and bytes
+  pass; the perf-budget routed ceiling (5,000 ns) failed on all three runs and
+  the overhead ceiling (3,500 ns) on one.
 - [ ] A 30-day continuous fuzz campaign and a clean long-running Miri/Kani
   record.
 - [ ] PGO/BOLT, static musl release artifacts and WASI policy components.
@@ -168,11 +182,11 @@ is a better foundation than either `hot-lib-reloader` (Rust ABI, layout risk)
 or Subsecond (in-process patching, debug-only, layout risk).
 
 The auth core is already extracted as `iron-auth-core`, with `iron-auth-axum`,
-`iron-auth-actix` and `iron-auth-poem` as native HTTP adapters. That split is
-the right direction for the broader ecosystem, but it is not yet a complete
-portability story: the core still depends on tokio's `rt`/`sync` features. The
-Axum HTML adapter and the full Actix and Poem browser-route adapters exist;
-Rocket is not started.
+`iron-auth-actix`, `iron-auth-poem` and `iron-auth-rocket` as native HTTP
+adapters. That split is the right direction for the broader ecosystem, but it
+is not yet a complete portability story: the core still depends on tokio's
+`rt`/`sync` features. The Axum HTML adapter and the full Actix, Poem and Rocket
+browser-route adapters exist.
 
 ---
 

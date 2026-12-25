@@ -297,3 +297,54 @@ data; jemalloc on a host where it links; Go passkeys; the 30-day fuzz campaign
 and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy
 components. R14's two external adopters still need Nick and external
 repositories.
+
+## Research 2027 Rocket browser-route pass (2026-12-25)
+
+Commit `f3447184` finishes the full browser-route Rocket adapter from
+`RESEARCH_2027.md` on `feat/iron-core-roundtrip`. `iron-auth-rocket` exports
+`routes(auth)` (alias `route(auth)`) with every core route below
+`AuthConfig::path_prefix`, a `Fairing` that manages `RocketSessions` over a
+`SessionStore`, `CurrentUser`/`Authenticated` request guards, `current_user`,
+`AuthFailure` and the bearer seam. Rocket 0.5 has no official server-side
+session crate, so the adapter ships `SessionStore`, `MemorySessionStore` and
+`RocketSessions`; the session id is in a Rocket private cookie
+(`CookieConfig::session_name`, from `rocket`'s `secrets` feature) and entries
+stay on the server. The bridge snapshots entries, commits only changed or
+removed keys, regenerates on sign-in and destroys on sign-out, so non-auth data
+survives. The routes use `Route::new` for GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS
+on the exact prefix and `prefix/<path..>`, and must be mounted at `/`; host
+routes mount separately. Without the fairing no cookie is written and POSTs fail
+CSRF. Adds `examples/auth-rocket` and 12 integration tests (10 browser, 2
+Axum/Rocket parity) plus 4 unit and 2 doc tests.
+
+Files: `crates/iron-auth-rocket/src/lib.rs`,
+`crates/iron-auth-rocket/Cargo.toml`, `crates/iron-auth-rocket/README.md`,
+`crates/iron-auth-rocket/tests/support/mod.rs`, `tests/browser.rs`,
+`tests/axum_parity.rs`, `examples/auth-rocket/Cargo.toml`, `src/main.rs`,
+`README.md`, `Cargo.toml`, `Cargo.lock`, `.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket`
+passed (Rocket: 4 lib, 10 browser, 2 parity, 2 doc tests); `cargo test -p
+iron-framework --test auth_http_parity` passed 3; `cargo check -p auth-axum -p
+auth-actix -p auth-poem -p auth-rocket` passed; `cargo build -p auth-rocket`
+linked and the demo served `/`, `/auth/login`, a form registration (303), a
+signed-in dashboard, `/auth/session` and `/auth/account`; `cargo clippy -p
+iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p
+iron-auth-poem -p iron-auth-rocket --all-targets -- -D warnings` passed;
+`cargo fmt --all -- --check` passed. Benches: `cargo bench -p iron-framework
+--bench request` and `--bench alloc` ran on a host 2.7-2.9x slower than the
+Poem pass (bare axum 2,926.1-3,146.5 ns against 1,100.1 ns). Routed `GET /`
+measured 5,937.5, 5,891.9 and 7,853.2 ns (overhead 2,961.9, 2,965.8 and
+4,706.7 ns), 19.00 allocations / 4,869 bytes. `node
+scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth
+--skip-load` failed the 5,000 ns routed ceiling on all three runs and the
+3,500 ns overhead ceiling on the third; allocations and bytes passed.
+`iron-framework` is unchanged.
+
+Still left in `RESEARCH_2027.md`: Rocket session listing/revocation needs a host
+session directory; SQLx stores; full-plugin and generic `hotreload-axum` worker
+route-table swaps and routes as data; jemalloc on a host where it links; Go
+passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT, static
+musl artifacts and WASI policy components. R14's two external adopters still
+need Nick and external repositories.

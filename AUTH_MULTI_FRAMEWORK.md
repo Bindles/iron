@@ -1,12 +1,12 @@
 # One auth layer. Every Rust host.
 
-Status: **Phase 1 core and three full native framework adapters**. This page is
+Status: **Phase 1 core and four full native framework adapters**. This page is
 the product spec and the build map. The core service, the typed
-`Principal`/`Decision` API, the Axum adapter, the full Actix and Poem
+`Principal`/`Decision` API, the Axum adapter, the full Actix, Poem and Rocket
 browser-route adapters with their bearer seams, the core-backed `iron::auth`
 service, the HTTP parity harnesses and the external API fixture are in the
-tree. The 45 old iron tests pass unchanged. SQLx stores are Phase 2 work;
-Rocket is Phase 3. This is not a released product.
+tree. The 45 old iron tests pass unchanged. SQLx stores are Phase 2 work. This
+is not a released product.
 
 Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.
@@ -25,7 +25,7 @@ One authentication implementation. Five Rust hosts.
 | Axum | `iron-auth-axum` | `merge(router(auth))`, one session layer |
 | Actix-web | `iron-auth-actix` | `service(scope(auth))`, one `actix-session` middleware, `CurrentUser`; bearer seam for API routes |
 | Poem | `iron-auth-poem` | `route(auth)`, `.data(auth)`, one `ServerSession` middleware; bearer seam for API routes |
-| Rocket | `iron-auth-rocket` | one `mount`, one fairing |
+| Rocket | `iron-auth-rocket` | `routes(auth)`, `.attach(Fairing)`, `.manage(auth)`, one `CurrentUser` guard; bearer seam for API routes |
 | iron | `iron::auth` module | `install_auth(config)` |
 
 The host supplies three things:
@@ -176,7 +176,7 @@ the all-host and all-store rows describe the release target.
 | `iron-auth-axum` | Axum router, `tower-sessions` bridge, `current_user` helper, native `Authenticated` extractor | Axum | No |
 | `iron-auth-actix` | Full browser-route `scope`, `actix-session` bridge, `CurrentUser`, `current_user`; native bearer extractor, `FromRequest` principal, `Next` middleware | Actix | No |
 | `iron-auth-poem` | Full browser-route `route`, `poem::session` bridge, `CurrentUser`, `current_user`; native bearer extractor and challenge | Poem | No |
-| `iron-auth-rocket` | Rocket mount, fairing, request guard, session bridge | Rocket | No |
+| `iron-auth-rocket` | Full browser-route `routes`, `Fairing`/`RocketSessions` bridge, `CurrentUser`, `current_user`; native bearer guard and challenge | Rocket | No |
 | `iron-auth-sqlx` | SQLx stores for SQLite, PostgreSQL and MySQL | No | SQLx |
 | `iron-auth-sea-orm` | SeaORM stores for SQLite, PostgreSQL and MySQL | No | SeaORM |
 | `iron-auth-diesel` | Diesel stores, staged | No | Diesel |
@@ -186,9 +186,9 @@ the all-host and all-store rows describe the release target.
 | `iron::auth` | Core-backed adapter module; current paths and 45 tests | iron | iron ORM |
 
 **Status.** `iron-auth-core`, `iron-auth-http`, `iron-auth-axum`,
-`iron-auth-actix`, `iron-auth-poem`, `iron-auth-passkey` and `iron::auth` are
-in the tree. The migration, Rocket, SQLx, SeaORM, Diesel, session-store and
-conformance crates are planned.
+`iron-auth-actix`, `iron-auth-poem`, `iron-auth-rocket`, `iron-auth-passkey`
+and `iron::auth` are in the tree. The migration, SQLx, SeaORM, Diesel,
+session-store and conformance crates are planned.
 
 The first three columns are the dependency rule:
 
@@ -423,7 +423,7 @@ convenience over `Auth::current_user`, not a second session model.
 | Axum | `pub fn router(auth: Auth) -> axum::Router;` `pub async fn current_user(&Auth, &TowerSession) -> Result<Option<PublicUser>, AuthError>;` |
 | Actix-web | `pub fn scope(auth: Auth) -> actix_web::Scope;` `pub struct CurrentUser(pub Option<PublicUser>);` |
 | Poem | `pub fn route(auth: Auth) -> poem::Route;` `pub async fn current_user(&Auth, &poem::session::Session) -> Result<Option<PublicUser>, AuthError>;` `pub struct CurrentUser(pub Option<PublicUser>);` |
-| Rocket | `pub fn routes(auth: Auth) -> Vec<rocket::Route>;` `pub struct Fairing;` `pub struct CurrentUser(pub Option<PublicUser>);` |
+| Rocket | `pub fn routes(auth: Auth) -> Vec<rocket::Route>;` (alias `route`) `pub struct Fairing;` `pub struct RocketSessions;` `pub async fn current_user(&Auth, &CookieJar, Option<&RocketSessions>) -> Result<Option<PublicUser>, AuthError>;` `pub struct CurrentUser(pub Option<PublicUser>);` `pub struct Authenticated(pub Principal);` |
 | iron | Existing `Auth::router()`, `install_auth`, `ctx.current_user()`; no new public entry point |
 
 ### Adapter matrix
@@ -433,7 +433,7 @@ convenience over `Auth::current_user`, not a second session model.
 | Axum | `router(auth)` merged into `Router` | `tower-sessions` layer | `Authenticated` extractor and `current_user` helper | `examples/auth-axum` |
 | Actix-web | `service(scope(auth))` | `actix-session` middleware | `CurrentUser` extractor | `examples/auth-actix` |
 | Poem | `route(auth)` plus host routes | `poem::session` `ServerSession` middleware | `CurrentUser` and `Authenticated` extractors | `examples/auth-poem` |
-| Rocket | `mount("/", routes(auth))` | Rocket fairing and a server-side store | `CurrentUser` request guard | `examples/auth-rocket` |
+| Rocket | `mount("/", routes(auth))` | Rocket `Fairing` over a `SessionStore` and private cookie | `CurrentUser` and `Authenticated` request guards | `examples/auth-rocket` |
 | iron | `install_auth(config)` | iron `SessionStore` | `ctx.current_user()` | `examples/auth-demo` |
 
 Session backends are the host's choice. The adapter documents the supported
@@ -568,24 +568,61 @@ Poem is the smallest adapter. It proves the core does not need a tower stack.
 
 ### Rocket
 
+The adapter ships the full browser flow and the native bearer/principal seam:
+
 ```rust
-rocket::build()
-    .manage(auth)
-    .attach(iron_auth_rocket::Fairing)
-    .mount("/", iron_auth_rocket::routes(auth));
+use iron_auth_rocket::{routes, CurrentUser, Fairing};
+use rocket::{get, routes as rocket_routes, Build, Rocket};
+
+#[get("/dashboard")]
+fn dashboard(user: CurrentUser) -> String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let app = rocket::build()
+    .manage(auth.clone())
+    .attach(Fairing)
+    .mount("/", routes(auth))
+    .mount("/", rocket_routes![dashboard]);
 ```
 
-- State: `&State<Auth>`.
-- Session: a Rocket fairing and a server-side store. The adapter ships a small
-  session bridge if no maintained crate passes the session contract.
-- Guard: `CurrentUser` implements `FromRequest`.
-- Body: `rocket::data::Data`, with a 64 KiB cap.
-- Response: `rocket::Response`.
-- Tests: `rocket::local::blocking::Client` and the async client.
+- Mount: `routes(auth)` (alias `route(auth)`) returns `Vec<rocket::Route>` with
+  every core route below `AuthConfig::path_prefix`; mount it at `/`. `routes`
+  builds the routes at runtime with `Route::new` for `GET`, `HEAD`, `POST`,
+  `PUT`, `PATCH`, `DELETE` and `OPTIONS` on the exact prefix and
+  `prefix/<path..>`. Host routes mount separately at `/`.
+- Session: Rocket 0.5 has no official server-side session crate. The adapter
+  ships `SessionStore`, `MemorySessionStore`, managed `RocketSessions` and a
+  `Fairing`; the session id is stored in a Rocket private cookie named
+  `CookieConfig::session_name` (Rocket's `secrets` feature) and the entries are
+  held server-side. The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`, and
+  `Secure` when Rocket is configured for TLS. A host can share sessions by
+  implementing `SessionStore` and using `RocketSessions::new` or
+  `RocketSessions::from_arc`.
+- Extractor: `CurrentUser(pub Option<PublicUser>)` implements `FromRequest`
+  with `Error = AuthFailure`; `current_user(&auth, &jar, sessions)` is the
+  helper and `session_get`/`session_set` read and write application session
+  keys.
+- Bridge: the adapter snapshots entries into a `BTreeMap`, commits only changed
+  or removed keys, regenerates the id and CSRF token on sign-in and destroys the
+  entry on sign-out; non-auth application session data survives. Without the
+  `Fairing` no cookie is written and state-changing POSTs fail CSRF rather than
+  signing in.
+- Body: `rocket::data::Data::open(MAX_REQUEST_BODY)` with the same 64 KiB cap
+  and `413` reply.
+- Response: `iron-auth-http` parts mapped to `rocket::Response`: statuses,
+  redirects, HTML, JSON, cookies, security headers and `HEAD` body suppression.
+- Bearer seam: `Authenticated` (`FromRequest`), `AuthFailure` (`Responder`
+  with `WWW-Authenticate`) and the separate `Auth::authenticate` /
+  `Auth::authorize` scope check. A missing or invalid token is a native `401`;
+  a missing scope is the challenge's `403`; an unavailable store is `503`.
+- Demo: `examples/auth-rocket`.
+- Tests: Rocket's async local `Client`; 10 browser tests, 2 Axum/Rocket HTTP
+  parity tests, 4 unit tests and 2 doc tests pass.
 
 Rocket has no single official server-side session crate. The adapter's session
-bridge is the one place where the product may add a small storage layer. It
-still implements the core `Session` trait; it is not a second auth model.
+bridge is the one place where the product ships a small storage layer. It still
+implements the core `Session` trait; it is not a second auth model.
 
 ### iron
 
@@ -641,8 +678,8 @@ for the compound writes.
 
 | Store | Backends | Used by |
 |---|---|---|
-| Framework native | `tower-sessions`, `actix-session`, Poem's `poem::session` | Their adapters |
-| `iron-auth-session-sqlx` | SQLite, PostgreSQL, MySQL | Rocket, shared demos, apps that want one session table |
+| Framework native | `tower-sessions`, `actix-session`, Poem's `poem::session`, Rocket's `RocketSessions` over a `SessionStore` | Their adapters |
+| `iron-auth-session-sqlx` | SQLite, PostgreSQL, MySQL | Shared demos, apps that want one session table, and a `SessionStore` for Rocket |
 | `iron-auth-session-redis` | Redis | Multi-process deployments |
 | `MemorySession` | Process memory | Core tests and demos |
 
@@ -1134,7 +1171,7 @@ The version stays 0.x because the adapter APIs are new. The iron API stays
 | Risk | Likelihood | Cost | Mitigation |
 |---|---|---|---|
 | Framework session models differ more than expected | High | 2–3 weeks | Session contract, adapter matrix, ship a small bridge only where needed |
-| Rocket has no maintained server-side session crate | Medium | 1–2 weeks | Decide in Week 10; use a maintained crate or the small bridge |
+| Rocket has no maintained server-side session crate | Medium | 1–2 weeks | Shipped a small `SessionStore`/`Fairing` bridge in `iron-auth-rocket`; revisit if a maintained crate passes the contract |
 | Diesel adds a second query model | Medium | 2 weeks | Go/no-go in Week 20; drop it |
 | The core is not neutral enough | Medium | 2 weeks | `cargo tree` check; no framework types in core |
 | The 45 tests hide a public API break | Medium | 1 week | External API fixture in Week 6 |
@@ -1149,8 +1186,8 @@ The version stays 0.x because the adapter APIs are new. The iron API stays
 1. Does Poem's built-in `poem::session` layer have a server-side SQLx store
    that passes the session contract, or do we ship `iron-auth-session-sqlx`
    for Poem too?
-2. Does the Rocket session bridge need a new crate, or can a maintained crate
-   pass the contract?
+2. Should Rocket's adapter session store stay in `iron-auth-rocket`, or move to
+   a shared crate once a maintained Rocket session crate passes the contract?
 3. Should `iron-auth-diesel` use `diesel-async` or `spawn_blocking`?
 4. Does the site need a live hosted demo, or are local demos enough for launch?
 5. Should the core ship a tiny `Auth::router()` for `http`-only services, or is

@@ -235,6 +235,7 @@
               <li><a href="#iron-auth-axum">iron-auth-axum</a></li>
               <li><a href="#iron-auth-actix">iron-auth-actix</a></li>
               <li><a href="#iron-auth-poem">iron-auth-poem</a></li>
+              <li><a href="#iron-auth-rocket">iron-auth-rocket</a></li>
               <li><a href="#iron-auth-sqlx">iron-auth-sqlx</a></li>
               <li><a href="#iron-adapter">iron adapter</a></li>
               <li><a href="#migration-ownership">Migration ownership</a></li>
@@ -249,21 +250,21 @@
 
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Auth · Crates</p>
-<h1 id="auth-crates-core-http-axum-actix-poem-and-iron">Auth crates: core, HTTP, Axum, Actix, Poem and iron</h1>
-<p>Status: <strong>Phase 1 core, typed decisions, passkey ceremonies and three native
+<h1 id="auth-crates-core-http-axum-actix-poem-rocket-and-iron">Auth crates: core, HTTP, Axum, Actix, Poem, Rocket and iron</h1>
+<p>Status: <strong>Phase 1 core, typed decisions, passkey ceremonies and four native
 adapters are in the tree; the passkey UI is not wired into the main router.</strong>
 The core <code>Auth</code> service, the typed <code>Principal</code>/<code>Decision</code> API, the neutral
 <code>iron-auth-http</code> seam, the <code>iron-auth-passkey</code> ceremony crate, the
-<code>iron-auth-axum</code> adapter, the full <code>iron-auth-actix</code> and <code>iron-auth-poem</code>
-browser-route adapters with their bearer seams, the runnable <code>auth-axum</code>,
-<code>auth-actix</code> and <code>auth-poem</code> demos and the core-backed <code>iron::auth</code> service are
-in the tree. The surface covers registration, password and Google
-sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
-unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
-events and the JSON session endpoint. The
-Axum, Actix, Poem and iron adapters pass the HTTP parity checks, and
+<code>iron-auth-axum</code> adapter, the full <code>iron-auth-actix</code>, <code>iron-auth-poem</code> and
+<code>iron-auth-rocket</code> browser-route adapters with their bearer seams, the runnable
+<code>auth-axum</code>, <code>auth-actix</code>, <code>auth-poem</code> and <code>auth-rocket</code> demos and the
+core-backed <code>iron::auth</code> service are in the tree. The surface covers
+registration, password and Google sign-in/out, server-side sessions,
+remember-me, CSRF, reset, confirmation, unlock, magic links, TOTP, account
+editing, scoped API tokens, durable audit events and the JSON session endpoint.
+The Axum, Actix, Poem, Rocket and iron adapters pass the HTTP parity checks, and
 <code>crates/iron-auth-api-fixture</code> type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/Actix/Poem/iron slice of
+stores are next. This page is the core/Axum/Actix/Poem/Rocket/iron slice of
 <a href="/docs/auth-multi-framework">the multi-framework product</a>. Read
 <a href="/docs/auth">the auth manual</a> for the current behaviour.</p>
 <p>The hosts and the shared HTTP seam are:</p>
@@ -304,6 +305,11 @@ stores are next. This page is the core/Axum/Actix/Poem/iron slice of
 <td>Poem</td>
 <td><code>iron-auth-poem</code></td>
 <td><code>route(auth)</code>, <code>poem::session</code> bridge, <code>CurrentUser</code>, <code>current_user</code>; native bearer extractor and challenge response</td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td><code>iron-auth-rocket</code></td>
+<td><code>routes(auth)</code>, <code>Fairing</code>/<code>RocketSessions</code> bridge over a private cookie, <code>CurrentUser</code> request guard, <code>current_user</code>; native bearer guard and challenge response</td>
 </tr>
 <tr>
 <td>iron</td>
@@ -354,8 +360,8 @@ let router = auth.router();
 optional HTML <code>html</code>. <code>AuthConfig::locale</code> flows to the core&#39;s built-in
 <code>iron-i18n</code> auth mail catalogs, and <code>Auth::with_mail_translations</code> merges an
 application catalog over the built-ins (a missing key falls back to the
-built-in catalog for that locale, then English), so iron, Axum, Actix and
-Poem send the same translated text and HTML.</li>
+built-in catalog for that locale, then English), so iron, Axum, Actix, Poem
+and Rocket send the same translated text and HTML.</li>
 <li><code>IronStore</code> implements the core <code>AuthStore</code> over <code>orm::Database</code>. The rare
 all-or-nothing writes run in one database transaction: insert, email change,
 password change, token replace/consume and TOTP upsert. Sign-in, lockout and
@@ -410,8 +416,8 @@ kind, a realm, a safe message and the required scope. <code>Authenticator</code>
 session or bearer credential into a <code>Decision</code>; <code>Authorizer</code> checks a principal
 after extraction. An adapter maps a challenge to its own rejection type.
 <code>iron-auth-http</code> maps the kinds to HTTP statuses and RFC 6750 challenge headers.
-This is why the Axum, Actix and Poem adapters share policy without sharing a
-body type.</p>
+This is why the Axum, Actix, Poem and Rocket adapters share policy without
+sharing a body type.</p>
 <h2 id="iron-auth-core"><code>iron-auth-core</code></h2>
 <p>The core has no axum, no tower, no SQL and no iron types. It has one job: apply
 the auth rules to a store and a session.</p>
@@ -925,6 +931,59 @@ token is <code>401</code>; a missing scope is the challenge&#39;s <code>403</cod
 is <code>503</code>.</li>
 <li><code>CurrentUser</code> and <code>current_user(&amp;auth, &amp;session)</code> read the current user for
 application routes. <code>examples/auth-poem</code> is the runnable demo.</li>
+</ul>
+<h2 id="iron-auth-rocket"><code>iron-auth-rocket</code></h2>
+<p>The Rocket adapter is the fourth full host. <code>routes(auth)</code> (with a <code>route(auth)</code>
+alias) returns <code>Vec&lt;rocket::Route&gt;</code> carrying every core route below
+<code>AuthConfig::path_prefix</code>; mount it at <code>/</code>. Host routes mount separately with
+<code>rocket::routes![...]</code>. A handler maps the Rocket request to core <code>RequestData</code>,
+bridges the adapter session to the core <code>Session</code> trait, calls <code>Auth::handle</code>
+and renders the neutral <code>Reply</code> through <code>iron-auth-http</code>.</p>
+<pre><code class="language-rust">use iron_auth_rocket::{routes, CurrentUser, Fairing};
+use rocket::{get, routes as rocket_routes, Build, Rocket};
+
+#[get(&quot;/dashboard&quot;)]
+fn dashboard(user: CurrentUser) -&gt; String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let app = rocket::build()
+    .manage(auth.clone())
+    .attach(Fairing)
+    .mount(&quot;/&quot;, routes(auth))
+    .mount(&quot;/&quot;, rocket_routes![dashboard]);
+</code></pre>
+<p>Rules:</p>
+<ul>
+<li>Rocket 0.5 has no official server-side session crate. The adapter ships the
+<code>SessionStore</code> trait, <code>MemorySessionStore</code>, managed <code>RocketSessions</code> and a
+<code>Fairing</code>; the session id lives in a Rocket private cookie named
+<code>CookieConfig::session_name</code> (enable Rocket&#39;s <code>secrets</code> feature), and the
+session data lives in the store. The cookie is <code>HttpOnly</code>, <code>SameSite=Lax</code>,
+<code>Path=/</code>, and Rocket adds <code>Secure</code> when TLS is configured. A host can share
+sessions by implementing <code>SessionStore</code> and using
+<code>RocketSessions::new</code>/<code>from_arc</code>; <code>session_get</code> and <code>session_set</code> read
+and write application keys.</li>
+<li>The bridge snapshots session entries into a <code>BTreeMap</code> and commits only
+changed or removed keys, so non-auth application data survives. Sign-in
+regenerates the session id and CSRF token; sign-out destroys the entry.</li>
+<li>A missing <code>Fairing</code> is never a silent sign-in: no cookie is written and
+state-changing POSTs fail CSRF.</li>
+<li>The body is read from <code>rocket::data::Data</code> with <code>open(MAX_REQUEST_BODY)</code> and
+the same 64 KiB <code>413</code> cap as the other adapters.</li>
+<li>Statuses, redirects, HTML, JSON, cookies, CSRF, security headers and <code>HEAD</code>
+(Rocket strips the body after routing; the adapter sets the same
+<code>Content-Length</code> and <code>Content-Type</code>) match the Axum adapter in parity tests.</li>
+<li>The bearer seam is native: <code>Authenticated</code> (<code>FromRequest</code>),
+<code>AuthFailure</code> (<code>Responder</code> with <code>WWW-Authenticate</code>), and the separate
+<code>Auth::authenticate</code> / <code>Auth::authorize</code> scope check. A missing or invalid
+token is <code>401</code>; a missing scope is the challenge&#39;s <code>403</code>; an unavailable
+store is <code>503</code>.</li>
+<li><code>CurrentUser</code> (a <code>FromRequest</code> guard) and
+<code>current_user(&amp;auth, &amp;jar, sessions)</code> read the current user for application
+routes. <code>examples/auth-rocket</code> is the runnable demo. Tests use Rocket&#39;s
+async local <code>Client</code>: 10 browser tests, 2 Axum/Rocket parity tests, 4 unit
+tests and 2 doc tests pass.</li>
 </ul>
 <h2 id="iron-auth-sqlx"><code>iron-auth-sqlx</code></h2>
 <p>Status: planned for Phase 2; this crate is not in the Phase 1 preview.</p>

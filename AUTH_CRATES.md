@@ -1,19 +1,19 @@
-# Auth crates: core, HTTP, Axum, Actix, Poem and iron
+# Auth crates: core, HTTP, Axum, Actix, Poem, Rocket and iron
 
-Status: **Phase 1 core, typed decisions, passkey ceremonies and three native
+Status: **Phase 1 core, typed decisions, passkey ceremonies and four native
 adapters are in the tree; the passkey UI is not wired into the main router.**
 The core `Auth` service, the typed `Principal`/`Decision` API, the neutral
 `iron-auth-http` seam, the `iron-auth-passkey` ceremony crate, the
-`iron-auth-axum` adapter, the full `iron-auth-actix` and `iron-auth-poem`
-browser-route adapters with their bearer seams, the runnable `auth-axum`,
-`auth-actix` and `auth-poem` demos and the core-backed `iron::auth` service are
-in the tree. The surface covers registration, password and Google
-sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
-unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
-events and the JSON session endpoint. The
-Axum, Actix, Poem and iron adapters pass the HTTP parity checks, and
+`iron-auth-axum` adapter, the full `iron-auth-actix`, `iron-auth-poem` and
+`iron-auth-rocket` browser-route adapters with their bearer seams, the runnable
+`auth-axum`, `auth-actix`, `auth-poem` and `auth-rocket` demos and the
+core-backed `iron::auth` service are in the tree. The surface covers
+registration, password and Google sign-in/out, server-side sessions,
+remember-me, CSRF, reset, confirmation, unlock, magic links, TOTP, account
+editing, scoped API tokens, durable audit events and the JSON session endpoint.
+The Axum, Actix, Poem, Rocket and iron adapters pass the HTTP parity checks, and
 `crates/iron-auth-api-fixture` type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/Actix/Poem/iron slice of
+stores are next. This page is the core/Axum/Actix/Poem/Rocket/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
@@ -27,6 +27,7 @@ The hosts and the shared HTTP seam are:
 | Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` bridge, current-user helper |
 | Actix Web | `iron-auth-actix` | `scope(auth)`, `actix-session` bridge, `CurrentUser`, `current_user`; native bearer extractor, `FromRequest` principal, `Next` middleware and challenge response |
 | Poem | `iron-auth-poem` | `route(auth)`, `poem::session` bridge, `CurrentUser`, `current_user`; native bearer extractor and challenge response |
+| Rocket | `iron-auth-rocket` | `routes(auth)`, `Fairing`/`RocketSessions` bridge over a private cookie, `CurrentUser` request guard, `current_user`; native bearer guard and challenge response |
 | iron | `iron::auth` module | Core-backed adapter over iron's `Database` and `SessionStore` |
 
 `iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
@@ -85,8 +86,8 @@ let router = auth.router();
   optional HTML `html`. `AuthConfig::locale` flows to the core's built-in
   `iron-i18n` auth mail catalogs, and `Auth::with_mail_translations` merges an
   application catalog over the built-ins (a missing key falls back to the
-  built-in catalog for that locale, then English), so iron, Axum, Actix and
-  Poem send the same translated text and HTML.
+  built-in catalog for that locale, then English), so iron, Axum, Actix, Poem
+  and Rocket send the same translated text and HTML.
 - `IronStore` implements the core `AuthStore` over `orm::Database`. The rare
   all-or-nothing writes run in one database transaction: insert, email change,
   password change, token replace/consume and TOTP upsert. Sign-in, lockout and
@@ -148,8 +149,8 @@ kind, a realm, a safe message and the required scope. `Authenticator` turns a
 session or bearer credential into a `Decision`; `Authorizer` checks a principal
 after extraction. An adapter maps a challenge to its own rejection type.
 `iron-auth-http` maps the kinds to HTTP statuses and RFC 6750 challenge headers.
-This is why the Axum, Actix and Poem adapters share policy without sharing a
-body type.
+This is why the Axum, Actix, Poem and Rocket adapters share policy without
+sharing a body type.
 
 ## `iron-auth-core`
 
@@ -687,6 +688,63 @@ Rules:
   is `503`.
 - `CurrentUser` and `current_user(&auth, &session)` read the current user for
   application routes. `examples/auth-poem` is the runnable demo.
+
+## `iron-auth-rocket`
+
+The Rocket adapter is the fourth full host. `routes(auth)` (with a `route(auth)`
+alias) returns `Vec<rocket::Route>` carrying every core route below
+`AuthConfig::path_prefix`; mount it at `/`. Host routes mount separately with
+`rocket::routes![...]`. A handler maps the Rocket request to core `RequestData`,
+bridges the adapter session to the core `Session` trait, calls `Auth::handle`
+and renders the neutral `Reply` through `iron-auth-http`.
+
+```rust
+use iron_auth_rocket::{routes, CurrentUser, Fairing};
+use rocket::{get, routes as rocket_routes, Build, Rocket};
+
+#[get("/dashboard")]
+fn dashboard(user: CurrentUser) -> String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let app = rocket::build()
+    .manage(auth.clone())
+    .attach(Fairing)
+    .mount("/", routes(auth))
+    .mount("/", rocket_routes![dashboard]);
+```
+
+Rules:
+
+- Rocket 0.5 has no official server-side session crate. The adapter ships the
+  `SessionStore` trait, `MemorySessionStore`, managed `RocketSessions` and a
+  `Fairing`; the session id lives in a Rocket private cookie named
+  `CookieConfig::session_name` (enable Rocket's `secrets` feature), and the
+  session data lives in the store. The cookie is `HttpOnly`, `SameSite=Lax`,
+  `Path=/`, and Rocket adds `Secure` when TLS is configured. A host can share
+  sessions by implementing `SessionStore` and using
+  `RocketSessions::new`/`from_arc`; `session_get` and `session_set` read
+  and write application keys.
+- The bridge snapshots session entries into a `BTreeMap` and commits only
+  changed or removed keys, so non-auth application data survives. Sign-in
+  regenerates the session id and CSRF token; sign-out destroys the entry.
+- A missing `Fairing` is never a silent sign-in: no cookie is written and
+  state-changing POSTs fail CSRF.
+- The body is read from `rocket::data::Data` with `open(MAX_REQUEST_BODY)` and
+  the same 64 KiB `413` cap as the other adapters.
+- Statuses, redirects, HTML, JSON, cookies, CSRF, security headers and `HEAD`
+  (Rocket strips the body after routing; the adapter sets the same
+  `Content-Length` and `Content-Type`) match the Axum adapter in parity tests.
+- The bearer seam is native: `Authenticated` (`FromRequest`),
+  `AuthFailure` (`Responder` with `WWW-Authenticate`), and the separate
+  `Auth::authenticate` / `Auth::authorize` scope check. A missing or invalid
+  token is `401`; a missing scope is the challenge's `403`; an unavailable
+  store is `503`.
+- `CurrentUser` (a `FromRequest` guard) and
+  `current_user(&auth, &jar, sessions)` read the current user for application
+  routes. `examples/auth-rocket` is the runnable demo. Tests use Rocket's
+  async local `Client`: 10 browser tests, 2 Axum/Rocket parity tests, 4 unit
+  tests and 2 doc tests pass.
 
 ## `iron-auth-sqlx`
 

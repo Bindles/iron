@@ -42,6 +42,15 @@ the same host: 2,506.8 ns routed (1,100.1 ns bare axum, 1,406.7 ns overhead),
 earlier run measured 2,525.8 ns routed (1,071.5 ns bare axum, 1,454.3 ns
 overhead) and `iron-framework` is unchanged.
 
+The 2026-12-25 Rocket browser-route pass at `f3447184` re-ran the same harness
+on the same host, which was slower and noisy on that run: routed `GET /`
+5,937.5, 5,891.9 and 7,853.2 ns (bare axum 2,975.6, 2,926.1 and 3,146.5 ns;
+overhead 2,961.9, 2,965.8 and 4,706.7 ns), 19.00 allocations / 4,869 bytes.
+The perf-budget gate failed the routed ceiling on all three runs (5,000 ns) and
+the overhead ceiling on the third (3,500 ns); allocations and bytes passed.
+The bare axum baseline also ran 2.7-2.9x slower than the Poem pass, and
+`iron-framework` is unchanged.
+
 The load figure uses the corrected fixed-rate client (`fc355492`): the bench
 worker now sleeps for long waits and spins for the final scheduling window
 (1 ms on Windows, 100 µs elsewhere). The earlier sleep-scheduled client woke

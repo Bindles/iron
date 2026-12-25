@@ -237,6 +237,7 @@
               <li><a href="#research-2027-route-table-pass-2026-12-25">Research 2027 route-table pass (2026-12-25)</a></li>
               <li><a href="#research-2027-actix-browser-route-pass-2026-12-25">Research 2027 Actix browser-route pass (2026-12-25)</a></li>
               <li><a href="#research-2027-poem-browser-route-pass-2026-12-25">Research 2027 Poem browser-route pass (2026-12-25)</a></li>
+              <li><a href="#research-2027-rocket-browser-route-pass-2026-12-25">Research 2027 Rocket browser-route pass (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -298,6 +299,13 @@ browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
 Axum/Poem parity and browser tests. Benches: 2,506.8 ns routed (1,100.1 ns
 bare axum, 1,406.7 ns overhead), 19.00 allocations / 4,869 bytes; perf budget
 passed.</li>
+<li>2026-12-25 Research 2027 Rocket browser-route pass (<code>f3447184</code>): full
+<code>iron-auth-rocket</code> adapter (<code>routes(auth)</code>, <code>Fairing</code>/<code>RocketSessions</code>
+private-cookie session store, <code>CurrentUser</code>, <code>current_user</code>, bearer seam,
+<code>examples/auth-rocket</code>), Axum/Rocket parity and browser tests. Benches on a
+noisy/slower host: 5,891.9-7,853.2 ns routed (axum 2,926.1-3,146.5 ns,
+overhead 2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes; perf budget
+failed the routed ceiling and one overhead run.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -512,6 +520,46 @@ route-table swaps and routes as data, jemalloc on a host where it links, Go
 passkeys, the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static
 musl artifacts and WASI policy components remain open. R14&#39;s two external
 adopters are still open.</p>
+<h2 id="research-2027-rocket-browser-route-pass-2026-12-25">Research 2027 Rocket browser-route pass (2026-12-25)</h2>
+<p>Commit <code>f3447184</code> finishes the full browser-route Rocket adapter from
+<code>RESEARCH_2027.md</code>. <code>iron-auth-rocket</code> exports <code>routes(auth)</code> (with a
+<code>route(auth)</code> alias), returning <code>Vec&lt;rocket::Route&gt;</code> for every core auth route
+below <code>AuthConfig::path_prefix</code>; host routes mount separately at <code>/</code>. The
+adapter maps a Rocket request into core <code>RequestData</code>, calls <code>Auth::handle</code> and
+renders the <code>Reply</code> through <code>iron-auth-http</code>. A <code>Fairing</code> installs
+<code>RocketSessions</code> in Rocket state; the session id lives in a Rocket private
+cookie (<code>CookieConfig::session_name</code>) and the entries stay in a <code>SessionStore</code>
+(<code>MemorySessionStore</code> by default, swappable with <code>RocketSessions::from_arc</code>).
+The adapter snapshots entries into a <code>BTreeMap</code>, commits only changed or removed
+keys, regenerates the session id and CSRF token on sign-in and destroys the
+session on sign-out, so non-auth application data survives. Without the fairing
+no cookie is written and state-changing POSTs fail CSRF. <code>CurrentUser</code> and
+<code>Authenticated</code> are <code>FromRequest</code> guards; <code>AuthFailure</code> is a <code>Responder</code> with
+<code>WWW-Authenticate</code>; <code>current_user(&amp;auth, &amp;jar, sessions)</code> and
+<code>session_get</code>/<code>session_set</code> are the application helpers.</p>
+<p>Files: <code>crates/iron-auth-rocket/src/lib.rs</code>,
+<code>crates/iron-auth-rocket/Cargo.toml</code>, <code>crates/iron-auth-rocket/README.md</code>,
+<code>crates/iron-auth-rocket/tests/{support/mod.rs,browser.rs,axum_parity.rs}</code>,
+<code>examples/auth-rocket/{Cargo.toml,src/main.rs,README.md}</code>, <code>Cargo.toml</code>,
+<code>Cargo.lock</code>, <code>.github/workflows/auth-core.yml</code>.</p>
+<p>Checks on Windows 2026-12-25: <code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket</code>
+passed (Rocket: 4 lib, 10 browser, 2 Axum/Rocket parity and 2 doc tests);
+<code>cargo test -p iron-framework --test auth_http_parity</code> passed 3; <code>cargo check -p auth-axum -p auth-actix -p auth-poem -p auth-rocket</code> passed; <code>cargo build -p auth-rocket</code> linked and the demo served <code>/</code>, <code>/auth/login</code>, a form registration
+(303), a signed-in dashboard, <code>/auth/session</code> and <code>/auth/account</code>; scoped clippy
+<code>-D warnings</code> passed; <code>cargo fmt --all -- --check</code> passed. Benches with the
+committed harness ran on a host that was 2.7-2.9x slower than the Poem pass
+(bare axum 2,926.1-3,146.5 ns against 1,100.1 ns): three runs measured routed
+<code>GET /</code> 5,937.5, 5,891.9 and 7,853.2 ns (overhead 2,961.9, 2,965.8 and
+4,706.7 ns), 19.00 allocations / 4,869 bytes. The perf-budget gate failed the
+5,000 ns routed ceiling on all three runs and the 3,500 ns overhead ceiling on
+the third; allocations and bytes passed. <code>iron-framework</code> is unchanged.</p>
+<p>Still left: Rocket session listing/revocation needs a host session directory
+(the adapter exposes a <code>SessionStore</code> but no listing API yet); SQLx stores;
+full-plugin and generic <code>hotreload-axum</code> worker route-table swaps and routes as
+data; jemalloc on a host where it links; Go passkeys; the 30-day fuzz campaign
+and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy
+components. R14&#39;s two external adopters still need Nick and external
+repositories.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

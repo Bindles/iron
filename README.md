@@ -695,6 +695,7 @@ crates/
   iron-auth-axum/        Axum router, tower-sessions bridge and current user
   iron-auth-actix/       Actix scope, actix-session bridge, CurrentUser, bearer extractor
   iron-auth-poem/        Poem route, poem::session bridge, CurrentUser, bearer extractor
+  iron-auth-rocket/      Rocket routes, fairing session store, CurrentUser, bearer extractor
 examples/
   axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
@@ -2106,15 +2107,17 @@ non-default `oauth` feature, so the simple build pays nothing for it.
 
 **Build status, December 25, 2026.** The core rules, the typed
 `Principal`/`Decision` API, the neutral `iron-auth-http` seam, the Axum adapter
-and the full Actix and Poem browser-route adapters are in the tree.
+and the full Actix, Poem and Rocket browser-route adapters are in the tree.
 `iron-auth-axum` owns the `tower-sessions` bridge and `current_user`;
 `iron-auth-actix` owns `scope(auth)`, the `actix-session` bridge,
 `CurrentUser`, `current_user` and the native bearer extractor and challenge
 response; `iron-auth-poem` owns `route(auth)`, the `poem::session` bridge,
-`CurrentUser`, `current_user` and its bearer extractor and challenge response.
-`examples/auth-actix` and `examples/auth-poem` are the runnable demos.
-`iron-auth-http` owns status, headers, cookies, security headers and body
-bytes. API tokens now carry optional scopes
+`CurrentUser`, `current_user` and its bearer extractor and challenge response;
+`iron-auth-rocket` owns `routes(auth)`, the `Fairing`/`RocketSessions` bridge,
+`CurrentUser`, `current_user` and its bearer guard and challenge response.
+`examples/auth-actix`, `examples/auth-poem` and `examples/auth-rocket` are the
+runnable demos. `iron-auth-http` owns status, headers, cookies, security
+headers and body bytes. API tokens now carry optional scopes
 and can rotate with an explicit overlap. `iron-auth-passkey` adds WebAuthn
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default `passkey` feature and `AuthConfig::passkey`

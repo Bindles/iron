@@ -60,7 +60,7 @@ The `Fairing` installs a `RocketSessions` value (a `SessionStore`; the default
 comes from `CookieConfig::session_name`. The session id lives in a Rocket
 private cookie and the session data stays on the server. A host with shared
 sessions implements `SessionStore` and passes it with
-`RocketSessions::from_store` or `RocketSessions::from_arc`; `session_get` and
+`RocketSessions::new` or `RocketSessions::from_arc`; `session_get` and
 `session_set` read and write non-auth application keys.
 
 Without the fairing the adapter uses a detached session: no session cookie is
