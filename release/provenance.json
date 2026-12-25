@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "97d96838d7b5e54e0d763d5e6ced03b2a722e84d",
+    "commit": "6aa2762930560d9b68875207148c08e2be756391",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-25T01:53:32.365Z",
+  "generated_at_utc": "2026-12-25T03:27:31.494Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -207,8 +207,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 83817,
-      "sha256": "8d2ec2012c82b697dc4a803a9c5bbb89c13c1fd38e50db7478d49a70582b48cb"
+      "bytes": 84346,
+      "sha256": "fca33d31e974b99489f41c7fdf8ae13007621051fc56adde3664a222abf98702"
     },
     {
       "path": "CLAUDE.md",
@@ -337,8 +337,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 8269,
-      "sha256": "2755a6c217ff9391d7fe734a133177c3aeb650902cfe71dcf2fc3e8c2bf2d34a"
+      "bytes": 10189,
+      "sha256": "692069613b06d15bdb32a12e8307145a5a12ae6e00ca91210c60259b3222a88b"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -367,8 +367,8 @@
     },
     {
       "path": "PERFORMANCE_BUDGET.md",
-      "bytes": 61760,
-      "sha256": "75a9aba4771c3c7627fb3a9816303a2c48159282c5bd366f24ca752e7596f957"
+      "bytes": 61911,
+      "sha256": "62b9699537a06bd0bef9cd8ca19f23cbcd8abe44db64532bbc1d5266dc4e5b93"
     },
     {
       "path": "PORTING.md",
@@ -387,13 +387,13 @@
     },
     {
       "path": "RESEARCH_2027.md",
-      "bytes": 43854,
-      "sha256": "06b5b690a827478ff11a673eef369dd765280fbfa06e72ec34f8d7eaf035ecef"
+      "bytes": 44400,
+      "sha256": "175f8fcb6f5a5bf9726a26efff41e4a52742a2a218966e17488442ea244d661e"
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 13887,
-      "sha256": "517e8791eaa3a512b7dbb4ec7e08d011d7edd4e148f8af3ea616e34543000c7d"
+      "bytes": 14246,
+      "sha256": "fb531d370587079fc4756d7a2860a064e4cd7b2d0d13b8f76b14118e9c737129"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -612,8 +612,8 @@
     },
     {
       "path": "benchmarks/README.md",
-      "bytes": 11358,
-      "sha256": "3b6d0d162690a824fa0b31081b9cdf64117179a19f491730db70f6488c74deb8"
+      "bytes": 11884,
+      "sha256": "a1d8e220fb507f82ecb0adf220523971820f83754df69cd7913b99fd4cea65eb"
     },
     {
       "path": "benchmarks/baseline/2026-12-12-windows.json",
@@ -1084,6 +1084,21 @@
       "path": "benchmarks/results/2026-12-13-orm-typed-row.md",
       "bytes": 3611,
       "sha256": "b52274bb704b1c127b59f33ca96d68a7732fcf44f9b311d79036d1b69010db58"
+    },
+    {
+      "path": "benchmarks/results/2026-12-25-windows-alloc.txt",
+      "bytes": 1151,
+      "sha256": "b43b8a90012379c9ae499775c0ea51043981d53f9bc6c0e88b4f514e7fba62e6"
+    },
+    {
+      "path": "benchmarks/results/2026-12-25-windows-load.json",
+      "bytes": 962,
+      "sha256": "5f416f6f9a95fbd689ebf9c2c1edc58886e73b228fe276563fd483a8858eee0c"
+    },
+    {
+      "path": "benchmarks/results/2026-12-25-windows-request.txt",
+      "bytes": 2688,
+      "sha256": "230ffa6bb6b985fa27e3b5407b89f44242e275bceaaf221024f8b11441ed7d21"
     },
     {
       "path": "conformance/README.md",
@@ -3762,8 +3777,8 @@
     },
     {
       "path": "crates/iron/src/application.rs",
-      "bytes": 130753,
-      "sha256": "f05980bd751c4159fe70c9d79e24acd39c008cb4fb5716011ea8e8657be533d8"
+      "bytes": 134215,
+      "sha256": "b50e3f182bdc4589295c0e93930c8dd0f285fd010b8f338968f56baedd8d477a"
     },
     {
       "path": "crates/iron/src/auth/audit.rs",
@@ -3857,8 +3872,8 @@
     },
     {
       "path": "crates/iron/src/controller.rs",
-      "bytes": 104544,
-      "sha256": "ad91b39588493b5122e62a92e08e9b95a2b9a07811ec0f91bb78ede68b79ad64"
+      "bytes": 102761,
+      "sha256": "f0943514248f24eeedd9118295d58cbd2f54781b2347bb74bc433258ab211ab2"
     },
     {
       "path": "crates/iron/src/cors.rs",
@@ -3882,8 +3897,8 @@
     },
     {
       "path": "crates/iron/src/flash.rs",
-      "bytes": 11695,
-      "sha256": "c4c90f13631ced7f1410c224f7f1ab45b56e6e602258bf9b8dc855a1ae5dfefb"
+      "bytes": 12666,
+      "sha256": "9e9036dcf0c0fc73a8ce5e1e94300ed625d44ec71a1faddb7e9886e4b8111dcf"
     },
     {
       "path": "crates/iron/src/host_flags.rs",
@@ -3942,8 +3957,8 @@
     },
     {
       "path": "crates/iron/src/http.rs",
-      "bytes": 65600,
-      "sha256": "76ac79a6e4798ebf51b033db1493685e61eaf3b70a481f92817a8ea0df10697b"
+      "bytes": 66154,
+      "sha256": "1e810cde5334c085a809906604b5a60681a240d2af3a39838938975f8f730d2d"
     },
     {
       "path": "crates/iron/src/inflect.rs",
@@ -3957,8 +3972,8 @@
     },
     {
       "path": "crates/iron/src/logging.rs",
-      "bytes": 19012,
-      "sha256": "22fa97b15051c41dc80780dda8286e9cdbe8a6b882ba52ad995d1dcf48400540"
+      "bytes": 19224,
+      "sha256": "3f8b24d9c303ab9178798cf06f661ab7aecf81dd5856662ff938b6b99ac80a9e"
     },
     {
       "path": "crates/iron/src/metrics.rs",
@@ -3972,8 +3987,8 @@
     },
     {
       "path": "crates/iron/src/middleware/trace.rs",
-      "bytes": 24800,
-      "sha256": "94144bae7c6d23d059afc00b4bbc7981b3da25eb66e4e38843e14b5de2a056a5"
+      "bytes": 24175,
+      "sha256": "5ca0289cdf3271b45d892d506867fd3b7322574684a03c372f5160b109b635db"
     },
     {
       "path": "crates/iron/src/multipart.rs",
@@ -3982,8 +3997,8 @@
     },
     {
       "path": "crates/iron/src/orm/active_record.rs",
-      "bytes": 12118,
-      "sha256": "2def9a3b11d589cf90216956aedfecd84c77fa5668de0e7b5d52dd0457a79b8a"
+      "bytes": 14828,
+      "sha256": "c7ec5117372803db88229de4e85e68c237e0ab04dc066067044f64f98d3180eb"
     },
     {
       "path": "crates/iron/src/orm/adapter.rs",
@@ -4002,8 +4017,8 @@
     },
     {
       "path": "crates/iron/src/orm/database.rs",
-      "bytes": 22725,
-      "sha256": "c3e6941a47b29e1d8d1803bc1d13a551ebbb931b133cffff6c77c4a7e0e12c85"
+      "bytes": 22742,
+      "sha256": "042df505352f959c4edd7cd20ba9ed62347acaf43fda1c76b0e6cdfcbd9f90c7"
     },
     {
       "path": "crates/iron/src/orm/dirty.rs",
@@ -4212,13 +4227,13 @@
     },
     {
       "path": "crates/iron/src/server.rs",
-      "bytes": 103788,
-      "sha256": "c8440d97530e59a9cac72c58468cdfce06f964fe6ab0fe42ebbbde97182f1e17"
+      "bytes": 105669,
+      "sha256": "d553f1813af1919967d7ef62aaf1059dbd7678ec9f1b0280a46bea38ebbaac72"
     },
     {
       "path": "crates/iron/src/session.rs",
-      "bytes": 55892,
-      "sha256": "9ab645a67cc250be9d88f6945224e76057facc0443475e263c33d088654157bf"
+      "bytes": 56406,
+      "sha256": "44ee7c676e17bca7da9a9f7d7fc57822d499d9134a9c83ded7826f73a4bd6afa"
     },
     {
       "path": "crates/iron/src/sse.rs",
@@ -6022,8 +6037,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 103971,
-      "sha256": "4d289ca24e521b04b1081deb1b2879858dc0899d42ac27476d938a22f94a2654"
+      "bytes": 104528,
+      "sha256": "e82c06d29008c778e07f303474640892c35bd1ebc52f54805c88821c00ac9d94"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6167,8 +6182,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 28180,
-      "sha256": "c46bdc61e2df488460e524b523a2b0bd3c04728a9ccfe8e20f95764a04213c2d"
+      "bytes": 28571,
+      "sha256": "0e9c419cad6ceb9e03b83e28320490d06bacb5bd75ae1474ca4594036da54111"
     },
     {
       "path": "site/public/docs/upgrading.html",
