@@ -260,13 +260,13 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Auth · Multi-framework</p>
 <h1 id="one-auth-layer-every-rust-host">One auth layer. Every Rust host.</h1>
-<p>Status: <strong>Phase 1 core and two full native framework adapters</strong>. This page is
+<p>Status: <strong>Phase 1 core and three full native framework adapters</strong>. This page is
 the product spec and the build map. The core service, the typed
-<code>Principal</code>/<code>Decision</code> API, the Axum adapter, the full Actix browser-route
-adapter and its native bearer extractor, the core-backed <code>iron::auth</code> service,
-the HTTP parity harnesses and the external API fixture are in the tree. The 45
-old iron tests pass unchanged. SQLx stores are Phase 2 work; Poem and Rocket
-are Phase 3. This is not a released product.</p>
+<code>Principal</code>/<code>Decision</code> API, the Axum adapter, the full Actix and Poem
+browser-route adapters with their bearer seams, the core-backed <code>iron::auth</code>
+service, the HTTP parity harnesses and the external API fixture are in the
+tree. The 45 old iron tests pass unchanged. SQLx stores are Phase 2 work;
+Rocket is Phase 3. This is not a released product.</p>
 <p>Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.</p>
 <p>Read <a href="/docs/auth">the current auth manual</a> for what ships today.
@@ -296,7 +296,7 @@ docs, site pages, blogs and demos.</p>
 <tr>
 <td>Poem</td>
 <td><code>iron-auth-poem</code></td>
-<td>one <code>nest</code>, one session middleware</td>
+<td><code>route(auth)</code>, <code>.data(auth)</code>, one <code>ServerSession</code> middleware; bearer seam for API routes</td>
 </tr>
 <tr>
 <td>Rocket</td>
@@ -377,7 +377,7 @@ already written, tested and documented, and it fits the host you have&quot;.</p>
 <tr>
 <td>Poem product team</td>
 <td>Keep Poem&#39;s small core</td>
-<td>One <code>nest</code>, one session middleware, the same JSON</td>
+<td>One route, one session middleware, the same JSON</td>
 </tr>
 <tr>
 <td>Rocket product team</td>
@@ -435,7 +435,7 @@ hosted identity provider.</p>
 </tr>
 <tr>
 <td>Poem adapter</td>
-<td>A small, modern host with its own session crate</td>
+<td>A small, modern host with a built-in session feature</td>
 </tr>
 <tr>
 <td>Rocket adapter</td>
@@ -620,7 +620,7 @@ the all-host and all-store rows describe the release target.</p>
 </tr>
 <tr>
 <td><code>iron-auth-poem</code></td>
-<td>Poem route, <code>poem-session</code> adapter, extractor</td>
+<td>Full browser-route <code>route</code>, <code>poem::session</code> bridge, <code>CurrentUser</code>, <code>current_user</code>; native bearer extractor and challenge</td>
 <td>Poem</td>
 <td>No</td>
 </tr>
@@ -674,9 +674,9 @@ the all-host and all-store rows describe the release target.</p>
 </tr>
 </tbody></table></div>
 <p><strong>Status.</strong> <code>iron-auth-core</code>, <code>iron-auth-http</code>, <code>iron-auth-axum</code>,
-<code>iron-auth-actix</code>, <code>iron-auth-passkey</code> and <code>iron::auth</code> are in the tree. The
-migration, Poem, Rocket, SQLx, SeaORM, Diesel, session-store and conformance
-crates are planned.</p>
+<code>iron-auth-actix</code>, <code>iron-auth-poem</code>, <code>iron-auth-passkey</code> and <code>iron::auth</code> are
+in the tree. The migration, Rocket, SQLx, SeaORM, Diesel, session-store and
+conformance crates are planned.</p>
 <p>The first three columns are the dependency rule:</p>
 <ul>
 <li>Core depends on no framework, no SQL driver and no iron type.</li>
@@ -976,7 +976,7 @@ convenience over <code>Auth::current_user</code>, not a second session model.</p
 </tr>
 <tr>
 <td>Poem</td>
-<td><code>pub fn route(auth: Auth) -&gt; poem::Route;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
+<td><code>pub fn route(auth: Auth) -&gt; poem::Route;</code> <code>pub async fn current_user(&amp;Auth, &amp;poem::session::Session) -&gt; Result&lt;Option&lt;PublicUser&gt;, AuthError&gt;;</code> <code>pub struct CurrentUser(pub Option&lt;PublicUser&gt;);</code></td>
 </tr>
 <tr>
 <td>Rocket</td>
@@ -1014,9 +1014,9 @@ convenience over <code>Auth::current_user</code>, not a second session model.</p
 </tr>
 <tr>
 <td>Poem</td>
-<td><code>nest(&quot;/&quot;, route(auth))</code></td>
-<td><code>poem-session</code> middleware</td>
-<td><code>CurrentUser</code> extractor</td>
+<td><code>route(auth)</code> plus host routes</td>
+<td><code>poem::session</code> <code>ServerSession</code> middleware</td>
+<td><code>CurrentUser</code> and <code>Authenticated</code> extractors</td>
 <td><code>examples/auth-poem</code></td>
 </tr>
 <tr>
@@ -1099,17 +1099,57 @@ redirects, HTML, JSON, cookies, security headers and <code>HEAD</code> body supp
 and Axum/Actix HTTP parity pass.</li>
 </ul>
 <h3 id="poem">Poem</h3>
-<pre><code class="language-rust">Route::new()
-    .nest(&quot;/&quot;, iron_auth_poem::route(auth))
-    .with(SessionMiddleware::new(storage, secret));
+<p>The adapter ships the full browser flow and the native bearer/principal seam:</p>
+<pre><code class="language-rust">use iron_auth_poem::{route, CurrentUser};
+use poem::session::{CookieConfig as SessionCookie, MemoryStorage, ServerSession};
+use poem::web::cookie::SameSite;
+use poem::{get, handler, EndpointExt};
+
+#[handler]
+async fn dashboard(user: CurrentUser) -&gt; String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let cookie = SessionCookie::new()
+    .name(&quot;_app_session&quot;)
+    .secure(false)
+    .same_site(Some(SameSite::Lax));
+
+let app = route(auth.clone())
+    .at(&quot;/dashboard&quot;, get(dashboard))
+    .data(auth)
+    .with(ServerSession::new(cookie, MemoryStorage::new()));
 </code></pre>
 <ul>
-<li>State: <code>poem::web::Data&lt;Auth&gt;</code>.</li>
-<li>Session: <code>poem-session</code>; the host owns the storage.</li>
-<li>Extractor: <code>CurrentUser</code> implements <code>FromRequest</code>.</li>
-<li>Body: <code>poem::web::Bytes</code>, with a 64 KiB cap.</li>
-<li>Response: <code>poem::Response</code>.</li>
-<li>Tests: <code>poem::test::TestClient</code>.</li>
+<li>Mount: <code>route(auth)</code> returns a <code>poem::Route</code> that already carries every core
+route below <code>AuthConfig::path_prefix</code>. Add host routes directly to it; do
+not wrap it with a <code>/</code> route in <code>.nest(&quot;/&quot;, ...)</code>, because Poem&#39;s root nest
+catch-all shadows the root route.</li>
+<li>Session: Poem&#39;s built-in <code>session</code> feature (<code>ServerSession</code>, <code>CookieConfig</code>
+and <code>MemoryStorage</code>); there is no separate <code>poem-session</code> crate. The host
+owns the storage and cookie flags. The cookie name must match
+<code>CookieConfig::session_name</code>.</li>
+<li>Extractor: <code>CurrentUser(pub Option&lt;PublicUser&gt;)</code> implements <code>FromRequest</code>
+and reads <code>Auth</code> attached with <code>.data(auth)</code> plus the
+<code>poem::session::Session</code>; <code>current_user(&amp;auth, &amp;session)</code> is the helper.</li>
+<li>Bridge: the adapter snapshots <code>session.entries()</code> into a <code>BTreeMap</code>, lets
+the core read and write the session, and commits only changed or removed keys
+(<code>set</code>/<code>remove</code>), calling <code>renew()</code> on sign-in and <code>purge()</code> on sign-out;
+non-auth application session data survives. Without <code>ServerSession</code>
+middleware no cookie is written and state-changing POSTs fail CSRF rather
+than signing in.</li>
+<li>Body: <code>poem::Body</code> with <code>into_bytes_limit(MAX_REQUEST_BODY)</code>, with the same
+64 KiB cap and <code>413</code> reply.</li>
+<li>Response: <code>iron-auth-http</code> parts mapped to a <code>poem::Response</code>: statuses,
+redirects, HTML, JSON, cookies, security headers and <code>HEAD</code> body suppression.</li>
+<li>Bearer seam: <code>Authenticated</code> (<code>FromRequest</code>), <code>AuthFailure</code>
+(<code>ResponseError</code> with <code>WWW-Authenticate</code>) and the separate
+<code>Auth::authenticate</code> / <code>Auth::authorize</code> scope check. A missing or invalid
+token is a native <code>401</code>; a missing scope is the challenge&#39;s <code>403</code>; an
+unavailable store is <code>503</code>.</li>
+<li>Demo: <code>examples/auth-poem</code>.</li>
+<li>Tests: <code>poem::test::TestClient</code>; 10 browser tests and 2 Axum/Poem HTTP parity
+tests pass.</li>
 </ul>
 <p>Poem is the smallest adapter. It proves the core does not need a tower stack.</p>
 <h3 id="rocket">Rocket</h3>
@@ -1210,7 +1250,7 @@ for the compound writes.</p>
 </thead>
 <tbody><tr>
 <td>Framework native</td>
-<td><code>tower-sessions</code>, <code>actix-session</code>, <code>poem-session</code></td>
+<td><code>tower-sessions</code>, <code>actix-session</code>, Poem&#39;s <code>poem::session</code></td>
 <td>Their adapters</td>
 </tr>
 <tr>
@@ -1786,7 +1826,7 @@ draft. No SQLx yet: the preview is core, Axum and iron.</p>
 <li>The store contract still passes on every committed store.</li>
 </ul>
 <h3 id="phase-3--weeks-1216-poem-and-rocket">Phase 3 — Weeks 12–16: Poem and Rocket</h3>
-<p>Week 12: Poem adapter; <code>poem-session</code>; 25-case parity.</p>
+<p>Week 12: Poem adapter; <code>poem::session</code>; 25-case parity.</p>
 <p>Week 13: Poem demo; shared session tests; docs page.</p>
 <p>Week 14: Rocket adapter; fairing; guard; 25-case parity.</p>
 <p>Week 15: Rocket demo; session bridge; docs page.</p>
@@ -2101,8 +2141,9 @@ result.</p>
 </tbody></table></div>
 <h2 id="open-questions">Open questions</h2>
 <ol>
-<li>Does <code>poem-session</code> have a server-side SQLx store that passes the session
-contract, or do we ship <code>iron-auth-session-sqlx</code> for Poem too?</li>
+<li>Does Poem&#39;s built-in <code>poem::session</code> layer have a server-side SQLx store
+that passes the session contract, or do we ship <code>iron-auth-session-sqlx</code>
+for Poem too?</li>
 <li>Does the Rocket session bridge need a new crate, or can a maintained crate
 pass the contract?</li>
 <li>Should <code>iron-auth-diesel</code> use <code>diesel-async</code> or <code>spawn_blocking</code>?</li>

@@ -247,4 +247,53 @@ session directory (the bridge reports no id, same as Axum); Poem and Rocket;
 SQLx stores; full-plugin and generic `hotreload-axum` worker route-table swaps
 and routes as data; jemalloc on a host where it links; Go passkeys; the 30-day
 fuzz campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and
-WASI policy components. R14's two external adopters still need Bear Bear.
+WASI policy components. R14's two external adopters still need Nick and
+external repositories.
+
+## Research 2027 Poem browser-route pass (2026-12-25)
+
+Commit `40b71f79` finishes the full browser-route Poem adapter from
+`RESEARCH_2027.md` on `feat/iron-core-roundtrip`. `iron-auth-poem` exports
+`route(auth)` with every core route below `AuthConfig::path_prefix`, a
+`poem::session::ServerSession` bridge, `CurrentUser`, `current_user`,
+`Authenticated`/`AuthFailure` and the bearer seam. `route(auth)` returns a
+`poem::Route`; host routes are added directly to it, because `.nest("/", ...)`
+in Poem 3.1.12 adds a root catch-all that shadows a `/` route. `Route::nest`
+strips the prefix from `Request::uri()` and keeps the query string; the adapter
+passes that URI to the core so `TestClient` and real servers behave the same.
+The bridge snapshots `session.entries()`, commits only changed or removed keys,
+renews on sign-in and purges on sign-out. Without `ServerSession` no cookie is
+written and state-changing POSTs fail CSRF. Poem 3.1.12's built-in `session`
+feature supplies `ServerSession`, `CookieConfig` and `MemoryStorage`; there is
+no separate `poem-session` crate. Adds `examples/auth-poem` and 12 integration
+tests (10 browser, 2 Axum/Poem parity) plus 5 unit and 1 doc test.
+
+Files: `crates/iron-auth-poem/src/lib.rs`,
+`crates/iron-auth-poem/Cargo.toml`, `crates/iron-auth-poem/README.md`,
+`crates/iron-auth-poem/tests/support/mod.rs`, `tests/browser.rs`,
+`tests/axum_parity.rs`, `examples/auth-poem/Cargo.toml`, `src/main.rs`,
+`README.md`, `Cargo.toml`, `Cargo.lock`, `.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix -p iron-auth-poem` passed (Poem: 5 lib, 10
+browser, 2 parity, 1 doc test); `cargo test -p iron-framework --test
+auth_http_parity` passed 3; `cargo check -p auth-poem -p auth-axum -p
+auth-actix` passed; `cargo build -p auth-poem` linked and the demo served `/`,
+`/auth/login`, a form registration (303), a signed-in dashboard and
+`/auth/session`; `cargo clippy -p iron-auth-core -p iron-auth-http -p
+iron-auth-axum -p iron-auth-actix -p iron-auth-poem --all-targets -- -D
+warnings` passed; `cargo fmt --all -- --check` passed. Benches: `cargo bench -p
+iron-framework --bench request` routed `GET /` 2,506.8 ns (bare axum 1,100.1
+ns, overhead 1,406.7 ns); `--bench alloc` 19.00 allocations / 4,869 bytes;
+`node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth
+--skip-load` passed. Routed is 0.3% over the 2.5 µs Research target on this run;
+overhead, allocations and bytes are within 1.5 µs, 20 and 5,500. A prior run
+measured 2,525.8 ns routed; `iron-framework` is unchanged.
+
+Still left in `RESEARCH_2027.md`: Poem session listing/revocation needs a host
+session directory (Poem `Session` exposes no public id); Rocket; SQLx stores;
+full-plugin and generic `hotreload-axum` worker route-table swaps and routes as
+data; jemalloc on a host where it links; Go passkeys; the 30-day fuzz campaign
+and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy
+components. R14's two external adopters still need Nick and external
+repositories.

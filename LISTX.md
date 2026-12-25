@@ -612,6 +612,7 @@ inside iron. Rules:
 | Passkey routes and pages in the main auth router, and passkeys in Go | partial: Rust routes/pages behind `passkey` feature (AUTH-13); Go passkeys open |
 | Route-table-as-data refactor | done (`33aabc40`) |
 | Full browser-route adapter for Actix | done (`7cf1821c`) |
+| Full browser-route adapter for Poem | done (`40b71f79`) |
 | 30-day fuzz; long Miri/Kani record | open |
 | PGO/BOLT, static musl artifacts and WASI policy components | open |
 

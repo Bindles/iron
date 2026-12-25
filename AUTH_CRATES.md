@@ -1,18 +1,19 @@
-# Auth crates: core, HTTP, Axum and iron
+# Auth crates: core, HTTP, Axum, Actix, Poem and iron
 
-Status: **Phase 1 core, typed decisions, passkey ceremonies and two native
+Status: **Phase 1 core, typed decisions, passkey ceremonies and three native
 adapters are in the tree; the passkey UI is not wired into the main router.**
 The core `Auth` service, the typed `Principal`/`Decision` API, the neutral
 `iron-auth-http` seam, the `iron-auth-passkey` ceremony crate, the
-`iron-auth-axum` adapter, the full `iron-auth-actix` browser-route adapter and
-bearer seam, the runnable `auth-axum` and `auth-actix` demos and the core-backed
-`iron::auth` service are in the tree. The surface covers registration, password and Google
+`iron-auth-axum` adapter, the full `iron-auth-actix` and `iron-auth-poem`
+browser-route adapters with their bearer seams, the runnable `auth-axum`,
+`auth-actix` and `auth-poem` demos and the core-backed `iron::auth` service are
+in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
 unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
 events and the JSON session endpoint. The
-Axum, Actix and iron adapters pass the HTTP parity checks, and
+Axum, Actix, Poem and iron adapters pass the HTTP parity checks, and
 `crates/iron-auth-api-fixture` type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/Actix/iron slice of
+stores are next. This page is the core/Axum/Actix/Poem/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
@@ -25,6 +26,7 @@ The hosts and the shared HTTP seam are:
 | Passkey hosts | `iron-auth-passkey` | WebAuthn registration/authentication, store trait, last-factor and step-up guards |
 | Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` bridge, current-user helper |
 | Actix Web | `iron-auth-actix` | `scope(auth)`, `actix-session` bridge, `CurrentUser`, `current_user`; native bearer extractor, `FromRequest` principal, `Next` middleware and challenge response |
+| Poem | `iron-auth-poem` | `route(auth)`, `poem::session` bridge, `CurrentUser`, `current_user`; native bearer extractor and challenge response |
 | iron | `iron::auth` module | Core-backed adapter over iron's `Database` and `SessionStore` |
 
 `iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
@@ -83,8 +85,8 @@ let router = auth.router();
   optional HTML `html`. `AuthConfig::locale` flows to the core's built-in
   `iron-i18n` auth mail catalogs, and `Auth::with_mail_translations` merges an
   application catalog over the built-ins (a missing key falls back to the
-  built-in catalog for that locale, then English), so iron, Axum and Actix send
-  the same translated text and HTML.
+  built-in catalog for that locale, then English), so iron, Axum, Actix and
+  Poem send the same translated text and HTML.
 - `IronStore` implements the core `AuthStore` over `orm::Database`. The rare
   all-or-nothing writes run in one database transaction: insert, email change,
   password change, token replace/consume and TOTP upsert. Sign-in, lockout and
@@ -146,8 +148,8 @@ kind, a realm, a safe message and the required scope. `Authenticator` turns a
 session or bearer credential into a `Decision`; `Authorizer` checks a principal
 after extraction. An adapter maps a challenge to its own rejection type.
 `iron-auth-http` maps the kinds to HTTP statuses and RFC 6750 challenge headers.
-This is why the Axum and Actix adapters share policy without sharing a body
-type.
+This is why the Axum, Actix and Poem adapters share policy without sharing a
+body type.
 
 ## `iron-auth-core`
 
@@ -631,6 +633,60 @@ Rules:
   the challenge's `403`; an unavailable store is `503`.
 - `CurrentUser` and `current_user(&auth, &session)` read the current user for
   application routes. `examples/auth-actix` is the runnable demo.
+
+## `iron-auth-poem`
+
+The Poem adapter is the third full host. `route(auth)` returns a `poem::Route`
+that already carries every core route below `AuthConfig::path_prefix`. The
+handler maps the Poem request to core `RequestData`, bridges Poem's
+`poem::session::ServerSession` to the core `Session` trait, calls
+`Auth::handle` and renders the neutral `Reply` through `iron-auth-http`.
+
+```rust
+use iron_auth_poem::{route, CurrentUser};
+use poem::session::{CookieConfig as SessionCookie, MemoryStorage, ServerSession};
+use poem::web::cookie::SameSite;
+use poem::{get, handler, EndpointExt};
+
+#[handler]
+async fn dashboard(user: CurrentUser) -> String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let cookie = SessionCookie::new()
+    .name("_app_session")
+    .secure(false)
+    .same_site(Some(SameSite::Lax));
+
+let app = route(auth.clone())
+    .at("/dashboard", get(dashboard))
+    .data(auth)
+    .with(ServerSession::new(cookie, MemoryStorage::new()));
+```
+
+Rules:
+
+- Add host routes directly to the `Route` returned by `route(auth)`. Do not
+  wrap it together with a `/` route in `.nest("/", ...)`: Poem's root nest
+  catch-all shadows the root route.
+- `CookieConfig::session_name` and the `ServerSession` cookie name must match.
+  The host owns the storage and cookie flags. Poem 3.1.12 includes its session
+  layer behind the `session` feature; there is no separate `poem-session`
+  crate.
+- The adapter snapshots `session.entries()` into a `BTreeMap` and commits only
+  changed or removed keys (`set`/`remove`), calls `session.renew()` on sign-in
+  and `session.purge()` on sign-out, so non-auth application data survives.
+- A missing `ServerSession` middleware is never a silent sign-in: no cookie is
+  written and state-changing POSTs fail CSRF.
+- Statuses, redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD` and
+  the 64 KiB `413` cap match the Axum adapter in parity tests.
+- The bearer seam is native: `Authenticated` (`FromRequest`), `AuthFailure`
+  (`ResponseError` with `WWW-Authenticate`), and the separate
+  `Auth::authenticate` / `Auth::authorize` scope check. A missing or invalid
+  token is `401`; a missing scope is the challenge's `403`; an unavailable store
+  is `503`.
+- `CurrentUser` and `current_user(&auth, &session)` read the current user for
+  application routes. `examples/auth-poem` is the runnable demo.
 
 ## `iron-auth-sqlx`
 

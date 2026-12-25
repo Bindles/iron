@@ -9,6 +9,24 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Full browser-route Poem adapter (`40b71f79`, 2026-12-25): `iron-auth-poem`
+  now exports `route(auth)` with every core auth route below the configured
+  prefix, a `CurrentUser` extractor, a `current_user` helper and a bridge over
+  Poem's built-in `poem::session::ServerSession` that snapshots session entries
+  and commits only changed keys so non-auth application data survives. Host
+  routes are added directly to the returned `Route` (a root `.nest("/", ...)`
+  would shadow `/`). Statuses, redirects, HTML, JSON, cookies, CSRF, security
+  headers, `HEAD` and the 64 KiB `413` cap go through `iron-auth-http` and match
+  the Axum path in parity tests; `Authenticated`, `AuthFailure` and the
+  bearer/scope seam are exported. Adds the runnable `examples/auth-poem` demo,
+  10 browser tests and 2 Axum/Poem parity tests. Checks on Windows 2026-12-25:
+  `cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p
+  iron-auth-actix -p iron-auth-poem` pass (including 18 Poem tests and
+  doctests); `cargo test -p iron-framework --test auth_http_parity` 3 pass;
+  `cargo check -p auth-poem -p auth-axum -p auth-actix` pass; scoped clippy `-D
+  warnings` and `cargo fmt --all --check` pass. Benches: routed `GET /` 2,506.8
+  ns (axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869 bytes;
+  the perf-budget gate passed (routed 0.3% over the 2.5 µs target on this run).
 - Full browser-route Actix adapter (`7cf1821c`, 2026-12-25): `iron-auth-actix`
   now exports `scope(auth)` with every core auth route below the configured
   prefix, a `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`

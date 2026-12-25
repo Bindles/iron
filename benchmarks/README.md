@@ -35,6 +35,13 @@ the same host and kept the numbers: 2,428.3 ns routed (1,092.7 ns bare axum,
 1,335.6 ns overhead), 19.00 allocations / 4,869 bytes; the perf-budget gate
 passed with `--skip-auth --skip-load`.
 
+The 2026-12-25 Poem browser-route pass at `40b71f79` re-ran the same harness on
+the same host: 2,506.8 ns routed (1,100.1 ns bare axum, 1,406.7 ns overhead),
+19.00 allocations / 4,869 bytes; the perf-budget gate passed with `--skip-auth
+--skip-load`. Routed was 0.3% over the 2.5 µs Research target on that run; an
+earlier run measured 2,525.8 ns routed (1,071.5 ns bare axum, 1,454.3 ns
+overhead) and `iron-framework` is unchanged.
+
 The load figure uses the corrected fixed-rate client (`fc355492`): the bench
 worker now sleeps for long waits and spins for the final scheduling window
 (1 ms on Windows, 100 µs elsewhere). The earlier sleep-scheduled client woke

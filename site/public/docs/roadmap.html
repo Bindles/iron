@@ -236,6 +236,7 @@
               <li><a href="#agent-handoff-board-closure-2026-12-25">Agent handoff board closure (2026-12-25)</a></li>
               <li><a href="#research-2027-route-table-pass-2026-12-25">Research 2027 route-table pass (2026-12-25)</a></li>
               <li><a href="#research-2027-actix-browser-route-pass-2026-12-25">Research 2027 Actix browser-route pass (2026-12-25)</a></li>
+              <li><a href="#research-2027-poem-browser-route-pass-2026-12-25">Research 2027 Poem browser-route pass (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -281,16 +282,22 @@ No server request path changed. Raw samples are in
 <li>2026-12-25 Research 2027 route-table pass (<code>33aabc40</code>): <code>RouteTable</code> now
 carries runtime dispatch data and handler indirections; built routers
 dispatch iron routes through a swappable table and
-<code>Application::swap_route_table</code> changes routes without rebuilding axum.</li>
-<li>2026-12-25 Research 2027 Actix browser-route pass (<code>7cf1821c</code>): full
-<code>iron-auth-actix</code> adapter (<code>scope(auth)</code>, <code>actix-session</code> bridge,
-<code>CurrentUser</code>, <code>current_user</code>, <code>examples/auth-actix</code>), Axum/Actix parity and
-browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
-19.00 allocations / 4,869 bytes; perf budget passed.
+<code>Application::swap_route_table</code> changes routes without rebuilding axum.
 Thin-host route/action hot slices swap the table into the previous
 generation. Benches: routed <code>GET /</code> 2.43 µs (1.32 µs over axum), 19.00
 allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
 swaps still replace their router.</li>
+<li>2026-12-25 Research 2027 Actix browser-route pass (<code>7cf1821c</code>): full
+<code>iron-auth-actix</code> adapter (<code>scope(auth)</code>, <code>actix-session</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code>, <code>examples/auth-actix</code>), Axum/Actix parity and
+browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
+19.00 allocations / 4,869 bytes; perf budget passed.</li>
+<li>2026-12-25 Research 2027 Poem browser-route pass (<code>40b71f79</code>): full
+<code>iron-auth-poem</code> adapter (<code>route(auth)</code>, <code>poem::session</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code>, bearer seam, <code>examples/auth-poem</code>),
+Axum/Poem parity and browser tests. Benches: 2,506.8 ns routed (1,100.1 ns
+bare axum, 1,406.7 ns overhead), 19.00 allocations / 4,869 bytes; perf budget
+passed.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -462,6 +469,49 @@ SQLx stores, full-plugin and generic-worker route-table swaps and routes as
 data, jemalloc on a host where it links, Go passkeys, the 30-day fuzz campaign,
 a long Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy
 components.</p>
+<h2 id="research-2027-poem-browser-route-pass-2026-12-25">Research 2027 Poem browser-route pass (2026-12-25)</h2>
+<p>Commit <code>40b71f79</code> finishes the full browser-route Poem adapter from
+<code>RESEARCH_2027.md</code>. <code>iron-auth-poem</code> exports <code>route(auth)</code>, which returns a
+<code>poem::Route</code> carrying every core auth route below <code>AuthConfig::path_prefix</code>.
+The adapter maps a Poem request into core <code>RequestData</code>, calls <code>Auth::handle</code>
+and renders the <code>Reply</code> through <code>iron-auth-http</code>. The bridge snapshots Poem
+<code>ServerSession</code> entries (<code>session.entries()</code>) into a <code>BTreeMap</code>, lets the core
+read and write the session, and commits only changed or removed keys, so
+non-auth application data survives. Sign-in calls <code>session.renew()</code> and
+sign-out calls <code>session.purge()</code>; CSRF uses the same anon key form as Axum and
+the host <code>ServerSession</code> cookie name must match <code>CookieConfig::session_name</code>.
+Missing session middleware is never a silent sign-in: no cookie is written,
+state-changing POSTs fail CSRF and <code>/auth/session</code> returns a null user.</p>
+<p>Poem 3.1.12 includes its session layer behind the <code>session</code> feature; the
+adapter uses <code>poem::session::{ServerSession, CookieConfig, MemoryStorage}</code>
+rather than a separate <code>poem-session</code> crate. Host routes are added directly to
+the returned <code>Route</code> (<code>route(auth.clone()).at(&quot;/&quot;, get(dashboard))...</code>), not
+wrapped with <code>.nest(&quot;/&quot;, ...)</code>: Poem&#39;s root nest catch-all shadows a <code>/</code> route.
+The adapter also exports <code>CurrentUser</code> (<code>FromRequest</code>),
+<code>current_user(&amp;auth, &amp;session)</code>, <code>Authenticated</code>, <code>AuthFailure</code>
+(<code>ResponseError</code> with <code>WWW-Authenticate</code>) and the bearer/scope seam.
+<code>examples/auth-poem</code> is the runnable demo; it was booted and checked with a
+register request, a signed-in dashboard and the JSON session endpoint.</p>
+<p>Files: <code>crates/iron-auth-poem/src/lib.rs</code>,
+<code>crates/iron-auth-poem/Cargo.toml</code>, <code>crates/iron-auth-poem/README.md</code>,
+<code>crates/iron-auth-poem/tests/{support/mod.rs,browser.rs,axum_parity.rs}</code>,
+<code>examples/auth-poem/{Cargo.toml,src/main.rs,README.md}</code>, <code>Cargo.toml</code>,
+<code>Cargo.lock</code>, <code>.github/workflows/auth-core.yml</code>.</p>
+<p>Checks on Windows 2026-12-25: <code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem</code> passed (Poem: 5 lib, 10
+browser, 2 Axum/Poem parity and 1 doc test); <code>cargo test -p iron-framework --test auth_http_parity</code> passed 3; <code>cargo check -p auth-poem -p auth-axum -p auth-actix</code> and <code>cargo build -p auth-poem</code> passed; <code>cargo clippy -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem --all-targets -- -D warnings</code> passed; <code>cargo fmt --all -- --check</code> passed. Benches with the committed harness: routed <code>GET /</code> 2,506.8 ns
+(bare axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869 bytes;
+<code>node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth --skip-load</code> passed every check (2,506.8 ns is 0.3% over the 2.5 µs Research
+target on this run; overhead, allocations and bytes are inside 1.5 µs, 20 and
+5,500). An earlier run measured 2,525.8 ns routed (1,071.5 ns bare axum,
+1,454.3 ns overhead), so the difference is run variation; <code>iron-framework</code> is
+unchanged.</p>
+<p>Still left: Poem session listing/revocation needs a host session directory;
+Poem 3.1.12 <code>Session</code> exposes no public session id (same limit as the Axum and
+Actix bridges). Rocket adapter, SQLx stores, full-plugin and generic-worker
+route-table swaps and routes as data, jemalloc on a host where it links, Go
+passkeys, the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static
+musl artifacts and WASI policy components remain open. R14&#39;s two external
+adopters are still open.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

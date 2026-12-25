@@ -40,15 +40,21 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   carries runtime dispatch data and handler indirections; built routers
   dispatch iron routes through a swappable table and
   `Application::swap_route_table` changes routes without rebuilding axum.
+  Thin-host route/action hot slices swap the table into the previous
+  generation. Benches: routed `GET /` 2.43 µs (1.32 µs over axum), 19.00
+  allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
+  swaps still replace their router.
 - 2026-12-25 Research 2027 Actix browser-route pass (`7cf1821c`): full
   `iron-auth-actix` adapter (`scope(auth)`, `actix-session` bridge,
   `CurrentUser`, `current_user`, `examples/auth-actix`), Axum/Actix parity and
   browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
   19.00 allocations / 4,869 bytes; perf budget passed.
-  Thin-host route/action hot slices swap the table into the previous
-  generation. Benches: routed `GET /` 2.43 µs (1.32 µs over axum), 19.00
-  allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
-  swaps still replace their router.
+- 2026-12-25 Research 2027 Poem browser-route pass (`40b71f79`): full
+  `iron-auth-poem` adapter (`route(auth)`, `poem::session` bridge,
+  `CurrentUser`, `current_user`, bearer seam, `examples/auth-poem`),
+  Axum/Poem parity and browser tests. Benches: 2,506.8 ns routed (1,100.1 ns
+  bare axum, 1,406.7 ns overhead), 19.00 allocations / 4,869 bytes; perf budget
+  passed.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -184,6 +190,62 @@ SQLx stores, full-plugin and generic-worker route-table swaps and routes as
 data, jemalloc on a host where it links, Go passkeys, the 30-day fuzz campaign,
 a long Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy
 components.
+
+## Research 2027 Poem browser-route pass (2026-12-25)
+
+Commit `40b71f79` finishes the full browser-route Poem adapter from
+`RESEARCH_2027.md`. `iron-auth-poem` exports `route(auth)`, which returns a
+`poem::Route` carrying every core auth route below `AuthConfig::path_prefix`.
+The adapter maps a Poem request into core `RequestData`, calls `Auth::handle`
+and renders the `Reply` through `iron-auth-http`. The bridge snapshots Poem
+`ServerSession` entries (`session.entries()`) into a `BTreeMap`, lets the core
+read and write the session, and commits only changed or removed keys, so
+non-auth application data survives. Sign-in calls `session.renew()` and
+sign-out calls `session.purge()`; CSRF uses the same anon key form as Axum and
+the host `ServerSession` cookie name must match `CookieConfig::session_name`.
+Missing session middleware is never a silent sign-in: no cookie is written,
+state-changing POSTs fail CSRF and `/auth/session` returns a null user.
+
+Poem 3.1.12 includes its session layer behind the `session` feature; the
+adapter uses `poem::session::{ServerSession, CookieConfig, MemoryStorage}`
+rather than a separate `poem-session` crate. Host routes are added directly to
+the returned `Route` (`route(auth.clone()).at("/", get(dashboard))...`), not
+wrapped with `.nest("/", ...)`: Poem's root nest catch-all shadows a `/` route.
+The adapter also exports `CurrentUser` (`FromRequest`),
+`current_user(&auth, &session)`, `Authenticated`, `AuthFailure`
+(`ResponseError` with `WWW-Authenticate`) and the bearer/scope seam.
+`examples/auth-poem` is the runnable demo; it was booted and checked with a
+register request, a signed-in dashboard and the JSON session endpoint.
+
+Files: `crates/iron-auth-poem/src/lib.rs`,
+`crates/iron-auth-poem/Cargo.toml`, `crates/iron-auth-poem/README.md`,
+`crates/iron-auth-poem/tests/{support/mod.rs,browser.rs,axum_parity.rs}`,
+`examples/auth-poem/{Cargo.toml,src/main.rs,README.md}`, `Cargo.toml`,
+`Cargo.lock`, `.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix -p iron-auth-poem` passed (Poem: 5 lib, 10
+browser, 2 Axum/Poem parity and 1 doc test); `cargo test -p iron-framework
+--test auth_http_parity` passed 3; `cargo check -p auth-poem -p auth-axum -p
+auth-actix` and `cargo build -p auth-poem` passed; `cargo clippy -p
+iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p
+iron-auth-poem --all-targets -- -D warnings` passed; `cargo fmt --all --
+--check` passed. Benches with the committed harness: routed `GET /` 2,506.8 ns
+(bare axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869 bytes;
+`node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth
+--skip-load` passed every check (2,506.8 ns is 0.3% over the 2.5 µs Research
+target on this run; overhead, allocations and bytes are inside 1.5 µs, 20 and
+5,500). An earlier run measured 2,525.8 ns routed (1,071.5 ns bare axum,
+1,454.3 ns overhead), so the difference is run variation; `iron-framework` is
+unchanged.
+
+Still left: Poem session listing/revocation needs a host session directory;
+Poem 3.1.12 `Session` exposes no public session id (same limit as the Axum and
+Actix bridges). Rocket adapter, SQLx stores, full-plugin and generic-worker
+route-table swaps and routes as data, jemalloc on a host where it links, Go
+passkeys, the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static
+musl artifacts and WASI policy components remain open. R14's two external
+adopters are still open.
 
 ## Update rule
 

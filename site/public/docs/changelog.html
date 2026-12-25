@@ -245,6 +245,22 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Full browser-route Poem adapter (<code>40b71f79</code>, 2026-12-25): <code>iron-auth-poem</code>
+now exports <code>route(auth)</code> with every core auth route below the configured
+prefix, a <code>CurrentUser</code> extractor, a <code>current_user</code> helper and a bridge over
+Poem&#39;s built-in <code>poem::session::ServerSession</code> that snapshots session entries
+and commits only changed keys so non-auth application data survives. Host
+routes are added directly to the returned <code>Route</code> (a root <code>.nest(&quot;/&quot;, ...)</code>
+would shadow <code>/</code>). Statuses, redirects, HTML, JSON, cookies, CSRF, security
+headers, <code>HEAD</code> and the 64 KiB <code>413</code> cap go through <code>iron-auth-http</code> and match
+the Axum path in parity tests; <code>Authenticated</code>, <code>AuthFailure</code> and the
+bearer/scope seam are exported. Adds the runnable <code>examples/auth-poem</code> demo,
+10 browser tests and 2 Axum/Poem parity tests. Checks on Windows 2026-12-25:
+<code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem</code> pass (including 18 Poem tests and
+doctests); <code>cargo test -p iron-framework --test auth_http_parity</code> 3 pass;
+<code>cargo check -p auth-poem -p auth-axum -p auth-actix</code> pass; scoped clippy <code>-D warnings</code> and <code>cargo fmt --all --check</code> pass. Benches: routed <code>GET /</code> 2,506.8
+ns (axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869 bytes;
+the perf-budget gate passed (routed 0.3% over the 2.5 µs target on this run).</li>
 <li>Full browser-route Actix adapter (<code>7cf1821c</code>, 2026-12-25): <code>iron-auth-actix</code>
 now exports <code>scope(auth)</code> with every core auth route below the configured
 prefix, a <code>CurrentUser</code> extractor, a <code>current_user</code> helper and a <code>Send + Sync</code>
