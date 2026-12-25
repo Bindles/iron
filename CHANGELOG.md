@@ -788,6 +788,13 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Research 2027 request-path pass (2026-12-25, `47d9d457`): routed `GET /`
+  dropped to 2.37 µs with 1.28 µs overhead over bare axum and 19.00
+  allocations / 4,837 bytes in the committed benches (from 3.41 µs, 2.30 µs
+  and 23.00 / 11,969 bytes at `f3552407`). Trace formatting, the per-request
+  environment lookup, eager CSRF/session ids and cold context state left the
+  plain request path; static routes skip the path-parameter extractor. Load
+  p50 logging off measured 97.8 µs; the 80 µs research target stays open.
 - Site, docs and roadmap refresh (2026-12-18): the homepage, generated docs,
   release blog (`BLOG_1_0.md`) and generated docs footer now state v1.0.0 and
   the 1.0 board at 36 of 38 shipped (95%); `tasks.html` reads

@@ -23,6 +23,11 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
 - Windows CI fixes on the same branch: `e95df055` makes the hot-slice rustc worker accept the Rust 1.101 driver export `compiler_entrypoint` and keeps Core examples LF; `eb80fb77` keeps `examples/hello-hot-reload` LF and builds the reload benchmark prebuild as two cargo calls. Release records are refreshed in `9395cbe2` and `79c6699e`. The tested head for CI on 2026-12-24 is `79c6699e`; this docs update and its release-record follow-up come after it.
 - GitHub Actions on `79c6699e` (2026-12-24): [Browser gate run `51644620519`](https://github.com/Bindles/iron/actions/runs/51644620519) passes all six jobs (Chromium, Firefox rerun, WebKit, hello example, CLI markup lane and `windows-hot-reload-tests`); [CI run `51644620537`](https://github.com/Bindles/iron/actions/runs/51644620537) passes every job except `Hot-reload swap (macos-latest)`, which GitHub cancelled while queued.
 - Site (Nick's decision, 2026-12-24): **current live site** `https://iron-docs-hom6sa-preview.freebuff.site/` (site **Iron docs**, id `8daaa0b8-a91e-4414-857c-43d2bee8407e`), serving the newest build on the branch. Production `https://iron-docs-hom6sa.freebuff.site/` is published from the same build. The **old host** `https://iron.freebuff.site` is stale: it belongs to site id `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, which this account cannot see; that host served build `1218d474` from 2026-12-16. Do not link the old host as current. The GitHub repository Homepage points to the current live site. Both hosts serve the newest build on the branch; read `/build.json` on either host for the current commit.
+- 2026-12-25 Research 2027 request-path pass (`47d9d457`): routed `GET /`
+  2.37 µs, overhead over axum 1.28 µs, 19.00 allocations / 4,837 bytes. Closed
+  the routed GET, axum overhead and allocation-byte research boxes. Load p50
+  logging off measured 97.8 µs, so the 80 µs target stays open. Raw runs are in
+  `benchmarks/results/2026-12-25-windows-*`.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21

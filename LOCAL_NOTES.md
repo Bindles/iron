@@ -85,3 +85,38 @@ Not run on this host: Linux and macOS checks, Kani proofs, Miri, fuzz, Docker.
 ## Next open card
 
 **R14 — Close the adoption loop: `hotreload.toml`, scaffold, two external adopters.** The in-repo config, `build_command` and `hotreload init` scaffold are done (`ac44bba3`, `cd6461bb`, `fe03af99`). Remaining: two external adopters with live swap CI evidence, which needs Nick and external repositories. Details and the doc map are in [`ROADMAP.md`](ROADMAP.md).
+
+## Research 2027 request-path pass (2026-12-25)
+
+Work on the open boxes in `RESEARCH_2027.md` on `feat/iron-core-roundtrip`.
+Code commit `47d9d457` closes three boxes with measured numbers from the
+committed benches on this Windows reference host:
+
+- Routed `GET /` (prebuilt): **2,372.7 ns** (target 2,500; was 3,407.4 ns at
+  `f3552407`).
+- Overhead over bare axum: **1,280.2 ns** (2,372.7 - 1,092.5; target 1,500;
+  was 2,295.9 ns).
+- Routed allocations: **19.00 allocations / 4,837 bytes** (targets 20 and
+  5,500; was 23.00 / 11,969 bytes).
+- Load p50 logging off: **97.8 µs p50 / 195.8 µs p99** at 20k/s with 8
+  connections and 8 threads (target 80 µs; still open). The server CPU cost is
+  about 48.8 µs per request in the harness, so the handler changes alone did
+  not move the loopback latency to the target.
+
+What changed: trace formatting and the `IRON_DEV` environment read leave the
+plain path; `CsrfToken`, the session id and the session key are minted only
+when read; `Flash` maps live behind one optional box; cold `Context` fields
+live behind one lazy `ContextExtras` box; `Database` stores its SQLite adapter
+as `Arc`; request conversion has a synchronous fast path and boxes only a
+streamed body; static routes skip the path-parameter extractor; the database
+scope swaps one thread-local pointer per poll; `to_response` builds the
+response directly. `cargo test -p iron-framework --lib`: 680 passed, 0 failed.
+`cargo fmt -p iron-framework` clean. Raw runs:
+`benchmarks/results/2026-12-25-windows-request.txt`,
+`-alloc.txt` and `-load.json`.
+
+Still open in `RESEARCH_2027.md`: load p50 (97.8 µs against 80 µs), jemalloc on
+a host where it links, passkey routes/pages and Go passkeys (ADR-001 needs Bear
+Bear), the route-table-as-data refactor, the full browser-route Actix adapter,
+the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static musl
+artifacts and WASI policy components.

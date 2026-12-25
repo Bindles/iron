@@ -64,8 +64,8 @@ the open items are the remaining 2027 work.
 - [x] cargo-deny, cargo-audit, cargo-auditable, a CycloneDX SBOM, a fuzz
   scaffold, split debuginfo and release stripping.
 - [x] The routed allocation-count target: 20.00 allocations per prebuilt
-  `GET /`, down from 26.02. The separate 5,500-byte target is still open at
-  6,119 bytes; a header-capacity pass took the last 440 bytes.
+  `GET /`, down from 26.02. The separate 5,500-byte target was 6,119 bytes
+  after the header-capacity pass and closed on 2026-12-25 (see below).
 - [x] The allocator decision, measured on Iron's load: system stays. System
   measured 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB; mimalloc measured 97.6 / 191.4
   at 9.1 MiB; jemalloc could not link on the Windows host. The raw samples are
@@ -73,13 +73,20 @@ the open items are the remaining 2027 work.
 
 ### Still open
 
-- [ ] Routed `GET /` at or below 2.5 µs. The final measured value is 3.19 µs,
-  down from 3.34 µs but not at the target.
-- [ ] Iron overhead over bare axum at or below 1.5 µs. The final measured value
-  is 2.04 µs, down from 2.23 µs.
-- [ ] Load p50 at or below 80 µs. The fixed-rate run measured 99.0 µs p50.
-- [ ] Routed allocation bytes at or below 5,500. The final measured value is
-  6,119; the allocation count target is already met.
+- [x] Routed `GET /` at or below 2.5 µs. Measured 2.37 µs (2,372.7 ns) on
+  2026-12-25 with `cargo bench -p iron-framework --bench request`, down from
+  3.41 µs at `f3552407` (3.19 µs in the published baseline).
+- [x] Iron overhead over bare axum at or below 1.5 µs. Measured 1.28 µs
+  (1,280.2 ns: 2,372.7 ns routed minus 1,092.5 ns bare axum), down from
+  2.30 µs at `f3552407` (2.04 µs published).
+- [ ] Load p50 at or below 80 µs. The fixed-rate run on 2026-12-25 measured
+  97.8 µs p50 / 195.8 µs p99 at 20k/s logging off (99.0 µs p50 before); not
+  at the target.
+- [x] Routed allocation bytes at or below 5,500. Measured 19.00 allocations
+  and 4,837 bytes per prebuilt `GET /` with
+  `cargo bench -p iron-framework --bench alloc`, down from 23.00 allocations
+  and 11,969 bytes at `f3552407` (20.00 and 6,119 published). The count is
+  within its 20 limit too.
 - [ ] A jemalloc number on a host where it links. The Windows host is not that
   host; no jemalloc result is claimed.
 - [ ] Passkey routes and pages in the main auth router, and passkeys in Go; the
@@ -102,12 +109,12 @@ a database-backed service.
 
 | Path | Current evidence | Notes |
 |---|---:|---|
-| Routed `GET /`, prebuilt router | 3.19 µs | 3.34 µs before the final allocation pass; 4.52 µs before the earlier pass |
-| Same route, existing session | 3.49 µs | Earlier pass; not remeasured after the final allocation change |
-| Bare axum route, same runtime | 1.15 µs | The iron/axum gap is 2.04 µs, down from 2.23 µs |
-| Load phase, logging off | 99.0 µs p50, 194.9 µs p99 at 20k/s | 40,000 requests; client and server shared one host |
-| Working set after load | 7.9 MiB | Fixed-rate run; one run, not a capacity guarantee |
-| Routed request allocations | 20.00 allocations, 6,559 bytes | 26.02 and 6,890 before this pass; the published brief rounded that to 27 and 7,067 |
+| Routed `GET /`, prebuilt router | 2.37 µs | Measured 2026-12-25 (2,372.7 ns); 3.41 µs at `f3552407`; 3.19 µs before that |
+| Same route, existing session | 2.91 µs | Measured 2026-12-25 (2,907.4 ns); 3.69 µs at `f3552407` |
+| Bare axum route, same runtime | 1.09 µs | 1,092.5 ns; the iron/axum gap is 1.28 µs, down from 2.30 µs at `f3552407` (2.04 µs published) |
+| Load phase, logging off | 97.8 µs p50, 195.8 µs p99 at 20k/s | 40,000 requests on 2026-12-25; client and server shared one host; 80 µs target still open |
+| Working set after load | 8.0 MiB | Fixed-rate run; one run, not a capacity guarantee |
+| Routed request allocations | 19.00 allocations, 4,837 bytes | Measured 2026-12-25; 23.00 allocations and 11,969 bytes at `f3552407`; 20.00 and 6,119 published |
 | `current_user` | 0.61 µs p50 | Seven-round interleaved median; 0.73 before the 13 Dec request-path change |
 | API-token auth | 1.35 µs p50 | Seven-round interleaved median; 1.53 before |
 | Password sign-in | 17 ms | Argon2id is deliberate; do not "optimise" this |

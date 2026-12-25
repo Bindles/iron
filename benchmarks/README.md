@@ -12,11 +12,20 @@ On the Windows reference host, after the final allocation pass:
 
 | Measurement | Value |
 |---|---:|
-| Routed `GET /`, prebuilt router | 3.19 µs |
-| Iron overhead over bare axum | 2.04 µs |
-| Routed allocations | 20.00 allocations, 6,119 bytes |
-| Load, logging off, fixed 20k/s | 99.0 µs p50, 194.9 µs p99 |
-| Working set after load | 7.9 MiB |
+| Routed `GET /`, prebuilt router | 2.37 µs |
+| Iron overhead over bare axum | 1.28 µs |
+| Routed allocations | 19.00 allocations, 4,837 bytes |
+| Load, logging off, fixed 20k/s | 97.8 µs p50, 195.8 µs p99 |
+| Working set after load | 8.0 MiB |
+
+The 2026-12-25 pass at commit `47d9d457` measured 2,372.7 ns routed, 1,092.5 ns
+bare axum, 1,280.2 ns overhead, 19.00 allocations / 4,837 bytes and 97.8 µs p50
+/ 195.8 µs p99 at 20k/s logging off on the Windows reference host. Before the
+pass at `f3552407` the same harness measured 3,407.4 ns routed, 2,295.9 ns
+overhead and 23.00 allocations / 11,969 bytes. Raw runs:
+[request](results/2026-12-25-windows-request.txt),
+[alloc](results/2026-12-25-windows-alloc.txt),
+[load](results/2026-12-25-windows-load.json).
 
 The published brief rounded the pre-pass allocation count to 27 allocations and
 7,067 bytes. The earlier raw fixed-rate baseline from this tree is
