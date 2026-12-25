@@ -10,6 +10,10 @@ This project is independent of the original Iron framework (2014-2019). The
 [project README](https://github.com/Bindles/iron/blob/main/README.md) for the manual, the package note and the
 examples.
 
+For a built router, `Application::swap_route_table` replaces the live route
+table without rebuilding axum; the old table drops when its last request ends.
+
+
 The batteries rule and the current map are in
 [`BATTERIES.md`](https://github.com/Bindles/iron/blob/main/BATTERIES.md). The
 CLI generates a model, scaffold or admin, and `iron destroy ...` removes the

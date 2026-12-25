@@ -9,6 +9,18 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Full-plugin and generic-worker route-table swaps (`591f998b`, 2026-12-25):
+  the thin dev host swaps every generation's route table into the current
+  application, including full-plugin activations, so the built axum router and
+  host state survive; the old table drops when its last request finishes.
+  `hotreload-axum` adds `routes::RouteTable`, `routes::RouteTableHandle` and
+  `routes::swappable`, plus `guest::route_handlers` and
+  `guest::swap_route_table`: one stable router serves the live table, and a
+  swap replaces the table without rebuilding the router, layers or worker
+  runtime. Tests prove the old table drops and the new routes serve in
+  `iron-framework`, `iron-cli` and `hotreload-axum`. Benches on Windows
+  2026-12-25: iron route table swap 1,302.1 ns/op vs router rebuild 7,217.6
+  ns/op; `hotreload-axum` swap 118.3 ns/op vs router rebuild 25,521.0 ns/op.
 - SQLx store crate (`f4fc0724`, 2026-12-25): `iron-auth-sqlx` adds
   `SqliteStore`, `PostgresStore` and `MySqlStore` implementing `AuthStore` over
   SQLx 0.9.1 behind the `sqlite` (default), `postgres` and `mysql` features.

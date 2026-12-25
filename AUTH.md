@@ -869,6 +869,13 @@ For a hot-reloaded iron worker, keep the database, `SessionStore` and view
 engine in `AppServices`; the router and controllers are the replaceable part.
 That is the same host-owned-state rule as the rest of the reload seam.
 
+An iron route-table or full-plugin generation swap replaces the live
+`RouteTable` inside the built router instead of rebuilding axum, so the auth
+routes and handlers update without a router rebuild; in-flight requests finish
+on the old table and it then drops (`591f998b`). The same table swap is
+available to a generic `hotreload-axum` worker through
+`hotreload_axum::routes::RouteTable` and `guest::swap_route_table`.
+
 ## Security model
 
 - **Passwords:** Argon2id with a fresh random salt; a 15-character minimum and

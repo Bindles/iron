@@ -88,7 +88,10 @@ named error, and the previous generation keeps serving.
 
 The host owns the listener, the Tokio runtime and the sockets. The worker owns
 its router and application state. A reload builds a new library and swaps the
-handler. Requests that started on the old generation finish there.
+handler. Requests that started on the old generation finish there. A
+route-table-only change can use `hotreload_axum::routes::RouteTable` with
+`guest::route_handlers` and `guest::swap_route_table` to replace the table in a
+built router without rebuilding it (`591f998b`).
 
 For a non-Axum worker, see `examples/hot-reload/hyper-guest`. It adapts a Tower
 service with Hyper request and response values through

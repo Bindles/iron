@@ -1439,6 +1439,15 @@ atomic replace. The artifact is mapped and demand-paged, so it is not 19.4 MiB
 resident; the 6.8 MiB is the host&#39;s working set. The served path stays nearly
 flat because the shutdown hook reclaims a generation before unload. Read <code>last_build_ms</code> from <code>/__hotreload/status</code> for your own worker; the swap number
 is not the whole reload.</p>
+<p>A route-table generation change can avoid rebuilding the router.
+<code>hotreload_axum::routes::{RouteTable, swappable}</code> builds one stable router
+around a live table; <code>guest::route_handlers</code> registers it and
+<code>guest::swap_route_table</code> replaces the table, dropping the old one when its last
+request finishes. On the iron side, <code>Application::swap_route_table</code> swaps the
+table into a built router, and the thin dev host uses it for full-plugin as well
+as hot-slice activations. Benches at <code>591f998b</code>: iron route table swap 1,302.1
+ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap 118.3 ns/op vs
+router rebuild 25,521.0 ns/op.</p>
 <p>Staging itself has a separate microbenchmark:</p>
 <pre><code class="language-bash">cargo bench -p hotreload-cabi --bench stage
 </code></pre>

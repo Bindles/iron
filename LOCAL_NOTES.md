@@ -400,9 +400,80 @@ bare axum itself was 2.7-3.3x slower, this does not show an iron code
 regression. Raw files: `benchmarks/results/2026-12-25-windows-rocket-rerun-budget-{1,2}.{txt,json}`
 and `...-request-{1,2}.txt`.
 
-Still left in `RESEARCH_2027.md`: full-plugin and generic `hotreload-axum`
-worker route-table swaps and routes as data; jemalloc on a host where it links;
-Go passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
-static musl artifacts and WASI policy components. Rocket session
-listing/revocation needs a host session directory; R14's two external adopters
-still need Nick and external repositories.
+Still left in `RESEARCH_2027.md`: routes as data without compiling `routes.rs`
+per edit; jemalloc on a host where it links; Go passkeys; the 30-day fuzz
+campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI
+policy components. Rocket session listing/revocation needs a host session
+directory; R14's two external adopters still need Nick and external
+repositories.
+
+## Research 2027 full-plugin and generic-worker route-table pass (2026-12-25)
+
+Commit `591f998b` finishes the full-plugin and generic-worker route-table swaps
+from `RESEARCH_2027.md` on `feat/iron-core-roundtrip`. The thin dev host's
+`swap_generation` now swaps every generation's route table into the current
+application, including full-plugin activations, so the built axum router and
+host-side state survive; the old table drops when its last in-flight request
+finishes. `hotreload-axum` gains `routes::RouteTable`, `routes::RouteTableHandle`
+and `routes::swappable`, plus `guest::route_handlers` and
+`guest::swap_route_table`: one stable router serves the live table and a swap
+replaces the table without rebuilding the router, layers or worker runtime.
+Tests prove the old table drops and the new routes serve in `iron-framework`,
+`iron-cli` and `hotreload-axum` (`swapping_the_route_table_drops_the_old_table_and_serves_the_new_one`,
+`a_generation_swap_replaces_the_route_table_and_keeps_the_application` and
+`swapping_a_route_table_drops_the_old_table_and_serves_the_new_one`).
+
+Files: `crates/hotreload-axum/src/routes.rs`,
+`crates/hotreload-axum/src/guest.rs`, `crates/hotreload-axum/src/lib.rs`,
+`crates/hotreload-axum/benches/route_table.rs`,
+`crates/hotreload-axum/Cargo.toml`, `crates/iron-cli/src/dev/thin_host.rs`,
+`crates/iron/src/application.rs`, `crates/iron/benches/request.rs`,
+`benchmarks/results/2026-12-25-windows-route-table-swap.txt`,
+`benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`.
+
+Benches on Windows 2026-12-25 at `591f998b`:
+`cargo bench -p iron-framework --bench request -- --filter "route"` measured
+route table swap **1,302.1 ns/op** against router rebuild **7,217.6 ns/op**;
+`cargo bench -p hotreload-axum --bench route_table` measured swap **118.3
+ns/op** against router rebuild **25,521.0 ns/op**. Raw files are in
+`benchmarks/results/`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-framework --lib` passed 682;
+`cargo test -p hotreload-axum` passed (70 lib, 2 streaming, doctests ignored);
+`cargo test -p hotreload-cli` passed 35; the thin-host test
+`a_generation_swap_replaces_the_route_table_and_keeps_the_application` passed;
+`cargo clippy -p iron-framework -p iron-cli -p hotreload-axum -p hotreload-cli
+--all-targets -- -D warnings` passed; `cargo fmt --all -- --check` passed. The
+full `cargo test -p iron-cli --bin iron` ran out of disk while five generator
+tests compiled fresh projects (`No space left on device`); after removing only
+build cache (temp generated-project targets, `target/release` and
+`target/debug/incremental`), 331 of 336 had passed in the first run and the
+thin-host test passed after. The full auth crate set, `auth_http_parity`,
+scoped `cargo check`, scoped clippy and fmt passed in this pass (see final
+verification below).
+
+Still left in `RESEARCH_2027.md`: routes as data without compiling `routes.rs`
+per edit; jemalloc on a host where it links; Go passkeys; the 30-day fuzz
+campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI
+policy components. Rocket session listing/revocation needs a host session
+directory; R14's two external adopters still need Nick and external
+repositories.
+
+## Final verification (2026-12-25)
+
+All of these passed on Windows at `591f998b` plus the documentation update:
+
+- `cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p
+  iron-auth-actix -p iron-auth-poem -p iron-auth-rocket`: all tests passed,
+  0 failed (core has one ignored benchmark test; doctests pass).
+- `cargo test -p iron-auth-sqlx --features sqlite`: 1 unit test, 2 schema
+  parity tests and 14 SQLite store tests passed; MySQL/PostgreSQL integration
+  tests are disabled without their database env vars; doctest ignored.
+- `cargo test -p iron-framework --test auth_http_parity`: 3 passed, 0 failed.
+- `cargo check -p iron-framework -p iron-cli -p hotreload-axum -p hotreload-cli
+  -p hotreload-cabi`: passed.
+- `cargo clippy -p iron-framework -p iron-cli -p hotreload-axum -p hotreload-cli
+  -p hotreload-cabi --all-targets -- -D warnings`: passed.
+- `cargo fmt --all -- --check`: passed.
+- `cd site && bun run docs && bun run check:docs && bun run test:docs`: passed
+  (docs current; 2 markdown lint tests pass).

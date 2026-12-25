@@ -687,7 +687,7 @@ crates/
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron's dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
-  hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
+  hotreload-axum/        Axum fallback service, worker `export!` macro, swappable route table and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
   iron-auth-core/        neutral auth rules, models, stores and pages
   iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
@@ -758,6 +758,9 @@ let router = app.build_router();
 
 The database, view engine, session store, configuration and host-owned
 migrations survive; routes, controllers and generation migrations are replaced.
+`Application::swap_route_table` publishes a new route table into an existing
+built router without rebuilding axum, so a route-table generation change keeps
+the router and host state.
 `Application::services` returns only the host-owned migrations: a migration
 registered by a generation holds function pointers into that generation's code,
 so it must not outlive it.
@@ -803,6 +806,18 @@ fn app() -> axum::Router {
 }
 hotreload_axum::export!(app());
 ```
+
+A route-table generation change can skip the router rebuild.
+`hotreload_axum::routes::{RouteTable, swappable}` builds one stable router
+around a live table; `guest::route_handlers` registers it and
+`guest::swap_route_table` replaces the table, dropping the old one when its
+last request ends. On the iron side, `Application::swap_route_table` does the
+same for a built router, and the thin dev host now swaps the table on
+full-plugin as well as hot-slice activations. Benches at `591f998b`: iron route
+table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op; `hotreload-axum` swap
+118.3 ns/op vs router rebuild 25,521.0 ns/op
+(`benchmarks/results/2026-12-25-windows-route-table-swap.txt`,
+`benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`).
 
 The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
 `hotreload::Watcher` provide the rebuild loop, and the `hotreload` CLI serves

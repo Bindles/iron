@@ -108,9 +108,21 @@ the open items are the remaining 2027 work.
   2,425.8 ns (axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations /
   4,869 bytes, all within the 2.5 µs, 1.5 µs, 20 and 5,500 targets; the perf
   budget gate passed.
-- [ ] Swap the route table on full-plugin generation changes and in the
-  generic `hotreload-axum` worker (today those still replace their host
-  router), and define routes as data without compiling `routes.rs` per edit.
+- [x] Swap the route table on full-plugin generation changes and in the
+  generic `hotreload-axum` worker (`591f998b`, 2026-12-25). The thin dev host
+  now swaps every generation's route table into the current application,
+  including full-plugin activations, so the built axum router and host state
+  survive. `hotreload-axum` adds `routes::RouteTable`, `routes::RouteTableHandle`
+  and `routes::swappable`, plus `guest::route_handlers` and
+  `guest::swap_route_table`: one stable router serves the live table, a swap
+  drops the old table and serves the new routes. Tests prove the old table
+  drops and the new routes serve in iron, thin-host and `hotreload-axum`.
+  Benches at `591f998b`: iron `route table swap` 1,302.1 ns/op vs `router
+  rebuild` 7,217.6 ns/op; `hotreload-axum` swap 118.3 ns/op vs router rebuild
+  25,521.0 ns/op. Raw files:
+  `benchmarks/results/2026-12-25-windows-route-table-swap.txt` and
+  `benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`.
+- [ ] Define routes as data without compiling `routes.rs` per edit.
 - [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
   `iron-auth-actix` exports `scope(auth)` with every core auth route, a
   `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
@@ -827,7 +839,7 @@ overhead, allocation-count, allocation-byte, working-set and load p50 targets
 are met.
 
 The next pieces of work are the items still open above: jemalloc on a host
-where it links, passkey parity in Go (owner decision), route-table swaps for
-full-plugin and generic-worker generations, 30-day fuzzing, Miri/Kani and the
-build-level levers. Do not call the project production ready, and do not claim a
+where it links, passkey parity in Go (owner decision), routes as data without
+compiling `routes.rs` per edit, 30-day fuzzing, Miri/Kani and the build-level
+levers. Do not call the project production ready, and do not claim a
 cross-framework win from this brief.

@@ -202,7 +202,7 @@ before a database-backed host can replace one without changing
 
 | ID | Card | Exit test | Status |
 |---|---|---|---|
-| M-01 | Route-table reload and state epochs | Add a route without a host restart; 1,000 reloads leak nothing | todo |
+| M-01 | Route-table reload and state epochs | Add a route without a host restart; 1,000 reloads leak nothing | partial: route table swaps in place (`591f998b`); 1,000-reload leak soak still open |
 | M-02 | Prover in CI on every card | A skipped stage is never reported as proved | todo |
 | M-03 | Framework-neutral auth, cache and reload | Same contract passes through two frameworks | todo |
 
@@ -611,6 +611,7 @@ inside iron. Rules:
 | Jemalloc number on a host where it links | blocked on host |
 | Passkey routes and pages in the main auth router, and passkeys in Go | partial: Rust routes/pages behind `passkey` feature (AUTH-13); Go passkeys open |
 | Route-table-as-data refactor | done (`33aabc40`) |
+| Full-plugin and generic-worker route-table swaps | done (`591f998b`) |
 | Full browser-route adapter for Actix | done (`7cf1821c`) |
 | Full browser-route adapter for Poem | done (`40b71f79`) |
 | Full browser-route adapter for Rocket | done (`f3447184`) |

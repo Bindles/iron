@@ -239,6 +239,7 @@
               <li><a href="#research-2027-poem-browser-route-pass-2026-12-25">Research 2027 Poem browser-route pass (2026-12-25)</a></li>
               <li><a href="#research-2027-rocket-browser-route-pass-2026-12-25">Research 2027 Rocket browser-route pass (2026-12-25)</a></li>
               <li><a href="#research-2027-sqlx-store-pass-2026-12-25">Research 2027 SQLx store pass (2026-12-25)</a></li>
+              <li><a href="#research-2027-full-plugin-and-generic-worker-route-table-pass-2026-12-25">Research 2027 full-plugin and generic-worker route-table pass (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -315,6 +316,17 @@ routed (7,914.5 ns, 6,609.7 ns) and overhead (4,265 ns, 3,541.1 ns) ceilings
 again; bare axum ran 3,025.5-3,649.5 ns against the 1,092.5 ns baseline and
 allocations stayed 19.00 / 4,869 bytes. No <code>iron-framework</code> or ceiling
 change.</li>
+<li>2026-12-25 Research 2027 full-plugin and generic-worker route-table pass
+(<code>591f998b</code>): the thin dev host swaps every generation&#39;s route table into the
+current application, including full-plugin activations, so the built axum
+router and host state survive. <code>hotreload-axum</code> adds <code>routes::RouteTable</code>,
+<code>routes::RouteTableHandle</code>, <code>routes::swappable</code>, <code>guest::route_handlers</code> and
+<code>guest::swap_route_table</code>; one stable router serves the live table, a swap
+drops the old table and serves the new routes. Benches at <code>591f998b</code>: iron
+route table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op;
+<code>hotreload-axum</code> swap 118.3 ns/op vs router rebuild 25,521.0 ns/op. Raw files:
+<code>benchmarks/results/2026-12-25-windows-route-table-swap.txt</code> and
+<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -482,8 +494,8 @@ Research targets. The route-table pass measured 2,425.8 ns and the same 19.00
 allocations / 4,869 bytes, so the budgets are unchanged.</p>
 <p>Still left: Actix session listing/revocation needs a host session directory
 (the bridge reports no session id, same as the Axum bridge), Poem and Rocket,
-SQLx stores, full-plugin and generic-worker route-table swaps and routes as
-data, jemalloc on a host where it links, Go passkeys, the 30-day fuzz campaign,
+SQLx stores, routes as data without compiling <code>routes.rs</code> per edit, jemalloc
+on a host where it links, Go passkeys, the 30-day fuzz campaign,
 a long Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy
 components.</p>
 <h2 id="research-2027-poem-browser-route-pass-2026-12-25">Research 2027 Poem browser-route pass (2026-12-25)</h2>
@@ -524,10 +536,10 @@ target on this run; overhead, allocations and bytes are inside 1.5 µs, 20 and
 unchanged.</p>
 <p>Still left: Poem session listing/revocation needs a host session directory;
 Poem 3.1.12 <code>Session</code> exposes no public session id (same limit as the Axum and
-Actix bridges). Rocket adapter, SQLx stores, full-plugin and generic-worker
-route-table swaps and routes as data, jemalloc on a host where it links, Go
-passkeys, the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static
-musl artifacts and WASI policy components remain open. R14&#39;s two external
+Actix bridges). Rocket adapter, SQLx stores, routes as data without compiling
+<code>routes.rs</code> per edit, jemalloc on a host where it links, Go passkeys, the
+30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static musl artifacts
+and WASI policy components remain open. R14&#39;s two external
 adopters are still open.</p>
 <h2 id="research-2027-rocket-browser-route-pass-2026-12-25">Research 2027 Rocket browser-route pass (2026-12-25)</h2>
 <p>Commit <code>f3447184</code> finishes the full browser-route Rocket adapter from
@@ -563,11 +575,11 @@ committed harness ran on a host that was 2.7-2.9x slower than the Poem pass
 5,000 ns routed ceiling on all three runs and the 3,500 ns overhead ceiling on
 the third; allocations and bytes passed. <code>iron-framework</code> is unchanged.</p>
 <p>Still left: Rocket session listing/revocation needs a host session directory
-(the adapter exposes a <code>SessionStore</code> but no listing API yet); full-plugin and
-generic <code>hotreload-axum</code> worker route-table swaps and routes as data; jemalloc
-on a host where it links; Go passkeys; the 30-day fuzz campaign and long
-Miri/Kani record; PGO/BOLT, static musl artifacts and WASI policy components.
-R14&#39;s two external adopters still need Nick and external repositories.</p>
+(the adapter exposes a <code>SessionStore</code> but no listing API yet); routes as data
+without compiling <code>routes.rs</code> per edit; jemalloc on a host where it links; Go
+passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT, static
+musl artifacts and WASI policy components. R14&#39;s two external adopters still
+need Nick and external repositories.</p>
 <h2 id="research-2027-sqlx-store-pass-2026-12-25">Research 2027 SQLx store pass (2026-12-25)</h2>
 <p>Commit <code>f4fc0724</code> adds <code>crates/iron-auth-sqlx</code>: <code>SqliteStore</code>, <code>PostgresStore</code>
 and <code>MySqlStore</code> implement <code>AuthStore</code> over SQLx 0.9.1, selected by the
@@ -606,12 +618,41 @@ request runs measured prebuilt 6,385.2 and 6,459.0 ns, signed-in 8,125.8 and
 3,025.5 ns. <code>iron-framework</code> and the ceilings are unchanged. The ceiling failed
 again; because the host was not quiet (bare axum itself was 2.7-3.3x slower),
 this does not show an iron code regression.</p>
-<p>Still left: full-plugin and generic <code>hotreload-axum</code> worker route-table swaps
-and routes as data; jemalloc on a host where it links; Go passkeys; the 30-day
-fuzz campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and
-WASI policy components; Rocket session listing/revocation needs a host session
-directory. R14&#39;s two external adopters still need Nick and external
-repositories.</p>
+<p>Still left: routes as data without compiling <code>routes.rs</code> per edit; jemalloc on
+a host where it links; Go passkeys; the 30-day fuzz campaign and long Miri/Kani
+record; PGO/BOLT, static musl artifacts and WASI policy components; Rocket
+session listing/revocation needs a host session directory. R14&#39;s two external
+adopters still need Nick and external repositories.</p>
+<h2 id="research-2027-full-plugin-and-generic-worker-route-table-pass-2026-12-25">Research 2027 full-plugin and generic-worker route-table pass (2026-12-25)</h2>
+<p>Commit <code>591f998b</code> finishes the route-table swaps for full-plugin generations
+and the generic <code>hotreload-axum</code> worker. The thin dev host now swaps every
+generation&#39;s route table into the current application, including full-plugin
+activations, so the built axum router and host state survive; the old table
+drops when its last request finishes. <code>hotreload-axum</code> adds <code>routes::RouteTable</code>,
+<code>routes::RouteTableHandle</code> and <code>routes::swappable</code>, plus <code>guest::route_handlers</code>
+and <code>guest::swap_route_table</code>: one stable router serves the live table and a
+swap replaces the table without rebuilding the router, its layers or the
+worker runtime. Tests prove the old table drops and the new routes serve in
+<code>iron-framework</code>, <code>iron-cli</code> (thin host) and <code>hotreload-axum</code>.</p>
+<p>Files: <code>crates/hotreload-axum/src/routes.rs</code>,
+<code>crates/hotreload-axum/src/guest.rs</code>, <code>crates/hotreload-axum/src/lib.rs</code>,
+<code>crates/hotreload-axum/benches/route_table.rs</code>,
+<code>crates/hotreload-axum/Cargo.toml</code>, <code>crates/iron-cli/src/dev/thin_host.rs</code>,
+<code>crates/iron/src/application.rs</code>, <code>crates/iron/benches/request.rs</code>,
+<code>benchmarks/results/2026-12-25-windows-route-table-swap.txt</code>,
+<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>.</p>
+<p>Benches on Windows 2026-12-25 at <code>591f998b</code>:</p>
+<ul>
+<li><code>cargo bench -p iron-framework --bench request -- --filter &quot;route&quot;</code>: route
+table swap <strong>1,302.1 ns/op</strong>, router rebuild <strong>7,217.6 ns/op</strong>.</li>
+<li><code>cargo bench -p hotreload-axum --bench route_table</code>: route table swap
+<strong>118.3 ns/op</strong>, router rebuild <strong>25,521.0 ns/op</strong>.</li>
+</ul>
+<p>Still left: routes as data without compiling <code>routes.rs</code> per edit; jemalloc on
+a host where it links; Go passkeys; the 30-day fuzz campaign and long Miri/Kani
+record; PGO/BOLT, static musl artifacts and WASI policy components. Rocket
+session listing/revocation needs a host session directory; R14&#39;s two external
+adopters still need Nick and external repositories.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

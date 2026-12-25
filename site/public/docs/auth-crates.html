@@ -1632,6 +1632,9 @@ security headers.</li>
 the session keys.</li>
 <li>Keep <code>Auth::new(db, sessions, config)</code> and <code>auth.router()</code>.</li>
 <li>Keep <code>Application::install_auth</code> and <code>ctx.current_user()</code>.</li>
+<li>Keep auth routes in the live <code>RouteTable</code>: a route-table or full-plugin
+generation swap replaces the table in the built router without rebuilding
+axum, and the old table drops when its last request ends (<code>591f998b</code>).</li>
 <li>Keep the two existing migrations in the refactor. The TOTP step migration is
 a separate follow-up.</li>
 <li>Keep the Go contract untouched. This split is Rust-only.</li>

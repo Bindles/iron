@@ -1352,6 +1352,12 @@ tokens and sessions are unchanged by the reload.</p>
 <p>For a hot-reloaded iron worker, keep the database, <code>SessionStore</code> and view
 engine in <code>AppServices</code>; the router and controllers are the replaceable part.
 That is the same host-owned-state rule as the rest of the reload seam.</p>
+<p>An iron route-table or full-plugin generation swap replaces the live
+<code>RouteTable</code> inside the built router instead of rebuilding axum, so the auth
+routes and handlers update without a router rebuild; in-flight requests finish
+on the old table and it then drops (<code>591f998b</code>). The same table swap is
+available to a generic <code>hotreload-axum</code> worker through
+<code>hotreload_axum::routes::RouteTable</code> and <code>guest::swap_route_table</code>.</p>
 <h2 id="security-model">Security model</h2>
 <ul>
 <li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 15-character minimum and

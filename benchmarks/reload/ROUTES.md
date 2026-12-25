@@ -104,9 +104,16 @@ controller `EDITION` path through `measure.mjs`.
   the route slot before the scaffold build, restores the previous route slot
   through a drop guard on any build or prepare failure, and validates and writes
   action slots only after build and prepare succeed, immediately before the
-  generation swap. For a hot route or action payload the host swaps the new
-  route table into the previous generation (`Application::swap_route_table`),
-  keeping its built axum router instead of replacing the application.
+  generation swap. For a hot route or action payload and for a full-plugin
+  activation the host swaps the new route table into the previous generation
+  (`Application::swap_route_table`), keeping its built axum router and host
+  state instead of replacing the application; the old table drops when its last
+  request ends (`591f998b`). Bench at `591f998b`: route table swap 1,302.1 ns/op
+  vs router rebuild 7,217.6 ns/op
+  (`benchmarks/results/2026-12-25-windows-route-table-swap.txt`). The generic
+  `hotreload-axum` worker has the same table swap (`routes::RouteTable`,
+  `guest::swap_route_table`): swap 118.3 ns/op vs router rebuild 25,521.0 ns/op
+  (`benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`).
 - **Routes slice.** Setup writes `routes_lib.rs`: the action stub, aliases for
   the same pub modules as the controller slice, `#[path] pub mod routes;` and
   `__iron_hot_routes(&mut Application)` which calls `routes::draw`. The routes

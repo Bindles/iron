@@ -921,7 +921,7 @@ drive form submissions, flash and redirects.</p>
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron&#39;s dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
-  hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
+  hotreload-axum/        Axum fallback service, worker `export!` macro, swappable route table and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
   iron-auth-core/        neutral auth rules, models, stores and pages
   iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
@@ -982,6 +982,9 @@ let router = app.build_router();
 </code></pre>
 <p>The database, view engine, session store, configuration and host-owned
 migrations survive; routes, controllers and generation migrations are replaced.
+<code>Application::swap_route_table</code> publishes a new route table into an existing
+built router without rebuilding axum, so a route-table generation change keeps
+the router and host state.
 <code>Application::services</code> returns only the host-owned migrations: a migration
 registered by a generation holds function pointers into that generation&#39;s code,
 so it must not outlive it.</p>
@@ -1022,6 +1025,17 @@ fn app() -&gt; axum::Router {
 }
 hotreload_axum::export!(app());
 </code></pre>
+<p>A route-table generation change can skip the router rebuild.
+<code>hotreload_axum::routes::{RouteTable, swappable}</code> builds one stable router
+around a live table; <code>guest::route_handlers</code> registers it and
+<code>guest::swap_route_table</code> replaces the table, dropping the old one when its
+last request ends. On the iron side, <code>Application::swap_route_table</code> does the
+same for a built router, and the thin dev host now swaps the table on
+full-plugin as well as hot-slice activations. Benches at <code>591f998b</code>: iron route
+table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap
+118.3 ns/op vs router rebuild 25,521.0 ns/op
+(<code>benchmarks/results/2026-12-25-windows-route-table-swap.txt</code>,
+<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>).</p>
 <p>The host is <code>hotreload_axum::HotReload</code>; <code>hotreload::CargoBuilder</code> and
 <code>hotreload::Watcher</code> provide the rebuild loop, and the <code>hotreload</code> CLI serves
 any worker without a bespoke host. The CLI also injects a live-refresh client

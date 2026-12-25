@@ -1138,6 +1138,16 @@ resident; the 6.8 MiB is the host's working set. The served path stays nearly
 flat because the shutdown hook reclaims a generation before unload. Read `last_build_ms` from `/__hotreload/status` for your own worker; the swap number
 is not the whole reload.
 
+A route-table generation change can avoid rebuilding the router.
+`hotreload_axum::routes::{RouteTable, swappable}` builds one stable router
+around a live table; `guest::route_handlers` registers it and
+`guest::swap_route_table` replaces the table, dropping the old one when its last
+request finishes. On the iron side, `Application::swap_route_table` swaps the
+table into a built router, and the thin dev host uses it for full-plugin as well
+as hot-slice activations. Benches at `591f998b`: iron route table swap 1,302.1
+ns/op vs router rebuild 7,217.6 ns/op; `hotreload-axum` swap 118.3 ns/op vs
+router rebuild 25,521.0 ns/op.
+
 Staging itself has a separate microbenchmark:
 
 ```bash

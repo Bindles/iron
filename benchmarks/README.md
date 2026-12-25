@@ -30,6 +30,14 @@ A later 2026-12-25 route-table pass at `33aabc40` re-ran the same harness:
 allocations / 4,869 bytes, all within the 2.5 µs / 1.5 µs / 20 / 5,500
 targets; the published baseline above stays from `47d9d457`.
 
+The 2026-12-25 full-plugin and generic-worker route-table pass at `591f998b`
+added the swap benches. `cargo bench -p iron-framework --bench request --
+--filter "route"` measured route table swap **1,302.1 ns/op** against router
+rebuild **7,217.6 ns/op**; `cargo bench -p hotreload-axum --bench route_table`
+measured swap **118.3 ns/op** against router rebuild **25,521.0 ns/op**. Raw
+runs: [route swap](results/2026-12-25-windows-route-table-swap.txt),
+[hotreload route table](results/2026-12-25-windows-hotreload-route-table.txt).
+
 The 2026-12-25 Actix browser-route pass at `7cf1821c` re-ran the same harness on
 the same host and kept the numbers: 2,428.3 ns routed (1,092.7 ns bare axum,
 1,335.6 ns overhead), 19.00 allocations / 4,869 bytes; the perf-budget gate
