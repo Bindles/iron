@@ -4,15 +4,15 @@ Status: **Phase 1 core, typed decisions, passkey ceremonies and two native
 adapters are in the tree; the passkey UI is not wired into the main router.**
 The core `Auth` service, the typed `Principal`/`Decision` API, the neutral
 `iron-auth-http` seam, the `iron-auth-passkey` ceremony crate, the
-`iron-auth-axum` adapter, the `iron-auth-actix` bearer extractor, the runnable
-`auth-axum` demo and the core-backed
+`iron-auth-axum` adapter, the full `iron-auth-actix` browser-route adapter and
+bearer seam, the runnable `auth-axum` and `auth-actix` demos and the core-backed
 `iron::auth` service are in the tree. The surface covers registration, password and Google
 sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
 unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
 events and the JSON session endpoint. The
-Axum adapter and the iron adapter pass one HTTP parity suite, and
+Axum, Actix and iron adapters pass the HTTP parity checks, and
 `crates/iron-auth-api-fixture` type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/iron slice of
+stores are next. This page is the core/Axum/Actix/iron slice of
 [the multi-framework product](AUTH_MULTI_FRAMEWORK.md). Read
 [the auth manual](AUTH.md) for the current behaviour.
 
@@ -24,7 +24,7 @@ The hosts and the shared HTTP seam are:
 | Any HTTP host | `iron-auth-http` | Neutral status, headers, cookies, security headers, body bytes and challenge rendering |
 | Passkey hosts | `iron-auth-passkey` | WebAuthn registration/authentication, store trait, last-factor and step-up guards |
 | Axum | `iron-auth-axum` | `axum::Router`, `tower-sessions` bridge, current-user helper |
-| Actix Web | `iron-auth-actix` | Native bearer extractor, `FromRequest` principal, `Next` middleware and challenge response |
+| Actix Web | `iron-auth-actix` | `scope(auth)`, `actix-session` bridge, `CurrentUser`, `current_user`; native bearer extractor, `FromRequest` principal, `Next` middleware and challenge response |
 | iron | `iron::auth` module | Core-backed adapter over iron's `Database` and `SessionStore` |
 
 `iron-auth-sqlx` is a fourth, optional crate. It gives the Axum path a real SQL
@@ -588,33 +588,49 @@ session-version and CSRF rules. A later feature can add an optional
 
 ## `iron-auth-actix`
 
-The Actix adapter is the second native seam. It does not reuse Axum's body or
-rejection types. It reads the native `Authorization` header, calls
-`Auth::authenticate` with a `Credential::Bearer`, inserts a typed `Principal`
-into the request extensions, and renders a `Challenge` as an Actix
-`ResponseError` with a `WWW-Authenticate` header.
+The Actix adapter is the second full host. It does not reuse Axum's body or
+rejection types. `scope(auth)` mounts every core route below
+`AuthConfig::path_prefix`; the handler maps the Actix request to `RequestData`,
+bridges the host `actix-session` session to the core `Session` trait, calls
+`Auth::handle` and renders the neutral `Reply` through `iron-auth-http`.
 
 ```rust
+use actix_session::{storage::MemorySessionStore, SessionMiddleware};
+use actix_web::cookie::Key;
 use actix_web::{web, App};
-use iron_auth_actix::{ActixAuth, Authenticated};
+use iron_auth_actix::{scope, ActixAuth, CurrentUser};
+
+let sessions = SessionMiddleware::builder(MemorySessionStore::new(), Key::generate())
+    .cookie_name("_app_session".to_string())
+    .cookie_secure(false)
+    .build();
 
 let app = App::new()
-    .app_data(web::Data::new(ActixAuth::new(auth)))
-    .route("/api/me", web::get().to(|user: Authenticated| async move {
-        user.principal().subject.to_string()
+    .app_data(web::Data::new(ActixAuth::new(auth.clone())))
+    .wrap(sessions)
+    .service(scope(auth))
+    .route("/dashboard", web::get().to(|user: CurrentUser| async move {
+        user.user().map(|user| user.email.clone()).unwrap_or_default()
     }));
 ```
 
-`Authenticated` works as a `FromRequest` guard. `principal_middleware` can
-insert the principal earlier for several routes, and
-`ActixAuth::authorize(&principal, scope)` is the separate scope check. A
-missing or invalid token is a native `401`; a missing scope is the challenge's
-`403`; an unavailable store is `503`.
+Rules:
 
-This adapter covers bearer API tokens and principals inserted by host
-middleware. The full browser flow (cookie session, CSRF form, reset and TOTP
-pages) remains in `iron-auth-axum` and `iron::auth`; porting those routes to
-Actix is tracked in `RESEARCH_2027.md`.
+- `CookieConfig::session_name` and the `actix-session` cookie name must match.
+  The host owns the store, key and cookie flags.
+- The adapter snapshots `actix-session` entries into a `Send + Sync` session
+  bridge and commits only changed keys, so non-auth application data survives.
+- A missing session middleware is never a silent sign-in: no cookie is written
+  and state-changing POSTs fail CSRF.
+- Statuses, redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD` and
+  the 64 KiB `413` cap match the Axum adapter in parity tests.
+- The native bearer seam stays: `ActixAuth`, `Authenticated` (`FromRequest`),
+  `principal_middleware` (`Next`) and `AuthFailure` (`ResponseError` with
+  `WWW-Authenticate`). `ActixAuth::authorize(&principal, scope)` is the separate
+  scope check. A missing or invalid token is a native `401`; a missing scope is
+  the challenge's `403`; an unavailable store is `503`.
+- `CurrentUser` and `current_user(&auth, &session)` read the current user for
+  application routes. `examples/auth-actix` is the runnable demo.
 
 ## `iron-auth-sqlx`
 

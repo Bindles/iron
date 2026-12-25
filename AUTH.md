@@ -182,9 +182,9 @@ conformance fixture and `examples/reference` both mount `user` at `/auth` and
 Scope isolation passes in Rust and in the in-repo Go port (`go test` plus the
 legacy `auth.scopes` vector and the shared `auth.scopes` case, GO-AUTH-01,
 2026-12-18); canonical `Bindles/ironauth` stays `go: absent` until GSC-20. The
-Actix adapter remains the bearer extractor/guard seam and
-carries `Principal.scope`; the full browser CSRF and session flow lives in
-`iron-auth-axum` and `iron::auth`.
+Actix adapter now carries the full browser CSRF and session flow in
+`scope(auth)` over `actix-session`, and its bearer extractor/guard seam carries
+`Principal.scope`; the Axum and iron paths keep the same scope rules.
 <a id="standalone-axum"></a>
 
 ### Axum without the application layer

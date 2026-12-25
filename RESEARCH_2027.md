@@ -43,8 +43,7 @@ the open items are the remaining 2027 work.
   `iron-auth-core`, with `iron-auth-http` rendering challenges and native
   adapters keeping their own extractors.
 - [x] `iron-auth-http`, the neutral status/header/cookie/security-header seam,
-  with the Axum adapter using it and a native Actix bearer extractor as the
-  second adapter.
+  with the Axum adapter and the full Actix browser-route adapter using it.
 - [x] API-token scopes and rotation with overlap, owner security notices, and
   session revocation on password reset and TOTP recovery-code use.
 - [x] A 15-character default password floor and 160-bit recovery codes;
@@ -111,9 +110,17 @@ the open items are the remaining 2027 work.
 - [ ] Swap the route table on full-plugin generation changes and in the
   generic `hotreload-axum` worker (today those still replace their host
   router), and define routes as data without compiling `routes.rs` per edit.
-- [ ] A full browser-route adapter for Actix (the native Actix
-  bearer/Principal extractor is in the tree); a 30-day continuous fuzz campaign
-  and a clean long-running Miri/Kani record.
+- [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
+  `iron-auth-actix` exports `scope(auth)` with every core auth route, a
+  `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
+  `actix-session` bridge; the native bearer/Principal seam stays. Statuses,
+  redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD` and the 64 KiB
+  cap match the Axum path in parity tests; `examples/auth-actix` is runnable.
+  Benches at `7cf1821c`: routed `GET /` 2,428.3 ns (axum 1,092.7 ns, overhead
+  1,335.6 ns), 19.00 allocations / 4,869 bytes, within the 2.5 µs, 1.5 µs, 20
+  and 5,500 targets; the perf budget gate passed.
+- [ ] A 30-day continuous fuzz campaign and a clean long-running Miri/Kani
+  record.
 - [ ] PGO/BOLT, static musl release artifacts and WASI policy components.
 
 ---
@@ -149,10 +156,11 @@ is a better foundation than either `hot-lib-reloader` (Rust ABI, layout risk)
 or Subsecond (in-process patching, debug-only, layout risk).
 
 The auth core is already extracted as `iron-auth-core`, with
-`iron-auth-axum` as the HTTP adapter. That split is the right direction for the
-broader ecosystem, but it is not yet a complete portability story: the core
-still depends on tokio's `rt`/`sync` features. The Axum HTML adapter and the
-native Actix bearer seam exist; Poem and Rocket are not started.
+`iron-auth-axum` and `iron-auth-actix` as native HTTP adapters. That split is
+the right direction for the broader ecosystem, but it is not yet a complete
+portability story: the core still depends on tokio's `rt`/`sync` features. The
+Axum HTML adapter and the full Actix browser-route adapter exist; Poem and
+Rocket are not started.
 
 ---
 
@@ -780,6 +788,6 @@ are met.
 
 The next pieces of work are the items still open above: jemalloc on a host
 where it links, passkey parity in Go (owner decision), route-table swaps for
-full-plugin and generic-worker generations, the Actix browser-route adapter,
-30-day fuzzing, Miri/Kani and the build-level levers. Do not call the project production ready, and do not claim a
+full-plugin and generic-worker generations, 30-day fuzzing, Miri/Kani and the
+build-level levers. Do not call the project production ready, and do not claim a
 cross-framework win from this brief.

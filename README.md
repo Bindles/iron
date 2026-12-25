@@ -693,7 +693,7 @@ crates/
   iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
   iron-auth-passkey/     WebAuthn ceremonies, credential store and factor guards
   iron-auth-axum/        Axum router, tower-sessions bridge and current user
-  iron-auth-actix/       native Actix bearer extractor, middleware and challenge
+  iron-auth-actix/       Actix scope, actix-session bridge, CurrentUser, bearer extractor
 examples/
   axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
@@ -2103,13 +2103,14 @@ iron's module is the core-backed adapter over iron's database and session
 store. Optional Google, GitHub and Microsoft OAuth sign-in is behind the
 non-default `oauth` feature, so the simple build pays nothing for it.
 
-**Build status, December 12, 2026.** The core rules, the typed
+**Build status, December 25, 2026.** The core rules, the typed
 `Principal`/`Decision` API, the neutral `iron-auth-http` seam, the Axum adapter
-and a native Actix bearer extractor are in the tree. `iron-auth-axum` owns the
-browser flow and the `tower-sessions` bridge; `iron-auth-actix` owns a native
-Actix extractor and challenge response for bearer principals. The full Actix
-browser-route adapter is still open. `iron-auth-http` owns status, headers,
-cookies, security headers and body bytes. API tokens now carry optional scopes
+and the full Actix browser-route adapter are in the tree. `iron-auth-axum`
+owns the `tower-sessions` bridge and `current_user`; `iron-auth-actix` owns
+`scope(auth)`, the `actix-session` bridge, `CurrentUser`, `current_user` and
+the native bearer extractor and challenge response. `examples/auth-actix` is
+the runnable Actix demo. `iron-auth-http` owns status, headers, cookies,
+security headers and body bytes. API tokens now carry optional scopes
 and can rotate with an explicit overlap. `iron-auth-passkey` adds WebAuthn
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default `passkey` feature and `AuthConfig::passkey`

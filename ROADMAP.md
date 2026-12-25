@@ -40,6 +40,11 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   carries runtime dispatch data and handler indirections; built routers
   dispatch iron routes through a swappable table and
   `Application::swap_route_table` changes routes without rebuilding axum.
+- 2026-12-25 Research 2027 Actix browser-route pass (`7cf1821c`): full
+  `iron-auth-actix` adapter (`scope(auth)`, `actix-session` bridge,
+  `CurrentUser`, `current_user`, `examples/auth-actix`), Axum/Actix parity and
+  browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
+  19.00 allocations / 4,869 bytes; perf budget passed.
   Thin-host route/action hot slices swap the table into the previous
   generation. Benches: routed `GET /` 2.43 µs (1.32 µs over axum), 19.00
   allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
@@ -134,6 +139,51 @@ Still left: full-plugin generation swaps and the generic `hotreload-axum`
 worker still replace their host router, and route declarations still compile
 `routes.rs` through the hot slice before the table swap instead of being
 interpreted as data. Site docs were regenerated after this section.
+
+## Research 2027 Actix browser-route pass (2026-12-25)
+
+Commit `7cf1821c` finishes the full browser-route Actix adapter from
+`RESEARCH_2027.md`. `iron-auth-actix` now exports `scope(auth)`, which mounts
+every core auth route below `AuthConfig::path_prefix` with a
+`web::Data<ActixAuth>`, and `dispatch` maps an Actix request into core
+`RequestData`, calls `Auth::handle` and renders the `Reply` through
+`iron-auth-http`. The `Send + Sync` `Bridge` snapshots the host `actix-session`
+entries into a `BTreeMap`, lets the core read and write the session, and
+commits only changed or removed keys, so non-auth application data survives.
+CSRF uses the same anon key form as Axum, and the host `actix-session` cookie
+name must match `CookieConfig::session_name`. Missing session middleware is
+never a silent sign-in: no cookie is written and state-changing POSTs fail CSRF.
+
+Also added: `CurrentUser` (`FromRequest`) and `current_user(&auth, &session)`, the
+runnable `examples/auth-actix` demo, and 11 integration tests (9 browser-flow,
+2 Axum/Actix parity covering HTML and JSON flows, cookies, redirects, statuses
+and headers). The native bearer seam stays.
+
+Files: `crates/iron-auth-actix/src/lib.rs`, `crates/iron-auth-actix/Cargo.toml`,
+`crates/iron-auth-actix/README.md`,
+`crates/iron-auth-actix/tests/{support/mod.rs,browser.rs,axum_parity.rs}`,
+`examples/auth-actix/{Cargo.toml,src/main.rs,README.md}`, `Cargo.toml`,
+`Cargo.lock`, `.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix` passed (Actix: 4 lib, 9 browser, 2 parity
+and 1 doc test); `cargo test -p iron-framework --test auth_http_parity` passed 3;
+`cargo check -p auth-axum -p auth-actix` passed; `cargo clippy -p
+iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix
+--all-targets -- -D warnings` passed; `cargo fmt --all -- --check` passed.
+Benches with the committed harness: routed `GET /` 2,428.3 ns (bare axum
+1,092.7 ns, overhead 1,335.6 ns), 19.00 allocations / 4,869 bytes;
+`node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth
+--skip-load` passed every check, inside the 2.5 µs, 1.5 µs, 20 and 5,500
+Research targets. The route-table pass measured 2,425.8 ns and the same 19.00
+allocations / 4,869 bytes, so the budgets are unchanged.
+
+Still left: Actix session listing/revocation needs a host session directory
+(the bridge reports no session id, same as the Axum bridge), Poem and Rocket,
+SQLx stores, full-plugin and generic-worker route-table swaps and routes as
+data, jemalloc on a host where it links, Go passkeys, the 30-day fuzz campaign,
+a long Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy
+components.
 
 ## Update rule
 

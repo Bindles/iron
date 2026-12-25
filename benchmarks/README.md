@@ -30,6 +30,11 @@ A later 2026-12-25 route-table pass at `33aabc40` re-ran the same harness:
 allocations / 4,869 bytes, all within the 2.5 µs / 1.5 µs / 20 / 5,500
 targets; the published baseline above stays from `47d9d457`.
 
+The 2026-12-25 Actix browser-route pass at `7cf1821c` re-ran the same harness on
+the same host and kept the numbers: 2,428.3 ns routed (1,092.7 ns bare axum,
+1,335.6 ns overhead), 19.00 allocations / 4,869 bytes; the perf-budget gate
+passed with `--skip-auth --skip-load`.
+
 The load figure uses the corrected fixed-rate client (`fc355492`): the bench
 worker now sleeps for long waits and spins for the final scheduling window
 (1 ms on Windows, 100 µs elsewhere). The earlier sleep-scheduled client woke

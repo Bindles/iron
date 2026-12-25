@@ -203,3 +203,48 @@ worker still replace their host router, and route declarations still compile
 interpreted as data. Site docs regenerated and branch pushed; the next open
 Research item is the full browser-route Actix adapter and the long fuzz/Miri/Kani
 campaigns.
+
+## Research 2027 Actix browser-route pass (2026-12-25)
+
+Commit `7cf1821c` finishes the full browser-route Actix adapter from
+`RESEARCH_2027.md` on `feat/iron-core-roundtrip`. `iron-auth-actix` now exports
+`scope(auth)` with every core route, a `CurrentUser` extractor and
+`current_user` helper. A `Send + Sync` `Bridge` snapshots the host
+`actix-session` entries, lets the core handle the request and commits only
+changed or removed keys; the response renders through `iron-auth-http` for the
+same statuses, redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD`
+and 64 KiB `413` cap as the Axum path. The native bearer seam stays. Adds
+`examples/auth-actix` and 11 integration tests (9 browser, 2 Axum parity). The
+host must install `actix-session` with a cookie name equal to
+`CookieConfig::session_name`; without it no cookie is written and POSTs fail
+CSRF instead of signing in.
+
+Files: `crates/iron-auth-actix/src/lib.rs`,
+`crates/iron-auth-actix/Cargo.toml`, `crates/iron-auth-actix/README.md`,
+`crates/iron-auth-actix/tests/support/mod.rs`,
+`crates/iron-auth-actix/tests/browser.rs`,
+`crates/iron-auth-actix/tests/axum_parity.rs`,
+`examples/auth-actix/Cargo.toml`, `examples/auth-actix/src/main.rs`,
+`examples/auth-actix/README.md`, `Cargo.toml`, `Cargo.lock`,
+`.github/workflows/auth-core.yml`.
+
+Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p iron-auth-http
+-p iron-auth-axum -p iron-auth-actix` passed (Actix: 4 lib, 9 browser, 2 parity,
+1 doc test; Axum, core and http suites also pass); `cargo test -p iron-framework
+--test auth_http_parity` passed 3; `cargo check -p auth-axum -p auth-actix`
+passed; `cargo clippy -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p
+iron-auth-actix --all-targets -- -D warnings` passed; `cargo fmt --all --
+--check` passed. Benches: `cargo bench -p iron-framework --bench request`
+routed `GET /` 2,428.3 ns (bare axum 1,092.7 ns, overhead 1,335.6 ns);
+`--bench alloc` 19.00 allocations / 4,869 bytes; `node scripts/perf-budget.mjs
+--request-file ... --alloc-file ... --skip-auth --skip-load` passed every
+check. Same as the route-table pass (2,425.8 ns, 19.00 / 4,869 bytes), within
+the 2.5 µs, 1.5 µs, 20 and 5,500 targets. Site docs were regenerated after
+this section.
+
+Still left in `RESEARCH_2027.md`: Actix session listing/revocation needs a host
+session directory (the bridge reports no id, same as Axum); Poem and Rocket;
+SQLx stores; full-plugin and generic `hotreload-axum` worker route-table swaps
+and routes as data; jemalloc on a host where it links; Go passkeys; the 30-day
+fuzz campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and
+WASI policy components. R14's two external adopters still need Bear Bear.

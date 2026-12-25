@@ -1,12 +1,12 @@
 # One auth layer. Every Rust host.
 
-Status: **Phase 1 core and two native framework seams**. This page is the product
-spec and the build map. The core service, the typed `Principal`/`Decision` API,
-the Axum adapter, the native Actix bearer extractor, the core-backed
-`iron::auth` service, the Axum/iron HTTP parity harness and the external API
-fixture are in the tree. The 45 old iron tests pass unchanged. SQLx stores and
-the full Actix browser route/session flow are Phase 2 work; Poem and Rocket are
-Phase 3. This is not a released product.
+Status: **Phase 1 core and two full native framework adapters**. This page is
+the product spec and the build map. The core service, the typed
+`Principal`/`Decision` API, the Axum adapter, the full Actix browser-route
+adapter and its native bearer extractor, the core-backed `iron::auth` service,
+the HTTP parity harnesses and the external API fixture are in the tree. The 45
+old iron tests pass unchanged. SQLx stores are Phase 2 work; Poem and Rocket
+are Phase 3. This is not a released product.
 
 Date: December 10, 2026. Six-month window: June 10, 2027. Four-month fast path:
 April 10, 2027.
@@ -23,7 +23,7 @@ One authentication implementation. Five Rust hosts.
 | Host | Adapter | What the host writes |
 |---|---|---|
 | Axum | `iron-auth-axum` | `merge(router(auth))`, one session layer |
-| Actix-web | `iron-auth-actix` | a native bearer extractor now; the full `scope` and session flow is Phase 2 |
+| Actix-web | `iron-auth-actix` | `service(scope(auth))`, one `actix-session` middleware, `CurrentUser`; bearer seam for API routes |
 | Poem | `iron-auth-poem` | one `nest`, one session middleware |
 | Rocket | `iron-auth-rocket` | one `mount`, one fairing |
 | iron | `iron::auth` module | `install_auth(config)` |
@@ -174,7 +174,7 @@ the all-host and all-store rows describe the release target.
 | `iron-auth-http` | Status, headers, cookies, security headers and challenge rendering | No | No |
 | `iron-auth-migrations` | Canonical SQL files per backend, migration metadata, schema checks | No | No driver |
 | `iron-auth-axum` | Axum router, `tower-sessions` bridge, `current_user` helper, native `Authenticated` extractor | Axum | No |
-| `iron-auth-actix` | Native bearer extractor, `FromRequest` principal, `Next` middleware; full `actix-session` routes are Phase 2 | Actix | No |
+| `iron-auth-actix` | Full browser-route `scope`, `actix-session` bridge, `CurrentUser`, `current_user`; native bearer extractor, `FromRequest` principal, `Next` middleware | Actix | No |
 | `iron-auth-poem` | Poem route, `poem-session` adapter, extractor | Poem | No |
 | `iron-auth-rocket` | Rocket mount, fairing, request guard, session bridge | Rocket | No |
 | `iron-auth-sqlx` | SQLx stores for SQLite, PostgreSQL and MySQL | No | SQLx |
@@ -467,30 +467,46 @@ adapter moves the existing `http.rs` glue behind the core `handle`.
 
 ### Actix-web
 
-The shipped adapter is the native bearer/principal seam:
+The adapter ships the full browser flow and the native bearer/principal seam:
 
 ```rust
-App::new()
+use actix_session::{storage::MemorySessionStore, SessionMiddleware};
+use actix_web::cookie::Key;
+use actix_web::{web, App};
+use iron_auth_actix::{scope, ActixAuth, CurrentUser};
+
+let sessions = SessionMiddleware::builder(MemorySessionStore::new(), Key::generate())
+    .cookie_name("_app_session".to_string())
+    .cookie_secure(false)
+    .build();
+
+let app = App::new()
     .app_data(web::Data::new(ActixAuth::new(auth.clone())))
-    .wrap(actix_web::middleware::from_fn(iron_auth_actix::principal_middleware))
-    .service(web::resource("/api/me").to(|user: Authenticated| async move {
-        user.principal().subject.to_string()
+    .wrap(sessions)
+    .service(scope(auth))
+    .route("/dashboard", web::get().to(|user: CurrentUser| async move {
+        user.user().map(|user| user.email.clone()).unwrap_or_default()
     }));
 ```
 
-- App state: `web::Data<ActixAuth>`.
-- Extractor: `Authenticated` implements `FromRequest`, uses a `Principal` an
-  earlier native middleware inserted, or verifies a bearer token itself.
-- Middleware: `principal_middleware` leaves a request without an
-  `Authorization` header unchanged; a bad bearer token becomes a challenge.
-- Response: `AuthFailure` implements `ResponseError` and renders the neutral
-  status, `WWW-Authenticate` and security headers through `iron-auth-http`.
-- Tests: `actix_web::test::init_service` and `call_service`.
-
-The full browser flow (`scope`, `actix-session`, cookies, CSRF forms and the
-same HTML pages) is Phase 2. The core and this bearer seam are in the tree; the
-HTML routes are not. Actix's own `http` 0.2 types differ from the core's `http`
-1 types, so the adapter maps statuses and headers at its edge.
+- Mount: `service(scope(auth))`; the scope includes `AuthConfig::path_prefix`.
+- Session: `actix-session`; the host owns the store, key and cookie flags. The
+  cookie name must match `CookieConfig::session_name`.
+- Extractor: `CurrentUser(pub Option<PublicUser>)` reads `web::Data<ActixAuth>`
+  and the `actix-session` session; `current_user(&auth, &session)` is the helper.
+- Bridge: the adapter snapshots the `actix-session` entries into a `Send + Sync`
+  core `Session`, calls `Auth::handle`, and commits only changed keys; non-auth
+  application session data survives. Without session middleware no cookie is
+  written and state-changing POSTs fail CSRF rather than signing in.
+- Body: `actix_web::web::Payload`, with the same 64 KiB cap and `413` reply.
+- Response: `iron-auth-http` parts mapped to an Actix response: statuses,
+  redirects, HTML, JSON, cookies, security headers and `HEAD` body suppression.
+- Bearer seam: `ActixAuth`, `Authenticated` (`FromRequest`),
+  `principal_middleware` (`Next`) and `AuthFailure` (`ResponseError` with
+  `WWW-Authenticate`) work for API routes as before.
+- Demo: `examples/auth-actix`.
+- Tests: `actix_web::test::init_service` and `call_service`; the browser flow
+  and Axum/Actix HTTP parity pass.
 
 ### Poem
 

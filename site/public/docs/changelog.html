@@ -245,6 +245,20 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Full browser-route Actix adapter (<code>7cf1821c</code>, 2026-12-25): <code>iron-auth-actix</code>
+now exports <code>scope(auth)</code> with every core auth route below the configured
+prefix, a <code>CurrentUser</code> extractor, a <code>current_user</code> helper and a <code>Send + Sync</code>
+<code>actix-session</code> bridge that snapshots session entries and commits only changed
+keys so non-auth application data survives. Statuses, redirects, HTML, JSON,
+cookies, CSRF, security headers, <code>HEAD</code> and the 64 KiB <code>413</code> cap go through
+<code>iron-auth-http</code> and match the Axum path in parity tests; the native bearer
+extractor, <code>principal_middleware</code> and <code>AuthFailure</code> stay. Adds the runnable
+<code>examples/auth-actix</code> demo and 11 integration tests (9 browser flow, 2 Axum
+parity). Checks on Windows 2026-12-25: <code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix</code> pass (including 16 Actix
+tests and doctests); <code>cargo test -p iron-framework --test auth_http_parity</code> 3
+pass; <code>cargo check -p auth-axum -p auth-actix</code> pass; scoped clippy <code>-D warnings</code> and <code>cargo fmt --all --check</code> pass. Benches unchanged from the
+route-table pass: routed <code>GET /</code> 2,428.3 ns (axum 1,092.7 ns, overhead
+1,335.6 ns), 19.00 allocations / 4,869 bytes; the perf-budget gate passed.</li>
 <li>Route-table-as-data runtime dispatch (<code>33aabc40</code>, 2026-12-25): <code>RouteTable</code>
 carries each route&#39;s handler indirection, route metadata, static path map and
 matchit matcher; <code>Application::build_router</code> dispatches iron routes through

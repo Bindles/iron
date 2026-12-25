@@ -9,6 +9,22 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Full browser-route Actix adapter (`7cf1821c`, 2026-12-25): `iron-auth-actix`
+  now exports `scope(auth)` with every core auth route below the configured
+  prefix, a `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
+  `actix-session` bridge that snapshots session entries and commits only changed
+  keys so non-auth application data survives. Statuses, redirects, HTML, JSON,
+  cookies, CSRF, security headers, `HEAD` and the 64 KiB `413` cap go through
+  `iron-auth-http` and match the Axum path in parity tests; the native bearer
+  extractor, `principal_middleware` and `AuthFailure` stay. Adds the runnable
+  `examples/auth-actix` demo and 11 integration tests (9 browser flow, 2 Axum
+  parity). Checks on Windows 2026-12-25: `cargo test -p iron-auth-core -p
+  iron-auth-http -p iron-auth-axum -p iron-auth-actix` pass (including 16 Actix
+  tests and doctests); `cargo test -p iron-framework --test auth_http_parity` 3
+  pass; `cargo check -p auth-axum -p auth-actix` pass; scoped clippy `-D
+  warnings` and `cargo fmt --all --check` pass. Benches unchanged from the
+  route-table pass: routed `GET /` 2,428.3 ns (axum 1,092.7 ns, overhead
+  1,335.6 ns), 19.00 allocations / 4,869 bytes; the perf-budget gate passed.
 - Route-table-as-data runtime dispatch (`33aabc40`, 2026-12-25): `RouteTable`
   carries each route's handler indirection, route metadata, static path map and
   matchit matcher; `Application::build_router` dispatches iron routes through

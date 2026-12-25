@@ -259,7 +259,8 @@ This is the first runnable multi-framework host. It is not a release.</p>
 <p>The adapter also routes password reset, confirmation, unlock, magic links, TOTP,
 account editing and Google. The demo injects no mailer and no Google provider,
 so it shows those pages without sending mail or contacting Google. It
-does <strong>not</strong> cover SQL stores, Actix-web, Poem or Rocket. The iron adapter over
+does <strong>not</strong> cover SQL stores, Poem or Rocket; the Actix browser-route adapter
+lives in <code>iron-auth-actix</code>. The iron adapter over
 <code>IronStore</code> shares the same HTTP contract and now runs the full core behind
 <code>iron::auth</code>; its 45 old tests pass unchanged. Those later phases are in
 <a href="/docs/auth-multi-framework">the product map</a>.</p>

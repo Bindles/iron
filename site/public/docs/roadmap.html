@@ -235,6 +235,7 @@
               <li><a href="#next-open-card-r14">Next open card: R14</a></li>
               <li><a href="#agent-handoff-board-closure-2026-12-25">Agent handoff board closure (2026-12-25)</a></li>
               <li><a href="#research-2027-route-table-pass-2026-12-25">Research 2027 route-table pass (2026-12-25)</a></li>
+              <li><a href="#research-2027-actix-browser-route-pass-2026-12-25">Research 2027 Actix browser-route pass (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -280,7 +281,12 @@ No server request path changed. Raw samples are in
 <li>2026-12-25 Research 2027 route-table pass (<code>33aabc40</code>): <code>RouteTable</code> now
 carries runtime dispatch data and handler indirections; built routers
 dispatch iron routes through a swappable table and
-<code>Application::swap_route_table</code> changes routes without rebuilding axum.
+<code>Application::swap_route_table</code> changes routes without rebuilding axum.</li>
+<li>2026-12-25 Research 2027 Actix browser-route pass (<code>7cf1821c</code>): full
+<code>iron-auth-actix</code> adapter (<code>scope(auth)</code>, <code>actix-session</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code>, <code>examples/auth-actix</code>), Axum/Actix parity and
+browser tests. Benches unchanged: 2,428.3 ns routed (1,335.6 ns over axum),
+19.00 allocations / 4,869 bytes; perf budget passed.
 Thin-host route/action hot slices swap the table into the previous
 generation. Benches: routed <code>GET /</code> 2.43 µs (1.32 µs over axum), 19.00
 allocations / 4,869 bytes, within targets. Full-plugin and generic-worker
@@ -421,6 +427,41 @@ and the same allocation count, within budget.</p>
 worker still replace their host router, and route declarations still compile
 <code>routes.rs</code> through the hot slice before the table swap instead of being
 interpreted as data. Site docs were regenerated after this section.</p>
+<h2 id="research-2027-actix-browser-route-pass-2026-12-25">Research 2027 Actix browser-route pass (2026-12-25)</h2>
+<p>Commit <code>7cf1821c</code> finishes the full browser-route Actix adapter from
+<code>RESEARCH_2027.md</code>. <code>iron-auth-actix</code> now exports <code>scope(auth)</code>, which mounts
+every core auth route below <code>AuthConfig::path_prefix</code> with a
+<code>web::Data&lt;ActixAuth&gt;</code>, and <code>dispatch</code> maps an Actix request into core
+<code>RequestData</code>, calls <code>Auth::handle</code> and renders the <code>Reply</code> through
+<code>iron-auth-http</code>. The <code>Send + Sync</code> <code>Bridge</code> snapshots the host <code>actix-session</code>
+entries into a <code>BTreeMap</code>, lets the core read and write the session, and
+commits only changed or removed keys, so non-auth application data survives.
+CSRF uses the same anon key form as Axum, and the host <code>actix-session</code> cookie
+name must match <code>CookieConfig::session_name</code>. Missing session middleware is
+never a silent sign-in: no cookie is written and state-changing POSTs fail CSRF.</p>
+<p>Also added: <code>CurrentUser</code> (<code>FromRequest</code>) and <code>current_user(&amp;auth, &amp;session)</code>, the
+runnable <code>examples/auth-actix</code> demo, and 11 integration tests (9 browser-flow,
+2 Axum/Actix parity covering HTML and JSON flows, cookies, redirects, statuses
+and headers). The native bearer seam stays.</p>
+<p>Files: <code>crates/iron-auth-actix/src/lib.rs</code>, <code>crates/iron-auth-actix/Cargo.toml</code>,
+<code>crates/iron-auth-actix/README.md</code>,
+<code>crates/iron-auth-actix/tests/{support/mod.rs,browser.rs,axum_parity.rs}</code>,
+<code>examples/auth-actix/{Cargo.toml,src/main.rs,README.md}</code>, <code>Cargo.toml</code>,
+<code>Cargo.lock</code>, <code>.github/workflows/auth-core.yml</code>.</p>
+<p>Checks on Windows 2026-12-25: <code>cargo test -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix</code> passed (Actix: 4 lib, 9 browser, 2 parity
+and 1 doc test); <code>cargo test -p iron-framework --test auth_http_parity</code> passed 3;
+<code>cargo check -p auth-axum -p auth-actix</code> passed; <code>cargo clippy -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix --all-targets -- -D warnings</code> passed; <code>cargo fmt --all -- --check</code> passed.
+Benches with the committed harness: routed <code>GET /</code> 2,428.3 ns (bare axum
+1,092.7 ns, overhead 1,335.6 ns), 19.00 allocations / 4,869 bytes;
+<code>node scripts/perf-budget.mjs --request-file ... --alloc-file ... --skip-auth --skip-load</code> passed every check, inside the 2.5 µs, 1.5 µs, 20 and 5,500
+Research targets. The route-table pass measured 2,425.8 ns and the same 19.00
+allocations / 4,869 bytes, so the budgets are unchanged.</p>
+<p>Still left: Actix session listing/revocation needs a host session directory
+(the bridge reports no session id, same as the Axum bridge), Poem and Rocket,
+SQLx stores, full-plugin and generic-worker route-table swaps and routes as
+data, jemalloc on a host where it links, Go passkeys, the 30-day fuzz campaign,
+a long Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy
+components.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

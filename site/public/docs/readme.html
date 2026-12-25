@@ -927,7 +927,7 @@ drive form submissions, flash and redirects.</p>
   iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
   iron-auth-passkey/     WebAuthn ceremonies, credential store and factor guards
   iron-auth-axum/        Axum router, tower-sessions bridge and current user
-  iron-auth-actix/       native Actix bearer extractor, middleware and challenge
+  iron-auth-actix/       Actix scope, actix-session bridge, CurrentUser, bearer extractor
 examples/
   axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
@@ -2312,13 +2312,14 @@ axum service. The core rules, the neutral HTTP seam and the Axum adapter are ext
 iron&#39;s module is the core-backed adapter over iron&#39;s database and session
 store. Optional Google, GitHub and Microsoft OAuth sign-in is behind the
 non-default <code>oauth</code> feature, so the simple build pays nothing for it.</p>
-<p><strong>Build status, December 12, 2026.</strong> The core rules, the typed
+<p><strong>Build status, December 25, 2026.</strong> The core rules, the typed
 <code>Principal</code>/<code>Decision</code> API, the neutral <code>iron-auth-http</code> seam, the Axum adapter
-and a native Actix bearer extractor are in the tree. <code>iron-auth-axum</code> owns the
-browser flow and the <code>tower-sessions</code> bridge; <code>iron-auth-actix</code> owns a native
-Actix extractor and challenge response for bearer principals. The full Actix
-browser-route adapter is still open. <code>iron-auth-http</code> owns status, headers,
-cookies, security headers and body bytes. API tokens now carry optional scopes
+and the full Actix browser-route adapter are in the tree. <code>iron-auth-axum</code>
+owns the <code>tower-sessions</code> bridge and <code>current_user</code>; <code>iron-auth-actix</code> owns
+<code>scope(auth)</code>, the <code>actix-session</code> bridge, <code>CurrentUser</code>, <code>current_user</code> and
+the native bearer extractor and challenge response. <code>examples/auth-actix</code> is
+the runnable Actix demo. <code>iron-auth-http</code> owns status, headers, cookies,
+security headers and body bytes. API tokens now carry optional scopes
 and can rotate with an explicit overlap. <code>iron-auth-passkey</code> adds WebAuthn
 registration and authentication ceremonies, wired into the main auth router
 behind the non-default <code>passkey</code> feature and <code>AuthConfig::passkey</code>
