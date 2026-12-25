@@ -19,17 +19,21 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy the neutral core and adapters
-        run: cargo clippy -p iron-auth-core -p iron-auth-axum -p iron-auth-actix --all-targets -- -D warnings
+        run: cargo clippy -p iron-auth-core -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem --all-targets -- -D warnings
       - name: Test the neutral core
         run: cargo test -p iron-auth-core
       - name: Test the Axum adapter
         run: cargo test -p iron-auth-axum
       - name: Test the Actix adapter
         run: cargo test -p iron-auth-actix
+      - name: Test the Poem adapter
+        run: cargo test -p iron-auth-poem
       - name: Check the Axum demo
         run: cargo check -p auth-axum
       - name: Check the Actix demo
         run: cargo check -p auth-actix
+      - name: Check the Poem demo
+        run: cargo check -p auth-poem
       - name: Test the iron auth surface
         run: "cargo test -p iron-framework --features auth,oauth auth::"
       - name: Test schema parity
