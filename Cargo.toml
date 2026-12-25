@@ -60,6 +60,7 @@ members = [
     "examples/hot-reload/ruby-guest",
     "examples/auth-demo",
     "examples/auth-axum",
+    "examples/auth-actix",
     "examples/orm-axum",
     "examples/axum-view",
     "examples/hot-reload/guest",

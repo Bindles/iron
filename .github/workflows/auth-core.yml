@@ -18,14 +18,18 @@ jobs:
           workspaces: ". -> target"
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy the neutral core and Axum adapter
-        run: cargo clippy -p iron-auth-core -p iron-auth-axum --all-targets -- -D warnings
+      - name: Clippy the neutral core and adapters
+        run: cargo clippy -p iron-auth-core -p iron-auth-axum -p iron-auth-actix --all-targets -- -D warnings
       - name: Test the neutral core
         run: cargo test -p iron-auth-core
       - name: Test the Axum adapter
         run: cargo test -p iron-auth-axum
+      - name: Test the Actix adapter
+        run: cargo test -p iron-auth-actix
       - name: Check the Axum demo
         run: cargo check -p auth-axum
+      - name: Check the Actix demo
+        run: cargo check -p auth-actix
       - name: Test the iron auth surface
         run: "cargo test -p iron-framework --features auth,oauth auth::"
       - name: Test schema parity
