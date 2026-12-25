@@ -99,9 +99,9 @@ committed benches on this Windows reference host:
 - Routed allocations: **19.00 allocations / 4,837 bytes** (targets 20 and
   5,500; was 23.00 / 11,969 bytes).
 - Load p50 logging off: **97.8 µs p50 / 195.8 µs p99** at 20k/s with 8
-  connections and 8 threads (target 80 µs; still open). The server CPU cost is
-  about 48.8 µs per request in the harness, so the handler changes alone did
-  not move the loopback latency to the target.
+  connections and 8 threads (target 80 µs; closed later the same night by the
+  load-target pass below). The server CPU cost was about 48.8 µs per request
+  in that sleep-scheduled run.
 
 What changed: trace formatting and the `IRON_DEV` environment read leave the
 plain path; `CsrfToken`, the session id and the session key are minted only
@@ -115,8 +115,51 @@ response directly. `cargo test -p iron-framework --lib`: 680 passed, 0 failed.
 `benchmarks/results/2026-12-25-windows-request.txt`,
 `-alloc.txt` and `-load.json`.
 
-Still open in `RESEARCH_2027.md`: load p50 (97.8 µs against 80 µs), jemalloc on
-a host where it links, passkey routes/pages and Go passkeys (ADR-001 needs Bear
-Bear), the route-table-as-data refactor, the full browser-route Actix adapter,
-the 30-day fuzz campaign, a long Miri/Kani record, PGO/BOLT, static musl
-artifacts and WASI policy components.
+Still open in `RESEARCH_2027.md` after that pass: load p50 (97.8 µs against
+80 µs; closed below), jemalloc on a host where it links, passkey routes/pages
+and Go passkeys (ADR-001 needs Bear Bear), the route-table-as-data refactor,
+the full browser-route Actix adapter, the 30-day fuzz campaign, a long
+Miri/Kani record, PGO/BOLT, static musl artifacts and WASI policy components.
+
+## Research 2027 load-target pass (2026-12-25)
+
+Load p50 logging off now meets the 80 µs target. The server request path did
+not change: the fixed-rate load client was the problem. It used
+`thread::sleep` for each due time. On this Windows host a plain sleep overshot
+the 400 µs per-connection interval by about 464 µs at the median (p99 774 µs,
+max 2.2 ms in a standalone probe), so workers woke late and sent their overdue
+requests in a burst. `wait_until` in `crates/iron/benches/load.rs` now sleeps
+for long waits and spins for the final scheduling window (1 ms on Windows,
+100 µs on other platforms).
+
+Commit `fc355492` adds the precise wait and the raw harness result
+`benchmarks/results/2026-12-25-windows-load-precise.json`. The harness run
+`bun scripts/bench-harness.mjs --variant system:iron --variant system:axum
+--repeats 3 --allow-unavailable` measured 8 connections at 20,000 req/s,
+40,000 requests per repeat, logging off:
+
+- system + iron: **48.7 µs p50 / 130.8 µs p99** (samples p50 48.7, 48.4, 52.3;
+p99 130.8, 95.7, 210.0), 19,998.7 req/s, 8.0 MiB, 0 errors.
+- system + axum: 49.0 µs p50 / 94.6 µs p99, 8.0 MiB, 0 errors.
+- previous sleep-scheduled run (`2026-12-25-windows-load.json`): 97.8 µs p50 /
+195.8 µs p99. The earlier sleep-scheduled client inflated p50 with bursts;
+the server CPU per request fell from 48.8 µs to 37–45 µs once the offered load
+was smooth.
+
+Checks on Windows 2026-12-25 after the change: `cargo fmt -p iron-framework --
+--check` passed; `cargo clippy -p iron-framework --bench load -- -D warnings`
+passed; `cargo test -p iron-framework --lib` 680 passed, 0 failed;
+`cargo bench -p iron-framework --bench load -- --smoke --rate 200` passed;
+the full harness run above passed with 0 errors; `node scripts/perf-budget.mjs
+--request-file benchmarks/results/2026-12-25-windows-request.txt --alloc-file
+benchmarks/results/2026-12-25-windows-alloc.txt --load-file <single precise
+load run> --skip-auth` passed every check (load p50 49.5 µs, p99 94.0 µs,
+working set 8.0 MiB); `cd site && bun run docs && bun run check:docs` passed.
+
+Still open in `RESEARCH_2027.md`: a jemalloc number on a host where it links
+(not available on Windows); Go passkeys (ADR-001 owner decision; the Rust
+passkey routes and pages are already in the auth router behind the `passkey`
+feature); the route-table-as-data refactor; the full browser-route Actix
+adapter; 30-day fuzzing and a long Miri/Kani record (Linux-only tools and
+long campaigns); PGO/BOLT, static musl artifacts and WASI policy components.
+R14's two external adopters also need Bear Bear.

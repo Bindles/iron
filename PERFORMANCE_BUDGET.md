@@ -14,9 +14,9 @@ host. The numbers are machine-dependent.
 | Routed allocation bytes | same bench | 7,200 bytes/op | The last recorded run is 4,837, down from 11,969 at `f3552407`. The target of 5,500 is met. |
 | `current_user` p50 | `cargo bench -p iron-auth-core --bench auth` | 10 µs | Seven-round median is 0.61 µs (0.73 before the request-path change). |
 | API-token auth p50 | same bench | 20 µs | Seven-round median is 1.35 µs (1.53 before). |
-| Load p50, logging off | `cargo bench -p iron-framework --bench load` | 500 µs | The 2026-12-25 fixed-rate run is 97.8 µs on the Windows reference host (99.0 µs before). The 2027 target is 80 µs and stays open. |
-| Load p99, logging off | same bench | 2,000 µs | The 2026-12-25 fixed-rate run is 195.8 µs. |
-| Load working set | same bench | 64 MiB | The 2026-12-25 fixed-rate run is 8.0 MiB; the 2027 target is 10 MiB. |
+| Load p50, logging off | `cargo bench -p iron-framework --bench load` | 500 µs | The 2026-12-25 precise fixed-rate run is 48.7 µs on the Windows reference host (97.8 µs with the earlier sleep-scheduled client; 99.0 µs before). The 2027 target of 80 µs is met. |
+| Load p99, logging off | same bench | 2,000 µs | The 2026-12-25 precise fixed-rate run is 130.8 µs. |
+| Load working set | same bench | 64 MiB | The 2026-12-25 precise fixed-rate run is 8.0 MiB; the 2027 target is 10 MiB and is met. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
 | Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 4.0 ms at `109abf9` (seven trials, clean tree; raw 3-10 ms plus shared-host outliers at 53 and 67 ms; median 4.0 ms; previous: 8.0 ms at `7a2b60d`, 8.0 ms at `8584291`, 8.0 ms at `9665c00`, 8.0 ms at `0d491d0`, 2.0 ms at `58874fa`, 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
 | Reload rebuild | same harness | 200 ms | Reference-app median 2.1 ms at `109abf9` (raw 1.7-180.3 ms: trial 1 was a shared-host outlier at 180.3 ms on the persistent rustc worker because the literal length changed; trials 2-7 were 1.7-2.6 ms on the guarded literal fast path with 0.2-0.4 ms literal patch), within budget; the general non-literal controller compile runs warm on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms at normal priority; 133.0 ms rebuild at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor (trial 1 120.6 ms / soak 125.5 ms at `7a2b60d`, 125.7 ms / soak 126.1 ms at `8584291`, 176.1 ms at `9665c00`, soak 181.4 ms there, 207.6 ms in the prior soak pass; 187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`); hot-slice compile flags did not show a clean win in pass 15 and were not changed. |
@@ -199,7 +199,11 @@ cargo bench -p iron-framework --bench load -- --accept iron --smoke --rate 200 -
 `--accept axum` selects the `axum::serve` baseline. `--accept iron` selects the
 production `iron::server` hyper-util loop, which the budget uses. `--rate N`
 schedules the whole load at N requests per second. Workers share a start instant
-and a request index; each request sleeps until it is due. This is an open-loop
+and a request index; each request waits until it is due, sleeping for long gaps
+and spinning for the final scheduling window (1 ms on Windows, 100 µs
+elsewhere). The spin keeps sub-millisecond spacing from bunching when Windows
+timer granularity wakes a plain sleep late; the earlier sleep-scheduled client
+measured 97.8 µs p50 against 48.7 µs with the precise wait. This is an open-loop
 test: a slow server produces errors and missed deadlines instead of slowing the
 offered rate. Without `--rate`, the benchmark runs each connection as fast as it
 can, as before.

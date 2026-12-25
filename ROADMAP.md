@@ -26,8 +26,16 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
 - 2026-12-25 Research 2027 request-path pass (`47d9d457`): routed `GET /`
   2.37 µs, overhead over axum 1.28 µs, 19.00 allocations / 4,837 bytes. Closed
   the routed GET, axum overhead and allocation-byte research boxes. Load p50
-  logging off measured 97.8 µs, so the 80 µs target stays open. Raw runs are in
+  logging off measured 97.8 µs with the sleep-scheduled client; the 80 µs
+  target closed in the load p50 pass below. Raw runs are in
   `benchmarks/results/2026-12-25-windows-*`.
+- 2026-12-25 Research 2027 load-target pass (`fc355492`): the fixed-rate load
+  client now sleeps for long waits and spins for the final scheduling window,
+  because a plain sleep overshot the 400 µs per-connection interval on Windows
+  and bunched requests. Load p50 logging off measured 48.7 µs p50 / 130.8 µs
+  p99 at 20k/s with 8.0 MiB (bare axum 49.0 µs p50), against the 80 µs target.
+  No server request path changed. Raw samples are in
+  `benchmarks/results/2026-12-25-windows-load-precise.json`.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21

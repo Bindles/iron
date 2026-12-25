@@ -79,9 +79,14 @@ the open items are the remaining 2027 work.
 - [x] Iron overhead over bare axum at or below 1.5 µs. Measured 1.28 µs
   (1,280.2 ns: 2,372.7 ns routed minus 1,092.5 ns bare axum), down from
   2.30 µs at `f3552407` (2.04 µs published).
-- [ ] Load p50 at or below 80 µs. The fixed-rate run on 2026-12-25 measured
-  97.8 µs p50 / 195.8 µs p99 at 20k/s logging off (99.0 µs p50 before); not
-  at the target.
+- [x] Load p50 at or below 80 µs. The fixed-rate run on 2026-12-25 measured
+  48.7 µs p50 / 130.8 µs p99 at 20k/s logging off with the corrected precise
+  client (bare axum 49.0 µs p50 / 94.6 µs p99). The earlier 97.8 µs p50 came
+  from a sleep-scheduled client: on Windows `thread::sleep` overshot the
+  400 µs per-connection interval by about 0.46 ms at the median, so workers
+  woke late and sent overdue requests in bursts. The load bench now sleeps
+  for long waits and spins for the final scheduling window (`fc355492`). No
+  server request path changed in this pass.
 - [x] Routed allocation bytes at or below 5,500. Measured 19.00 allocations
   and 4,837 bytes per prebuilt `GET /` with
   `cargo bench -p iron-framework --bench alloc`, down from 23.00 allocations
@@ -112,7 +117,7 @@ a database-backed service.
 | Routed `GET /`, prebuilt router | 2.37 µs | Measured 2026-12-25 (2,372.7 ns); 3.41 µs at `f3552407`; 3.19 µs before that |
 | Same route, existing session | 2.91 µs | Measured 2026-12-25 (2,907.4 ns); 3.69 µs at `f3552407` |
 | Bare axum route, same runtime | 1.09 µs | 1,092.5 ns; the iron/axum gap is 1.28 µs, down from 2.30 µs at `f3552407` (2.04 µs published) |
-| Load phase, logging off | 97.8 µs p50, 195.8 µs p99 at 20k/s | 40,000 requests on 2026-12-25; client and server shared one host; 80 µs target still open |
+| Load phase, logging off | 48.7 µs p50, 130.8 µs p99 at 20k/s | 40,000 requests on 2026-12-25 with the precise fixed-rate client (bare axum 49.0 µs p50; 97.8 µs with the earlier sleep-scheduled client); client and server shared one host; 80 µs target met |
 | Working set after load | 8.0 MiB | Fixed-rate run; one run, not a capacity guarantee |
 | Routed request allocations | 19.00 allocations, 4,837 bytes | Measured 2026-12-25; 23.00 allocations and 11,969 bytes at `f3552407`; 20.00 and 6,119 published |
 | `current_user` | 0.61 µs p50 | Seven-round interleaved median; 0.73 before the 13 Dec request-path change |
@@ -600,11 +605,11 @@ consecutive releases.
 
 | Metric | Final measured | 2027 target | Status | How |
 |---|---:|---:|---|---|
-| Routed GET p50, in-process | 3.19 µs | ≤2.5 µs | open | Same host, same profile, 5 runs |
-| Iron overhead over bare axum | 2.04 µs | ≤1.5 µs | open | Same-runtime baseline |
-| Load p50, logging off | 99.0 µs | ≤80 µs | open | Fixed-rate separate client |
-| Routed allocations | 20.00 / 6,119 B | ≤20 / ≤5,500 B | count met; bytes open | Allocation bench |
-| Working set after load | 7.9 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
+| Routed GET p50, in-process | 2.37 µs | ≤2.5 µs | met | Same host, same profile, 5 runs |
+| Iron overhead over bare axum | 1.28 µs | ≤1.5 µs | met | Same-runtime baseline |
+| Load p50, logging off | 48.7 µs | ≤80 µs | met | Fixed-rate separate client, precise wake (97.8 µs with the earlier sleep-scheduled client) |
+| Routed allocations | 19.00 / 4,837 B | ≤20 / ≤5,500 B | met | Allocation bench |
+| Working set after load | 8.0 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
 | Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
 | API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
@@ -616,8 +621,8 @@ consecutive releases.
 The targets are deliberately modest. A 25% cut in routed latency and a 25%
 cut in binary size are credible with the work above; a 10x claim would require
 a different architecture and a different workload. The final pass met the
-allocation-count and working-set targets; the latency, overhead, load p50 and
-allocation-byte targets remain open.
+routed latency, overhead, allocation-count, allocation-byte, working-set and
+load p50 targets.
 
 ---
 
@@ -754,11 +759,14 @@ Architecture and deployment:
 
 Keep tokio, hyper, axum, the C-ABI hot-reload boundary and the system allocator.
 Ship the measured connection limits, lazy sessions, shared route targets and the
-CI budget. Use the final numbers in this brief: **3.19 µs routed GET, 20.00
-allocations, 6,119 bytes, 2.04 µs overhead and 7.9 MiB after a fixed-rate
-load**. The 20-allocation target is met; the 2.5 µs routed target, the
-5,500-byte allocation target and the 80 µs load target are not.
+CI budget. Use the final numbers in this brief: **2.37 µs routed GET, 1.28 µs
+overhead over bare axum, 19.00 allocations / 4,837 bytes and 48.7 µs p50 /
+130.8 µs p99 after a fixed-rate load at 8.0 MiB**. The routed latency,
+overhead, allocation-count, allocation-byte, working-set and load p50 targets
+are met.
 
-The next three pieces of work, in order, are the remaining latency budget, the
-passkey routes and pages, and the route-table reload. Do not call the project
-production ready, and do not claim a cross-framework win from this brief.
+The next pieces of work are the items still open above: jemalloc on a host
+where it links, passkey parity in Go (owner decision), the route-table reload,
+the Actix browser-route adapter, 30-day fuzzing, Miri/Kani and the build-level
+levers. Do not call the project production ready, and do not claim a
+cross-framework win from this brief.

@@ -15,17 +15,27 @@ On the Windows reference host, after the final allocation pass:
 | Routed `GET /`, prebuilt router | 2.37 µs |
 | Iron overhead over bare axum | 1.28 µs |
 | Routed allocations | 19.00 allocations, 4,837 bytes |
-| Load, logging off, fixed 20k/s | 97.8 µs p50, 195.8 µs p99 |
+| Load, logging off, fixed 20k/s | 48.7 µs p50, 130.8 µs p99 |
 | Working set after load | 8.0 MiB |
 
 The 2026-12-25 pass at commit `47d9d457` measured 2,372.7 ns routed, 1,092.5 ns
-bare axum, 1,280.2 ns overhead, 19.00 allocations / 4,837 bytes and 97.8 µs p50
-/ 195.8 µs p99 at 20k/s logging off on the Windows reference host. Before the
+bare axum, 1,280.2 ns overhead and 19.00 allocations / 4,837 bytes. Before the
 pass at `f3552407` the same harness measured 3,407.4 ns routed, 2,295.9 ns
-overhead and 23.00 allocations / 11,969 bytes. Raw runs:
+overhead and 23.00 allocations / 11,969 bytes. Raw request and allocation runs:
 [request](results/2026-12-25-windows-request.txt),
-[alloc](results/2026-12-25-windows-alloc.txt),
-[load](results/2026-12-25-windows-load.json).
+[alloc](results/2026-12-25-windows-alloc.txt).
+
+The load figure uses the corrected fixed-rate client (`fc355492`): the bench
+worker now sleeps for long waits and spins for the final scheduling window
+(1 ms on Windows, 100 µs elsewhere). The earlier sleep-scheduled client woke
+about 0.46 ms late on Windows and sent overdue requests in bursts; its 97.8 µs
+p50 run stays at
+[load](results/2026-12-25-windows-load.json) as the record of that method.
+With the corrected client the Windows reference host measured system + iron at
+48.7 µs p50 / 130.8 µs p99 and system + axum at 49.0 µs p50 / 94.6 µs p99
+(three repeats each, 8.0 MiB, no errors); see
+[load precise](results/2026-12-25-windows-load-precise.json). No server
+request path changed.
 
 The published brief rounded the pre-pass allocation count to 27 allocations and
 7,067 bytes. The earlier raw fixed-rate baseline from this tree is
@@ -105,6 +115,9 @@ The harness:
 - runs a separate server process for each trial;
 - uses 8 keep-alive connections, 40,000 requests per phase and a fixed rate of
   20,000 requests per second;
+- waits precisely for each due request: a sleep for long gaps, then a short
+  spin for the final scheduling window so Windows timer granularity does not
+  bunch requests;
 - repeats every variant three times and reports the median;
 - records the machine, Rust and Cargo versions, every sample and the deltas.
 
