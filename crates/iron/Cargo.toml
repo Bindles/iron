@@ -70,6 +70,9 @@ futures-util = "0.3"
 uuid.workspace = true
 
 axum = { version = "0.8", features = ["http1", "tokio", "query"] }
+# The same path matcher axum uses, driven directly by iron's runtime route
+# table so a table swap changes routes without rebuilding an axum Router.
+matchit = "0.8"
 # The serving edge owns its accept loop so header timeouts, connection caps
 # and connection age are explicit. axum still owns routing and extraction.
 hyper = { version = "1", features = ["http1", "server"] }

@@ -2142,6 +2142,7 @@ dependencies = [
  "iron-throttle",
  "iron-trace",
  "iron-webhooks",
+ "matchit",
  "mimalloc",
  "mysql_async",
  "percent-encoding",

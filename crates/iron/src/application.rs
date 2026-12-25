@@ -7,7 +7,8 @@
 //! `Rails.application`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use axum::body::Body;
@@ -82,6 +83,11 @@ pub struct Application {
     /// mutation clears it; `Application::run` still builds its own router
     /// once, so this cache only removes repeated setup from tests.
     test_router: Mutex<Option<axum::Router>>,
+    /// The route table built routers dispatch through. A route change writes
+    /// a new table here instead of replacing the axum router.
+    live_routes: Arc<RwLock<Arc<RouteTable>>>,
+    /// Set when a builder change makes `live_routes` stale.
+    routes_dirty: AtomicBool,
 }
 
 impl std::fmt::Debug for Application {
@@ -172,6 +178,8 @@ impl Application {
             auths: BTreeMap::new(),
             trace: TraceBuffer::default(),
             test_router: Mutex::new(None),
+            live_routes: Arc::new(RwLock::new(Arc::new(RouteTable::new()))),
+            routes_dirty: AtomicBool::new(true),
         }
     }
 
@@ -181,6 +189,7 @@ impl Application {
             .test_router
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        self.routes_dirty.store(true, Ordering::Release);
     }
 
     /// The host-owned services this application was built over.
@@ -927,7 +936,48 @@ impl Application {
     /// assert_eq!(app.route_table().len(), 1);
     /// ```
     pub fn route_table(&self) -> RouteTable {
-        self.router.table()
+        if self.routes_dirty.load(Ordering::Acquire) {
+            return self.router.table();
+        }
+        let live = self
+            .live_routes
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        live.as_ref().clone()
+    }
+
+    /// Swap the route table a built router dispatches through.
+    ///
+    /// The axum router is not rebuilt: the next request reads the new table.
+    /// Routes added, removed or changed in the new table take effect
+    /// immediately, including 404s and 405s. A request already executing keeps
+    /// the table it started with, so the old handlers and routes stay alive
+    /// until it finishes. Builder changes made on this application after a
+    /// swap publish a fresh table the next time a router is built.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// # use iron::prelude::*;
+    /// # fn routes(app: &mut Application) {
+    /// # let _ = app;
+    /// # }
+    /// let mut first = Application::new("blog");
+    /// let mut second = Application::new("blog");
+    /// first.redirect("/old", "/new");
+    /// second.redirect("/newer", "/new");
+    /// first.swap_route_table(second.route_table());
+    /// assert!(first.route_table().routes()[0].pattern == "/newer");
+    /// ```
+    pub fn swap_route_table(&self, table: RouteTable) {
+        {
+            let mut live = self
+                .live_routes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *live = Arc::new(table);
+        }
+        self.routes_dirty.store(false, Ordering::Release);
     }
 
     /// `rails routes` output.
@@ -1121,9 +1171,11 @@ impl Application {
 
     /// Compile the route table into an `axum::Router`.
     ///
-    /// Every iron route becomes an axum route, so matching, 405s and
-    /// static-vs-dynamic priority are axum's. The controller pipeline runs
-    /// inside each handler.
+    /// Mounted axum routers and the development trace endpoint are regular
+    /// axum routes. Iron routes are dispatched through the swappable route
+    /// table in the router's fallback, using the same matcher and priority
+    /// rules axum uses. Swapping the table changes routes without rebuilding
+    /// this router.
     /// # Examples
     ///
     /// ```
@@ -1132,7 +1184,15 @@ impl Application {
     /// let _router = app.build_router();
     /// ```
     pub fn build_router(&self) -> axum::Router {
-        let table = Arc::new(self.route_table());
+        if self.routes_dirty.swap(false, Ordering::AcqRel) {
+            let table = Arc::new(self.router.table());
+            let mut live = self
+                .live_routes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *live = table;
+        }
+        let live_routes = Arc::clone(&self.live_routes);
         let state: SharedState = Arc::new(AppState {
             config: self.config.clone(),
             db: self.db.clone(),
@@ -1148,6 +1208,7 @@ impl Application {
         let trace_buffer = self.trace.clone();
         let trace_enabled = trace::enabled(&self.config);
         let metrics = self.metrics.clone();
+        let record_label = metrics.enabled();
         let layers: Arc<Vec<&'static str>> = Arc::new(if self.cors.is_some() {
             vec!["cors"]
         } else {
@@ -1155,81 +1216,6 @@ impl Application {
         });
 
         let mut router = axum::Router::new();
-
-        for route in table.routes().iter() {
-            let Some(handler) = self.router.handler(&route.controller) else {
-                continue;
-            };
-            let state = state.clone();
-            let endpoint_state = Endpoint {
-                handler,
-                table: table.clone(),
-                // A request clone is now one refcount bump instead of a copy
-                // of every route string, default and constraint.
-                route: Arc::new(route.clone()),
-                target: Action::new(route.controller.clone(), route.action.clone()),
-            };
-
-            let buffer = trace_buffer.clone();
-            let layers = layers.clone();
-            // Only a route with a capture needs the path-parameter extractor.
-            // A static route reads none, so it pays for no extraction at all.
-            let method_router = if route.axum_pattern.contains('{') {
-                let endpoint =
-                    move |raw_params: axum::extract::RawPathParams,
-                          request: axum::extract::Request| {
-                        let state = state.clone();
-                        let endpoint_state = endpoint_state.clone();
-                        let buffer = buffer.clone();
-                        let layers = layers.clone();
-                        let path_params = path_params_map(&raw_params);
-                        async move {
-                            if trace_enabled {
-                                // The traced branch is boxed so its state is not part
-                                // of every future in the request path: tracing is off
-                                // in production and in the benchmarks.
-                                Box::pin(handle_traced(
-                                    state,
-                                    endpoint_state,
-                                    path_params,
-                                    request,
-                                    buffer,
-                                    layers,
-                                ))
-                                .await
-                            } else {
-                                dispatch_request(state, endpoint_state, path_params, request).await
-                            }
-                        }
-                    };
-                method_router(route.method, endpoint)
-            } else {
-                let endpoint = move |request: axum::extract::Request| {
-                    let state = state.clone();
-                    let endpoint_state = endpoint_state.clone();
-                    let buffer = buffer.clone();
-                    let layers = layers.clone();
-                    async move {
-                        if trace_enabled {
-                            Box::pin(handle_traced(
-                                state,
-                                endpoint_state,
-                                HashMap::new(),
-                                request,
-                                buffer,
-                                layers,
-                            ))
-                            .await
-                        } else {
-                            dispatch_request(state, endpoint_state, HashMap::new(), request).await
-                        }
-                    }
-                };
-                method_router(route.method, endpoint)
-            };
-
-            router = router.route(&route.axum_pattern, method_router);
-        }
 
         // Mounted routers are merged before the fallback so their static
         // routes win over the static-file/404 fallback, exactly like an
@@ -1257,14 +1243,124 @@ impl Application {
             let buffer = fallback_buffer.clone();
             let layers = fallback_layers.clone();
             let custom_fallback = custom_fallback.clone();
+            let live_routes = Arc::clone(&live_routes);
             async move {
-                if let Some(custom_fallback) = custom_fallback {
-                    match custom_fallback.oneshot(request).await {
-                        Ok(response) => return response,
-                        Err(never) => match never {},
+                let table = {
+                    let live = live_routes
+                        .read()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    Arc::clone(&live)
+                };
+                enum Matched {
+                    Dispatch {
+                        endpoint: Endpoint,
+                        path_params: HashMap<String, String>,
+                        label: String,
+                    },
+                    MethodNotAllowed {
+                        allow: String,
+                        label: String,
+                    },
+                    Fallthrough,
+                }
+                let matched = match table.lookup(
+                    Method::parse(request.method().as_str()).ok(),
+                    request.uri().path(),
+                ) {
+                    crate::router::RouteMatch::Found { entry, params } => {
+                        let path_params = match params {
+                            Some(params) => match path_params_map(params) {
+                                Ok(map) => map,
+                                Err(()) => {
+                                    return axum::response::Response::builder()
+                                        .status(axum::http::StatusCode::BAD_REQUEST)
+                                        .body(Body::from(
+                                            "Invalid URL: path parameter is not valid UTF-8",
+                                        ))
+                                        .expect("valid 400 response");
+                                }
+                            },
+                            None => HashMap::new(),
+                        };
+                        let label = if record_label {
+                            entry.route.pattern.clone()
+                        } else {
+                            String::new()
+                        };
+                        Matched::Dispatch {
+                            endpoint: Endpoint {
+                                handler: entry.handler.clone(),
+                                table: Arc::clone(&table),
+                                route: Arc::clone(&entry.route),
+                                target: entry.target.clone(),
+                            },
+                            path_params,
+                            label,
+                        }
+                    }
+                    crate::router::RouteMatch::MethodNotAllowed { allow, pattern } => {
+                        Matched::MethodNotAllowed {
+                            allow: allow.to_owned(),
+                            label: if record_label {
+                                pattern.to_owned()
+                            } else {
+                                String::new()
+                            },
+                        }
+                    }
+                    crate::router::RouteMatch::NotFound => Matched::Fallthrough,
+                };
+                match matched {
+                    Matched::Dispatch {
+                        endpoint,
+                        path_params,
+                        label,
+                    } => {
+                        let mut response = if trace_enabled {
+                            // The traced branch is boxed so its state is not part
+                            // of every future in the request path: tracing is off
+                            // in production and in the benchmarks.
+                            Box::pin(handle_traced(
+                                state,
+                                endpoint,
+                                path_params,
+                                request,
+                                buffer,
+                                layers,
+                            ))
+                            .await
+                        } else {
+                            dispatch_request(state, endpoint, path_params, request).await
+                        };
+                        if record_label {
+                            response.extensions_mut().insert(RouteLabel(label));
+                        }
+                        response
+                    }
+                    Matched::MethodNotAllowed { allow, label } => {
+                        let mut response = axum::response::Response::builder()
+                            .status(axum::http::StatusCode::METHOD_NOT_ALLOWED)
+                            .header(axum::http::header::ALLOW, allow)
+                            .body(Body::empty())
+                            .expect("valid 405 response");
+                        if record_label {
+                            response.extensions_mut().insert(RouteLabel(label));
+                        }
+                        response
+                    }
+                    Matched::Fallthrough => {
+                        // Boxed so the uncommon fallback path's state is not
+                        // part of every matched request's future.
+                        Box::pin(dispatch_fallthrough(
+                            custom_fallback,
+                            state,
+                            request,
+                            buffer,
+                            layers,
+                        ))
+                        .await
                     }
                 }
-                handle_fallback(state, request, buffer, layers).await
             }
         });
 
@@ -1475,6 +1571,24 @@ struct Endpoint {
     target: Action,
 }
 
+/// Serve a request that matched no iron route: the optional custom fallback,
+/// then the static-file/404 fallback.
+async fn dispatch_fallthrough(
+    custom_fallback: Option<axum::Router>,
+    state: SharedState,
+    request: axum::extract::Request,
+    buffer: TraceBuffer,
+    layers: Arc<Vec<&'static str>>,
+) -> axum::response::Response {
+    if let Some(custom_fallback) = custom_fallback {
+        match custom_fallback.oneshot(request).await {
+            Ok(response) => return response,
+            Err(never) => match never {},
+        }
+    }
+    handle_fallback(state, request, buffer, layers).await
+}
+
 /// Serve a request that matched no route: a static file, then a 404.
 ///
 /// The fallback is the same request edge as a routed request: the body cap
@@ -1604,13 +1718,18 @@ async fn observe_http_metrics(
         return next.run(request).await;
     }
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
-    let route = request
+    let matched_route = request
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map(|matched| iron_route_label(matched.as_str()))
         .unwrap_or_else(|| crate::metrics::UNMATCHED_ROUTE.to_string());
     let started = Instant::now();
-    let response = next.run(request).await;
+    let mut response = next.run(request).await;
+    let route = response
+        .extensions_mut()
+        .remove::<RouteLabel>()
+        .map(|label| label.0)
+        .unwrap_or(matched_route);
     metrics.record(crate::metrics::RequestMetric {
         method,
         route,
@@ -1620,38 +1739,29 @@ async fn observe_http_metrics(
     response
 }
 
-/// The axum method router for one iron route and its endpoint handler.
-fn method_router<H, T>(method: Method, endpoint: H) -> axum::routing::MethodRouter<()>
-where
-    H: axum::handler::Handler<T, ()>,
-    T: 'static,
-{
-    match method {
-        Method::Get => axum::routing::get(endpoint),
-        Method::Post => axum::routing::post(endpoint),
-        Method::Put => axum::routing::put(endpoint),
-        Method::Patch => axum::routing::patch(endpoint),
-        Method::Delete => axum::routing::delete(endpoint),
-        Method::Head => axum::routing::on(axum::routing::MethodFilter::HEAD, endpoint),
-        Method::Options => axum::routing::on(axum::routing::MethodFilter::OPTIONS, endpoint),
-        Method::Trace => axum::routing::on(axum::routing::MethodFilter::TRACE, endpoint),
-        Method::Connect => axum::routing::on(axum::routing::MethodFilter::CONNECT, endpoint),
-    }
-}
+/// Route label attached to a response by the table dispatcher so the metrics
+/// layer records the matched iron pattern; axum does not set `MatchedPath`
+/// inside the fallback.
+#[derive(Clone)]
+struct RouteLabel(String);
 
-/// The route's captured parameters as owned strings. An empty capture list
-/// builds the empty map without touching serde: a static route costs no
-/// deserialization and no allocation.
-fn path_params_map(raw: &axum::extract::RawPathParams) -> HashMap<String, String> {
-    let count = raw.iter().count();
+/// The route's captured parameters as owned strings, decoded like axum's path
+/// extractor. A static route builds the empty map without allocating.
+fn path_params_map(
+    params: matchit::Params<'_, '_>,
+) -> std::result::Result<HashMap<String, String>, ()> {
+    let count = params.iter().count();
     if count == 0 {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
     let mut map = HashMap::with_capacity(count);
-    for (key, value) in raw.iter() {
-        map.insert(key.to_owned(), value.to_owned());
+    for (key, value) in params.iter() {
+        let decoded = percent_encoding::percent_decode_str(value)
+            .decode_utf8()
+            .map_err(|_| ())?;
+        map.insert(key.to_owned(), decoded.into_owned());
     }
-    map
+    Ok(map)
 }
 
 /// Convert an axum matched pattern (`/posts/{id}`, `/files/{*path}`) to the
@@ -3391,6 +3501,39 @@ mod tests {
         app.redirect("/later", "/target");
         let later = app.call(Request::get("/later")).await;
         assert_eq!(later.status, Status::FOUND);
+    }
+
+    #[tokio::test]
+    async fn swapping_the_route_table_changes_routes_in_a_built_router() {
+        let mut first = Application::new("test");
+        first.routes().get::<Quick>("/keep", "show");
+        first.routes().get::<Quick>("/gone", "show");
+        let keep = first.call(Request::get("/keep")).await;
+        assert_eq!(keep.status, Status::OK);
+        assert_eq!(keep.body_string(), "quick");
+
+        let mut next = Application::new("test");
+        next.routes().get::<Fixed>("/keep", "show");
+        next.routes().get::<Quick>("/added", "show");
+
+        // The first app has already cached its axum router. Swapping the table
+        // changes what that same router dispatches without a rebuild.
+        first.swap_route_table(next.route_table());
+
+        let changed = first.call(Request::get("/keep")).await;
+        assert_eq!(changed.status, Status::OK);
+        assert_eq!(changed.body_string(), "static");
+
+        let added = first.call(Request::get("/added")).await;
+        assert_eq!(added.status, Status::OK);
+        assert_eq!(added.body_string(), "quick");
+
+        let gone = first.call(Request::get("/gone")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+
+        let wrong_method = first.call(Request::post("/added")).await;
+        assert_eq!(wrong_method.status, Status::METHOD_NOT_ALLOWED);
+        assert_eq!(wrong_method.headers.get("allow"), Some("GET,HEAD"));
     }
 
     #[tokio::test]

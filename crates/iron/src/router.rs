@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use serde_json::Value as Json;
 
-use crate::controller::{dispatch, Context, Controller};
+use crate::controller::{dispatch, Action, Context, Controller};
 use crate::error::{Error, Result};
 use crate::http::{Method, Response};
 use crate::inflect;
@@ -378,7 +378,53 @@ fn fill_pattern_with<'a>(
     Some(out)
 }
 
+/// One route's handler indirection and identity in the runtime table.
+///
+/// The handler is looked up through this entry on each request, so swapping
+/// the table changes the handler without rebuilding the axum router.
+#[derive(Clone)]
+pub(crate) struct RouteEntry {
+    pub(crate) handler: Handler,
+    pub(crate) route: Arc<Route>,
+    pub(crate) target: Action,
+}
+
+/// One path's method entries and the `Allow` header axum would send on a 405.
+struct PathDispatch {
+    label: String,
+    allow: String,
+    entries: Vec<(Method, RouteEntry)>,
+}
+
+/// Result of looking a request up in the runtime table.
+pub(crate) enum RouteMatch<'table, 'path> {
+    /// A route matched the method and path.
+    Found {
+        entry: &'table RouteEntry,
+        params: Option<matchit::Params<'table, 'path>>,
+    },
+    /// The path matched, but no route answers the method.
+    MethodNotAllowed {
+        allow: &'table str,
+        pattern: &'table str,
+    },
+    /// No route matched the path.
+    NotFound,
+}
+
+#[derive(Default)]
+struct RouteDispatch {
+    /// Static paths, keyed by the concrete path (no parameters).
+    static_paths: HashMap<String, PathDispatch>,
+    /// Patterns with parameters or wildcards, matched by matchit.
+    dynamic_paths: matchit::Router<PathDispatch>,
+}
+
 /// The route table after the DSL has run: what the server and views read.
+///
+/// The table is also the runtime dispatch data. Each entry carries the handler
+/// indirection for its route, and a table can be swapped into a built router in
+/// place with [`crate::Application::swap_route_table`].
 ///
 /// # Examples
 ///
@@ -388,10 +434,39 @@ fn fill_pattern_with<'a>(
 /// assert_eq!(table.len(), 0);
 /// assert!(table.is_empty());
 /// ```
-#[derive(Debug, Clone, Default)]
 pub struct RouteTable {
     routes: Vec<Route>,
     helpers: BTreeMap<String, String>,
+    dispatch: Arc<RouteDispatch>,
+}
+
+impl Clone for RouteTable {
+    fn clone(&self) -> Self {
+        RouteTable {
+            routes: self.routes.clone(),
+            helpers: self.helpers.clone(),
+            dispatch: Arc::clone(&self.dispatch),
+        }
+    }
+}
+
+impl std::fmt::Debug for RouteTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RouteTable")
+            .field("routes", &self.routes)
+            .field("helpers", &self.helpers)
+            .finish()
+    }
+}
+
+impl Default for RouteTable {
+    fn default() -> Self {
+        RouteTable {
+            routes: Vec::new(),
+            helpers: BTreeMap::new(),
+            dispatch: Arc::new(RouteDispatch::default()),
+        }
+    }
 }
 
 impl RouteTable {
@@ -406,6 +481,132 @@ impl RouteTable {
     /// ```
     pub fn new() -> RouteTable {
         RouteTable::default()
+    }
+
+    /// Build the runtime table, including the handler indirection for every
+    /// route, from the DSL's metadata and handler map.
+    fn from_parts(
+        routes: Vec<Route>,
+        helpers: BTreeMap<String, String>,
+        handlers: &BTreeMap<String, Handler>,
+    ) -> RouteTable {
+        let mut static_paths: HashMap<String, PathDispatch> = HashMap::new();
+        let mut dynamic_groups: Vec<(String, PathDispatch)> = Vec::new();
+        let mut dynamic_index: HashMap<String, usize> = HashMap::new();
+
+        for route in &routes {
+            let handler = handlers.get(&route.controller).cloned().unwrap_or_else(|| {
+                panic!(
+                    "no handler registered for route `{} {}`",
+                    route.method.as_str(),
+                    route.pattern
+                )
+            });
+            let entry = RouteEntry {
+                handler,
+                route: Arc::new(route.clone()),
+                target: Action::new(route.controller.clone(), route.action.clone()),
+            };
+            let path = &route.axum_pattern;
+            let group = if path.contains('{') {
+                if let Some(&index) = dynamic_index.get(path) {
+                    &mut dynamic_groups[index].1
+                } else {
+                    dynamic_index.insert(path.clone(), dynamic_groups.len());
+                    dynamic_groups.push((
+                        path.clone(),
+                        PathDispatch {
+                            label: route.pattern.clone(),
+                            allow: String::new(),
+                            entries: Vec::new(),
+                        },
+                    ));
+                    &mut dynamic_groups.last_mut().expect("just pushed").1
+                }
+            } else {
+                static_paths
+                    .entry(path.clone())
+                    .or_insert_with(|| PathDispatch {
+                        label: route.pattern.clone(),
+                        allow: String::new(),
+                        entries: Vec::new(),
+                    })
+            };
+            if group
+                .entries
+                .iter()
+                .any(|(method, _)| *method == route.method)
+            {
+                panic!(
+                    "duplicate route: {} {} (controller `{}`); a method and path may be \
+                     registered once",
+                    route.method.as_str(),
+                    route.pattern,
+                    route.controller
+                );
+            }
+            if route.method == Method::Get {
+                add_allow(&mut group.allow, "GET");
+                add_allow(&mut group.allow, "HEAD");
+            } else {
+                add_allow(&mut group.allow, route.method.as_str());
+            }
+            group.entries.push((route.method, entry));
+        }
+
+        let mut dynamic_paths = matchit::Router::new();
+        for (pattern, group) in dynamic_groups {
+            dynamic_paths
+                .insert(pattern.clone(), group)
+                .unwrap_or_else(|error| panic!("conflicting route pattern `{pattern}`: {error}"));
+        }
+
+        RouteTable {
+            routes,
+            helpers,
+            dispatch: Arc::new(RouteDispatch {
+                static_paths,
+                dynamic_paths,
+            }),
+        }
+    }
+
+    /// Look one request up against the runtime table.
+    ///
+    /// A static path is a single hash lookup; a path with parameters or a
+    /// wildcard uses matchit, the same matcher and priority rules axum uses.
+    /// HEAD falls back to the GET entry when no explicit HEAD route exists.
+    pub(crate) fn lookup<'table, 'path>(
+        &'table self,
+        method: Option<Method>,
+        path: &'path str,
+    ) -> RouteMatch<'table, 'path> {
+        if let Some(group) = self.dispatch.static_paths.get(path) {
+            return match find_entry(group, method) {
+                Some(entry) => RouteMatch::Found {
+                    entry,
+                    params: None,
+                },
+                None => RouteMatch::MethodNotAllowed {
+                    allow: &group.allow,
+                    pattern: &group.label,
+                },
+            };
+        }
+        let Ok(matched) = self.dispatch.dynamic_paths.at(path) else {
+            return RouteMatch::NotFound;
+        };
+        let group = matched.value;
+        match find_entry(group, method) {
+            Some(entry) => RouteMatch::Found {
+                entry,
+                params: Some(matched.params),
+            },
+            None => RouteMatch::MethodNotAllowed {
+                allow: &group.allow,
+                pattern: &group.label,
+            },
+        }
     }
 
     /// Every route, in registration order.
@@ -671,7 +872,11 @@ impl Router {
     /// }
     /// ```
     pub fn table(&self) -> RouteTable {
-        self.table.clone()
+        RouteTable::from_parts(
+            self.table.routes.clone(),
+            self.table.helpers.clone(),
+            &self.handlers,
+        )
     }
 
     /// The dispatch handler registered for `controller`, if any.
@@ -1532,6 +1737,38 @@ impl Router {
         }
         self
     }
+}
+
+/// Append one token to an `Allow` header value unless it is already present.
+fn add_allow(allow: &mut String, token: &str) {
+    if allow.split(',').any(|existing| existing == token) {
+        return;
+    }
+    if !allow.is_empty() {
+        allow.push(',');
+    }
+    allow.push_str(token);
+}
+
+/// The route entry for one method, with HEAD falling back to GET.
+fn find_entry(group: &PathDispatch, method: Option<Method>) -> Option<&RouteEntry> {
+    let method = method?;
+    group
+        .entries
+        .iter()
+        .find(|(candidate, _)| *candidate == method)
+        .map(|(_, entry)| entry)
+        .or_else(|| {
+            if method == Method::Head {
+                group
+                    .entries
+                    .iter()
+                    .find(|(candidate, _)| *candidate == Method::Get)
+                    .map(|(_, entry)| entry)
+            } else {
+                None
+            }
+        })
 }
 
 /// The non-empty segments of a scope or namespace path.

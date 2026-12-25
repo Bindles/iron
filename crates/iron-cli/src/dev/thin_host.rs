@@ -534,6 +534,7 @@ async fn activate_common(
     // The route slot is already active for the new scaffold. Switch the
     // action slots only after build and prepare succeeded, just before the
     // current-generation swap, so a failed activation leaves them untouched.
+    let hot_activation = hot_patch.is_some();
     if let Some(patch) = hot_patch {
         write_hot_action_slots(&patch.actions)?;
         if !patch.actions.is_empty() {
@@ -546,12 +547,26 @@ async fn activate_common(
         rollback.disarm();
     }
     let generation_number = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let new_generation = Arc::new(Generation { app });
-    let previous = {
+    // A route or action hot slice only changes routes and handlers: swap its
+    // route table into the previous generation, which keeps the built axum
+    // router and the host-side state. Full plugin activations still replace
+    // the whole generation because they can change configuration, mounts or
+    // services.
+    if hot_activation {
         let mut current = state.current.write().unwrap();
-        current.replace(new_generation)
-    };
-    drop(previous);
+        if let Some(previous) = current.as_ref() {
+            previous.app.swap_route_table(app.route_table());
+        } else {
+            *current = Some(Arc::new(Generation { app }));
+        }
+    } else {
+        let new_generation = Arc::new(Generation { app });
+        let previous = {
+            let mut current = state.current.write().unwrap();
+            current.replace(new_generation)
+        };
+        drop(previous);
+    }
     let total_ms = total_start.elapsed().as_secs_f64() * 1000.0;
     let label = if path.is_empty() {
         "plugin-bytes"
