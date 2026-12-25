@@ -26,9 +26,12 @@
 //!
 //! `--rate N` schedules the whole load at N requests per second instead of
 //! letting each connection run as fast as it can. The parent gives every
-//! worker a shared start instant and request index; workers sleep until their
-//! request is due, so the rate is aggregate across connections. This is a
-//! fixed-rate load, not a closed-loop throughput run.
+//! worker a shared start instant and request index; workers wait until their
+//! request is due, so the rate is aggregate across connections. The wait
+//! sleeps for long gaps and spins for the final scheduling window, because a
+//! plain sleep overshoots sub-millisecond spacing on Windows and bunches
+//! requests into bursts. This is a fixed-rate load, not a closed-loop
+//! throughput run.
 //!
 //! `--json PATH` writes the same numbers as machine-readable JSON. The budget
 //! script reads this shape and the text output of the request and allocation
@@ -874,9 +877,7 @@ fn worker(
             // whole run spans the intended number of intervals instead of
             // bursting at time zero.
             let due = scheduled_start + Duration::from_secs_f64((position + 1) as f64 / rate);
-            if let Some(wait) = due.checked_duration_since(Instant::now()) {
-                std::thread::sleep(wait);
-            }
+            wait_until(due);
         }
         let started = Instant::now();
         match client.exchange(&request) {
@@ -909,6 +910,32 @@ fn worker(
     }
 
     report
+}
+
+/// Wait until `due`, sleeping for the bulk of a long wait and spinning for
+/// the final scheduling window.
+///
+/// The fixed-rate workload needs sub-millisecond spacing (50 us between
+/// requests at 20,000/s, 400 us per connection with eight connections). A
+/// plain `thread::sleep` overshoots that window by about 0.5 ms on Windows,
+/// so workers woke late and sent their overdue requests in a burst. The
+/// burst inflated client-measured p50 with queueing that was not part of a
+/// steady fixed-rate load. Unix timers are finer, so their spin window stays
+/// small and the client does not burn a core per connection.
+fn wait_until(due: Instant) {
+    #[cfg(windows)]
+    const SPIN_WINDOW: Duration = Duration::from_millis(1);
+    #[cfg(not(windows))]
+    const SPIN_WINDOW: Duration = Duration::from_micros(100);
+
+    if let Some(wait) = due.checked_duration_since(Instant::now()) {
+        if wait > SPIN_WINDOW {
+            std::thread::sleep(wait - SPIN_WINDOW);
+        }
+    }
+    while Instant::now() < due {
+        std::hint::spin_loop();
+    }
 }
 
 fn format_response(stage: &str, reply: &Reply<'_>) -> String {
