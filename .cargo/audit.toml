@@ -1,0 +1,6 @@
+[advisories]
+# Reviewed exception. actix-web 4.x secure-cookies forces cookie 0.16.2 and
+# there is no 0.16 patch line; actix-session 0.12.2 (Actix auth adapter)
+# requires that feature. RUSTSEC-2026-0594 (fork nonce reuse) does not apply
+# to this process model. Remove when actix-web drops cookie 0.16.
+ignore = ["RUSTSEC-2026-0594"]

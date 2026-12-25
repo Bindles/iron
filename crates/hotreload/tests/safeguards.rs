@@ -240,10 +240,13 @@ fn health_gate_rejects_bad_candidates_and_retries_transient_failures() {
     let journal = reloader.journal();
     assert_eq!(journal.state, "quarantined");
     assert_eq!(journal.generation, 2);
+    wait_until(|| reloader.journal().live_generations == 1);
     assert_eq!(
-        journal.live_generations, 1,
+        reloader.journal().live_generations,
+        1,
         "quarantined candidate unloaded"
     );
+    let journal = reloader.journal();
     assert_eq!(journal.pinned_generations, 0);
     assert_eq!(journal.last_health_ok, Some(false));
     assert_eq!(journal.health_failures, 1);
