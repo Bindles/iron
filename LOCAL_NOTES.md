@@ -34,6 +34,30 @@ Roadmap card R14 (adoption loop): the in-repo parts are done; the two external a
 
 Checks on Windows 2026-12-24: `cargo test -p hotreload-cli` 35 pass, 0 fail; `cargo clippy -p hotreload-cli --all-targets` exit 0; `cargo fmt -p hotreload-cli` clean; generated scaffold smoke test booted, served generation one, swapped in 1439 ms and served generation two (`SMOKE_EXIT=0`; `node smoke.mjs --hotreload <hotreload.exe> --port 3199` with `--hotreload-path` to this checkout). Not done: two external adopters (needs Nick and external repositories).
 
+## Handoff board closure (2026-12-25)
+
+The `agent2agent/BOARD.md` Phase 3 handoff takes only the first card in
+`Ready` and closes it with its acceptance evidence when the feature is
+already present. All twelve cards CS3-Q1 (query filters) through CS3-R2
+(release workflow and deploy) were already shipped in `db7aa82b` (slices
+5-11), so no source code changed. Every card passed its acceptance commands
+at `30ed374b` and is closed in `Done` with a receipt under
+`agent2agent/receipts/`.
+
+- `cargo test -p iron-up --tests`: 46 pass, 0 fail.
+- `cargo test -p core-catalog`: 5 pass, 0 fail (includes SQLite and HTML).
+- `cargo test -p core-catalog sqlite_store_keeps_records_migrations_filters_and_relations`: 1 pass.
+- `cargo test -p core-catalog --test core_catalog http_app_matches_the_interpreter_for_the_behavior_script`: 1 pass.
+- `cargo test -p iron-cli --bin iron -- core`: 43 pass; `-- core mcp`: 55 pass.
+- `cargo test -p iron-cli --test dev_core_process`: 3 pass; `dev_mcp_process`: 1 pass.
+- `IRON_PYTHON=C:/Project/ironruby/pyembed/python.exe cargo test -p iron-cli --test core_parity`: 1 pass (Ruby 4.0.6, Python 3.12.8; 119/119 steps).
+- `cargo build -p iron-cli --bin iron` and `iron core sync --check`: ok at revision `8e610928d3f4`.
+- `bun test scripts/release-hardening.test.mjs`: 4 pass, 0 fail (one earlier run had a transient failure; two reruns passed 4/4).
+- `bun scripts/release-crates.mjs` and `--check`: 45 deterministic tarballs.
+- `bun agent2agent/check.mjs`: ok, 13 cards, 13 messages, 12 done.
+- `bun scripts/reproducible-build.mjs --compare`: pass (exit 0; two rebuilds identical 10,384,896 bytes, sha256 `faca05884607721315d49e5fda86807668d301e995bc68923c5af048952e5045`).
+- Not run: Docker image build (no Docker), external GPG signing (owner-only), GitHub workflow runs.
+
 ## Sync and push (2026-12-24)
 
 Nick approved a full sync: docs, site, Windows checks, commit, push the branch, inspect PRs #2–#7, publish the site preview and check the Windows CI job.

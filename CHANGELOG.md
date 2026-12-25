@@ -9,6 +9,22 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Core Studio Phase 3 handoff board closed (2026-12-25): the twelve
+  `agent2agent/BOARD.md` cards CS3-Q1 (query filters) through CS3-R2 (release
+  workflow and deploy) were already shipped in `db7aa82b` (slices 5-11). Each
+  card passed its state-check acceptance commands at `30ed374b` and moved to
+  `Done` with a receipt under `agent2agent/receipts/`; no source code changed.
+  Checks on Windows 2026-12-25: `cargo test -p iron-up --tests` 46 pass;
+  `cargo test -p core-catalog` 5 pass; `cargo test -p iron-cli --bin iron --
+  core` 43 pass and `-- core mcp` 55 pass; `dev_core_process` 3 pass;
+  `dev_mcp_process` 1 pass; `core_parity` 1 pass (Ruby 4.0.6, Python 3.12.8,
+  119/119 steps); `iron core sync --check` ok at revision `8e610928d3f4`;
+  `bun test scripts/release-hardening.test.mjs` 4 pass; `bun
+  scripts/release-crates.mjs --check` pass (45 deterministic tarballs);
+  `bun agent2agent/check.mjs` ok; `bun scripts/reproducible-build.mjs
+  --compare` pass (two rebuilds identical, 10,384,896 bytes, sha256
+  `faca0588...`). Docker image build, external GPG signing and GitHub
+  workflow runs stay unrun on this host (no Docker, no signing key).
 - Hot reload adoption config and scaffold (2026-12-24): `hotreload` reads
   `hotreload.toml` from `--config`, `./hotreload.toml` or next to the worker
   manifest; flat TOML keys cover worker paths, browser lanes, bind, profile,

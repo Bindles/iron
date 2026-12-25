@@ -62,6 +62,26 @@ What remains (needs Nick and external repositories):
 
 Exit checks: `hotreload.toml` works for an in-repo fixture (done); the scaffold boots and reloads (done); two external repos publish live swap CI evidence (open). `HOT_RELOAD_ADOPTION.md` still says "No external repository is listed yet". The external-adopter part needs Nick and external repositories.
 
+## Agent handoff board closure (2026-12-25)
+
+The Phase 3 handoff board in [`agent2agent/BOARD.md`](agent2agent/BOARD.md)
+was a verification pass over slices 4-11, not new work. All twelve cards
+CS3-Q1 through CS3-R2 were already present on this branch from `db7aa82b`.
+On 2026-12-25 every card ran its state-check acceptance commands at
+`30ed374b` and moved to `Done` with a receipt in `agent2agent/receipts/`. No
+source code changed. Checks: `cargo test -p iron-up --tests` 46 pass;
+`cargo test -p core-catalog` 5 pass; `cargo test -p iron-cli --bin iron --
+core` 43 pass and `-- core mcp` 55 pass; `dev_core_process` 3 pass;
+`dev_mcp_process` 1 pass; `core_parity` 1 pass (Ruby 4.0.6, Python 3.12.8;
+119/119 steps); `iron core sync --check` ok at revision `8e610928d3f4`;
+`bun test scripts/release-hardening.test.mjs` 4 pass; `bun
+scripts/release-crates.mjs --check` pass (45 tarballs); `bun
+scripts/reproducible-build.mjs --compare` pass (identical rebuilds, sha256
+`faca0588...`); `bun agent2agent/check.mjs` passes. Docker image build,
+external GPG signing and GitHub workflow runs stay unrun on this host (no
+Docker, no signing key).
+The next open card is still R14, on its external-adopter part.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

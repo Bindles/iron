@@ -233,6 +233,7 @@
               <li><a href="#current-branch-and-sync-state">Current branch and sync state</a></li>
               <li><a href="#finished-rounds-r11r21">Finished rounds R11–R21</a></li>
               <li><a href="#next-open-card-r14">Next open card: R14</a></li>
+              <li><a href="#agent-handoff-board-closure-2026-12-25">Agent handoff board closure (2026-12-25)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -357,6 +358,21 @@
 <li>Recruit and document two external projects; each publishes its manifest/command, a CI job that builds two generations and proves the swap, and a link to the job. Record both adopters in H17 and remove &quot;No external repository is listed yet&quot; only after both links exist.</li>
 </ul>
 <p>Exit checks: <code>hotreload.toml</code> works for an in-repo fixture (done); the scaffold boots and reloads (done); two external repos publish live swap CI evidence (open). <code>HOT_RELOAD_ADOPTION.md</code> still says &quot;No external repository is listed yet&quot;. The external-adopter part needs Nick and external repositories.</p>
+<h2 id="agent-handoff-board-closure-2026-12-25">Agent handoff board closure (2026-12-25)</h2>
+<p>The Phase 3 handoff board in <a href="agent2agent/BOARD.md"><code>agent2agent/BOARD.md</code></a>
+was a verification pass over slices 4-11, not new work. All twelve cards
+CS3-Q1 through CS3-R2 were already present on this branch from <code>db7aa82b</code>.
+On 2026-12-25 every card ran its state-check acceptance commands at
+<code>30ed374b</code> and moved to <code>Done</code> with a receipt in <code>agent2agent/receipts/</code>. No
+source code changed. Checks: <code>cargo test -p iron-up --tests</code> 46 pass;
+<code>cargo test -p core-catalog</code> 5 pass; <code>cargo test -p iron-cli --bin iron -- core</code> 43 pass and <code>-- core mcp</code> 55 pass; <code>dev_core_process</code> 3 pass;
+<code>dev_mcp_process</code> 1 pass; <code>core_parity</code> 1 pass (Ruby 4.0.6, Python 3.12.8;
+119/119 steps); <code>iron core sync --check</code> ok at revision <code>8e610928d3f4</code>;
+<code>bun test scripts/release-hardening.test.mjs</code> 4 pass; <code>bun scripts/release-crates.mjs --check</code> pass (45 tarballs); <code>bun scripts/reproducible-build.mjs --compare</code> pass (identical rebuilds, sha256
+<code>faca0588...</code>); <code>bun agent2agent/check.mjs</code> passes. Docker image build,
+external GPG signing and GitHub workflow runs stay unrun on this host (no
+Docker, no signing key).
+The next open card is still R14, on its external-adopter part.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

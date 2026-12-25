@@ -245,6 +245,19 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Core Studio Phase 3 handoff board closed (2026-12-25): the twelve
+<code>agent2agent/BOARD.md</code> cards CS3-Q1 (query filters) through CS3-R2 (release
+workflow and deploy) were already shipped in <code>db7aa82b</code> (slices 5-11). Each
+card passed its state-check acceptance commands at <code>30ed374b</code> and moved to
+<code>Done</code> with a receipt under <code>agent2agent/receipts/</code>; no source code changed.
+Checks on Windows 2026-12-25: <code>cargo test -p iron-up --tests</code> 46 pass;
+<code>cargo test -p core-catalog</code> 5 pass; <code>cargo test -p iron-cli --bin iron -- core</code> 43 pass and <code>-- core mcp</code> 55 pass; <code>dev_core_process</code> 3 pass;
+<code>dev_mcp_process</code> 1 pass; <code>core_parity</code> 1 pass (Ruby 4.0.6, Python 3.12.8,
+119/119 steps); <code>iron core sync --check</code> ok at revision <code>8e610928d3f4</code>;
+<code>bun test scripts/release-hardening.test.mjs</code> 4 pass; <code>bun scripts/release-crates.mjs --check</code> pass (45 deterministic tarballs);
+<code>bun agent2agent/check.mjs</code> ok; <code>bun scripts/reproducible-build.mjs --compare</code> pass (two rebuilds identical, 10,384,896 bytes, sha256
+<code>faca0588...</code>). Docker image build, external GPG signing and GitHub
+workflow runs stay unrun on this host (no Docker, no signing key).</li>
 <li>Hot reload adoption config and scaffold (2026-12-24): <code>hotreload</code> reads
 <code>hotreload.toml</code> from <code>--config</code>, <code>./hotreload.toml</code> or next to the worker
 manifest; flat TOML keys cover worker paths, browser lanes, bind, profile,
