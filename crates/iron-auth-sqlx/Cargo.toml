@@ -1,0 +1,23 @@
+[package]
+name = "iron-auth-sqlx"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.94"
+license.workspace = true
+authors.workspace = true
+description = "SQLx stores for the framework-neutral iron auth core."
+repository.workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["sqlx/sqlite-bundled"]
+postgres = ["sqlx/postgres"]
+mysql = ["sqlx/mysql", "sqlx/mysql-rsa"]
+
+[dependencies]
+iron-auth-core = { version = "1.0.0", path = "../iron-auth-core" }
+async-trait.workspace = true
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "migrate", "macros", "derive"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
