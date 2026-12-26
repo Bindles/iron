@@ -1091,3 +1091,50 @@ follow-up and checked. Not run: full workspace gate, Linux/macOS checks,
 Miri/Kani, fuzz, visible-window pointer clicks, other browsers, `--refresh`,
 auth email/OAuth/passkey/TOTP/API-token flows; named-scope-only admin still
 needs a custom guard.
+
+## Live docs site deploy and URL cleanup (2026-12-26)
+
+Changes in `025f9a62`; previous tip `f5729c51`. Live site check before the
+change: `https://iron-docs-hom6sa.freebuff.site/build.json` named commit
+`2470d298521e490f2f02787c239dce9170c55b22`, built `2026-12-24T20:03:16.399Z`;
+production deployed `2026-12-24T20:03:29.580Z` and preview
+`2026-12-24T20:03:25.612Z`. Live `/` returned 200 (39,534 bytes) but its
+canonical and `og:url` pointed at the old host; live `/docs/roadmap` returned
+200 (25,566 bytes) without the admin sign-in guard round; live
+`/docs/browser-gate` returned 404. The live site was behind.
+
+Fix: `site/docs-registry.mjs` `siteUrl` is now
+`https://iron-docs-hom6sa.freebuff.site`, and `docs/BROWSER-GATE.md` is a
+registry page at `/docs/browser-gate` (sidebar, pager, sitemap, `llms.txt`,
+`crawlStarts`). Root `README.md`, `ROADMAP.md`, `site/DEPLOY.md`,
+`site/check-live.mjs`, `crates/iron/README.md`, `BLOG_1_0.md`,
+`AUTH_BUILD_LOG.md`, `tools/iron-core/{HANDOFF.md,SPEC.md,web/index.html}`
+and the conformance schema `$id`s now use the live URL. Static page
+canonicals/`og:url` in `site/public/index.html`, `tasks.html`,
+`roadmap-2.0.html`, `design/card-board/{index,palette}.html`,
+`iron-core/index.html` and `iron-core/snapshot.json` use the live URL; docs
+HTML, canonicals, `sitemap.xml`, `robots.txt` and `llms.txt` were regenerated.
+Old host, old preview and preview host URLs were removed from the repo
+(grep returns no matches). GitHub repository `Bindles/iron` Homepage was
+updated from the preview URL to `https://iron-docs-hom6sa.freebuff.site/`
+(GitHub API confirmed `homepage`).
+
+Checks: `cd site && bun run docs`, `bun run test:docs` (2 pass), `bun run
+check:docs` pass. Deployed the tree (stamped at final HEAD) to the preview
+environment first, then production. `cd site && bun run check:live
+https://iron-docs-hom6sa.freebuff.site/` passes commit and every file byte;
+`bun run check:links https://iron-docs-hom6sa.freebuff.site/` passes every
+internal link, fragment and external link. Browser check on the live URL in
+the Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0,
+Freebuff 0.0.213, Windows 10 x64): home page loads; docs nav (Auth, The
+wager, Promises, What works, Architecture, Doctrine, Hosts, Docs) works and
+reaches `/docs/readme`; sidebar includes Browser gates and opens
+`/docs/browser-gate` with all three gate records; roadmap shows "Admin
+sign-in guard and app name" and the rule; theme is dark-only (`color-scheme:
+dark`), no toggle exists, and computed colors stay legible under both light
+and dark browser color-scheme emulation. Deploy record: production deploy
+from final HEAD; live `build.json` names final HEAD. Not run: Cargo tests
+(no code change), full workspace gate, Linux/macOS checks, pointer-click
+pass with visible window, other browsers, small screens. Site docs
+regenerated and checked; release records refreshed in a records-only
+follow-up and checked.

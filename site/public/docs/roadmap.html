@@ -257,6 +257,7 @@
               <li><a href="#browser-gate-2026-12-26">Browser gate (2026-12-26)</a></li>
               <li><a href="#admin-auth-and-validation-browser-gate-2026-12-26">Admin, auth and validation browser gate (2026-12-26)</a></li>
               <li><a href="#admin-sign-in-guard-and-app-name-2026-12-26">Admin sign-in guard and app name (2026-12-26)</a></li>
+              <li><a href="#live-docs-site-deploy-and-url-cleanup-2026-12-26">Live docs site deploy and URL cleanup (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1386,6 +1387,29 @@ directly. Open: full pointer-click pass with a visible window, other
 browsers, small screens, <code>--refresh</code>, auth emails/OAuth/passkeys/TOTP/API
 tokens, custom guard for named-scope-only admin, earlier roadmap items that
 need other hosts or Nick.</p>
+<h2 id="live-docs-site-deploy-and-url-cleanup-2026-12-26">Live docs site deploy and URL cleanup (2026-12-26)</h2>
+<p>Changes in <code>025f9a62</code>. The live site was behind: <code>/build.json</code> on
+<a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a> named commit <code>2470d298</code> built
+2026-12-24T20:03:16Z, the live roadmap did not yet show the admin sign-in
+guard round, and <code>/docs/browser-gate</code> returned 404. Set the docs registry
+<code>siteUrl</code> to the production host, added <code>docs/BROWSER-GATE.md</code> as
+<code>/docs/browser-gate</code> in the docs index, sidebar, sitemap and <code>llms.txt</code>, and
+updated README, ROADMAP, <code>site/DEPLOY.md</code>, crate and tool docs, static page
+canonicals and generated docs to the production URL; old and preview host
+URLs were removed repo-wide. Set the GitHub repository Homepage to
+<a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a>.</p>
+<p>Checks: <code>cd site &amp;&amp; bun run docs</code>, <code>bun run test:docs</code>, <code>bun run check:docs</code>
+pass; the repository has no old or preview host URLs. The latest build is
+deployed to the preview and production environments from the final tree, and
+<code>check:live</code> / <code>check:links</code> run against the live URL. Verified on the live
+URL <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a>: <code>/build.json</code> names the
+deployed commit; the home page loads; the roadmap shows the admin sign-in
+guard round and its rule; <code>/docs/browser-gate</code> loads with the third gate;
+docs nav links work and include Browser gates; the dark-only theme
+(<code>color-scheme: dark</code>) stays legible under light and dark browser color
+schemes. Open: full pointer-click pass with a visible window, other
+browsers, small screens, auth emails/OAuth/passkeys/TOTP/API tokens, earlier
+roadmap items that need other hosts or Nick.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

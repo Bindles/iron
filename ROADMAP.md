@@ -1140,6 +1140,32 @@ browsers, small screens, `--refresh`, auth emails/OAuth/passkeys/TOTP/API
 tokens, custom guard for named-scope-only admin, earlier roadmap items that
 need other hosts or Nick.
 
+## Live docs site deploy and URL cleanup (2026-12-26)
+
+Changes in `025f9a62`. The live site was behind: `/build.json` on
+<https://iron-docs-hom6sa.freebuff.site/> named commit `2470d298` built
+2026-12-24T20:03:16Z, the live roadmap did not yet show the admin sign-in
+guard round, and `/docs/browser-gate` returned 404. Set the docs registry
+`siteUrl` to the production host, added `docs/BROWSER-GATE.md` as
+`/docs/browser-gate` in the docs index, sidebar, sitemap and `llms.txt`, and
+updated README, ROADMAP, `site/DEPLOY.md`, crate and tool docs, static page
+canonicals and generated docs to the production URL; old and preview host
+URLs were removed repo-wide. Set the GitHub repository Homepage to
+<https://iron-docs-hom6sa.freebuff.site/>.
+
+Checks: `cd site && bun run docs`, `bun run test:docs`, `bun run check:docs`
+pass; the repository has no old or preview host URLs. The latest build is
+deployed to the preview and production environments from the final tree, and
+`check:live` / `check:links` run against the live URL. Verified on the live
+URL <https://iron-docs-hom6sa.freebuff.site/>: `/build.json` names the
+deployed commit; the home page loads; the roadmap shows the admin sign-in
+guard round and its rule; `/docs/browser-gate` loads with the third gate;
+docs nav links work and include Browser gates; the dark-only theme
+(`color-scheme: dark`) stays legible under light and dark browser color
+schemes. Open: full pointer-click pass with a visible window, other
+browsers, small screens, auth emails/OAuth/passkeys/TOTP/API tokens, earlier
+roadmap items that need other hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.
