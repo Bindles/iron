@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "1a1be70bce67a1035cf46a3555e819145ebfcf11",
+    "commit": "963c6b764e2d7aeeff39fd5cd5b735869f81b2da",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-26T01:29:51.962Z",
+  "generated_at_utc": "2026-12-26T01:44:29.424Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -72,13 +72,13 @@
     },
     {
       "path": ".github/workflows/browser-gate.yml",
-      "bytes": 8694,
-      "sha256": "e35de693e5c177ba9d9a562ef0e2cec2b50ab889483c30fb251e4fda18885b20"
+      "bytes": 8751,
+      "sha256": "263e0072c0530c5dfcd29fd399126ba504e54cb9374e668bf330fd0f02a39e9d"
     },
     {
       "path": ".github/workflows/ci.yml",
-      "bytes": 6849,
-      "sha256": "2d0d594ff997242a1737fe086840d75096a9142dd1a5c5fb5d70b850da8adf5d"
+      "bytes": 6896,
+      "sha256": "f5b98e35cb80a4b447c3ff3ce869045ae757e754f652c9247158d3183daba6f7"
     },
     {
       "path": ".github/workflows/deep-checks.yml",
@@ -212,8 +212,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 93760,
-      "sha256": "8295dfab9f3fe4d9a848441f4ae3928396bf13a2ec66a194197d5cce2dee595d"
+      "bytes": 94811,
+      "sha256": "0dc1cecb1e9ca17c6bb22fb7a26fbcf7f22f2ca9cc43db30aa1d7e5dffffba1a"
     },
     {
       "path": "CLAUDE.md",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 122204,
-      "sha256": "ba7485eeedf81bc5e9f8c57906faed6c84b02b7fd471a8736e6c44dc2083f069"
+      "bytes": 125664,
+      "sha256": "a171079d51b72f2d820cf82fdebdcde48683c973923eb2d04095e0eeb0a9141d"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 36096,
-      "sha256": "18ded505518abe3ff1ddb18a26a9dc0ac24c9fdccf095e029b7f503fc2bc5790"
+      "bytes": 38638,
+      "sha256": "74c8f80590321934a2cfe4eb66fa2ede5cf10627de8a92cacef44243da4933d0"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 39109,
-      "sha256": "59aac34d6e6b462e2d38e1cc6ed9a7485dfa99937de7289225c19a74bfa4c191"
+      "bytes": 43560,
+      "sha256": "12adbab123d3fdd318b5a06fe977c3df5340529b639e2e66920fb956a51209e5"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1751,6 +1751,11 @@
       "sha256": "84c134bc6bfebf5531a50923768494abc90d59870895b4d584740497cc42417d"
     },
     {
+      "path": "crates/hotreload-axum/src/decisions.rs",
+      "bytes": 30108,
+      "sha256": "50e9aa8c5aa53e767fa113fdfed1052766c450ced2814d555b9a5e3663773acc"
+    },
+    {
       "path": "crates/hotreload-axum/src/guest.rs",
       "bytes": 24534,
       "sha256": "5442f1c7659c483225b470c497e07fd87604212cd6b4c915b028434e67eea90d"
@@ -1762,8 +1767,8 @@
     },
     {
       "path": "crates/hotreload-axum/src/lib.rs",
-      "bytes": 7523,
-      "sha256": "1652ab185c43122e43bf782f6fbd8877cc5445784f015fffa679e186f46d702a"
+      "bytes": 7543,
+      "sha256": "ce22b156c91bd7cf0093c8f511844260e00ec49d52a22a2b339dd5b2c5fca8cd"
     },
     {
       "path": "crates/hotreload-axum/src/live.css",
@@ -1772,13 +1777,13 @@
     },
     {
       "path": "crates/hotreload-axum/src/live.js",
-      "bytes": 76084,
-      "sha256": "1aa9bb15d06eff7b8b5423aaf893d0913c53e3c99e770ca409106ebe21c5654a"
+      "bytes": 76819,
+      "sha256": "a8ae6e18f87d34f4f6413ae6c74cdcd4b31d14c5b4f68a2b68f6502b6dc03121"
     },
     {
       "path": "crates/hotreload-axum/src/live.rs",
-      "bytes": 127267,
-      "sha256": "b397e802fe8f1c879efd8f27858ee3ccaff94acf408765612c5827f7afc9f6c6"
+      "bytes": 127633,
+      "sha256": "c5aed96ed10fcba6a0eb4db10effb64fddc783f7884ceb66e58b6747e7c5e31d"
     },
     {
       "path": "crates/hotreload-axum/src/routes.rs",
@@ -1789,6 +1794,26 @@
       "path": "crates/hotreload-axum/src/trace.rs",
       "bytes": 9717,
       "sha256": "bd967263bcad945dc578adf6ac2346a2c8ad83205fb65820bebe02d2cde8dd9c"
+    },
+    {
+      "path": "crates/hotreload-axum/tests/decisions.rs",
+      "bytes": 7195,
+      "sha256": "f181c525da1836b6edcf6727064f0209420f1900500602ced3080c28e3a8cf38"
+    },
+    {
+      "path": "crates/hotreload-axum/tests/decisions.test.mjs",
+      "bytes": 2700,
+      "sha256": "ec222ac1061c82d6a0411205124f358603eb22aeee1e0efdf4523af875bee755"
+    },
+    {
+      "path": "crates/hotreload-axum/tests/decisions_cases.json",
+      "bytes": 9554,
+      "sha256": "9edcb96452fc7bb1175b51f448c3dd960eac83a1121bab337ed8126747feeca1"
+    },
+    {
+      "path": "crates/hotreload-axum/tests/decisions_mutations.rs",
+      "bytes": 20461,
+      "sha256": "2004d7885baf1020a9c158bbf62327e5ea403b1730c6ddd98b57557e9097fa93"
     },
     {
       "path": "crates/hotreload-axum/tests/fixtures/gate-r14-conditional-list-patch.json",
@@ -6617,8 +6642,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 115227,
-      "sha256": "334e116acfd22db96369b717d000013a962417c7023214089eeeb2af1fc33a97"
+      "bytes": 116485,
+      "sha256": "d016c91d8deceb71b0820b5c94ff4d2f2fc68416b1a54b7b016e35caf4a0e70a"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6717,8 +6742,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 149712,
-      "sha256": "2bb367567e6c784542f29203afbd914117a0b1caf7dd343a25f538774f485162"
+      "bytes": 153836,
+      "sha256": "a1560550ed9250fcf08adfc00cd70350cd1eae30cb2c7e1c52bf550bf0c4b03d"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6762,8 +6787,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 58963,
-      "sha256": "1c3acd3c00fbd83734886cf331040e257c75b3a0b30e88dbbfe273a30c0eecd2"
+      "bytes": 64197,
+      "sha256": "c9eff25a8e5eaa1f21b22fd07bcd11e6eb28d3d65f2b0ca1e7adfc0954cd078d"
     },
     {
       "path": "site/public/docs/upgrading.html",
