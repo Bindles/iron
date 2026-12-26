@@ -9,11 +9,14 @@ use std::path::Path;
 /// will not appear. Running the application prints the compiled table.
 pub fn routes_report(root: &Path) -> Result<String, String> {
     let path = root.join("src/routes.rs");
+    if !path.is_file() {
+        return Err(
+            "no src/routes.rs here; run `iron routes` inside an iron application (create one with `iron new NAME`)"
+                .to_string(),
+        );
+    }
     let source = std::fs::read_to_string(&path).map_err(|error| {
-        format!(
-            "could not read {} ({error}); run this inside an iron application",
-            path.display()
-        )
+        format!("could not read src/routes.rs ({error}); check that the file is readable and retry")
     })?;
 
     let rows = scan(&source);
@@ -648,7 +651,12 @@ pub fn draw(app: &mut Application) {
     #[test]
     fn reports_missing_routes_file() {
         let error = routes_report(Path::new("/definitely/not/here")).unwrap_err();
-        assert!(error.contains("could not read"));
+        assert!(error.contains("no src/routes.rs here"), "{error}");
+        assert!(
+            error.contains("run `iron routes` inside an iron application"),
+            "{error}"
+        );
+        assert!(error.contains("create one with `iron new NAME`"), "{error}");
     }
 
     #[test]

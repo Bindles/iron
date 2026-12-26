@@ -41,7 +41,7 @@ from copied code.
 ## Run it
 
 1. `cargo run` — the app boots and applies the auth migrations.
-2. Open <http://localhost:3000/auth/register> and create an account.
+2. Open <http://127.0.0.1:3000/auth/register> and create an account.
 3. Open `/auth/account` to change the email or password and to turn on
    two-factor authentication.
 
@@ -86,7 +86,7 @@ pub fn generate_auth(root: &Path, scope: Option<&str>, force: bool) -> Result<()
     generator.write("AUTH_SETUP.md", AUTH_SETUP_MD)?;
 
     println!();
-    println!("Mounted /auth. Start the app and open http://localhost:3000/auth/register.");
+    println!("Mounted /auth. Start the app and open http://127.0.0.1:3000/auth/register.");
     println!("Before you deploy, read AUTH_SETUP.md.");
     Ok(())
 }
@@ -170,7 +170,7 @@ The generator created `views/auth/{scope}` for scope view overrides.\n\n\
 
     println!();
     println!(
-        "Mounted /{scope}/auth. Start the app and open http://localhost:3000/{scope}/auth/register."
+        "Mounted /{scope}/auth. Start the app and open http://127.0.0.1:3000/{scope}/auth/register."
     );
     println!("Before you deploy, read AUTH_SETUP_{scope}.md.");
     Ok(())

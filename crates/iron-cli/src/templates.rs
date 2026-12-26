@@ -573,8 +573,9 @@ pub fn home_index_erb(app_name: &str) -> String {
 <section class="grid">
   <article class="card">
     <h2>Add a resource</h2>
-    <p>Generate a model, controller and views in one command:</p>
+    <p>Generate a model, controller, views and route in one command:</p>
     <pre><code>iron generate scaffold post title:string body:text</code></pre>
+    <p>The route and nav link are added for you. Run <code>iron dev</code> and open <code>/posts</code>.</p>
   </article>
   <article class="card">
     <h2>Apply migrations</h2>
@@ -750,7 +751,7 @@ cargo run
 ```
 
 The server listens on <http://127.0.0.1:3000>. Data is stored in
-`db/development.json`.
+`db/development.json`. For rebuild and reload on save, run `iron dev` instead.
 
 ## Console
 
@@ -763,8 +764,8 @@ iron console
 
 It runs `cargo run -- console` in the application, because only the
 application can load its own types. Rust has no Rails-style expression
-evaluator, so the console takes the commands `routes`, `db`, `migrate`,
-`help` and `quit`; type `help` inside it for the list.
+evaluator, so the console takes the commands `routes`, `db` (`database`),
+`migrate`, `help` and `quit` (`exit`); type `help` inside it for the list.
 
 ## Migrations
 
@@ -773,7 +774,7 @@ Migrations live in `src/migrations/` and are registered in
 
 ```sh
 cargo run -- migrate
-# or, from the framework checkout:
+# or with the iron CLI:
 iron db:migrate
 ```
 
@@ -784,7 +785,7 @@ before insert, so running the seed command again adds no duplicates:
 
 ```sh
 cargo run -- seed
-# or, from the framework checkout:
+# or with the iron CLI:
 iron db:seed
 ```
 
@@ -800,9 +801,12 @@ iron generate controller posts index show
 iron generate scaffold post title:string body:text published:boolean
 ```
 
-A scaffold creates the model, a full CRUD controller, the views, a migration
-and its `app.resources` route in `src/routes.rs` automatically. If
-`src/routes.rs` is missing, the generator prints the line to add.
+A model creates the model and its migration. A controller creates the
+controller and its views, then prints the `app.resources` route line to add to
+`src/routes.rs`. A scaffold creates the model, a full CRUD controller, the
+views, a migration and its `app.resources` route in `src/routes.rs`
+automatically, plus a nav link in the layout; if `src/routes.rs` is missing,
+it prints the line to add.
 
 ## Deploy
 
@@ -878,13 +882,13 @@ cargo run -- seed                          # apply migrations and load idempoten
 cargo run -- console                       # routes, database and migrations
 iron dev [--refresh]                       # build, run and reload; --refresh reloads the browser
 iron routes                                # static route report from src/routes.rs
-iron describe --json                       # app version, routes, models, tables and capabilities
-iron doctor                                # project, port, database, reload and battery checks
+iron describe --json                       # app version, routes, models, tables, auth scopes and capabilities
+iron doctor                                # project, port, database, migrations, reload and battery checks
 iron trace [--json]                        # latest development request trace
 iron deploy:init                           # write Dockerfile, .dockerignore and deploy.json
 iron smoke                                 # build, boot and check /, /health, /ready and a route
-iron generate scaffold NAME field:type ... # model, controller, views and migration
-iron generate model|controller|admin|auth|migration ...
+iron generate scaffold NAME field:type ... # model, controller, views, migration, route and nav link
+iron generate model|controller|admin|auth|auth:views|migration ...
 iron destroy model|controller|scaffold|admin|migration ...
 iron db:migrate | iron db:rollback [N] | iron db:status | iron db:seed
 iron agents sync                           # refresh only this managed block
@@ -1989,8 +1993,22 @@ mod tests {
         assert!(generated_readme.contains("cargo run -- seed"));
         assert!(generated_readme.contains("iron deploy:init"));
         assert!(generated_readme.contains("iron smoke"));
-        assert!(generated_readme.contains("route in `src/routes.rs` automatically"));
+        assert!(generated_readme.contains("its `app.resources` route in `src/routes.rs`"));
         assert!(!generated_readme.contains("Add its route to `src/routes.rs`"));
+        assert!(generated_readme.contains("run `iron dev` instead"));
+        assert!(generated_readme.contains("with the iron CLI"));
+        assert!(!generated_readme.contains("from the framework checkout"));
+        assert!(generated_readme.contains("`db` (`database`)"));
+        assert!(generated_readme.contains("A controller creates the"));
+        assert!(generated_readme.contains("plus a nav link in the layout"));
+
+        let home = home_index_erb("blog");
+        assert!(home.contains("views and route in one command"));
+        assert!(home.contains("Run <code>iron dev</code> and open <code>/posts</code>"));
+
+        let agents = agents_md("blog");
+        assert!(agents.contains("migration, route and nav link"));
+        assert!(agents.contains("auth:views"));
 
         let routes = routes_rs();
         assert!(routes.contains("// iron:routes"));

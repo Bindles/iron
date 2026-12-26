@@ -234,10 +234,15 @@ pub fn new_project(
     println!();
     println!("Created {name} in {directory}.");
     println!();
-    println!("Next:");
-    println!("  cd {directory}");
-    println!("  cargo run");
+    println!("{}", new_project_next_steps(directory));
     Ok(())
+}
+
+/// The `Next:` lines printed after `iron new`.
+fn new_project_next_steps(directory: &str) -> String {
+    format!(
+        "Next:\n  cd {directory}\n  iron dev          # build, run and reload on save\n  cargo run         # or build and run once\nThen open http://127.0.0.1:3000 in a browser."
+    )
 }
 
 /// `iron new NAME --core [DIR]`: an Iron core starter with `core/app.up`,
@@ -456,10 +461,10 @@ pub fn generate_model_with(
     register_migration(&mut generator, &module, &entry)?;
 
     println!();
-    println!("Add this to src/routes.rs:");
+    println!("Generated the {} model and its migration.", names.singular);
     println!(
-        "    app.resources::<{}>(\"{}\");",
-        names.controller, names.plural
+        "Next: run `iron generate controller {} index show`, then add the route line it prints to src/routes.rs.",
+        names.plural
     );
     Ok(())
 }
@@ -732,8 +737,9 @@ pub fn generate_scaffold_with(
     generator.write(&format!("{directory}/_form.html.erb"), &form)?;
 
     // Wire the routes up; a scaffold that is not routed is not useful.
-    if generator.path("src/routes.rs").exists() {
+    let routed = if generator.path("src/routes.rs").exists() {
         register_route(&mut generator, &names)?;
+        true
     } else {
         println!();
         println!("Add this to src/routes.rs:");
@@ -741,11 +747,23 @@ pub fn generate_scaffold_with(
             "    app.resources::<{}>(\"{}\");",
             names.controller, names.plural
         );
-    }
+        false
+    };
     register_nav(&mut generator, &names)?;
 
     println!();
     println!("Scaffolded {} with seven action(s).", names.title);
+    if routed {
+        println!(
+            "Route /{0} and a nav link were added. Run `iron dev` and open http://127.0.0.1:3000/{0}.",
+            names.plural
+        );
+    } else {
+        println!(
+            "After adding the route above, run `iron dev` and open http://127.0.0.1:3000/{}.",
+            names.plural
+        );
+    }
     Ok(())
 }
 
@@ -815,6 +833,7 @@ pub fn generate_controller_with(
             );
         }
     }
+    println!("Then run `iron dev` to start the app.");
     Ok(())
 }
 
@@ -876,6 +895,10 @@ pub fn generate_admin_with(
     println!();
     println!("Mounted /admin/{} behind no authentication.", names.plural);
     println!("Guard the admin namespace before you deploy it.");
+    println!(
+        "Run `iron dev` and open http://127.0.0.1:3000/admin/{}.",
+        names.plural
+    );
     Ok(())
 }
 
@@ -902,7 +925,7 @@ fn ensure_admin_dependency(root: &Path, pretend: bool) -> Result<(), String> {
             line.starts_with("iron = {") && line.contains("path =")
         })
         .ok_or_else(|| {
-            "Cargo.toml has no `iron = { ... path = ... }` dependency to build the admin path from"
+            "Cargo.toml has no `iron = { path = \"...\" }` dependency; add one (for example `iron = { path = \"../iron\" }`) so `iron generate admin` can add `iron-admin`"
                 .to_string()
         })?;
     let marker = "path = \"";
@@ -1095,6 +1118,13 @@ pub fn generate_migration_with(
     let contents = with_marker(&file, &contents, "migration", &slug);
     generator.write(&file, &contents)?;
     register_migration(&mut generator, &module, &entry)?;
+    println!();
+    println!("Generated migration {file}.");
+    if typed.is_some() {
+        println!("Apply it with `iron db:migrate` (or `cargo run -- migrate`).");
+    } else {
+        println!("Fill in `up`, then apply it with `iron db:migrate` (or `cargo run -- migrate`).");
+    }
     Ok(())
 }
 
@@ -1111,7 +1141,10 @@ pub(crate) fn ensure_application(root: &Path) -> Result<(), String> {
     if root.join("src/main.rs").exists() {
         return Ok(());
     }
-    Err("no src/main.rs here; run `iron generate` inside an application".to_string())
+    Err(
+        "no src/main.rs here; run this command inside an iron application (create one with `iron new NAME`)"
+            .to_string(),
+    )
 }
 
 fn migration_pieces(version: &str, names: &Names) -> (String, String, String) {
@@ -1343,13 +1376,13 @@ cargo run -- seed                          # apply migrations and load idempoten
 cargo run -- console                       # routes, database and migrations
 iron dev [--refresh]                       # build, run and reload; --refresh reloads the browser
 iron routes                                # static route report from src/routes.rs
-iron describe --json                       # app version, routes, models, tables and capabilities
-iron doctor                                # project, port, database, reload and battery checks
+iron describe --json                       # app version, routes, models, tables, auth scopes and capabilities
+iron doctor                                # project, port, database, migrations, reload and battery checks
 iron trace [--json]                        # latest development request trace
 iron deploy:init                           # write Dockerfile, .dockerignore and deploy.json
 iron smoke                                 # build, boot and check /, /health, /ready and a route
-iron generate scaffold NAME field:type ... # model, controller, views and migration
-iron generate model|controller|admin|auth|migration ...
+iron generate scaffold NAME field:type ... # model, controller, views, migration, route and nav link
+iron generate model|controller|admin|auth|auth:views|migration ...
 iron destroy model|controller|scaffold|admin|migration ...
 iron db:migrate | iron db:rollback [N] | iron db:status | iron db:seed
 iron agents sync                           # refresh only this managed block

@@ -83,7 +83,7 @@ impl Field {
         };
         let kind = FieldKind::parse(kind).ok_or_else(|| {
             format!(
-                "unknown field type `{}`; expected one of: string, text, integer, bigint, boolean, float, timestamp, references",
+                "unknown field type `{}`; use name:type with one of: string, text, integer, bigint, boolean, float, timestamp, references (for example `title:string`)",
                 kind.trim()
             )
         })?;
@@ -276,7 +276,8 @@ COMMANDS:
 
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
     generate controller NAME action ...  Create src/controllers/<name>_controller.rs and views
-    generate scaffold NAME field:type ... Create model, controller, views and migration
+    generate scaffold NAME field:type ... Create model, controller, views, migration,
+                                         route and nav link
     generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
                                          the model must exist first
     generate auth [Scope]                Create src/auth.rs (or src/auth_<scope>.rs) and call
@@ -378,7 +379,7 @@ NOTES:
 
 EXAMPLES:
     iron new blog
-    cd blog && cargo run
+    cd blog && iron dev
     iron generate scaffold post title:string body:text published:boolean
     iron db:migrate
     iron db:rollback 2
@@ -844,9 +845,9 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
             core = true;
         } else if arg == "--iron-path" {
             index += 1;
-            let value = args
-                .get(index)
-                .ok_or_else(|| "--iron-path needs a value".to_string())?;
+            let value = args.get(index).ok_or_else(|| {
+                "--iron-path needs a path value, e.g. --iron-path ../iron".to_string()
+            })?;
             iron_path = Some(value.clone());
         } else if let Some(value) = arg.strip_prefix("--iron-path=") {
             iron_path = Some(value.to_string());
@@ -880,7 +881,7 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
 fn parse_generate(args: &[String]) -> Result<Command, String> {
     let Some(kind) = args.first() else {
         return Err(
-            "`iron generate` needs a generator: model, controller, scaffold, admin, auth or migration"
+            "`iron generate` needs a generator: model, controller, scaffold, admin, auth, auth:views or migration (for example `iron generate scaffold post title:string`)"
                 .to_string(),
         );
     };
@@ -954,7 +955,7 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         other => Err(format!(
-            "unknown generator `{other}`; expected model, controller, scaffold, admin, auth or migration"
+            "unknown generator `{other}`; expected model, controller, scaffold, admin, auth, auth:views or migration"
         )),
     }
 }
@@ -1200,7 +1201,7 @@ fn validate_resource_name(name: &str) -> Result<(), String> {
     let normalised = iron::inflect::underscore(trimmed);
     if !is_identifier(&normalised) {
         return Err(format!(
-            "`{trimmed}` is not a valid name; use letters, digits and underscores"
+            "`{trimmed}` is not a valid name; use letters, digits and underscores, e.g. `post`"
         ));
     }
     Ok(())
@@ -1356,6 +1357,46 @@ mod tests {
         assert!(Field::parse("id:string").is_err());
         assert!(Field::parse("created_at:timestamp").is_err());
         assert!(Field::parse("1title:string").is_err());
+    }
+
+    #[test]
+    fn field_type_error_says_the_format_and_an_example() {
+        let error = Field::parse("title:money").unwrap_err();
+        assert!(error.contains("name:type"), "{error}");
+        assert!(error.contains("`title:string`"), "{error}");
+        assert!(error.contains("timestamp"), "{error}");
+    }
+
+    #[test]
+    fn missing_generator_lists_auth_views_and_an_example() {
+        let error = parse(&args(&["generate"])).unwrap_err();
+        assert!(error.contains("auth:views"), "{error}");
+        assert!(
+            error.contains("iron generate scaffold post title:string"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn unknown_generator_lists_auth_views() {
+        let error = parse(&args(&["generate", "widget"])).unwrap_err();
+        assert!(error.contains("auth:views"), "{error}");
+    }
+
+    #[test]
+    fn missing_iron_path_value_shows_an_example() {
+        let error = parse(&args(&["new", "blog", "--iron-path"])).unwrap_err();
+        assert_eq!(
+            error,
+            "--iron-path needs a path value, e.g. --iron-path ../iron"
+        );
+    }
+
+    #[test]
+    fn invalid_resource_name_shows_an_example() {
+        let error = parse(&args(&["generate", "model", "1post", "title:string"])).unwrap_err();
+        assert!(error.contains("not a valid name"), "{error}");
+        assert!(error.contains("e.g. `post`"), "{error}");
     }
 
     #[test]
