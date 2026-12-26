@@ -169,6 +169,10 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   that exact line; older layouts without the marker are left alone. Focused
   tests, fmt and clippy pass; a fresh generated app adds and restores the nav
   line with `iron generate scaffold` and `iron destroy scaffold`.
+- 2026-12-26 browser gate (`docs/BROWSER-GATE.md`): the new-user path at
+  `abd85d28` passed in the Freebuff Local browser (Chromium 156.0.8078.109,
+  Electron 45.5.0): home page, Posts scaffold nav link and CRUD, Comments
+  scaffold nav link and CRUD. No app bug broke the path; no code fix needed.
 - 2026-12-26 full package serial suite on the first-run text edits
   (`a948d0da`): `cargo test -p iron-cli --offline -- --test-threads=1` passed
   375 tests, 0 failed (347 unit + 28 integration across 7 integration
@@ -1041,6 +1045,21 @@ ignored**:
 Integration suites: 28 passed, 0 failed in 7 targets. Unit suite: 347 passed,
 0 failed. No failures, so no code fix was needed. This gives the first-run
 text pass (`b9405609`) a fresh green full-suite run on the final tree.
+
+## Browser gate (2026-12-26)
+
+`docs/BROWSER-GATE.md` records the new-user browser path at `abd85d28` in the
+Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff
+0.0.213, Windows 10 x64) with release CLI `d9197e02…` (6,833,152 bytes):
+`iron new demo`, `iron dev`, `generate scaffold post title:string body:text`,
+home load, Posts nav link, and post list/show/create/edit/delete; then
+`generate scaffold comment body:text` with the Comments nav link and comment
+list/show/create/edit/delete. Both scaffolds triggered automatic `iron dev`
+rebuild and migration (10 then 19 routes). A plain scaffold adds no admin or
+auth page; `/admin/posts` returned the expected 404. No app bug broke the
+path, so no code fix was made. Open: admin/auth generated page gate, a
+visible-window pointer click pass, other browsers and small screens,
+`iron dev --refresh`, validation error rendering.
 
 ## Update rule
 

@@ -941,3 +941,23 @@ Integration suites total: 28 passed, 0 failed. This is the fresh green run of
 the full suite on the first-run text edits (`b9405609`). Nothing failed, so no
 code fix was needed. Site pages regenerated and checked; release records
 refreshed in a records-only follow-up.
+
+## Browser gate (2026-12-26)
+
+Recorded in `docs/BROWSER-GATE.md`. Ran the new-user path at `abd85d28` with
+the release CLI `d9197e02…` (6,833,152 bytes) in the Freebuff Local browser
+(Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64):
+`IRON_PATH=.../crates/iron`; `iron new demo`; `PORT=3000 iron dev`;
+`generate scaffold post title:string body:text`; then `generate scaffold
+comment body:text`. Home page, Posts nav link, post list/create/show/edit/
+delete (flashes "Post was created.", "Post was updated.", "Post was
+deleted."), Comments nav link, and comment list/create/show/edit/delete all
+passed in the browser; dev rebuilt automatically (10 then 19 routes). A plain
+scaffold adds no admin/auth page; `/admin/posts` returned 404 "No route matches
+GET /admin/posts". Only tool issue: pointer clicks did not reach the page while
+the Freebuff window was minimized, so links were activated in the page and
+forms submitted natively after the first nav click; typing used real input
+events. No app bug, so no code fix; docs-only commit. Not run: generated
+admin/auth pages, other browsers, small screens, `--refresh`, validation error
+UI. Site docs regenerated and checked; release records refreshed in a
+records-only follow-up and checked.

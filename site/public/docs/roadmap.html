@@ -250,6 +250,7 @@
               <li><a href="#serial-iron-cli-suite-and-generated-readme-fix-2026-12-26">Serial iron-cli suite and generated README fix (2026-12-26)</a></li>
               <li><a href="#first-run-text-generator-hints-and-cli-errors-2026-12-26">First-run text, generator hints and CLI errors (2026-12-26)</a></li>
               <li><a href="#full-package-serial-suite-at-a948d0da-2026-12-26">Full package serial suite at a948d0da (2026-12-26)</a></li>
+              <li><a href="#browser-gate-2026-12-26">Browser gate (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -421,6 +422,10 @@ browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- 
 that exact line; older layouts without the marker are left alone. Focused
 tests, fmt and clippy pass; a fresh generated app adds and restores the nav
 line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
+<li>2026-12-26 browser gate (<code>docs/BROWSER-GATE.md</code>): the new-user path at
+<code>abd85d28</code> passed in the Freebuff Local browser (Chromium 156.0.8078.109,
+Electron 45.5.0): home page, Posts scaffold nav link and CRUD, Comments
+scaffold nav link and CRUD. No app bug broke the path; no code fix needed.</li>
 <li>2026-12-26 full package serial suite on the first-run text edits
 (<code>a948d0da</code>): <code>cargo test -p iron-cli --offline -- --test-threads=1</code> passed
 375 tests, 0 failed (347 unit + 28 integration across 7 integration
@@ -1289,6 +1294,19 @@ ignored</strong>:</p>
 <p>Integration suites: 28 passed, 0 failed in 7 targets. Unit suite: 347 passed,
 0 failed. No failures, so no code fix was needed. This gives the first-run
 text pass (<code>b9405609</code>) a fresh green full-suite run on the final tree.</p>
+<h2 id="browser-gate-2026-12-26">Browser gate (2026-12-26)</h2>
+<p><code>docs/BROWSER-GATE.md</code> records the new-user browser path at <code>abd85d28</code> in the
+Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff
+0.0.213, Windows 10 x64) with release CLI <code>d9197e02…</code> (6,833,152 bytes):
+<code>iron new demo</code>, <code>iron dev</code>, <code>generate scaffold post title:string body:text</code>,
+home load, Posts nav link, and post list/show/create/edit/delete; then
+<code>generate scaffold comment body:text</code> with the Comments nav link and comment
+list/show/create/edit/delete. Both scaffolds triggered automatic <code>iron dev</code>
+rebuild and migration (10 then 19 routes). A plain scaffold adds no admin or
+auth page; <code>/admin/posts</code> returned the expected 404. No app bug broke the
+path, so no code fix was made. Open: admin/auth generated page gate, a
+visible-window pointer click pass, other browsers and small screens,
+<code>iron dev --refresh</code>, validation error rendering.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
