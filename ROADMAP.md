@@ -169,6 +169,10 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   that exact line; older layouts without the marker are left alone. Focused
   tests, fmt and clippy pass; a fresh generated app adds and restores the nav
   line with `iron generate scaffold` and `iron destroy scaffold`.
+- 2026-12-26 full package serial suite on the first-run text edits
+  (`a948d0da`): `cargo test -p iron-cli --offline -- --test-threads=1` passed
+  375 tests, 0 failed (347 unit + 28 integration across 7 integration
+  targets; exit 0).
 - 2026-12-26 first-run text, generator hints and CLI error fixes (`b9405609`):
   `iron new`, the generated README/home page/AGENTS.md and every `generate`
   command now match what the CLI does; vague path, name, field and generator
@@ -1016,6 +1020,27 @@ regenerated and checked; release records refreshed in a records-only follow-up
 and checked. Not rerun after the text edits: the other integration suites and
 the full 342-test unit suite (they passed at `bdbb760b`; focused tests above
 cover the edits), Linux/macOS checks, browser gate, Miri/Kani, fuzz.
+
+## Full package serial suite at a948d0da (2026-12-26)
+
+`cargo test -p iron-cli --offline -- --test-threads=1` ran at the clean tip
+`a948d0da` with no edits first. Result: **exit 0; 375 passed, 0 failed, 0
+ignored**:
+
+| Target | Passed | Failed | Time |
+| --- | ---: | ---: | ---: |
+| unit (`src/main.rs`) | 347 | 0 | 398.46 s |
+| `tests/core_parity.rs` | 1 | 0 | 3.56 s |
+| `tests/deploy_smoke.rs` | 3 | 0 | 98.61 s |
+| `tests/describe.rs` | 3 | 0 | 0.14 s |
+| `tests/dev_core_process.rs` | 3 | 0 | 26.81 s |
+| `tests/dev_mcp_process.rs` | 1 | 0 | 1.13 s |
+| `tests/first_run_text.rs` | 14 | 0 | 0.67 s |
+| `tests/json_envelope.rs` | 3 | 0 | 0.69 s |
+
+Integration suites: 28 passed, 0 failed in 7 targets. Unit suite: 347 passed,
+0 failed. No failures, so no code fix was needed. This gives the first-run
+text pass (`b9405609`) a fresh green full-suite run on the final tree.
 
 ## Update rule
 

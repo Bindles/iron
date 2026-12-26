@@ -920,3 +920,24 @@ release records refreshed in a records-only follow-up and checked. Not rerun
 after the text edits: the other integration suites and the full 342-test unit
 suite (green at `bdbb760b`; focused tests above cover the edits), Linux/macOS,
 browser gate, Miri/Kani, fuzz.
+
+## Full package serial suite at a948d0da (2026-12-26)
+
+Command: `cargo test -p iron-cli --offline -- --test-threads=1`
+Commit: `a948d0da` (clean tip of feat/iron-core-roundtrip; no edits before the
+run)
+Result: exit 0; **375 passed, 0 failed, 0 ignored** across 8 targets.
+
+- Unit tests (`src/main.rs`): 347 passed, 0 failed, 398.46 s
+- `tests/core_parity.rs`: 1 passed, 0 failed, 3.56 s
+- `tests/deploy_smoke.rs`: 3 passed, 0 failed, 98.61 s
+- `tests/describe.rs`: 3 passed, 0 failed, 0.14 s
+- `tests/dev_core_process.rs`: 3 passed, 0 failed, 26.81 s
+- `tests/dev_mcp_process.rs`: 1 passed, 0 failed, 1.13 s
+- `tests/first_run_text.rs`: 14 passed, 0 failed, 0.67 s
+- `tests/json_envelope.rs`: 3 passed, 0 failed, 0.69 s
+
+Integration suites total: 28 passed, 0 failed. This is the fresh green run of
+the full suite on the first-run text edits (`b9405609`). Nothing failed, so no
+code fix was needed. Site pages regenerated and checked; release records
+refreshed in a records-only follow-up.

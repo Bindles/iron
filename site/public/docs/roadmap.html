@@ -249,6 +249,7 @@
               <li><a href="#scaffold-nav-link-pass-2026-12-26">Scaffold nav link pass (2026-12-26)</a></li>
               <li><a href="#serial-iron-cli-suite-and-generated-readme-fix-2026-12-26">Serial iron-cli suite and generated README fix (2026-12-26)</a></li>
               <li><a href="#first-run-text-generator-hints-and-cli-errors-2026-12-26">First-run text, generator hints and CLI errors (2026-12-26)</a></li>
+              <li><a href="#full-package-serial-suite-at-a948d0da-2026-12-26">Full package serial suite at a948d0da (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -420,6 +421,10 @@ browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- 
 that exact line; older layouts without the marker are left alone. Focused
 tests, fmt and clippy pass; a fresh generated app adds and restores the nav
 line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
+<li>2026-12-26 full package serial suite on the first-run text edits
+(<code>a948d0da</code>): <code>cargo test -p iron-cli --offline -- --test-threads=1</code> passed
+375 tests, 0 failed (347 unit + 28 integration across 7 integration
+targets; exit 0).</li>
 <li>2026-12-26 first-run text, generator hints and CLI error fixes (<code>b9405609</code>):
 <code>iron new</code>, the generated README/home page/AGENTS.md and every <code>generate</code>
 command now match what the CLI does; vague path, name, field and generator
@@ -1219,6 +1224,71 @@ regenerated and checked; release records refreshed in a records-only follow-up
 and checked. Not rerun after the text edits: the other integration suites and
 the full 342-test unit suite (they passed at <code>bdbb760b</code>; focused tests above
 cover the edits), Linux/macOS checks, browser gate, Miri/Kani, fuzz.</p>
+<h2 id="full-package-serial-suite-at-a948d0da-2026-12-26">Full package serial suite at a948d0da (2026-12-26)</h2>
+<p><code>cargo test -p iron-cli --offline -- --test-threads=1</code> ran at the clean tip
+<code>a948d0da</code> with no edits first. Result: <strong>exit 0; 375 passed, 0 failed, 0
+ignored</strong>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Target</th>
+<th align="right">Passed</th>
+<th align="right">Failed</th>
+<th align="right">Time</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>unit (<code>src/main.rs</code>)</td>
+<td align="right">347</td>
+<td align="right">0</td>
+<td align="right">398.46 s</td>
+</tr>
+<tr>
+<td><code>tests/core_parity.rs</code></td>
+<td align="right">1</td>
+<td align="right">0</td>
+<td align="right">3.56 s</td>
+</tr>
+<tr>
+<td><code>tests/deploy_smoke.rs</code></td>
+<td align="right">3</td>
+<td align="right">0</td>
+<td align="right">98.61 s</td>
+</tr>
+<tr>
+<td><code>tests/describe.rs</code></td>
+<td align="right">3</td>
+<td align="right">0</td>
+<td align="right">0.14 s</td>
+</tr>
+<tr>
+<td><code>tests/dev_core_process.rs</code></td>
+<td align="right">3</td>
+<td align="right">0</td>
+<td align="right">26.81 s</td>
+</tr>
+<tr>
+<td><code>tests/dev_mcp_process.rs</code></td>
+<td align="right">1</td>
+<td align="right">0</td>
+<td align="right">1.13 s</td>
+</tr>
+<tr>
+<td><code>tests/first_run_text.rs</code></td>
+<td align="right">14</td>
+<td align="right">0</td>
+<td align="right">0.67 s</td>
+</tr>
+<tr>
+<td><code>tests/json_envelope.rs</code></td>
+<td align="right">3</td>
+<td align="right">0</td>
+<td align="right">0.69 s</td>
+</tr>
+</tbody></table></div>
+<p>Integration suites: 28 passed, 0 failed in 7 targets. Unit suite: 347 passed,
+0 failed. No failures, so no code fix was needed. This gives the first-run
+text pass (<code>b9405609</code>) a fresh green full-suite run on the final tree.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
