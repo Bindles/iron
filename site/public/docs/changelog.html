@@ -245,6 +245,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Hot-reload decisions and Rattle contracts (<code>9a87101d</code>, 2026-12-26):
+<code>hotreload_axum::decisions</code> states the client&#39;s change plan, route match,
+baseline generation, response and document-patch decisions as pure total
+Rust functions with <code>Requires</code>/<code>Ensures</code>/<code>Panics</code>/<code>Effects</code>/<code>Termination</code>
+contracts, and <code>RELOAD_REASONS</code> is now the single reason list for the
+server and client. <code>live.js</code> adds <code>documentPatchDecision</code>, and
+<code>documentPatchReason</code> delegates to it. A shared fixture
+(<code>crates/hotreload-axum/tests/decisions_cases.json</code>) is checked by Rust
+(<code>tests/decisions.rs</code>) and Bun (<code>tests/decisions.test.mjs</code>), and
+<code>tests/decisions_mutations.rs</code> rejects a deliberate mutant for each rule.
+The report endpoint caps <code>last_reload.generation</code> at the server&#39;s current
+generation. Checks on Windows 2026-12-26: <code>cargo test -p hotreload-axum</code>
+93 pass, 0 fail; <code>bun test crates/hotreload-axum/tests/*.test.mjs</code> 79 pass,
+0 fail; <code>cargo clippy -p hotreload-axum --all-targets -- -D warnings</code> and
+<code>cargo fmt --all -- --check</code> pass.</li>
 <li>Routes as data (<code>3073d93d</code>, 2026-12-26): <code>routes.iron</code> text (<code>root</code>, verb
 routes, <code>resources</code>, <code>redirect</code>) loads into the live route table without
 compiling <code>routes.rs</code>. <code>Router::register_controller</code> registers a handler

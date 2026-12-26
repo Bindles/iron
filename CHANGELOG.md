@@ -9,6 +9,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Hot-reload decisions and Rattle contracts (`9a87101d`, 2026-12-26):
+  `hotreload_axum::decisions` states the client's change plan, route match,
+  baseline generation, response and document-patch decisions as pure total
+  Rust functions with `Requires`/`Ensures`/`Panics`/`Effects`/`Termination`
+  contracts, and `RELOAD_REASONS` is now the single reason list for the
+  server and client. `live.js` adds `documentPatchDecision`, and
+  `documentPatchReason` delegates to it. A shared fixture
+  (`crates/hotreload-axum/tests/decisions_cases.json`) is checked by Rust
+  (`tests/decisions.rs`) and Bun (`tests/decisions.test.mjs`), and
+  `tests/decisions_mutations.rs` rejects a deliberate mutant for each rule.
+  The report endpoint caps `last_reload.generation` at the server's current
+  generation. Checks on Windows 2026-12-26: `cargo test -p hotreload-axum`
+  93 pass, 0 fail; `bun test crates/hotreload-axum/tests/*.test.mjs` 79 pass,
+  0 fail; `cargo clippy -p hotreload-axum --all-targets -- -D warnings` and
+  `cargo fmt --all -- --check` pass.
 - Routes as data (`3073d93d`, 2026-12-26): `routes.iron` text (`root`, verb
   routes, `resources`, `redirect`) loads into the live route table without
   compiling `routes.rs`. `Router::register_controller` registers a handler

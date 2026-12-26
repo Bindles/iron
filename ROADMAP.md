@@ -12,6 +12,7 @@ The active work on `feat/iron-core-roundtrip` (PR #2) is **hot reload**:
 - The generic `hotreload` crates (`hotreload-cabi`, `hotreload-axum`, `hotreload-cli`, `hotreload-testkit`) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI. The CLI reads `hotreload.toml` and `hotreload init` writes a config, worker skeleton and smoke test.
 - `examples/hello-hot-reload` is the runnable example. `scripts/browser-gate.mjs` proves 30 named steps; `scripts/hello-hot-reload-gate.mjs` proves the four example edits; `scripts/hotreload-trace-replay.mjs` replays a trace file or a live trace URL.
 - Routes can be loaded from a text file (`routes.iron`) and swapped into the live route table without compiling `routes.rs`; `iron dev` watches the file.
+- The browser client's hot-reload decisions (change plan, route match, baseline stamp, response check, document patch) are also pure Rust in `hotreload_axum::decisions`, with Rattle-style contracts, a shared Rust/Bun fixture and contract-mutation tests; the report endpoint caps `last_reload.generation` at the server generation.
 - The static docs site lives in `site/` and is built from these Markdown files (`cd site && bun run docs`). Deployment and preview checks are in `site/DEPLOY.md`.
 
 The 2.0 plan (one executable contract, two certified runtimes, agent-native by default) is [`ROADMAP_2.0.md`](ROADMAP_2.0.md); its completion record, checks and open items are in [`RELEASE.md`](RELEASE.md) and the broader board is [`KANBAN.md`](KANBAN.md). Open owner or external items include the two external adopters (H17/card R14), the independent security review (D10), canonical Go auth (A2-05), the canonical Go brief (A2-19), live S3 and external signing.
@@ -94,6 +95,18 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   full-plugin fallback; `cargo bench` route data apply 16,878.5 ns/op. Raw
   files: `benchmarks/results/2026-12-26-windows-routes-data.txt` and
   `benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
+- 2026-12-26 Rattle hot-reload decisions pass (`9a87101d`): the client's
+  decision tables are pure, contract-documented Rust in
+  `hotreload_axum::decisions` (change plan, route match, baseline stamp,
+  response check, document patch, report bound) and `live.js` delegates its
+  document patch reason to the same table. A shared fixture
+  (`crates/hotreload-axum/tests/decisions_cases.json`) is checked by Rust and
+  Bun, and contract-mutation tests reject one mutant per rule. The report
+  endpoint now bounds `last_reload.generation` to the server's current
+  generation. Checks on Windows 2026-12-26: `cargo test -p hotreload-axum`
+  93 pass, 0 fail (78 lib, 7 fixture, 6 mutation, 2 streaming); `bun test
+  crates/hotreload-axum/tests/*.test.mjs` 79 pass, 0 fail; clippy `-D
+  warnings` on `hotreload-axum` and `cargo fmt --all -- --check` pass.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -480,6 +493,63 @@ campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI
 policy components. Rocket session listing/revocation needs a host session
 directory; R14's two external adopters still need Nick and external
 repositories.
+
+## Rattle hot-reload decisions pass (2026-12-26)
+
+Commit `9a87101d` applies the Rattle pivot notes to iron's hot reload where
+they fit. The client's decision logic now has one checked source of truth:
+`hotreload_axum::decisions` (`crates/hotreload-axum/src/decisions.rs`)
+states the change plan, route match, baseline generation, response and
+document-patch decisions as total, panic-free Rust functions. Each function
+has fixed rustdoc sections (`Requires`, `Ensures`, `Panics`, `Effects`,
+`Termination`). `RELOAD_REASONS` is the single 18-code list; the host
+validates reports against it and the client fixture checks it.
+
+`live.js` adds `documentPatchDecision(facts)` and `documentPatchReason`
+delegates to it, so the document order (missing document, root change,
+inline-style CSP, head reason, baseline race) is stated once. The report
+endpoint now applies `bound_report_generation(reported, current)` so
+`last_reload.generation` can never pass the server's current generation;
+the report test posts a future generation and checks it is clamped.
+
+Tests: `crates/hotreload-axum/tests/decisions_cases.json` is the shared
+fixture for the reason list, change plan, route match, baseline stamp,
+response check and document patch. `tests/decisions.rs` (7 tests) checks the
+Rust functions against it, `tests/decisions.test.mjs` checks the shipped
+`live.js` functions against it, and `tests/decisions_mutations.rs` (6 tests)
+requires the fixture to reject a deliberate mutant for each rule: ignored
+style guard, ignored route skip, build honouring route skip, unknown change
+becoming markup, ignored baseline reason, swapped check order, literal
+params, wildcard gaps, trailing slashes, missing stamps, reversed
+baseline race, accepted non-HTML or redirects, and a report bound returning
+the reported value. Both workflows now run `decisions.test.mjs`.
+
+Files: `crates/hotreload-axum/src/decisions.rs`,
+`crates/hotreload-axum/src/lib.rs`, `crates/hotreload-axum/src/live.rs`,
+`crates/hotreload-axum/src/live.js`,
+`crates/hotreload-axum/tests/decisions_cases.json`,
+`crates/hotreload-axum/tests/decisions.rs`,
+`crates/hotreload-axum/tests/decisions.test.mjs`,
+`crates/hotreload-axum/tests/decisions_mutations.rs`,
+`.github/workflows/ci.yml`, `.github/workflows/browser-gate.yml`.
+
+Checks on Windows 2026-12-26 at `9a87101d`: `cargo test -p hotreload-axum`
+passes 93 tests, 0 fail (78 lib, 7 fixture, 6 mutation, 2 streaming,
+3 doc-tests ignored); `bun test crates/hotreload-axum/tests/*.test.mjs`
+passes 79 tests, 0 fail across 4 files; `cargo clippy -p hotreload-axum
+--all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+`tests/live_client.test.mjs` still passes unchanged.
+
+Limits: the full DOM patch application stays in JavaScript; the decision
+tables cover the checks before any DOM work. The Rust URL check is a small
+same-origin comparison helper (absolute URLs and root-relative paths), not a
+full WHATWG URL parser.
+
+Still left in `RESEARCH_2027.md`: jemalloc on a host where it links; Go
+passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
+static musl artifacts and WASI policy components. Rocket session
+listing/revocation needs a host session directory; R14's two external
+adopters still need Nick and external repositories.
 
 ## Update rule
 

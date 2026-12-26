@@ -913,6 +913,58 @@ Chromium, Firefox and WebKit, including cancelling a streamed reload mid-read
 and a fresh reload after the cancel, <code>scripts/hotreload-cli-gate.mjs</code> checks
 the generic CLI <code>--markup</code> and <code>--refresh</code> lanes, and the pure tree patch and
 reload transaction have <code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code>.</p>
+<h4 id="pure-decision-tables-and-rattle-contracts-2026-12-26">Pure decision tables and Rattle contracts (2026-12-26)</h4>
+<p>The Rattle pivot notes ask for decisions to be stated as contracts that can
+be checked, not only tested on examples. <code>hotreload_axum::decisions</code>
+(<code>crates/hotreload-axum/src/decisions.rs</code>) carries the client&#39;s decision
+tables as total, panic-free Rust functions, each with fixed <code>Requires</code>,
+<code>Ensures</code>, <code>Panics</code>, <code>Effects</code> and <code>Termination</code> rustdoc sections:</p>
+<ul>
+<li><code>RELOAD_REASONS</code> and <code>ReloadReason</code> are the single 18-code list; the host
+validates reported reasons against the same list the client fixture checks.</li>
+<li><code>change_plan(change, options)</code> returns <code>styles</code>, <code>markup-style</code>, <code>markup</code>,
+<code>skip</code> or a reload reason. Order: style-unavailable, route skip (for
+<code>markup-style</code> it yields <code>styles</code>, for <code>markup</code> it yields <code>skip</code>, for
+<code>build</code> it is ignored), <code>no-dom</code>, <code>no-baseline</code>, the baseline reason, then
+the in-place action. Unknown changes reload with <code>unknown-change</code>; <code>asset</code>
+reloads with <code>asset</code>.</li>
+<li><code>route_matches(pathname, pattern)</code> ignores trailing slashes and empty
+segments, matches literals and <code>:name</code> segments, and treats <code>*name</code> as the
+rest of the path. A pattern without a leading <code>/</code> matches nothing.</li>
+<li><code>baseline_generation_reason(baseline, current)</code> returns
+<code>no-baseline-stamp</code> when either stamp is missing, <code>baseline-race</code> when both
+are present and unequal, and <code>None</code> when they agree.</li>
+<li><code>response_reason(ok, content_type, final_url, page_url)</code> returns
+<code>fetch-failed</code>, <code>non-html</code>, <code>redirected</code> or <code>None</code>. It checks the
+lowercased content type for <code>text/html</code>, treats an empty final URL as the
+page URL, resolves root-relative final URLs against the page, and compares
+origin, path and query string.</li>
+<li><code>document_patch_decision(facts)</code> checks missing document, root node change,
+inline-style CSP, the head plan reason, then <code>after_generation &lt; seen</code>
+(<code>baseline-race</code>), in that fixed order.</li>
+<li><code>bound_report_generation(reported, current)</code> returns the smaller value, so
+a report can never record a generation ahead of the server. <code>accept_report</code>
+now uses it for <code>last_reload.generation</code>.</li>
+</ul>
+<p>The shipped client uses the same document order: <code>documentPatchDecision(facts)</code>
+is exported, and <code>documentPatchReason</code> builds the facts and delegates to it.
+<code>live.rs</code> uses <code>decisions::RELOAD_REASONS</code> instead of its own copy.</p>
+<p><code>crates/hotreload-axum/tests/decisions_cases.json</code> is the shared fixture for
+the reason list, change plan, route match, baseline stamp, response check and
+document patch. <code>tests/decisions.rs</code> checks the Rust functions against it,
+<code>tests/decisions.test.mjs</code> checks the shipped <code>live.js</code> functions, and
+<code>tests/decisions_mutations.rs</code> requires the fixture to reject a deliberate
+mutant for each rule (ignored style guard, ignored route skip, build
+honouring route skip, unknown change becoming markup, ignored baseline
+reason, swapped check order, literal params, wildcard gaps, trailing
+slashes, missing stamps, reversed baseline race, accepted non-HTML or
+redirects, style guard without a style change, and a report bound returning
+the reported value). The <code>Refresh client patch</code> CI job and the Windows
+hot-reload job run <code>decisions.test.mjs</code>.</p>
+<p>Limits: the DOM patch application stays in JavaScript; these tables cover
+the checks before any DOM work. The Rust URL check is a small same-origin
+comparison helper for absolute URLs and root-relative paths, not a full
+WHATWG URL parser.</p>
 <h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
 <p><code>iron dev</code> runs the application as a child process and rebuilds it through
 Cargo. Its development build asks for a fast linker on the app binary only:

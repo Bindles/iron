@@ -539,3 +539,47 @@ passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
 static musl artifacts and WASI policy components. Rocket session
 listing/revocation needs a host session directory; R14's two external
 adopters still need Nick and external repositories.
+
+## Rattle hot-reload decisions pass (2026-12-26)
+
+Commit `9a87101d` applies the Rattle pivot notes to hot reload. The
+client's decision tables now have one checked source of truth:
+`hotreload_axum::decisions` (`crates/hotreload-axum/src/decisions.rs`) holds
+total, panic-free Rust functions with fixed `Requires`, `Ensures`, `Panics`,
+`Effects` and `Termination` rustdoc sections for:
+
+- `RELOAD_REASONS` and `ReloadReason` (`as_str`, `from_code`) plus
+  `is_reload_reason` (18 codes; the host now uses this list).
+- `change_plan(change, options)` (`styles`, `markup-style`, `markup`, `skip`
+  or a reload reason, with the exact client check order).
+- `route_matches(pathname, pattern)` (literal, `:name`, `*name`, trailing
+  slash and empty segment handling).
+- `baseline_generation_reason(baseline, current)` (`no-baseline-stamp`,
+  `baseline-race` or clean).
+- `response_reason(ok, content_type, final_url, page_url)` (`fetch-failed`,
+  `non-html`, `redirected` or clean; origin, path and query are compared).
+- `document_patch_decision(facts)` (missing document, root change,
+  inline-style CSP, head reason, baseline race) and `bound_report_generation`.
+
+`live.js` adds `documentPatchDecision(facts)`; `documentPatchReason` builds
+the facts and delegates to it. `live.rs` dropped its duplicate reason list
+and `accept_report` calls `bound_report_generation(reported,
+status.generation)` so `last_reload.generation` never passes the server's
+current generation. The report endpoint test now bumps four generations
+first and checks that a report claiming generation 99 records generation 4.
+
+Tests: `crates/hotreload-axum/tests/decisions_cases.json` is the shared
+fixture (reason list, change plan, route match, baseline stamp, response
+check, document patch). `tests/decisions.rs` checks Rust against it (7
+tests); `tests/decisions.test.mjs` checks the shipped `live.js` functions
+(7 tests in the file, 79 across 4 Bun files); `tests/decisions_mutations.rs`
+requires the fixture to reject a deliberate mutant per rule (6 tests). Both
+`.github/workflows/ci.yml` and `.github/workflows/browser-gate.yml` now run
+`decisions.test.mjs`.
+
+Checks on Windows 2026-12-26 at `9a87101d`: `cargo test -p hotreload-axum`
+93 passed, 0 failed (78 lib, 7 fixture, 6 mutation, 2 streaming, 3 ignored
+doc-tests); `bun test crates/hotreload-axum/tests/*.test.mjs` 79 pass,
+0 fail; `cargo clippy -p hotreload-axum --all-targets -- -D warnings`
+passed; `cargo fmt --all -- --check` passed. Not run: Linux/macOS checks,
+the full workspace gate, browser gate.
