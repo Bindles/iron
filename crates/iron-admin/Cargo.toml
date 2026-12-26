@@ -16,6 +16,6 @@ serde_json = { workspace = true }
 percent-encoding = { workspace = true }
 
 [dev-dependencies]
-iron = { package = "iron-framework", version = "1.0.0", path = "../iron", default-features = false, features = ["sqlite"] }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron", default-features = false, features = ["sqlite", "auth"] }
 serde = { workspace = true }
 tokio = { workspace = true }

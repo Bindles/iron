@@ -29,6 +29,10 @@
 //!
 //! The admin is a normal controller. It has no sign-in page, no roles and no
 //! policy. An application that mounts it without a guard has an open admin.
+//! Generated admin routes wrap the controller in `iron::auth::RequireSignIn`,
+//! which requires a signed-in user when the default auth scope is installed
+//! (signed-out visitors sign in at `/auth/login?next=<path and query>` and
+//! return) and passes through when the default scope is not installed.
 //!
 //! Mount it behind the application's own filter. The controller is wrapped so
 //! the filter runs first; a refusal is `Error::forbidden`:
@@ -54,7 +58,8 @@
 //!
 //! The crate is an Iron package: it reads the model's `FIELDS` metadata and
 //! runs through Iron's controller pipeline. It has no authentication and no
-//! policy; mount it behind the application's own guard.
+//! policy of its own; mount it behind `RequireSignIn` or the application's own
+//! guard.
 
 /// The Iron adapter: [`AdminController`] and its actions.
 pub mod controller;

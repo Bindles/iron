@@ -1,6 +1,9 @@
-> **No authentication.** This crate has no sign-in page, no roles and no
-> policy. An application that mounts the admin without its own guard has an
-> open admin. The **Guard it** section shows a filter and a forwarding wrapper.
+> **No authentication of its own.** This crate has no sign-in page, no roles
+> and no policy. Generated admin routes wrap the controller in
+> `iron::auth::RequireSignIn`, which requires a signed-in user when the app
+> installs the default auth scope and leaves the admin open when it does not.
+> An application that mounts the admin without a guard has an open admin. The
+> **Guard it** section shows a filter and a forwarding wrapper.
 
 # iron-admin
 
@@ -77,8 +80,9 @@ iron generate admin posts
 ```
 
 The model must exist first. The generator writes `src/admin.rs` (or appends one
-resource to it), adds `mod admin;`, and inserts the namespace block with the
-guard TODO. It refuses a missing model and names the path it looked for. It
+resource to it), adds `mod admin;`, and inserts the namespace block wrapped in
+`iron::auth::RequireSignIn`. It refuses a missing model and names the path it
+looked for. It
 also adds the sibling `iron-admin` path to `Cargo.toml`, next to the existing
 `iron` dependency; a project from `iron new` gets that dependency only when it
 generates an admin.
@@ -148,6 +152,32 @@ impl Controller for GuardedAdmin {
 Then mount `GuardedAdmin` instead of `AdminController`. A refused request
 never reaches the admin: Iron renders its own 403 page, and the admin layout
 and any query are never built.
+
+### Generated routes and `RequireSignIn`
+
+The generated route uses
+`iron::auth::RequireSignIn<AdminController<Model, Resource>>`. Its rule is:
+
+- When the app installs the **default** auth scope (`Application::install_auth`,
+  which `iron generate auth` does), every admin action requires a signed-in
+  user. A signed-out visitor is redirected (`302`) to
+  `/auth/login?next=<encoded path and query>`. The login page says
+  "Sign in to continue.", keeps `next` in a hidden field, and after a successful
+  sign-in returns the visitor to that admin page. Register and the TOTP step
+  carry `next` the same way.
+- `next` must be a same-origin absolute path: it starts with one `/`, is at
+  most 2048 bytes, and contains no backslash or control characters. Anything
+  else (an absolute URL, `//host`, an empty value) is ignored and sign-in uses
+  `after_sign_in_path`.
+- When the app does **not** install the default auth scope (no
+  `iron generate auth`), no auth service is present, so `RequireSignIn` passes
+  every request through and the admin stays open as before. A named scope
+  installed only with `install_auth_in` is not the default scope and also
+  leaves the admin open; mount that admin behind a custom guard such as the one
+  above.
+
+The generator sets `app_name` in `src/auth.rs` from the `APP_NAME` constant in
+`src/main.rs`, so generated auth pages name the app instead of "iron".
 
 ## Forms and CSRF
 

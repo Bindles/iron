@@ -893,8 +893,10 @@ pub fn generate_admin_with(
     )?;
 
     println!();
-    println!("Mounted /admin/{} behind no authentication.", names.plural);
-    println!("Guard the admin namespace before you deploy it.");
+    println!("Mounted /admin/{}.", names.plural);
+    println!(
+        "Admin pages require a signed-in user when auth is installed; without auth they stay open."
+    );
     println!(
         "Run `iron dev` and open http://127.0.0.1:3000/admin/{}.",
         names.plural
@@ -1876,15 +1878,16 @@ mod reference_form_test {
         assert!(admin.contains("fn resource_name() -> &'static str"));
         assert!(admin.contains("\"posts\""));
         assert!(
-            admin.contains("There is no authentication here"),
-            "the generated module says it has no policy: {admin}"
+            admin.contains("iron::auth::RequireSignIn"),
+            "the generated module explains the auth guard: {admin}"
         );
 
         let routes = std::fs::read_to_string(root.join("src/routes.rs")).unwrap();
         assert!(routes.contains("namespace(\"admin\""));
-        assert!(routes.contains("TODO: put the admin namespace behind your sign-in guard."));
+        assert!(routes
+            .contains("With auth installed, RequireSignIn sends signed-out visitors to sign in."));
         assert!(routes.contains(
-            "iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>"
+            "iron::auth::RequireSignIn<iron_admin::AdminController<crate::models::Post, crate::admin::PostsAdmin>>"
         ));
         // The CLI's static report must say /admin/posts, not /posts.
         assert!(

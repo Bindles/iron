@@ -104,6 +104,7 @@ mod oauth;
 mod page;
 #[cfg(feature = "passkey")]
 mod passkey;
+mod require_sign_in;
 mod service;
 mod store;
 #[cfg(test)]
@@ -141,6 +142,7 @@ pub use oauth::{
     GitHubOAuth, GoogleApi, GoogleOAuth, GoogleProfile, MicrosoftOAuth, OAuthApi, OAuthClient,
     OAuthProfile, OAuthProvider,
 };
+pub use require_sign_in::RequireSignIn;
 pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use store::IronStore;
 pub use totp::totp_code;

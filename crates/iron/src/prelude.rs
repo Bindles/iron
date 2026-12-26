@@ -7,7 +7,7 @@
 pub use crate::application::{AppServices, Application};
 #[cfg(feature = "auth")]
 pub use crate::auth::{
-    Auth, AuthConfig, AuthError, AuthResult, Email, Mailer, MemoryMailer, PublicUser,
+    Auth, AuthConfig, AuthError, AuthResult, Email, Mailer, MemoryMailer, PublicUser, RequireSignIn,
 };
 pub use crate::config::{Config, Environment};
 pub use crate::controller::{

@@ -12,6 +12,7 @@ use std::time::Duration;
 use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use http::{HeaderName, HeaderValue, Method, StatusCode};
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -47,6 +48,40 @@ fn envelope_error(error: session_envelope::SessionEnvelopeError) -> AuthError {
 
 fn parse_user_id(entry: &ScopeSession) -> Option<i64> {
     entry.user_id.parse::<i64>().ok()
+}
+
+/// A safe local path to return to after sign-in.
+///
+/// Only same-origin absolute paths are accepted: a leading single `/`, no
+/// backslash, no control characters and at most 2048 bytes. Scheme-relative
+/// (`//host`) and absolute URLs are rejected.
+fn safe_next(value: Option<&str>) -> Option<&str> {
+    let value = value?;
+    if value.is_empty() || value.len() > 2048 {
+        return None;
+    }
+    if !value.starts_with('/') || value.starts_with("//") {
+        return None;
+    }
+    if value
+        .bytes()
+        .any(|byte| byte == b'\\' || byte < 0x20 || byte == 0x7f)
+    {
+        return None;
+    }
+    Some(value)
+}
+
+fn login_with_next(config: &AuthConfig, next: &str) -> String {
+    if next.is_empty() {
+        config.path("/login")
+    } else {
+        format!(
+            "{}?next={}",
+            config.path("/login"),
+            utf8_percent_encode(next, NON_ALPHANUMERIC)
+        )
+    }
 }
 
 /// A per-request view of the host session that serves the acting scope's CSRF
@@ -933,14 +968,18 @@ impl Auth {
                 self.finish(Reply::redirect(location))
             }
             Action::LoginPage => {
+                let next = safe_next(request.params.get("next")).unwrap_or("");
                 if user.is_some() {
-                    return self.finish(Reply::redirect(
-                        self.inner.config.after_sign_in_path.clone(),
-                    ));
+                    let location = if next.is_empty() {
+                        self.inner.config.after_sign_in_path.clone()
+                    } else {
+                        next.to_string()
+                    };
+                    return self.finish(Reply::redirect(location));
                 }
                 self.finish(Reply::html(
                     StatusCode::OK,
-                    page::login(self.config(), session.csrf_token(), "", None),
+                    page::login(self.config(), session.csrf_token(), "", None, next),
                 ))
             }
             Action::Login => {
@@ -967,14 +1006,18 @@ impl Auth {
                 }
             }
             Action::RegisterPage => {
+                let next = safe_next(request.params.get("next")).unwrap_or("");
                 if user.is_some() {
-                    return self.finish(Reply::redirect(
-                        self.inner.config.after_sign_in_path.clone(),
-                    ));
+                    let location = if next.is_empty() {
+                        self.inner.config.after_sign_in_path.clone()
+                    } else {
+                        next.to_string()
+                    };
+                    return self.finish(Reply::redirect(location));
                 }
                 self.finish(Reply::html(
                     StatusCode::OK,
-                    page::register(self.config(), session.csrf_token(), "", None),
+                    page::register(self.config(), session.csrf_token(), "", None, next),
                 ))
             }
             Action::Register => {
@@ -1029,11 +1072,13 @@ impl Auth {
                             self.finish(self.error_body(error, &request, session))
                         } else {
                             let detail = form_error(&error);
+                            let next = safe_next(request.params.get("next")).unwrap_or("");
                             let body = page::register(
                                 self.config(),
                                 session.csrf_token(),
                                 &email,
                                 Some(&detail),
+                                next,
                             );
                             self.finish(Reply::html(error.status(), body))
                         }
@@ -1744,22 +1789,27 @@ impl Auth {
                 }
             }
             Action::TotpPage => {
+                let next = safe_next(request.params.get("next")).unwrap_or("");
                 if user.is_some() {
-                    return self.finish(Reply::redirect(
-                        self.inner.config.after_sign_in_path.clone(),
-                    ));
+                    let location = if next.is_empty() {
+                        self.inner.config.after_sign_in_path.clone()
+                    } else {
+                        next.to_string()
+                    };
+                    return self.finish(Reply::redirect(location));
                 }
                 match self.has_totp_challenge(session).await {
                     Ok(true) => self.finish(Reply::html(
                         StatusCode::OK,
-                        page::totp_challenge(self.config(), session.csrf_token(), None),
+                        page::totp_challenge(self.config(), session.csrf_token(), None, next),
                     )),
-                    Ok(false) => self.finish(Reply::redirect(self.inner.config.path("/login"))),
+                    Ok(false) => self.finish(Reply::redirect(login_with_next(self.config(), next))),
                     Err(error) => self.finish(self.error_body(error, &request, session)),
                 }
             }
             Action::Totp => {
                 let code = request.params.string("code");
+                let next = safe_next(request.params.get("next")).unwrap_or("");
                 match self
                     .sign_in_totp(&code, request.client_ip.as_deref(), session)
                     .await
@@ -1777,6 +1827,7 @@ impl Auth {
                                     self.config(),
                                     session.csrf_token(),
                                     Some(&detail),
+                                    next,
                                 ),
                             ))
                         }
@@ -2333,6 +2384,7 @@ impl Auth {
     }
 
     fn sign_in_reply(&self, sign_in: SignIn, request: &RequestData) -> Reply {
+        let next = safe_next(request.params.get("next")).map(str::to_string);
         if sign_in.totp_required {
             let reply = if request.wants_json {
                 Reply::json(
@@ -2343,6 +2395,12 @@ impl Auth {
                         "remember": false,
                     }),
                 )
+            } else if let Some(next) = &next {
+                Reply::redirect(format!(
+                    "{}?next={}",
+                    self.inner.config.path("/totp"),
+                    utf8_percent_encode(next, NON_ALPHANUMERIC)
+                ))
             } else {
                 Reply::redirect(self.inner.config.path("/totp"))
             };
@@ -2358,7 +2416,7 @@ impl Auth {
                 }),
             )
         } else {
-            Reply::redirect(self.inner.config.after_sign_in_path.clone())
+            Reply::redirect(next.unwrap_or_else(|| self.inner.config.after_sign_in_path.clone()))
         };
         self.finish(self.with_remember(reply, sign_in.remember_token.as_deref()))
     }
@@ -2715,12 +2773,14 @@ impl Auth {
             return self.finish(self.error_body(error, request, session));
         }
         let csrf = session.csrf_token();
+        let next = safe_next(request.params.get("next")).unwrap_or("");
         let body = if request.path == "/login" {
             page::login(
                 self.config(),
                 csrf,
                 request.params.get("email").unwrap_or(""),
                 Some(error.message()),
+                next,
             )
         } else if request.path == "/register" {
             page::register(
@@ -2728,6 +2788,7 @@ impl Auth {
                 csrf,
                 request.params.get("email").unwrap_or(""),
                 Some(error.message()),
+                next,
             )
         } else {
             page::message(

@@ -1,5 +1,7 @@
 //! HTML pages the core returns through the neutral `Reply`.
 
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+
 use crate::config::AuthConfig;
 use crate::model::{ApiToken, PublicUser};
 use crate::page_templates;
@@ -21,11 +23,33 @@ fn render_page(
     page(config, title, content)
 }
 
-pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<&str>) -> String {
-    let mut fields = vec![
-        text_input("Email", "email", email, "email", "required autofocus"),
-        password_input("Password", "password", "current-password", ""),
-    ];
+pub(crate) fn login(
+    config: &AuthConfig,
+    csrf: &str,
+    email: &str,
+    error: Option<&str>,
+    next: &str,
+) -> String {
+    let mut fields = Vec::new();
+    if !next.is_empty() {
+        fields.push(format!(
+            r#"<input type="hidden" name="next" value="{}">"#,
+            escape_html(next)
+        ));
+    }
+    fields.push(text_input(
+        "Email",
+        "email",
+        email,
+        "email",
+        "required autofocus",
+    ));
+    fields.push(password_input(
+        "Password",
+        "password",
+        "current-password",
+        "",
+    ));
     if config.modules.rememberable {
         fields.push(
             r#"<label class="check"><input type="checkbox" name="remember_me" value="1"> Keep me signed in</label>"#
@@ -45,8 +69,17 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
             "Forgot your password?",
         ));
     }
+    let register_href = if next.is_empty() {
+        config.path("/register")
+    } else {
+        format!(
+            "{}?next={}",
+            config.path("/register"),
+            utf8_percent_encode(next, NON_ALPHANUMERIC)
+        )
+    };
     if config.modules.registerable {
-        links.push(link(&config.path("/register"), "Create an account"));
+        links.push(link(&register_href, "Create an account"));
     }
     if config.modules.magic_link {
         links.push(link(&config.path("/magic"), "Email me a sign-in link"));
@@ -72,7 +105,7 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
         String::new()
     };
     let register_url = if config.modules.registerable {
-        config.path("/register")
+        register_href
     } else {
         String::new()
     };
@@ -96,8 +129,13 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
     } else {
         String::new()
     };
+    let notice = if next.is_empty() {
+        ""
+    } else {
+        r#"<p class="muted">Sign in to continue.</p>"#
+    };
     let content = format!(
-        "<h1>Welcome back</h1><p class=\"muted\">Sign in to {}.</p>{}",
+        "<h1>Welcome back</h1><p class=\"muted\">Sign in to {}.</p>{notice}{}",
         escape_html(&config.app_name),
         form(&action, csrf, &fields, "Sign in", error, &links)
     );
@@ -118,6 +156,7 @@ pub(crate) fn login(config: &AuthConfig, csrf: &str, email: &str, error: Option<
             ("google_url", &google_url),
             ("github_url", &github_url),
             ("microsoft_url", &microsoft_url),
+            ("next", next),
         ],
     )
 }
@@ -127,25 +166,46 @@ pub(crate) fn register(
     csrf: &str,
     email: &str,
     error: Option<&str>,
+    next: &str,
 ) -> String {
     let min = config.minimum_password_length;
-    let fields = [
-        text_input("Email", "email", email, "email", "required autofocus"),
-        password_input(
-            "Password",
-            "password",
-            "new-password",
-            &format!("minlength=\"{min}\""),
-        ),
-        password_input(
-            "Confirm password",
-            "password_confirmation",
-            "new-password",
-            &format!("minlength=\"{min}\""),
-        ),
-    ];
+    let mut fields = Vec::new();
+    if !next.is_empty() {
+        fields.push(format!(
+            r#"<input type="hidden" name="next" value="{}">"#,
+            escape_html(next)
+        ));
+    }
+    fields.push(text_input(
+        "Email",
+        "email",
+        email,
+        "email",
+        "required autofocus",
+    ));
+    fields.push(password_input(
+        "Password",
+        "password",
+        "new-password",
+        &format!("minlength=\"{min}\""),
+    ));
+    fields.push(password_input(
+        "Confirm password",
+        "password_confirmation",
+        "new-password",
+        &format!("minlength=\"{min}\""),
+    ));
+    let login_href = if next.is_empty() {
+        config.path("/login")
+    } else {
+        format!(
+            "{}?next={}",
+            config.path("/login"),
+            utf8_percent_encode(next, NON_ALPHANUMERIC)
+        )
+    };
     let links = if config.modules.database_authenticatable {
-        vec![link(&config.path("/login"), "Already registered? Sign in")]
+        vec![link(&login_href, "Already registered? Sign in")]
     } else {
         Vec::new()
     };
@@ -166,6 +226,7 @@ pub(crate) fn register(
             ("error", error.unwrap_or("")),
             ("action", &action),
             ("min_password_length", &min_text),
+            ("next", next),
         ],
     )
 }
@@ -717,7 +778,12 @@ pub(crate) fn sessions(
     )
 }
 
-pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str>) -> String {
+pub(crate) fn totp_challenge(
+    config: &AuthConfig,
+    csrf: &str,
+    error: Option<&str>,
+    next: &str,
+) -> String {
     let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
@@ -728,11 +794,28 @@ pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str
         })
         .unwrap_or_default();
     let action = config.path("/totp");
-    let login_url = config.path("/login");
+    let login_url = if next.is_empty() {
+        config.path("/login")
+    } else {
+        format!(
+            "{}?next={}",
+            config.path("/login"),
+            utf8_percent_encode(next, NON_ALPHANUMERIC)
+        )
+    };
+    let next_field = if next.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<input type="hidden" name="next" value="{}">"#,
+            escape_html(next)
+        )
+    };
     let content = format!(
-        r#"<h1>Two-factor authentication</h1><p class="muted">Enter the code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}<label>Code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
+        r#"<h1>Two-factor authentication</h1><p class="muted">Enter the code from your authenticator app, or one of your recovery codes.</p>{error}<form method="post" action="{}">{}{}<label>Code<input type="text" name="code" inputmode="text" autocomplete="one-time-code" required autofocus></label><button type="submit">Verify</button></form><p class="links">{}</p>"#,
         escape_html(&action),
         csrf_field(csrf),
+        next_field,
         link(&login_url, "Back to sign in")
     );
     render_page(
@@ -745,6 +828,7 @@ pub(crate) fn totp_challenge(config: &AuthConfig, csrf: &str, error: Option<&str
             ("error", error_text),
             ("action", &action),
             ("login_url", &login_url),
+            ("next", next),
         ],
     )
 }

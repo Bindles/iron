@@ -28,9 +28,34 @@ use iron::prelude::*;
 /// and replace the discarding mailer with `install_auth_with_mailer` so reset,
 /// confirmation and magic links are actually delivered.
 pub fn install(app: &mut Application) -> Result<()> {
-    app.install_auth(AuthConfig::default())
+    let config = AuthConfig {
+        app_name: %%APP_NAME%%.to_string(),
+        ..AuthConfig::default()
+    };
+    app.install_auth(config)
 }
 "#;
+
+fn app_name_from_main(main: &str) -> Option<String> {
+    main.lines().find_map(|line| {
+        let line = line.trim();
+        let value = line.strip_prefix("const APP_NAME: &str = \"")?;
+        let value = value.strip_suffix("\";")?;
+        (!value.is_empty() && !value.contains('\\') && !value.contains('"'))
+            .then(|| value.to_string())
+    })
+}
+
+fn app_name_for(root: &Path, main: &str) -> String {
+    app_name_from_main(main)
+        .or_else(|| {
+            root.file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "app".to_string())
+}
 
 const AUTH_SETUP_MD: &str = r#"# Authentication setup
 
@@ -75,8 +100,10 @@ pub fn generate_auth(root: &Path, scope: Option<&str>, force: bool) -> Result<()
         }
     }
 
+    let app_name = format!("{:?}", app_name_for(root, &main));
+    let source = AUTH_RS.replace("%%APP_NAME%%", &app_name);
     let mut generator = Generator::new(root, force);
-    generator.write("src/auth.rs", AUTH_RS)?;
+    generator.write("src/auth.rs", &source)?;
     generator.insert_after("src/main.rs", "mod routes;", "mod auth;")?;
     generator.insert_after(
         "src/main.rs",
@@ -122,6 +149,7 @@ fn generate_scoped_auth(root: &Path, scope: &str, force: bool) -> Result<(), Str
         }
     }
     let module = format!("auth_{scope}");
+    let app_name = format!("{:?}", app_name_for(root, &main));
     let source = format!(
         r#"//! Authentication scope `{scope}` for this application.
 //!
@@ -137,7 +165,11 @@ use iron::prelude::*;
 /// Install the `{scope}` auth scope on the application.
 pub fn install(app: &mut Application) -> Result<()> {{
     let mailer: Arc<dyn Mailer> = Arc::new(NoopMailer);
-    app.install_auth_in("{scope}", AuthConfig::for_scope("{scope}")?, mailer)
+    let config = AuthConfig {{
+        app_name: {app_name}.to_string(),
+        ..AuthConfig::for_scope("{scope}")?
+    }};
+    app.install_auth_in("{scope}", config, mailer)
 }}
 "#
     );
@@ -186,7 +218,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(
             root.join("src/main.rs"),
-            "mod routes;\n\nfn main() {\n    routes::draw(&mut app);\n}\n",
+            "const APP_NAME: &str = \"demo\";\nmod routes;\n\nfn main() {\n    routes::draw(&mut app);\n}\n",
         )
         .unwrap();
         root
@@ -199,7 +231,9 @@ mod tests {
 
         let auth = std::fs::read_to_string(root.join("src/auth.rs")).unwrap();
         assert!(auth.contains("pub fn install(app: &mut Application)"));
-        assert!(auth.contains("app.install_auth(AuthConfig::default())"));
+        assert!(auth.contains("app_name: \"demo\".to_string(),"));
+        assert!(auth.contains("..AuthConfig::default()"));
+        assert!(auth.contains("app.install_auth(config)"));
 
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert!(main.contains("mod routes;\nmod auth;"));
@@ -230,7 +264,8 @@ mod tests {
         generate_auth(&root, Some("admin"), false).unwrap();
         let source = std::fs::read_to_string(root.join("src/auth_admin.rs")).unwrap();
         assert!(source.contains("app.install_auth_in(\"admin\""));
-        assert!(source.contains("AuthConfig::for_scope(\"admin\")"));
+        assert!(source.contains("app_name: \"demo\".to_string(),"));
+        assert!(source.contains("..AuthConfig::for_scope(\"admin\")?"));
         assert!(source.contains("Arc<dyn Mailer>"));
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert!(main.contains("mod auth_admin;"));

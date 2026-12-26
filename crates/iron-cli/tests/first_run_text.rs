@@ -276,12 +276,11 @@ fn generate_admin_prints_the_url_hint() {
     let (dir, _) = new_app("admin");
     success(&dir, &["generate", "model", "post", "title:string"]);
     let output = success(&dir, &["generate", "admin", "post"]);
+    assert!(output.contains("Mounted /admin/posts."), "{output}");
     assert!(
-        output.contains("Mounted /admin/posts behind no authentication."),
-        "{output}"
-    );
-    assert!(
-        output.contains("Guard the admin namespace before you deploy it."),
+        output.contains(
+            "Admin pages require a signed-in user when auth is installed; without auth they stay open."
+        ),
         "{output}"
     );
     assert!(
