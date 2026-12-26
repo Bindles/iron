@@ -1128,8 +1128,10 @@ Checks on Windows 2026-12-26: <code>cargo fmt --all -- --check</code> pass; focu
 <code>cargo clippy -p iron-cli --all-targets -- -D warnings</code> pass; a fresh app
 checked with <code>iron generate scaffold</code> then <code>iron destroy scaffold</code> shows the
 nav link and a clean <code>diff</code> of the layout. Site docs regenerated and checked;
-release records refreshed in a records-only follow-up. Not run: the full
-<code>iron-cli</code> suite (the previous pass recorded 340 pass and 2 rustc-crash
+release records refreshed in a records-only follow-up. The release rebuild
+after the nav link is 6,831,104 bytes (<code>sha256 0a163638…</code>), +3,072 bytes over
+the ORM-pass build and still under the 7,815,552-byte ceiling. Not run: the
+full <code>iron-cli</code> suite (the previous pass recorded 340 pass and 2 rustc-crash
 retries pass serially), <code>iron-cli --tests</code>, Linux/macOS checks, browser gate.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>

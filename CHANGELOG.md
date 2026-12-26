@@ -17,6 +17,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `destroy_scaffold_restores_the_generated_tree` and
   `scaffold_views_post_delete_forms`; a fresh generated app adds and restores
   the nav line through `iron generate scaffold` / `iron destroy scaffold`.
+  The release CLI binary after this change is 6,831,104 bytes
+  (`sha256 0a163638…`), still under the 7,815,552-byte ceiling.
 - Single ORM home (`crates/iron-orm`, 2026-12-26): `crates/iron/src/orm/` is
   removed and `iron::orm` re-exports `iron-orm`, so `iron::orm::*`,
   `iron::prelude::*` and existing model paths keep working. `#[derive(Model)]`

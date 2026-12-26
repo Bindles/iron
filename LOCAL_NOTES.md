@@ -831,4 +831,7 @@ byte). Older layouts without the marker are skipped.
   `iron generate scaffold` / `iron destroy scaffold` adds and restores the nav
   line (`diff` clean). Site docs regenerated and checked. Full `iron-cli` suite
   and `iron-cli --tests` not rerun this pass.
-- Release records refreshed in a records-only follow-up and checked.
+- Release rebuild after the nav link: 6,831,104 bytes, sha256
+  `0a163638e964e47bef00014d8a4b6c3f7ae42ec890927854811fe65a5b7e4188`
+  (+3,072 over 6,828,032; under the 7,815,552 ceiling). Release records
+  refreshed in a records-only follow-up and checked.

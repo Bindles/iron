@@ -915,8 +915,10 @@ Checks on Windows 2026-12-26: `cargo fmt --all -- --check` pass; focused
 `cargo clippy -p iron-cli --all-targets -- -D warnings` pass; a fresh app
 checked with `iron generate scaffold` then `iron destroy scaffold` shows the
 nav link and a clean `diff` of the layout. Site docs regenerated and checked;
-release records refreshed in a records-only follow-up. Not run: the full
-`iron-cli` suite (the previous pass recorded 340 pass and 2 rustc-crash
+release records refreshed in a records-only follow-up. The release rebuild
+after the nav link is 6,831,104 bytes (`sha256 0a163638…`), +3,072 bytes over
+the ORM-pass build and still under the 7,815,552-byte ceiling. Not run: the
+full `iron-cli` suite (the previous pass recorded 340 pass and 2 rustc-crash
 retries pass serially), `iron-cli --tests`, Linux/macOS checks, browser gate.
 
 ## Update rule

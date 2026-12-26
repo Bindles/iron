@@ -252,7 +252,9 @@ removes that exact line and restores the layout. Older layouts without the
 marker are left alone. Tests:
 <code>destroy_scaffold_restores_the_generated_tree</code> and
 <code>scaffold_views_post_delete_forms</code>; a fresh generated app adds and restores
-the nav line through <code>iron generate scaffold</code> / <code>iron destroy scaffold</code>.</li>
+the nav line through <code>iron generate scaffold</code> / <code>iron destroy scaffold</code>.
+The release CLI binary after this change is 6,831,104 bytes
+(<code>sha256 0a163638…</code>), still under the 7,815,552-byte ceiling.</li>
 <li>Single ORM home (<code>crates/iron-orm</code>, 2026-12-26): <code>crates/iron/src/orm/</code> is
 removed and <code>iron::orm</code> re-exports <code>iron-orm</code>, so <code>iron::orm::*</code>,
 <code>iron::prelude::*</code> and existing model paths keep working. <code>#[derive(Model)]</code>
