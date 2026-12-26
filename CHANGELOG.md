@@ -9,6 +9,14 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Generated scaffold nav link (2026-12-26): the generated layout has an
+  `<!-- iron:nav -->` marker, `iron generate scaffold` inserts the new resource
+  link (`<a href="/posts">Posts</a>`) after it, and `iron destroy scaffold`
+  removes that exact line and restores the layout. Older layouts without the
+  marker are left alone. Tests:
+  `destroy_scaffold_restores_the_generated_tree` and
+  `scaffold_views_post_delete_forms`; a fresh generated app adds and restores
+  the nav line through `iron generate scaffold` / `iron destroy scaffold`.
 - Single ORM home (`crates/iron-orm`, 2026-12-26): `crates/iron/src/orm/` is
   removed and `iron::orm` re-exports `iron-orm`, so `iron::orm::*`,
   `iron::prelude::*` and existing model paths keep working. `#[derive(Model)]`

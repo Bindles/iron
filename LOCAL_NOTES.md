@@ -812,3 +812,23 @@ DB-backed fixture budgets, and added delete controls to generated scaffolds.
 - **Release records:** refreshed after the docs commit in a records-only
   follow-up and checked with `scripts/release-artifacts.mjs --check` and
   `scripts/release-provenance.mjs --check`.
+
+## Scaffold nav link pass (2026-12-26)
+
+Commit `43f8ec9d` adds a nav link for scaffolded resources so the new pages
+are reachable from the generated UI. The layout gets `<!-- iron:nav -->`;
+`iron generate scaffold` inserts the resource link after it, and
+`iron destroy scaffold` removes that exact line (layout restored byte for
+byte). Older layouts without the marker are skipped.
+
+- Files: `crates/iron-cli/src/templates.rs`, `generators.rs`, `destroy.rs`.
+- Checks: `cargo fmt --all -- --check` pass; focused tests
+  `destroy::tests::destroy_scaffold_restores_the_generated_tree`,
+  `templates::tests::scaffold_views_post_delete_forms`,
+  `generators::tests::scaffold_writes_model_controller_views_and_migration`,
+  `templates::tests::scaffold_controller_implements_every_action` pass;
+  `cargo clippy -p iron-cli --all-targets -- -D warnings` pass; fresh app
+  `iron generate scaffold` / `iron destroy scaffold` adds and restores the nav
+  line (`diff` clean). Site docs regenerated and checked. Full `iron-cli` suite
+  and `iron-cli --tests` not rerun this pass.
+- Release records refreshed in a records-only follow-up and checked.

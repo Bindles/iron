@@ -163,6 +163,12 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   show pages; `HOT_RELOAD.md` Phase 3 records the live generated-project
   browser gate. Raw results: `benchmarks/results/2026-12-26-windows-fixture-
   budget*`, `benchmarks/results/2026-12-26-windows-orm-perf-budget*.json`.
+- 2026-12-26 scaffold nav link pass (`43f8ec9d`): the generated layout gains an
+  `<!-- iron:nav -->` marker; `iron generate scaffold` inserts
+  `<a href="/posts">Posts</a>` after it and `iron destroy scaffold` removes
+  that exact line; older layouts without the marker are left alone. Focused
+  tests, fmt and clippy pass; a fresh generated app adds and restores the nav
+  line with `iron generate scaffold` and `iron destroy scaffold`.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -888,6 +894,30 @@ failed the routed and overhead ceilings (6,763.1 ns / 3,834.3 ns; load p50
 a records-only follow-up and checked. Not rerun this pass: `cargo test -p
 iron-cli --tests` (14 integration tests passed at `b4878620`), Linux/macOS
 checks, full workspace gate, browser gate, Miri/Kani, 30-day fuzz.
+
+## Scaffold nav link pass (2026-12-26)
+
+Commit `43f8ec9d` closes a generated-scaffold rough edge: after
+`iron generate scaffold post ...`, the new resource was reachable only by
+typing `/posts`, because the layout nav had only `Home`. The generated layout
+now carries an `<!-- iron:nav -->` marker after the `Home` link.
+`iron generate scaffold` inserts `<a href="/<plural>">Title</a>` after the
+marker, and `iron destroy scaffold` removes that exact line and restores the
+layout byte for byte; layouts created before the marker are left alone.
+
+Files: `crates/iron-cli/src/templates.rs`, `generators.rs`, `destroy.rs`.
+Checks on Windows 2026-12-26: `cargo fmt --all -- --check` pass; focused
+`cargo test -p iron-cli --bin iron -- --exact` tests
+`destroy::tests::destroy_scaffold_restores_the_generated_tree`,
+`templates::tests::scaffold_views_post_delete_forms`,
+`generators::tests::scaffold_writes_model_controller_views_and_migration` and
+`templates::tests::scaffold_controller_implements_every_action` all pass;
+`cargo clippy -p iron-cli --all-targets -- -D warnings` pass; a fresh app
+checked with `iron generate scaffold` then `iron destroy scaffold` shows the
+nav link and a clean `diff` of the layout. Site docs regenerated and checked;
+release records refreshed in a records-only follow-up. Not run: the full
+`iron-cli` suite (the previous pass recorded 340 pass and 2 rustc-crash
+retries pass serially), `iron-cli --tests`, Linux/macOS checks, browser gate.
 
 ## Update rule
 

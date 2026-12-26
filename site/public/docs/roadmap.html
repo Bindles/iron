@@ -246,6 +246,7 @@
               <li><a href="#research-2027-auth-hot-path-pass-2026-12-26">Research 2027 auth hot-path pass (2026-12-26)</a></li>
               <li><a href="#research-2027-binary-size-pass-2026-12-26">Research 2027 binary size pass (2026-12-26)</a></li>
               <li><a href="#orm-consolidation-db-fixture-budget-and-scaffold-delete-pass-2026-12-26">ORM consolidation, DB fixture budget and scaffold delete pass (2026-12-26)</a></li>
+              <li><a href="#scaffold-nav-link-pass-2026-12-26">Scaffold nav link pass (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -411,6 +412,12 @@ Windows runs gave cold-start medians 62.51-124.00 ms and p50 0.90-1.56 /
 a busy host). Generated scaffolds now include Delete buttons on index and
 show pages; <code>HOT_RELOAD.md</code> Phase 3 records the live generated-project
 browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- budget*</code>, <code>benchmarks/results/2026-12-26-windows-orm-perf-budget*.json</code>.</li>
+<li>2026-12-26 scaffold nav link pass (<code>43f8ec9d</code>): the generated layout gains an
+<code>&lt;!-- iron:nav --&gt;</code> marker; <code>iron generate scaffold</code> inserts
+<code>&lt;a href=&quot;/posts&quot;&gt;Posts&lt;/a&gt;</code> after it and <code>iron destroy scaffold</code> removes
+that exact line; older layouts without the marker are left alone. Focused
+tests, fmt and clippy pass; a fresh generated app adds and restores the nav
+line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -1103,6 +1110,27 @@ failed the routed and overhead ceilings (6,763.1 ns / 3,834.3 ns; load p50
 <code>bun test scripts/perf-budget.test.mjs</code> 6 pass; <code>node scripts/orm-score.mjs --json</code> ok; site docs regenerated and checked; release records refreshed in
 a records-only follow-up and checked. Not rerun this pass: <code>cargo test -p iron-cli --tests</code> (14 integration tests passed at <code>b4878620</code>), Linux/macOS
 checks, full workspace gate, browser gate, Miri/Kani, 30-day fuzz.</p>
+<h2 id="scaffold-nav-link-pass-2026-12-26">Scaffold nav link pass (2026-12-26)</h2>
+<p>Commit <code>43f8ec9d</code> closes a generated-scaffold rough edge: after
+<code>iron generate scaffold post ...</code>, the new resource was reachable only by
+typing <code>/posts</code>, because the layout nav had only <code>Home</code>. The generated layout
+now carries an <code>&lt;!-- iron:nav --&gt;</code> marker after the <code>Home</code> link.
+<code>iron generate scaffold</code> inserts <code>&lt;a href=&quot;/&lt;plural&gt;&quot;&gt;Title&lt;/a&gt;</code> after the
+marker, and <code>iron destroy scaffold</code> removes that exact line and restores the
+layout byte for byte; layouts created before the marker are left alone.</p>
+<p>Files: <code>crates/iron-cli/src/templates.rs</code>, <code>generators.rs</code>, <code>destroy.rs</code>.
+Checks on Windows 2026-12-26: <code>cargo fmt --all -- --check</code> pass; focused
+<code>cargo test -p iron-cli --bin iron -- --exact</code> tests
+<code>destroy::tests::destroy_scaffold_restores_the_generated_tree</code>,
+<code>templates::tests::scaffold_views_post_delete_forms</code>,
+<code>generators::tests::scaffold_writes_model_controller_views_and_migration</code> and
+<code>templates::tests::scaffold_controller_implements_every_action</code> all pass;
+<code>cargo clippy -p iron-cli --all-targets -- -D warnings</code> pass; a fresh app
+checked with <code>iron generate scaffold</code> then <code>iron destroy scaffold</code> shows the
+nav link and a clean <code>diff</code> of the layout. Site docs regenerated and checked;
+release records refreshed in a records-only follow-up. Not run: the full
+<code>iron-cli</code> suite (the previous pass recorded 340 pass and 2 rustc-crash
+retries pass serially), <code>iron-cli --tests</code>, Linux/macOS checks, browser gate.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
