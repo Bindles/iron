@@ -1329,14 +1329,15 @@ pub fn restart_needed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     restart_reason(old, new).is_some()
 }
 
-const BURST_STEP: Duration = Duration::from_millis(20);
-const BURST_QUIET_STEPS: u32 = 5;
+const BURST_STEP: Duration = Duration::from_millis(10);
+const BURST_QUIET_STEPS: u32 = 2;
 const BURST_MAX_STEPS: u32 = 12;
 
-/// Hold a non-restart change until the saved files stop moving: five quiet
-/// rescans of 20 ms (100 ms stable), capped at 12 rescans (240 ms) while
+/// Hold a non-restart change until the saved files stop moving: two quiet
+/// rescans of 10 ms (20 ms stable), capped at 12 rescans (120 ms) while
 /// files keep changing. This keeps a template and stylesheet saved in one
-/// burst in the same generation, even on a slow filesystem.
+/// burst in the same generation and keeps a single template or stylesheet
+/// update inside the 50 ms template/CSS target.
 fn settle_save_burst(
     first: ChangeStamp,
     mut scan: impl FnMut() -> ChangeStamp,
@@ -1457,12 +1458,25 @@ fn changed_view_paths(root: &Path, old: &ChangeStamp, new: &ChangeStamp) -> Vec<
     if changed.is_empty() {
         return Vec::new();
     }
-    let Ok(source) = std::fs::read_to_string(root.join("src/routes.rs")) else {
-        return Vec::new();
+    // Compiled constructs this scan does not model fall back to all pages,
+    // so a data route file can never narrow a scope on its own when the
+    // compiled route file uses unmodelled constructs.
+    let mut routes = match std::fs::read_to_string(root.join("src/routes.rs")) {
+        Ok(source) => match view_routes(&source) {
+            Some(routes) => routes,
+            None => return Vec::new(),
+        },
+        Err(_) => Vec::new(),
     };
-    let Some(routes) = view_routes(&source) else {
+    if let Ok(source) = std::fs::read_to_string(root.join(ROUTES_DATA_FILE)) {
+        let Some(data) = data_view_routes(&source) else {
+            return Vec::new();
+        };
+        routes.extend(data);
+    }
+    if routes.is_empty() {
         return Vec::new();
-    };
+    }
     let mut paths: Vec<String> = Vec::new();
     for key in changed {
         let Some((controller, action)) = view_route_key(key) else {
@@ -1618,6 +1632,8 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
                         });
                     }
                 }
+                // A controller registration adds no route; the data file does.
+                "register_controller" => {}
                 // POST/PUT/PATCH/DELETE routes do not render a browser page.
                 "post" | "put" | "patch" | "delete" => {}
                 _ => return None,
@@ -1625,6 +1641,115 @@ fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
         }
     }
     Some(routes)
+}
+
+/// Scan `routes.iron` data for GET routes that render a conventional view.
+///
+/// Mirrors the data grammar in `iron::route_data`: `root`, `get` and
+/// `resources` map to view-scoped paths; other verbs and `redirect` do not
+/// render a conventional view. Returns `None` for a source this scan cannot
+/// model, so the caller falls back to an unscoped notice instead of naming
+/// the wrong path.
+fn data_view_routes(source: &str) -> Option<Vec<ViewRoute>> {
+    let mut routes = Vec::new();
+    for raw in source.lines() {
+        let line = strip_data_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let verb = tokens.first()?.to_ascii_lowercase();
+        match verb.as_str() {
+            "root" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+                routes.push(ViewRoute {
+                    controller: controller_view_name(tokens[1]),
+                    action: tokens[2].to_string(),
+                    path: "/".to_string(),
+                });
+            }
+            "get" => {
+                let valid = tokens.len() == 4
+                    || (tokens.len() == 6 && tokens[4].eq_ignore_ascii_case("as"));
+                if !valid {
+                    return None;
+                }
+                routes.push(ViewRoute {
+                    controller: controller_view_name(tokens[2]),
+                    action: tokens[3].to_string(),
+                    path: normalize_data_path(tokens[1])?,
+                });
+            }
+            "resources" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+                let name = tokens[1].trim_matches('/');
+                if name.is_empty() {
+                    return None;
+                }
+                let controller = controller_view_name(tokens[2]);
+                for (action, suffix) in [
+                    ("index", ""),
+                    ("new", "/new"),
+                    ("show", "/:id"),
+                    ("edit", "/:id/edit"),
+                ] {
+                    routes.push(ViewRoute {
+                        controller: controller.clone(),
+                        action: action.to_string(),
+                        path: format!("/{name}{suffix}"),
+                    });
+                }
+            }
+            "post" | "put" | "patch" | "delete" | "head" | "options" => {
+                let valid = tokens.len() == 4
+                    || (tokens.len() == 6 && tokens[4].eq_ignore_ascii_case("as"));
+                if !valid {
+                    return None;
+                }
+            }
+            "redirect" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(routes)
+}
+
+fn strip_data_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == b'#' && (index == 0 || bytes[index - 1].is_ascii_whitespace()) {
+            return &line[..index];
+        }
+    }
+    line
+}
+
+/// A data route path with one leading slash and no trailing slash, matching
+/// `iron::route_data`.
+fn normalize_data_path(path: &str) -> Option<String> {
+    let mut normalized = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    if normalized.len() > 1 && normalized.ends_with('/') {
+        normalized.pop();
+    }
+    let segments: Vec<&str> = normalized.split('/').collect();
+    if let Some(index) = segments.iter().position(|segment| segment.starts_with('*')) {
+        if index + 1 != segments.len() {
+            return None;
+        }
+    }
+    Some(normalized)
 }
 
 /// `HomeController` or `crate::controllers::AdminPostsController` to the view
@@ -2180,6 +2305,87 @@ mod tests {
             changed_view_paths(&temp.0, &before, &after),
             Vec::<String>::new(),
             "a missing route table falls back to all pages"
+        );
+    }
+
+    #[test]
+    fn route_data_views_are_scoped_like_compiled_routes() {
+        let temp = Temp::new("data-scope");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "pub fn draw(app: &mut Application) {\n    app.register_controller::<HomeController>();\n    app.apply_routes_data(include_str!(\"../routes.iron\"));\n}\n",
+        );
+        temp.write(
+            "routes.iron",
+            "# data routes\nroot HomeController index\nget /about HomeController index\nget /contact HomeController contact as contact\nresources posts PostsController\npost /notes NotesController create\nredirect /old /new\n",
+        );
+        temp.write("views/home/index.html.erb", "<h1>one</h1>");
+        temp.write("views/home/contact.html.erb", "<p>contact</p>");
+        temp.write("views/posts/index.html.erb", "<ul></ul>");
+        temp.write("views/posts/show.html.erb", "<article></article>");
+        temp.write("views/layouts/application.html.erb", "<html></html>");
+        let base = ChangeStamp::scan(&temp.0);
+
+        temp.write("views/home/index.html.erb", "<h1>two</h1>");
+        let index = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &index), ["/", "/about"]);
+
+        temp.write("views/home/contact.html.erb", "<p>contact two</p>");
+        let contact = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &index, &contact), ["/contact"]);
+
+        temp.write("views/posts/show.html.erb", "<article>two</article>");
+        let show = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &contact, &show), ["/posts/:id"]);
+
+        temp.write("views/posts/index.html.erb", "<ul><li></li></ul>");
+        let posts_index = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &show, &posts_index), ["/posts"]);
+
+        temp.write(
+            "views/layouts/application.html.erb",
+            "<html lang=\"en\"></html>",
+        );
+        let layout = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &posts_index, &layout),
+            Vec::<String>::new(),
+            "a layout affects every page"
+        );
+    }
+
+    #[test]
+    fn route_data_scoping_falls_back_when_data_is_unmodelled() {
+        assert_eq!(
+            data_view_routes("post /notes NotesController create\nredirect /old /new\n"),
+            Some(Vec::new()),
+            "non-GET routes render no conventional view"
+        );
+        assert_eq!(
+            data_view_routes("GET /about/ HomeController index\n").expect("get")[0].path,
+            "/about"
+        );
+        assert_eq!(data_view_routes("root HomeController\n"), None);
+        assert_eq!(data_view_routes("nonsense HomeController index\n"), None);
+
+        let temp = Temp::new("data-scope-bad");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("routes.iron", "root HomeController index\n");
+        temp.write("views/home/index.html.erb", "one");
+        let base = ChangeStamp::scan(&temp.0);
+        temp.write("views/home/index.html.erb", "two");
+        let changed = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &changed), ["/"]);
+
+        temp.write(
+            "routes.iron",
+            "root HomeController index\nnonsense command here\n",
+        );
+        assert_eq!(
+            changed_view_paths(&temp.0, &base, &changed),
+            Vec::<String>::new(),
+            "an unknown data command must not scope narrowly"
         );
     }
 
