@@ -245,6 +245,18 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>First-run text, generator hints and CLI errors (2026-12-26, <code>b9405609</code>):
+<code>iron new</code> now prints <code>iron dev</code>, <code>cargo run</code> and the URL; the generated
+README, home page and AGENTS.md match what the generators do. <code>generate model</code> points to <code>generate controller</code> instead of printing a route for a
+controller that does not exist; scaffold, controller, migration, admin and
+auth print their next step and loopback URL. Missing <code>src/routes.rs</code> or
+<code>src/main.rs</code>, bad field types, bad names and missing generators say what to
+do next. Tests: <code>tests/first_run_text.rs</code> (14 end-to-end CLI tests) and new
+CLI unit tests. Full <code>iron-cli --tests</code> serial run at <code>bdbb760b</code> (before this
+change): 342 unit tests in 371.50 s plus all six integration suites (14
+tests) passed, 0 failed. Release binary after this change: 6,833,152 bytes
+(<code>sha256 d9197e02…</code>, +2,048); the full perf gate passed every row
+(<code>benchmarks/results/2026-12-26-windows-first-run-perf-budget.json</code>).</li>
 <li>Generated README scaffold route text (2026-12-26, <code>12712631</code>): the starter
 README said a scaffold creates its files and &quot;Add its route to
 <code>src/routes.rs</code> (the generator prints the line)&quot;, but <code>iron generate scaffold</code> already inserts the route and prints no line. The README now says

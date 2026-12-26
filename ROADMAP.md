@@ -169,6 +169,12 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   that exact line; older layouts without the marker are left alone. Focused
   tests, fmt and clippy pass; a fresh generated app adds and restores the nav
   line with `iron generate scaffold` and `iron destroy scaffold`.
+- 2026-12-26 first-run text, generator hints and CLI error fixes (`b9405609`):
+  `iron new`, the generated README/home page/AGENTS.md and every `generate`
+  command now match what the CLI does; vague path, name, field and generator
+  errors say what to do next. Full `cargo test -p iron-cli --tests` serial run
+  at `bdbb760b`: 342 unit tests + 14 integration tests passed, 0 failed.
+  Release binary 6,833,152 bytes (`sha256 d9197e02…`); perf gate passed.
 - 2026-12-26 generated README scaffold route fix (`12712631`): the README from
   `iron new` no longer tells users to add a scaffold route by hand (the
   generator already inserts it); the full serial `iron-cli` unit suite passed
@@ -960,6 +966,56 @@ p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors; raw
 regenerated and checked; release records refreshed in a records-only follow-up
 and checked. Not run: `iron-cli --tests`, Linux/macOS checks, browser gate,
 Miri/Kani, fuzz.
+
+## First-run text, generator hints and CLI errors (2026-12-26)
+
+Full `cargo test -p iron-cli --tests --offline -- --test-threads=1` at
+`bdbb760b`: **342 unit tests in 371.50 s** plus all six integration suites:
+`core_parity` 1, `deploy_smoke` 3, `describe` 3, `dev_core_process` 3,
+`dev_mcp_process` 1, `json_envelope` 3 (14 integration tests; 356 total),
+0 failed, exit 0.
+
+First-ten-minutes audit of `iron new` and `generate` output against the
+generated files and the CLI (commit `b9405609`):
+
+- `iron new` prints `cd`, `iron dev`, `cargo run` and the URL.
+- Generated README adds `iron dev`, exact console command names, "with the
+  iron CLI" instead of "from the framework checkout", and what model,
+  controller and scaffold each create. The home page shows the scaffold
+  route/nav hint and `/posts`. AGENTS.md notes the scaffold route/nav link,
+  `auth:views`, auth scopes and doctor migrations.
+- `generate model` no longer prints `app.resources::<PostsController>` (no
+  controller exists yet); it points to `iron generate controller posts index
+  show` and the route line that command prints.
+- `generate controller` prints its route lines and "Then run `iron dev`";
+  scaffold prints the added route/nav link and `/posts` URL; migration prints
+  the file and `iron db:migrate` hint (or to fill in `up` first); admin prints
+  the `/admin/<plural>` URL; auth uses `http://127.0.0.1:3000` instead of
+  `localhost` in output and `AUTH_SETUP.md`.
+- Help and AGENTS mention the scaffold route/nav link and `auth:views`.
+
+Error messages now name the next step: missing `src/routes.rs` (run
+`iron routes` in an app, create one with `iron new NAME`), missing
+`src/main.rs` for generate/destroy (no longer says `iron generate` for
+`destroy`), field type errors show `name:type` and `title:string`, invalid
+names give `e.g. post`, a missing generator lists `auth:views` with an
+example, `--iron-path` without a value shows an example, and a missing admin
+path dependency shows the expected `iron = { path = "..." }` line.
+
+Checks on Windows 2026-12-26: fmt pass; clippy pass; new
+`tests/first_run_text.rs` 14/14 pass against the real CLI binary; `cli::tests`
+47 pass; `project::tests` 13 pass; `project_templates_are_consistent` and
+`new_project_writes_the_expected_files` pass; `generated_project_compiles`
+passes serially (52.38 s). Release rebuild: 6,833,152 bytes
+(`sha256 d9197e02…`), +2,048 over 6,831,104, under 7,815,552. Full perf gate
+passed: routed 3,250.6 ns, overhead 1,908.2 ns, 19 allocations / 4,869 bytes,
+auth 1.2 / 1.9 µs, cold start 26.1 ms, browse 0.8 ms, read 0.6 ms, load p50
+63.4 µs / p99 240.3 µs / 8.1 MiB, 0 errors; raw
+`benchmarks/results/2026-12-26-windows-first-run-perf-budget.json`. Site docs
+regenerated and checked; release records refreshed in a records-only follow-up
+and checked. Not rerun after the text edits: the other integration suites and
+the full 342-test unit suite (they passed at `bdbb760b`; focused tests above
+cover the edits), Linux/macOS checks, browser gate, Miri/Kani, fuzz.
 
 ## Update rule
 

@@ -257,9 +257,10 @@ per routed request; the earlier 32 and 8,000 ceilings only guarded the old
 baseline and did not enforce the allocation target. The full run also gates
 the release CLI executable at 7,815,552 bytes (75% of the 10,420,736-byte
 Windows baseline at `77481805`, the Research 2027 −25% target) and records
-its SHA-256; the 2026-12-26 Windows build after the scaffold nav link and
-generated-README fix is 6,831,104 bytes (−34.5%; 6,828,032 after the ORM move,
-6,827,520 at the budget gate, 6,849,536 at the binary-size pass). The script reads
+its SHA-256; the 2026-12-26 Windows build after the first-run text fix is
+6,833,152 bytes (−34.4%; 6,831,104 after the scaffold nav link and
+generated-README fix, 6,828,032 after the ORM move, 6,827,520 at the budget
+gate, 6,849,536 at the binary-size pass). The script reads
 `target/release/iron` (`iron.exe` on Windows) by default; pass `--binary PATH`
 or `--skip-binary`, and the CI budget job builds the release CLI first.
 
@@ -290,6 +291,13 @@ README fix, passed every row with the 6,831,104-byte release binary: routed
 `current_user` 1.1 µs, API-token 1.7 µs, cold start 34.8 ms, browse p50 0.7 ms,
 read p50 0.6 ms, load p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors; raw
 [`results/2026-12-26-windows-readme-perf-budget.json`](results/2026-12-26-windows-readme-perf-budget.json).
+
+The full gate after the first-run text fix passed every row with the
+6,833,152-byte release binary: routed `GET /` 3,250.6 ns, overhead 1,908.2 ns,
+19 allocations / 4,869 bytes, `current_user` 1.2 µs, API-token 1.9 µs, cold
+start 26.1 ms, browse p50 0.8 ms, read p50 0.6 ms, load p50 63.4 µs / p99
+240.3 µs / 8.1 MiB, 0 errors; raw
+[`results/2026-12-26-windows-first-run-perf-budget.json`](results/2026-12-26-windows-first-run-perf-budget.json).
 A recorded run can be used for the research brief's >5% regression rule on the
 same host:
 

@@ -865,3 +865,58 @@ allocations / 4,869 bytes, auth 1.1 / 1.7 µs, cold start 34.8 ms, browse 0.7
 ms, read 0.6 ms, load p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors (budget
 7,815,552 bytes). Not run: `iron-cli --tests`, Linux/macOS, browser gate,
 Miri/Kani, fuzz.
+
+## Integration test run and first-run text fixes (2026-12-26)
+
+Task 1: `cargo test -p iron-cli --tests --offline -- --test-threads=1` at
+`bdbb760b` passed (exit 0): 342 unit tests in 371.50 s, then `core_parity` 1
+pass (4.26 s), `deploy_smoke` 3 pass (149.39 s), `describe` 3 pass (0.14 s),
+`dev_core_process` 3 pass (48.19 s), `dev_mcp_process` 1 pass (1.16 s),
+`json_envelope` 3 pass (0.69 s) - 356 tests total, 0 failed. Fresh green run
+of all six integration suites on this build. (A first non-serial attempt hit
+the 295 s command timeout inside the unit tests; it was killed after 341
+passed, 0 failed. A later parallel attempt hit the known rustc crash in the
+generated-app compile tests; the serial `generated_project_compiles` run
+passed in 52.38 s.)
+
+Task 2 + 3, commit `b9405609` (test file `tests/first_run_text.rs`, 14 real
+CLI tests; CLI/README/snapshot unit tests updated):
+- `iron new` prints `iron dev`, `cargo run` and the URL.
+- Generated README adds `iron dev`, exact console command names, "with the
+  iron CLI" instead of "from the framework checkout", and explains what
+  model, controller and scaffold each create. Home page shows the scaffold
+  route/nav hint and `/posts`; AGENTS.md notes the scaffold route/nav link,
+  `auth:views`, auth scopes and doctor migrations.
+- `generate model` points to `iron generate controller posts index show`
+  instead of printing a route line for a controller that does not exist.
+- `generate controller` adds "Then run `iron dev`"; scaffold prints the added
+  route/nav link and `/posts` URL (or the add-line hint and URL when
+  `src/routes.rs` is missing); migration prints the file and `iron db:migrate`
+  hint (fill in `up` first for an empty migration); admin prints the
+  `/admin/<plural>` URL; auth uses `http://127.0.0.1:3000` instead of
+  `localhost` in output and `AUTH_SETUP.md`.
+- Errors: missing `src/routes.rs` names the file, `iron routes` and `iron new`;
+  missing `src/main.rs` says create one with `iron new NAME` (not `iron
+  generate` for destroy); field type errors show `name:type` and `title:string`;
+  invalid names give `e.g. post`; missing generator lists `auth:views` with an
+  example; `--iron-path` without a value shows an example; missing admin path
+  dependency shows the expected `iron = { path = "..." }` line. Help and
+  AGENTS mention the scaffold route/nav link and `auth:views`.
+
+Checks: fmt pass; `cargo clippy -p iron-cli --all-targets --offline -- -D
+warnings` pass; `first_run_text` 14/14 pass; `cli::tests` 47 pass;
+`project::tests` 13 pass; `project_templates_are_consistent` and
+`new_project_writes_the_expected_files` pass; `generated_project_compiles`
+serial pass 52.38 s.
+
+Release rebuild: 6,833,152 bytes (+2,048 over 6,831,104), sha256
+`d9197e02489f5cd8cf43b38077a80e237b8dabfbb2248891a28d3481b66bce3c`, under
+the 7,815,552 ceiling. Full perf gate `node scripts/perf-budget.mjs --json
+benchmarks/results/2026-12-26-windows-first-run-perf-budget.json` passed every
+row: routed 3,250.6 ns, overhead 1,908.2 ns, 19 allocations / 4,869 bytes,
+auth 1.2 / 1.9 µs, cold start 26.1 ms, browse 0.8 ms, read 0.6 ms, load p50
+63.4 µs / p99 240.3 µs / 8.1 MiB, 0 errors. Site docs regenerated and checked;
+release records refreshed in a records-only follow-up and checked. Not rerun
+after the text edits: the other integration suites and the full 342-test unit
+suite (green at `bdbb760b`; focused tests above cover the edits), Linux/macOS,
+browser gate, Miri/Kani, fuzz.

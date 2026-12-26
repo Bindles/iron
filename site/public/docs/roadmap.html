@@ -248,6 +248,7 @@
               <li><a href="#orm-consolidation-db-fixture-budget-and-scaffold-delete-pass-2026-12-26">ORM consolidation, DB fixture budget and scaffold delete pass (2026-12-26)</a></li>
               <li><a href="#scaffold-nav-link-pass-2026-12-26">Scaffold nav link pass (2026-12-26)</a></li>
               <li><a href="#serial-iron-cli-suite-and-generated-readme-fix-2026-12-26">Serial iron-cli suite and generated README fix (2026-12-26)</a></li>
+              <li><a href="#first-run-text-generator-hints-and-cli-errors-2026-12-26">First-run text, generator hints and CLI errors (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -419,6 +420,12 @@ browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- 
 that exact line; older layouts without the marker are left alone. Focused
 tests, fmt and clippy pass; a fresh generated app adds and restores the nav
 line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
+<li>2026-12-26 first-run text, generator hints and CLI error fixes (<code>b9405609</code>):
+<code>iron new</code>, the generated README/home page/AGENTS.md and every <code>generate</code>
+command now match what the CLI does; vague path, name, field and generator
+errors say what to do next. Full <code>cargo test -p iron-cli --tests</code> serial run
+at <code>bdbb760b</code>: 342 unit tests + 14 integration tests passed, 0 failed.
+Release binary 6,833,152 bytes (<code>sha256 d9197e02…</code>); perf gate passed.</li>
 <li>2026-12-26 generated README scaffold route fix (<code>12712631</code>): the README from
 <code>iron new</code> no longer tells users to add a scaffold route by hand (the
 generator already inserts it); the full serial <code>iron-cli</code> unit suite passed
@@ -1167,6 +1174,51 @@ p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors; raw
 regenerated and checked; release records refreshed in a records-only follow-up
 and checked. Not run: <code>iron-cli --tests</code>, Linux/macOS checks, browser gate,
 Miri/Kani, fuzz.</p>
+<h2 id="first-run-text-generator-hints-and-cli-errors-2026-12-26">First-run text, generator hints and CLI errors (2026-12-26)</h2>
+<p>Full <code>cargo test -p iron-cli --tests --offline -- --test-threads=1</code> at
+<code>bdbb760b</code>: <strong>342 unit tests in 371.50 s</strong> plus all six integration suites:
+<code>core_parity</code> 1, <code>deploy_smoke</code> 3, <code>describe</code> 3, <code>dev_core_process</code> 3,
+<code>dev_mcp_process</code> 1, <code>json_envelope</code> 3 (14 integration tests; 356 total),
+0 failed, exit 0.</p>
+<p>First-ten-minutes audit of <code>iron new</code> and <code>generate</code> output against the
+generated files and the CLI (commit <code>b9405609</code>):</p>
+<ul>
+<li><code>iron new</code> prints <code>cd</code>, <code>iron dev</code>, <code>cargo run</code> and the URL.</li>
+<li>Generated README adds <code>iron dev</code>, exact console command names, &quot;with the
+iron CLI&quot; instead of &quot;from the framework checkout&quot;, and what model,
+controller and scaffold each create. The home page shows the scaffold
+route/nav hint and <code>/posts</code>. AGENTS.md notes the scaffold route/nav link,
+<code>auth:views</code>, auth scopes and doctor migrations.</li>
+<li><code>generate model</code> no longer prints <code>app.resources::&lt;PostsController&gt;</code> (no
+controller exists yet); it points to <code>iron generate controller posts index show</code> and the route line that command prints.</li>
+<li><code>generate controller</code> prints its route lines and &quot;Then run <code>iron dev</code>&quot;;
+scaffold prints the added route/nav link and <code>/posts</code> URL; migration prints
+the file and <code>iron db:migrate</code> hint (or to fill in <code>up</code> first); admin prints
+the <code>/admin/&lt;plural&gt;</code> URL; auth uses <code>http://127.0.0.1:3000</code> instead of
+<code>localhost</code> in output and <code>AUTH_SETUP.md</code>.</li>
+<li>Help and AGENTS mention the scaffold route/nav link and <code>auth:views</code>.</li>
+</ul>
+<p>Error messages now name the next step: missing <code>src/routes.rs</code> (run
+<code>iron routes</code> in an app, create one with <code>iron new NAME</code>), missing
+<code>src/main.rs</code> for generate/destroy (no longer says <code>iron generate</code> for
+<code>destroy</code>), field type errors show <code>name:type</code> and <code>title:string</code>, invalid
+names give <code>e.g. post</code>, a missing generator lists <code>auth:views</code> with an
+example, <code>--iron-path</code> without a value shows an example, and a missing admin
+path dependency shows the expected <code>iron = { path = &quot;...&quot; }</code> line.</p>
+<p>Checks on Windows 2026-12-26: fmt pass; clippy pass; new
+<code>tests/first_run_text.rs</code> 14/14 pass against the real CLI binary; <code>cli::tests</code>
+47 pass; <code>project::tests</code> 13 pass; <code>project_templates_are_consistent</code> and
+<code>new_project_writes_the_expected_files</code> pass; <code>generated_project_compiles</code>
+passes serially (52.38 s). Release rebuild: 6,833,152 bytes
+(<code>sha256 d9197e02…</code>), +2,048 over 6,831,104, under 7,815,552. Full perf gate
+passed: routed 3,250.6 ns, overhead 1,908.2 ns, 19 allocations / 4,869 bytes,
+auth 1.2 / 1.9 µs, cold start 26.1 ms, browse 0.8 ms, read 0.6 ms, load p50
+63.4 µs / p99 240.3 µs / 8.1 MiB, 0 errors; raw
+<code>benchmarks/results/2026-12-26-windows-first-run-perf-budget.json</code>. Site docs
+regenerated and checked; release records refreshed in a records-only follow-up
+and checked. Not rerun after the text edits: the other integration suites and
+the full 342-test unit suite (they passed at <code>bdbb760b</code>; focused tests above
+cover the edits), Linux/macOS checks, browser gate, Miri/Kani, fuzz.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

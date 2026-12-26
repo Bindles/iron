@@ -9,6 +9,19 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- First-run text, generator hints and CLI errors (2026-12-26, `b9405609`):
+  `iron new` now prints `iron dev`, `cargo run` and the URL; the generated
+  README, home page and AGENTS.md match what the generators do. `generate
+  model` points to `generate controller` instead of printing a route for a
+  controller that does not exist; scaffold, controller, migration, admin and
+  auth print their next step and loopback URL. Missing `src/routes.rs` or
+  `src/main.rs`, bad field types, bad names and missing generators say what to
+  do next. Tests: `tests/first_run_text.rs` (14 end-to-end CLI tests) and new
+  CLI unit tests. Full `iron-cli --tests` serial run at `bdbb760b` (before this
+  change): 342 unit tests in 371.50 s plus all six integration suites (14
+  tests) passed, 0 failed. Release binary after this change: 6,833,152 bytes
+  (`sha256 d9197e02…`, +2,048); the full perf gate passed every row
+  (`benchmarks/results/2026-12-26-windows-first-run-perf-budget.json`).
 - Generated README scaffold route text (2026-12-26, `12712631`): the starter
   README said a scaffold creates its files and "Add its route to
   `src/routes.rs` (the generator prints the line)", but `iron generate
