@@ -169,6 +169,11 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   that exact line; older layouts without the marker are left alone. Focused
   tests, fmt and clippy pass; a fresh generated app adds and restores the nav
   line with `iron generate scaffold` and `iron destroy scaffold`.
+- 2026-12-26 generated README scaffold route fix (`12712631`): the README from
+  `iron new` no longer tells users to add a scaffold route by hand (the
+  generator already inserts it); the full serial `iron-cli` unit suite passed
+  342 tests, 0 failed, in 412.44 s; the release binary stays 6,831,104 bytes
+  (`sha256 a5528d07…`).
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -920,6 +925,37 @@ after the nav link is 6,831,104 bytes (`sha256 0a163638…`), +3,072 bytes over
 the ORM-pass build and still under the 7,815,552-byte ceiling. Not run: the
 full `iron-cli` suite (the previous pass recorded 340 pass and 2 rustc-crash
 retries pass serially), `iron-cli --tests`, Linux/macOS checks, browser gate.
+
+## Serial iron-cli suite and generated README fix (2026-12-26)
+
+First-ten-minutes rough edge: the README written by `iron new` said a scaffold
+"creates the model, a full CRUD controller, the views and a migration. Add its
+route to `src/routes.rs` (the generator prints the line)."
+`iron generate scaffold` already inserts
+`app.resources::<PostsController>("posts")` after `// iron:routes` and prints
+no route line, so following the README could lead a new user to a duplicate
+route. Commit `12712631` changes the sentence to say the scaffold adds its
+`app.resources` route to `src/routes.rs` automatically and that the printed
+line is only for apps without `src/routes.rs`. File:
+`crates/iron-cli/src/templates.rs`; test assertion in
+`templates::tests::project_templates_are_consistent`.
+
+Full serial `iron-cli` unit suite (closes the two parallel rustc-crash
+retries from the previous pass): `cargo test -p iron-cli --bin iron --offline
+-- --test-threads=1` at `bdbb760b` passed **342 tests, 0 failed, 0 ignored in
+412.44 s** (exit 0). The earlier parallel run recorded 340 pass plus two
+generated-app compile tests crashing rustc with `0xc0000409`; both are in this
+serial green run.
+
+Checks on Windows 2026-12-26: `cargo fmt --all -- --check` pass;
+`project_templates_are_consistent` pass; `cargo clippy -p iron-cli
+--all-targets -- -D warnings` pass; a fresh `iron new` README shows the new
+sentence; release rebuild `cargo build --release -p iron-cli --locked
+--offline` gives 6,831,104 bytes (`sha256 a5528d07…`), same size as the nav
+pass, under the 7,815,552 ceiling. Site docs regenerated and checked; release
+records refreshed in a records-only follow-up and checked. Not run:
+`iron-cli --tests`, Linux/macOS checks, browser gate, full perf gate (no
+framework path changed), Miri/Kani, fuzz.
 
 ## Update rule
 

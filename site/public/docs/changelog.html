@@ -245,6 +245,14 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Generated README scaffold route text (2026-12-26, <code>12712631</code>): the starter
+README said a scaffold creates its files and &quot;Add its route to
+<code>src/routes.rs</code> (the generator prints the line)&quot;, but <code>iron generate scaffold</code> already inserts the route and prints no line. The README now says
+the scaffold adds its <code>app.resources</code> route to <code>src/routes.rs</code> automatically
+and the printed line is only for apps without <code>src/routes.rs</code>. Test:
+<code>templates::tests::project_templates_are_consistent</code>. The release CLI binary
+stays 6,831,104 bytes (<code>sha256 a5528d07…</code>). The full <code>iron-cli</code> unit suite
+passed serially: 342 passed, 0 failed, in 412.44 s (<code>--test-threads=1</code>).</li>
 <li>Generated scaffold nav link (2026-12-26): the generated layout has an
 <code>&lt;!-- iron:nav --&gt;</code> marker, <code>iron generate scaffold</code> inserts the new resource
 link (<code>&lt;a href=&quot;/posts&quot;&gt;Posts&lt;/a&gt;</code>) after it, and <code>iron destroy scaffold</code>

@@ -835,3 +835,28 @@ byte). Older layouts without the marker are skipped.
   `0a163638e964e47bef00014d8a4b6c3f7ae42ec890927854811fe65a5b7e4188`
   (+3,072 over 6,828,032; under the 7,815,552 ceiling). Release records
   refreshed in a records-only follow-up and checked.
+
+## Serial iron-cli suite and generated README fix (2026-12-26)
+
+Task 1: full `iron-cli` unit suite run serially at `bdbb760b`:
+`cargo test -p iron-cli --bin iron --offline -- --test-threads=1` ->
+**342 passed, 0 failed, 0 ignored; finished in 412.44 s** (exit 0). This
+proves the two generated-app compile tests are green in one recorded run
+after the earlier parallel rustc `0xc0000409` crashes.
+
+Task 2: commit `12712631` fixes the generated README. It said a scaffold
+creates the model, controller, views and migration and "Add its route to
+`src/routes.rs` (the generator prints the line)", but `iron generate scaffold`
+already inserts the route. The README now says the route is added
+automatically and the printed line is only for apps without `src/routes.rs`.
+Test: `templates::tests::project_templates_are_consistent` (asserts the new
+sentence and the absence of the old one). Checks: fmt pass; focused template
+test pass; `cargo clippy -p iron-cli --all-targets -- -D warnings` pass; fresh
+`iron new` README shows the new text.
+
+Release binary after the README change: 6,831,104 bytes, sha256
+`a5528d0766ea6721cbdd2a577e10cc0689113ca40172db0edcab9e621ccfad3f` (same
+size as the nav-pass build `0a163638…`; under 7,815,552). Site docs
+regenerated and checked; release records refreshed in a records-only follow-up
+and checked. Not run: `iron-cli --tests`, Linux/macOS, browser gate, full perf
+gate (no framework change), Miri/Kani, fuzz.

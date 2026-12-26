@@ -247,6 +247,7 @@
               <li><a href="#research-2027-binary-size-pass-2026-12-26">Research 2027 binary size pass (2026-12-26)</a></li>
               <li><a href="#orm-consolidation-db-fixture-budget-and-scaffold-delete-pass-2026-12-26">ORM consolidation, DB fixture budget and scaffold delete pass (2026-12-26)</a></li>
               <li><a href="#scaffold-nav-link-pass-2026-12-26">Scaffold nav link pass (2026-12-26)</a></li>
+              <li><a href="#serial-iron-cli-suite-and-generated-readme-fix-2026-12-26">Serial iron-cli suite and generated README fix (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -418,6 +419,11 @@ browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- 
 that exact line; older layouts without the marker are left alone. Focused
 tests, fmt and clippy pass; a fresh generated app adds and restores the nav
 line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
+<li>2026-12-26 generated README scaffold route fix (<code>12712631</code>): the README from
+<code>iron new</code> no longer tells users to add a scaffold route by hand (the
+generator already inserts it); the full serial <code>iron-cli</code> unit suite passed
+342 tests, 0 failed, in 412.44 s; the release binary stays 6,831,104 bytes
+(<code>sha256 a5528d07…</code>).</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -1133,6 +1139,30 @@ after the nav link is 6,831,104 bytes (<code>sha256 0a163638…</code>), +3,072 
 the ORM-pass build and still under the 7,815,552-byte ceiling. Not run: the
 full <code>iron-cli</code> suite (the previous pass recorded 340 pass and 2 rustc-crash
 retries pass serially), <code>iron-cli --tests</code>, Linux/macOS checks, browser gate.</p>
+<h2 id="serial-iron-cli-suite-and-generated-readme-fix-2026-12-26">Serial iron-cli suite and generated README fix (2026-12-26)</h2>
+<p>First-ten-minutes rough edge: the README written by <code>iron new</code> said a scaffold
+&quot;creates the model, a full CRUD controller, the views and a migration. Add its
+route to <code>src/routes.rs</code> (the generator prints the line).&quot;
+<code>iron generate scaffold</code> already inserts
+<code>app.resources::&lt;PostsController&gt;(&quot;posts&quot;)</code> after <code>// iron:routes</code> and prints
+no route line, so following the README could lead a new user to a duplicate
+route. Commit <code>12712631</code> changes the sentence to say the scaffold adds its
+<code>app.resources</code> route to <code>src/routes.rs</code> automatically and that the printed
+line is only for apps without <code>src/routes.rs</code>. File:
+<code>crates/iron-cli/src/templates.rs</code>; test assertion in
+<code>templates::tests::project_templates_are_consistent</code>.</p>
+<p>Full serial <code>iron-cli</code> unit suite (closes the two parallel rustc-crash
+retries from the previous pass): <code>cargo test -p iron-cli --bin iron --offline -- --test-threads=1</code> at <code>bdbb760b</code> passed <strong>342 tests, 0 failed, 0 ignored in
+412.44 s</strong> (exit 0). The earlier parallel run recorded 340 pass plus two
+generated-app compile tests crashing rustc with <code>0xc0000409</code>; both are in this
+serial green run.</p>
+<p>Checks on Windows 2026-12-26: <code>cargo fmt --all -- --check</code> pass;
+<code>project_templates_are_consistent</code> pass; <code>cargo clippy -p iron-cli --all-targets -- -D warnings</code> pass; a fresh <code>iron new</code> README shows the new
+sentence; release rebuild <code>cargo build --release -p iron-cli --locked --offline</code> gives 6,831,104 bytes (<code>sha256 a5528d07…</code>), same size as the nav
+pass, under the 7,815,552 ceiling. Site docs regenerated and checked; release
+records refreshed in a records-only follow-up and checked. Not run:
+<code>iron-cli --tests</code>, Linux/macOS checks, browser gate, full perf gate (no
+framework path changed), Miri/Kani, fuzz.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
