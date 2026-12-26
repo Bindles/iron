@@ -641,3 +641,42 @@ view` 26 pass, 0 fail; `cargo test -p iron-cli --bin iron route_data` 4 pass,
 seven-trial run pass. Reference-view scoping test
 `route_data_views_are_scoped_like_compiled_routes` pass. Not run: Linux/macOS
 checks, browser gate, full workspace gate.
+
+## Auth hot-path pass (2026-12-26)
+
+Commit `444f324a` closes the last two open performance target rows in
+`RESEARCH_2027.md` (session check p50 ≤1.5 µs; API-token auth p50 ≤2.0 µs).
+
+- **Canonical envelope scan.** `ScopeEnvelope::parse` scans the compact JSON
+  that `to_json` writes directly (no `Value` tree, borrowed strings). Any
+  other shape (whitespace, escapes, different key order, extra fields,
+  duplicate keys, malformed numbers) falls to a borrowed serde path, then the
+  existing general parser, so the error variants and fail-closed rules do not
+  change. Scan and fallbacks have dedicated tests in `session_envelope.rs`.
+- **One scope only.** `Auth::current_user` now calls
+  `session_envelope::read_login`, which validates the whole envelope but
+  returns only the acting scope's user id, session version and start time; it
+  does not build the scope map or the CSRF string. `parse_user_id` stays for
+  the sign-out path.
+- **Measurement.** `cargo bench -p iron-auth-core --bench auth` at `444f324a`,
+  tree clean, Windows 11 x86_64, rustc/cargo 1.100.1, seven runs of 2,000
+  samples: `current_user` p50 median 1.20 µs (1.1–1.3 typical, one noisy 2.4
+  run), API-token auth p50 median 1.80 µs (1.7–2.0 every run), sign-in
+  20.0–22.4 ms (Argon2id unchanged). Probe runs on the same host showed the
+  envelope parse at 1.0 µs before and 0.2 µs after, and `current_user` at
+  2.3–2.5 µs before (three runs at the start of the card) against 1.1–1.3 µs
+  typical after. Raw file:
+  `benchmarks/results/2026-12-26-windows-auth-hot-path.txt`.
+
+Checks on Windows 2026-12-26 at `444f324a`: `cargo test -p iron-auth-core`
+pass (103 lib, 1 ignored; integration suites pass); `cargo clippy -p
+iron-auth-core --all-targets -- -D warnings` pass; `cargo fmt --all --
+--check` pass; `node scripts/perf-budget.mjs --skip-load` passed (routed GET
+2,356.3 ns, overhead 1,265.8 ns, 19.00 allocations / 4,869 bytes,
+`current_user` 1.1 µs, API-token auth 1.7 µs; JSON
+`benchmarks/results/2026-12-26-windows-auth-perf-budget.json`). Not run:
+Linux/macOS checks, full workspace gate, browser gate, full perf gate with
+load.
+Limits: the bench uses the in-memory store; a database store round trip
+dominates the saved microseconds, so this is parsing/allocation hygiene, not a
+capacity claim. One of the seven session runs was a host-noise outlier.

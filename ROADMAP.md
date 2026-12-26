@@ -130,6 +130,16 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   `crates/hotreload-axum/Cargo.toml`, `src/live.js`, `src/live.rs`,
   `tests/live_client.test.mjs`), so it is not a small rebase; PR #4 is left
   unchanged.
+- 2026-12-26 Research 2027 auth hot-path pass (`444f324a`): `session_envelope`
+  scans the canonical compact `auth.v2` JSON directly, with a borrowed serde
+  path and the general `Value` parser for other shapes, and `current_user`
+  reads only the acting scope's login fields. Auth bench, seven Windows runs:
+  `current_user` p50 median 1.20 µs (1.1–1.3 typical; one noisy 2.4 run),
+  API-token auth median 1.80 µs (range 1.7–2.0), meeting the ≤1.5 µs and
+  ≤2.0 µs targets. Raw file:
+  `benchmarks/results/2026-12-26-windows-auth-hot-path.txt`. Perf-budget gate
+  (`--skip-load`): pass (routed 2,356.3 ns, overhead 1,265.8 ns, 19.00
+  allocations / 4,869 bytes, `current_user` 1.1 µs, API-token 1.7 µs).
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -638,6 +648,63 @@ passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
 static musl artifacts and WASI policy components. Rocket session
 listing/revocation needs a host session directory; R14's two external
 adopters still need Nick and external repositories.
+
+## Research 2027 auth hot-path pass (2026-12-26)
+
+Commit `444f324a` closes the last two open performance target rows in
+`RESEARCH_2027.md`: session check p50 at or below 1.5 µs and API-token auth p50
+at or below 2.0 µs.
+
+`ScopeEnvelope::parse` in `crates/iron-auth-core/src/session_envelope.rs` now
+scans the canonical compact JSON that `to_json` writes directly, borrowing
+strings from the input and building no `Value` tree. Any other valid shape
+(whitespace, escapes, a different key order, extra fields, duplicate keys or a
+malformed number) falls through to a borrowed serde path and then the existing
+general parser, so the error variants and fail-closed validation are the same.
+`Auth::current_user` now calls `session_envelope::read_login`, which validates
+the whole envelope but returns only the acting scope's user id, session
+version and start time; it allocates no scope map and no CSRF string. The
+API-token path and password hashing are unchanged.
+
+Auth bench on Windows 11 x86_64 (rustc/cargo 1.100.1) at `444f324a`, tree
+clean, seven runs, 2,000 samples per path:
+
+| Path | p50 median | Range | Target |
+|---|---:|---:|---|
+| `current_user` | 1.20 µs | 1.1–1.3 µs (one noisy run 2.4) | met (≤1.5 µs) |
+| API-token auth | 1.80 µs | 1.7–2.0 µs | met (≤2.0 µs) |
+| Password sign-in | 20.6 ms | 20.0–22.4 ms | security budget; unchanged |
+
+Before this pass, three runs at the start of the card on the same host
+measured `current_user` 2.3–2.5 µs and API-token auth 1.7–1.8 µs; the earlier
+recorded Windows figures were 1.7–2.3 µs and 2.1–3.4 µs. In the probe runs the
+envelope parse fell from 1.0 µs to 0.2 µs p50. Raw file:
+`benchmarks/results/2026-12-26-windows-auth-hot-path.txt`.
+
+Files: `crates/iron-auth-core/src/session_envelope.rs`,
+`crates/iron-auth-core/src/service.rs`.
+
+Checks on Windows 2026-12-26 at `444f324a`: `cargo test -p iron-auth-core`
+pass (103 lib, 1 ignored; integration suites pass);
+`cargo clippy -p iron-auth-core --all-targets -- -D warnings` pass;
+`cargo fmt --all -- --check` pass; `node scripts/perf-budget.mjs --skip-load`
+passed (JSON `benchmarks/results/2026-12-26-windows-auth-perf-budget.json`).
+Not run: Linux/macOS checks, full workspace gate, browser gate, full perf gate
+with load.
+
+Limits: the auth bench uses the in-memory store; a database-backed store pays
+a network round trip that dominates the saved 0.2–1.3 µs, so this is
+per-request parsing and allocation hygiene, not a capacity claim. One of the
+seven session-check runs was a host-noise outlier (2.4 µs) and the host is
+shared; the median and typical range are the numbers to quote. Password
+sign-in stays at 20–22 ms on this host because Argon2id is deliberately
+unchanged.
+
+Still left in `RESEARCH_2027.md`: jemalloc on a host where it links (needs a
+non-Windows host); Go passkeys (owner decision); the 30-day fuzz campaign and
+long Miri/Kani record (Linux/long runs); PGO/BOLT, static musl artifacts and
+WASI policy components; binary size −25%; R14's two external adopters; D10
+independent security review; PR #4 is not a small rebase and stays untouched.
 
 ## Update rule
 

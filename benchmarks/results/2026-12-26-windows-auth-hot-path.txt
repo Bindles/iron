@@ -1,0 +1,38 @@
+# cargo bench -p iron-auth-core --bench auth
+# Windows 11, x86_64, rustc/cargo 1.100.1, commit 444f324a, clean tree, 7 runs
+# per-request samples: 2000, sign-ins: 10
+
+## run 1
+password_sign_in     n=10    p50=20118.00 us  p95=23736.00 us  mean=20641.55 us         48/s
+session_current_user n=2000  p50=    1.10 us  p95=    1.20 us  mean=    1.16 us     861326/s
+api_token_auth       n=2000  p50=    1.70 us  p95=    1.90 us  mean=    1.78 us     561482/s
+
+## run 2
+password_sign_in     n=10    p50=22443.90 us  p95=24705.30 us  mean=22488.32 us         44/s
+session_current_user n=2000  p50=    2.40 us  p95=    2.70 us  mean=    2.45 us     408330/s
+api_token_auth       n=2000  p50=    2.00 us  p95=    4.00 us  mean=    2.63 us     379939/s
+
+## run 3
+password_sign_in     n=10    p50=20369.80 us  p95=23368.10 us  mean=21067.67 us         47/s
+session_current_user n=2000  p50=    1.20 us  p95=    1.20 us  mean=    1.19 us     841043/s
+api_token_auth       n=2000  p50=    1.80 us  p95=    1.90 us  mean=    1.82 us     549753/s
+
+## run 4
+password_sign_in     n=10    p50=20391.70 us  p95=24005.20 us  mean=21036.55 us         48/s
+session_current_user n=2000  p50=    1.30 us  p95=    1.40 us  mean=    1.29 us     772798/s
+api_token_auth       n=2000  p50=    1.90 us  p95=    2.00 us  mean=    1.88 us     530786/s
+
+## run 5
+password_sign_in     n=10    p50=19984.00 us  p95=22920.50 us  mean=20456.50 us         49/s
+session_current_user n=2000  p50=    1.20 us  p95=    1.30 us  mean=    1.24 us     809061/s
+api_token_auth       n=2000  p50=    1.80 us  p95=    1.90 us  mean=    1.87 us     533618/s
+
+## run 6
+password_sign_in     n=10    p50=20503.50 us  p95=21892.00 us  mean=20682.83 us         48/s
+session_current_user n=2000  p50=    1.20 us  p95=    1.30 us  mean=    1.26 us     794281/s
+api_token_auth       n=2000  p50=    1.90 us  p95=    1.90 us  mean=    1.89 us     529661/s
+
+## run 7
+password_sign_in     n=10    p50=21500.70 us  p95=26208.20 us  mean=21835.07 us         46/s
+session_current_user n=2000  p50=    1.20 us  p95=    2.50 us  mean=    1.46 us     684463/s
+api_token_auth       n=2000  p50=    1.80 us  p95=    2.00 us  mean=    1.83 us     547046/s

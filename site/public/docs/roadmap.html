@@ -243,6 +243,7 @@
               <li><a href="#research-2027-routes-as-data-pass-2026-12-26">Research 2027 routes-as-data pass (2026-12-26)</a></li>
               <li><a href="#rattle-hot-reload-decisions-pass-2026-12-26">Rattle hot-reload decisions pass (2026-12-26)</a></li>
               <li><a href="#templatecss-reload-pass-2026-12-26">Template/CSS reload pass (2026-12-26)</a></li>
+              <li><a href="#research-2027-auth-hot-path-pass-2026-12-26">Research 2027 auth hot-path pass (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -376,6 +377,16 @@ mergeable clean), but it conflicts on this branch HEAD in 7 files
 <code>crates/hotreload-axum/Cargo.toml</code>, <code>src/live.js</code>, <code>src/live.rs</code>,
 <code>tests/live_client.test.mjs</code>), so it is not a small rebase; PR #4 is left
 unchanged.</li>
+<li>2026-12-26 Research 2027 auth hot-path pass (<code>444f324a</code>): <code>session_envelope</code>
+scans the canonical compact <code>auth.v2</code> JSON directly, with a borrowed serde
+path and the general <code>Value</code> parser for other shapes, and <code>current_user</code>
+reads only the acting scope&#39;s login fields. Auth bench, seven Windows runs:
+<code>current_user</code> p50 median 1.20 µs (1.1–1.3 typical; one noisy 2.4 run),
+API-token auth median 1.80 µs (range 1.7–2.0), meeting the ≤1.5 µs and
+≤2.0 µs targets. Raw file:
+<code>benchmarks/results/2026-12-26-windows-auth-hot-path.txt</code>. Perf-budget gate
+(<code>--skip-load</code>): pass (routed 2,356.3 ns, overhead 1,265.8 ns, 19.00
+allocations / 4,869 bytes, <code>current_user</code> 1.1 µs, API-token 1.7 µs).</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -856,6 +867,76 @@ passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
 static musl artifacts and WASI policy components. Rocket session
 listing/revocation needs a host session directory; R14&#39;s two external
 adopters still need Nick and external repositories.</p>
+<h2 id="research-2027-auth-hot-path-pass-2026-12-26">Research 2027 auth hot-path pass (2026-12-26)</h2>
+<p>Commit <code>444f324a</code> closes the last two open performance target rows in
+<code>RESEARCH_2027.md</code>: session check p50 at or below 1.5 µs and API-token auth p50
+at or below 2.0 µs.</p>
+<p><code>ScopeEnvelope::parse</code> in <code>crates/iron-auth-core/src/session_envelope.rs</code> now
+scans the canonical compact JSON that <code>to_json</code> writes directly, borrowing
+strings from the input and building no <code>Value</code> tree. Any other valid shape
+(whitespace, escapes, a different key order, extra fields, duplicate keys or a
+malformed number) falls through to a borrowed serde path and then the existing
+general parser, so the error variants and fail-closed validation are the same.
+<code>Auth::current_user</code> now calls <code>session_envelope::read_login</code>, which validates
+the whole envelope but returns only the acting scope&#39;s user id, session
+version and start time; it allocates no scope map and no CSRF string. The
+API-token path and password hashing are unchanged.</p>
+<p>Auth bench on Windows 11 x86_64 (rustc/cargo 1.100.1) at <code>444f324a</code>, tree
+clean, seven runs, 2,000 samples per path:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th align="right">p50 median</th>
+<th align="right">Range</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>current_user</code></td>
+<td align="right">1.20 µs</td>
+<td align="right">1.1–1.3 µs (one noisy run 2.4)</td>
+<td>met (≤1.5 µs)</td>
+</tr>
+<tr>
+<td>API-token auth</td>
+<td align="right">1.80 µs</td>
+<td align="right">1.7–2.0 µs</td>
+<td>met (≤2.0 µs)</td>
+</tr>
+<tr>
+<td>Password sign-in</td>
+<td align="right">20.6 ms</td>
+<td align="right">20.0–22.4 ms</td>
+<td>security budget; unchanged</td>
+</tr>
+</tbody></table></div>
+<p>Before this pass, three runs at the start of the card on the same host
+measured <code>current_user</code> 2.3–2.5 µs and API-token auth 1.7–1.8 µs; the earlier
+recorded Windows figures were 1.7–2.3 µs and 2.1–3.4 µs. In the probe runs the
+envelope parse fell from 1.0 µs to 0.2 µs p50. Raw file:
+<code>benchmarks/results/2026-12-26-windows-auth-hot-path.txt</code>.</p>
+<p>Files: <code>crates/iron-auth-core/src/session_envelope.rs</code>,
+<code>crates/iron-auth-core/src/service.rs</code>.</p>
+<p>Checks on Windows 2026-12-26 at <code>444f324a</code>: <code>cargo test -p iron-auth-core</code>
+pass (103 lib, 1 ignored; integration suites pass);
+<code>cargo clippy -p iron-auth-core --all-targets -- -D warnings</code> pass;
+<code>cargo fmt --all -- --check</code> pass; <code>node scripts/perf-budget.mjs --skip-load</code>
+passed (JSON <code>benchmarks/results/2026-12-26-windows-auth-perf-budget.json</code>).
+Not run: Linux/macOS checks, full workspace gate, browser gate, full perf gate
+with load.</p>
+<p>Limits: the auth bench uses the in-memory store; a database-backed store pays
+a network round trip that dominates the saved 0.2–1.3 µs, so this is
+per-request parsing and allocation hygiene, not a capacity claim. One of the
+seven session-check runs was a host-noise outlier (2.4 µs) and the host is
+shared; the median and typical range are the numbers to quote. Password
+sign-in stays at 20–22 ms on this host because Argon2id is deliberately
+unchanged.</p>
+<p>Still left in <code>RESEARCH_2027.md</code>: jemalloc on a host where it links (needs a
+non-Windows host); Go passkeys (owner decision); the 30-day fuzz campaign and
+long Miri/Kani record (Linux/long runs); PGO/BOLT, static musl artifacts and
+WASI policy components; binary size −25%; R14&#39;s two external adopters; D10
+independent security review; PR #4 is not a small rebase and stays untouched.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

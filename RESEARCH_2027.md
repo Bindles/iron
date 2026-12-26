@@ -149,6 +149,22 @@ the open items are the remaining 2027 work.
   trial took the in-place lane (`change=markup`, paths `["/"]`;
   `change=style`, mode `styles`). Raw file:
   `benchmarks/results/2026-12-26-windows-template-css-reload.json`.
+- [x] Session check and API-token auth latency targets (`444f324a`,
+  2026-12-26). `session_envelope` scans the canonical compact `auth.v2` JSON
+  directly, with a borrowed serde path and the existing general parser for
+  every other shape, so the error rules and fail-closed validation are
+  unchanged; `current_user` reads only the acting scope's login fields through
+  `read_login` instead of building the whole envelope. Auth bench, seven runs
+  on Windows at `444f324a` (2,000 samples each): `current_user` p50 median
+  **1.20 µs** (1.1-1.3 in six runs, one noisy 2.4 run) and API-token auth p50
+  median **1.80 µs** (1.7-2.0 every run), against the recorded 1.7-2.3 µs and
+  2.1-3.4 µs before; both targets met. Password sign-in is unchanged
+  (Argon2id; 20-22 ms on this host). Raw file:
+  `benchmarks/results/2026-12-26-windows-auth-hot-path.txt`. The perf-budget
+  gate (`node scripts/perf-budget.mjs --skip-load`) passed: routed GET 2,356.3
+  ns, overhead 1,265.8 ns, 19.00 allocations / 4,869 bytes, `current_user`
+  1.1 µs and API-token auth 1.7 µs
+  (`benchmarks/results/2026-12-26-windows-auth-perf-budget.json`).
 - [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
   `iron-auth-actix` exports `scope(auth)` with every core auth route, a
   `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
@@ -709,8 +725,8 @@ consecutive releases.
 | Load p50, logging off | 48.7 µs | ≤80 µs | met | Fixed-rate separate client, precise wake (97.8 µs with the earlier sleep-scheduled client) |
 | Routed allocations | 19.00 / 4,837 B | ≤20 / ≤5,500 B | met | Allocation bench |
 | Working set after load | 8.0 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
-| Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
-| API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
+| Session check p50 | 1.20 µs (median of 7 Windows runs; 1.1–1.3 typical) | ≤1.5 µs | met | Auth bench at `444f324a` |
+| API-token auth p50 | 1.80 µs (median of 7 Windows runs; 1.7–2.0 range) | ≤2.0 µs | met | Auth bench at `444f324a` |
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
 | Hot-reload handler patch | 5.5 ms route data; 148.0 ms route hot slice; 30.3 ms edit-to-paint | <300 ms p50 | met on the hot lanes | Instrumented swap and gate; full-plugin fallback 313.9 ms stays over 300 ms |
 | Template/CSS update | 30 ms template; 42 ms style; 36 ms combined | <50 ms | met | Save -> watcher line -> first GET (`benchmarks/reload/assets.mjs`) |
@@ -724,7 +740,10 @@ routed latency, overhead, allocation-count, allocation-byte, working-set and
 load p50 targets. The 2026-12-26 clean run met the template/CSS update target
 (30 ms template, 42 ms style, 36 ms combined) and the handler-patch target on
 the hot lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms
-edit-to-paint); the full-plugin fallback stays at 313.9 ms.
+edit-to-paint); the full-plugin fallback stays at 313.9 ms. On 2026-12-26 the
+auth hot-path targets also closed: seven Windows runs at `444f324a` gave median
+p50 1.20 µs for the session check `current_user` (target ≤1.5 µs) and 1.80 µs
+for API-token auth (target ≤2.0 µs).
 
 ---
 

@@ -702,6 +702,44 @@ records from earlier passes are kept in the dated sections below, but this table
 is the one to quote. The API-token path fell earlier because a successful
 request no longer writes `last_used_at` every time.
 
+### 2026-12-26: session check envelope fast path
+
+Windows 11 x86_64, rustc/cargo 1.100.1, release bench profile, 2,000 samples
+per path, commit `444f324a`, tree clean. Seven runs:
+
+| Path | p50 median | Range across runs | How |
+|---|---:|---:|---|
+| `current_user` | 1.20 µs | 1.1–1.3 µs (one noisy run 2.4) | `cargo bench -p iron-auth-core --bench auth` |
+| API-token auth | 1.80 µs | 1.7–2.0 µs | Same |
+| Password sign-in | 20.6 ms | 20.0–22.4 ms | Argon2id; unchanged by this pass |
+
+Before this pass three runs on the same host measured `current_user` 2.3–2.5 µs
+and API-token auth 1.7–1.8 µs. The recorded Windows figures in
+`AUTH_BUILD_LOG.md` were 1.7–2.3 µs and 2.1–3.4 µs. The host is shared, so one
+of the seven runs was an outlier; the median is the value to quote. Raw file:
+`benchmarks/results/2026-12-26-windows-auth-hot-path.txt`.
+
+Two changes remove work from every signed-in request:
+
+- **Canonical envelope scan.** `ScopeEnvelope::parse` now scans the compact
+  JSON that `to_json` writes directly, borrowing strings from the input and
+  building no `Value` tree. Any other valid shape (whitespace, escapes, a
+  different key order, extra fields, duplicate keys) goes to a borrowed
+  serde path and then the existing general parser, so the error variants and
+  fail-closed validation stay the same. A dedicated test checks both the
+  accepted canonical form and the fallbacks.
+- **One scope only.** `current_user` calls `session_envelope::read_login`, which
+  validates the whole envelope but returns only the acting scope's user id,
+  session version and start time; it does not allocate the scope map or CSRF
+  value. `ScopeEnvelope::parse` went from 1.0 µs to 0.2 µs p50 on this host and
+  the full `current_user` check from 2.3–2.5 µs to 1.1–1.3 µs typical.
+
+The API-token path is unchanged; it moved inside the 2.0 µs target on this host
+and the seven-run median is 1.80 µs. These paths use an in-memory store; in a
+database-backed deployment the store round trip dominates, so treat this as
+per-request allocation and parsing hygiene, not a capacity claim. No password
+hash parameter changed.
+
 ### 2026-12-17: auth mail composition
 
 A release microbenchmark renders one reset link and one security notice

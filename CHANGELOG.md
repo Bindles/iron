@@ -931,6 +931,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Session check fast path (2026-12-26, `444f324a`): the `auth.v2` session
+  envelope parser scans the canonical compact JSON that `to_json` writes
+  without building a `Value` tree, and falls back to a borrowed serde path
+  and the existing general parser for any other shape, so error rules and
+  fail-closed validation are unchanged. `current_user` reads only the acting
+  scope's login fields through `session_envelope::read_login`. The Windows
+  auth bench (seven runs at `444f324a`, 2,000 samples each) measured
+  `current_user` p50 median 1.20 µs (1.1–1.3 typical; one noisy 2.4 run) and
+  API-token auth p50 median 1.80 µs (1.7–2.0 range), meeting the Research 2027
+  targets of ≤1.5 µs and ≤2.0 µs; the earlier recorded figures were 1.7–2.3 µs
+  and 2.1–3.4 µs. Password sign-in is unchanged (Argon2id). Raw file:
+  `benchmarks/results/2026-12-26-windows-auth-hot-path.txt`; the perf-budget
+  gate (`--skip-load`) passed (routed 2,356.3 ns, overhead 1,265.8 ns, 19.00
+  allocations / 4,869 bytes, `current_user` 1.1 µs, API-token 1.7 µs;
+  `benchmarks/results/2026-12-26-windows-auth-perf-budget.json`).
 - Research 2027 load p50 pass (2026-12-25, `fc355492`): the fixed-rate load
   bench now sleeps for long waits and spins for the final scheduling window
   instead of calling `thread::sleep` for every due time. On Windows a plain

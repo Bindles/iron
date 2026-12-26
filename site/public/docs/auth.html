@@ -1178,6 +1178,62 @@ times each, interleaved. Median p50:</p>
 records from earlier passes are kept in the dated sections below, but this table
 is the one to quote. The API-token path fell earlier because a successful
 request no longer writes <code>last_used_at</code> every time.</p>
+<h3 id="2026-12-26-session-check-envelope-fast-path">2026-12-26: session check envelope fast path</h3>
+<p>Windows 11 x86_64, rustc/cargo 1.100.1, release bench profile, 2,000 samples
+per path, commit <code>444f324a</code>, tree clean. Seven runs:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th align="right">p50 median</th>
+<th align="right">Range across runs</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>current_user</code></td>
+<td align="right">1.20 µs</td>
+<td align="right">1.1–1.3 µs (one noisy run 2.4)</td>
+<td><code>cargo bench -p iron-auth-core --bench auth</code></td>
+</tr>
+<tr>
+<td>API-token auth</td>
+<td align="right">1.80 µs</td>
+<td align="right">1.7–2.0 µs</td>
+<td>Same</td>
+</tr>
+<tr>
+<td>Password sign-in</td>
+<td align="right">20.6 ms</td>
+<td align="right">20.0–22.4 ms</td>
+<td>Argon2id; unchanged by this pass</td>
+</tr>
+</tbody></table></div>
+<p>Before this pass three runs on the same host measured <code>current_user</code> 2.3–2.5 µs
+and API-token auth 1.7–1.8 µs. The recorded Windows figures in
+<code>AUTH_BUILD_LOG.md</code> were 1.7–2.3 µs and 2.1–3.4 µs. The host is shared, so one
+of the seven runs was an outlier; the median is the value to quote. Raw file:
+<code>benchmarks/results/2026-12-26-windows-auth-hot-path.txt</code>.</p>
+<p>Two changes remove work from every signed-in request:</p>
+<ul>
+<li><strong>Canonical envelope scan.</strong> <code>ScopeEnvelope::parse</code> now scans the compact
+JSON that <code>to_json</code> writes directly, borrowing strings from the input and
+building no <code>Value</code> tree. Any other valid shape (whitespace, escapes, a
+different key order, extra fields, duplicate keys) goes to a borrowed
+serde path and then the existing general parser, so the error variants and
+fail-closed validation stay the same. A dedicated test checks both the
+accepted canonical form and the fallbacks.</li>
+<li><strong>One scope only.</strong> <code>current_user</code> calls <code>session_envelope::read_login</code>, which
+validates the whole envelope but returns only the acting scope&#39;s user id,
+session version and start time; it does not allocate the scope map or CSRF
+value. <code>ScopeEnvelope::parse</code> went from 1.0 µs to 0.2 µs p50 on this host and
+the full <code>current_user</code> check from 2.3–2.5 µs to 1.1–1.3 µs typical.</li>
+</ul>
+<p>The API-token path is unchanged; it moved inside the 2.0 µs target on this host
+and the seven-run median is 1.80 µs. These paths use an in-memory store; in a
+database-backed deployment the store round trip dominates, so treat this as
+per-request allocation and parsing hygiene, not a capacity claim. No password
+hash parameter changed.</p>
 <h3 id="2026-12-17-auth-mail-composition">2026-12-17: auth mail composition</h3>
 <p>A release microbenchmark renders one reset link and one security notice
 300,000 times in each of three rounds:</p>
