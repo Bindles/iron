@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "436535862b7fa9f246e44d8cd0c300fef42d0b14",
+    "commit": "7a0c2668359342c9e4acdc89b50e48eda532548d",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-26T05:28:50.876Z",
+  "generated_at_utc": "2026-12-26T05:40:56.635Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -212,8 +212,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 101703,
-      "sha256": "9b6c9192578ea71a77f6cebce2f9f7a0f359f6ac43afc6557183f1d2e39e4784"
+      "bytes": 102377,
+      "sha256": "55bb4d4043e6a66b396e0f2b900931743fcb11f9195f9cd3fbff80cc44a252f9"
     },
     {
       "path": "CLAUDE.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 54124,
-      "sha256": "c00c5c436cd0917b31ce58ff3fbd878bbb61c7a08bca4f5f747244d5f75694cf"
+      "bytes": 55572,
+      "sha256": "5ce70c2bd6e798795e5308c5cdd248fd78db23dced92565a163e3005979e7e79"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -372,8 +372,8 @@
     },
     {
       "path": "PERFORMANCE_BUDGET.md",
-      "bytes": 65891,
-      "sha256": "7a48b9d8af0dafc97d020612b686afb6fec9297c35e059f5f11c972e17ee8363"
+      "bytes": 65989,
+      "sha256": "e25d58f364d8384e946cdc452ed4b46426e60da697002374cc28bfb57d338c39"
     },
     {
       "path": "PORTING.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 67033,
-      "sha256": "73ce5dee1b4beb4a149807bfd7cbda5e370c77ecae7993f4fb74a31b4a12c9c9"
+      "bytes": 69170,
+      "sha256": "4f3cf2bad505ab652f39bc68525cc11fae34a83124d68ef3423caaafb07a7379"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -3382,8 +3382,8 @@
     },
     {
       "path": "crates/iron-cli/src/templates.rs",
-      "bytes": 73698,
-      "sha256": "f9abdc00bb15bb53ffdcc41c930785207b8d3110ddfc490328a7635e5972c330"
+      "bytes": 73931,
+      "sha256": "4464ebbe52d2263f2ec658c4be72e2964d699818889ac3ea88e6b2f688be236c"
     },
     {
       "path": "crates/iron-cli/src/trace.rs",
@@ -6542,8 +6542,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 124514,
-      "sha256": "c12977b09835ba487a49fbc464e0c127e5377f3658801030a13e08af1172f776"
+      "bytes": 125299,
+      "sha256": "f444209e257207add119fdc433c26043e74f30f494f40daa7edd16c5abae413d"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6687,8 +6687,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 93256,
-      "sha256": "cf39ed71f2b499d388918709e7b3892b27f4e2ff401daec8594a8e314f5459e5"
+      "bytes": 95959,
+      "sha256": "83b0b067a4bc148f05ca60dda3df77d552b06459b262a243a19f60d820f90ce2"
     },
     {
       "path": "site/public/docs/upgrading.html",
