@@ -42,6 +42,7 @@ const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
 const PIPE_TYPE_BYTE: u32 = 0x0000_0004;
 const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
 const ERROR_PIPE_CONNECTED: u32 = 535;
+const ERROR_NO_DATA: u32 = 232;
 const ERROR_BROKEN_PIPE: u32 = 109;
 const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
 const THREAD_TERMINATE: u32 = 0x0001;
@@ -129,7 +130,9 @@ pub(super) fn read_all(raw: usize) -> Result<Vec<u8>, String> {
     let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
     if connected == 0 {
         let error = unsafe { GetLastError() };
-        if error != ERROR_PIPE_CONNECTED {
+        // A client that wrote and closed before ConnectNamedPipe ran leaves the
+        // bytes in the pipe; ERROR_NO_DATA means connected-and-closed, not lost.
+        if error != ERROR_PIPE_CONNECTED && error != ERROR_NO_DATA {
             return Err(format!("ConnectNamedPipe failed ({error})"));
         }
     }
@@ -203,5 +206,22 @@ mod tests {
         let _ = client.join();
         client_result.expect("pipe client write");
         assert_eq!(bytes, b"plugin-bytes");
+    }
+
+    #[test]
+    fn reads_bytes_when_the_client_closed_before_connect() {
+        let path = next_path();
+        let mut server = PipeServer::create(&path).expect("create named pipe");
+        let raw = server.raw();
+        {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .expect("open pipe");
+            file.write_all(b"early-bytes").expect("write pipe");
+        }
+        let bytes = read_all(raw).expect("read plugin bytes");
+        server.close();
+        assert_eq!(bytes, b"early-bytes");
     }
 }
