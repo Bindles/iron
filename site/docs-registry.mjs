@@ -8,7 +8,7 @@
 //   bun run docs        # write site/public/docs
 //   bun run check:docs  # fail when the committed HTML is stale
 //   bun run check:links # crawl the published site
-export const siteUrl = "https://iron.freebuff.site";
+export const siteUrl = "https://iron-docs-hom6sa.freebuff.site";
 export const repoUrl = "https://github.com/Bindles/iron";
 export const repoBranch = "main";
 
@@ -31,7 +31,7 @@ const pages = [
     kicker: "Documentation · Roadmap · Current state",
     title: "iron roadmap and current state — iron",
     description:
-      "The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.",
+      "The living iron roadmap: what iron is now, the finished rounds including the admin sign-in guard and app name, the next open card, and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.",
   },
   {
     source: "ROADMAP_2.0.md",
@@ -42,6 +42,16 @@ const pages = [
     title: "Iron 2.0 — one executable contract, two runtimes, agent-native by default — iron",
     description:
       "The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.",
+  },
+  {
+    source: "docs/BROWSER-GATE.md",
+    url: "/docs/browser-gate",
+    label: "Browser gates",
+    small: "Hand checks in the browser",
+    kicker: "Documentation · Quality · Browser gates",
+    title: "Browser gates — iron",
+    description:
+      "Hand checks of generated apps in the Freebuff Local browser: the new-user path, admin CRUD, auth scopes, validation pages, the admin sign-in guard and the app name.",
   },
   {
     source: "METRICS.md",

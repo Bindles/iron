@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://iron.freebuff.site/schema/conformance/report.schema.json",
+  "$id": "https://iron-docs-hom6sa.freebuff.site/schema/conformance/report.schema.json",
   "title": "iron conformance report (schema 1)",
   "description": "One runner report per host. Mirrors CONFORMANCE.md section 5.5 and the runner extension cases_hash from crates/iron-conformance. Fields are stable. Add new fields, never rename one. summary.fail includes timeout cases; total = pass + fail + skip.",
   "type": "object",

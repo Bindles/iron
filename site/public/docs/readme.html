@@ -6,12 +6,12 @@
   <title>The iron manual — iron</title>
   <meta name="description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/readme">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/readme">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The iron manual — iron">
   <meta property="og:description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/readme">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/readme">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -56,6 +56,10 @@
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
           </a>
           <a href="/docs/metrics">
             <span>Metrics and drain</span>
@@ -280,7 +284,7 @@
         <p class="doc-kicker">Documentation · README · v1.0.0</p>
 <h1 id="iron">iron</h1>
 <p>iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.</p>
-<p><strong>Live site:</strong> <a href="https://iron-docs-hom6sa-preview.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa-preview.freebuff.site/</a> — current site &quot;Iron docs&quot; (site id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>), serves the newest build on the branch; production <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a> serves the same build. Read <code>/build.json</code> on either host (for example <a href="https://iron-docs-hom6sa-preview.freebuff.site/build.json" target="_blank" rel="noreferrer">https://iron-docs-hom6sa-preview.freebuff.site/build.json</a>) for the current commit. Old host <code>https://iron.freebuff.site</code> is stale: it belongs to a site id this account cannot see; do not link it as current.</p>
+<p><strong>Live site:</strong> <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a> — site &quot;Iron docs&quot; (site id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>). Read <a href="https://iron-docs-hom6sa.freebuff.site/build.json" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/build.json</a> for the deployed commit.</p>
 <p><strong>Where things stand:</strong> <a href="/docs/roadmap"><code>ROADMAP.md</code></a> is the source of truth for what iron is now, the finished rounds R11–R21, the next open card (R14) and the doc map. Every finished round updates it and <code>LOCAL_NOTES.md</code> in the same turn.</p>
 <h2 id="try-hot-reload">Try hot reload</h2>
 <p>Rust stable is the only prerequisite (on Windows, see <a href="#windows">Windows</a>). From the repository root, run:</p>

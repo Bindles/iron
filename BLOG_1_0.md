@@ -108,9 +108,9 @@ wave slot.
 ## Where to look
 
 - [`ROADMAP_2.0.md`](ROADMAP_2.0.md) — the revised plan and evidence.
-- [Roadmap to 2.0](https://iron.freebuff.site/roadmap-2.0) — the rendered
+- [Roadmap to 2.0](https://iron-docs-hom6sa.freebuff.site/roadmap-2.0) — the rendered
   board from `roadmap-2.0.json`.
-- [Roadmap to 1.0](https://iron.freebuff.site/tasks) — the 38-card close board.
+- [Roadmap to 1.0](https://iron-docs-hom6sa.freebuff.site/tasks) — the 38-card close board.
 - [`HOT_RELOAD.md`](HOT_RELOAD.md) — the reload manual and limits.
 - [`README.md`](README.md) — the full 1.0.0 manual.
 

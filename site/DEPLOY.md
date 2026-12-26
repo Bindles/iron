@@ -19,13 +19,13 @@ already match the Markdown.
 
 ## Preview
 
-1. Deploy the `site` folder as a preview with the site deploy tool. The
-   manifest is `site/deploy.json`; the site is **Iron docs**, id
-   `8daaa0b8-a91e-4414-857c-43d2bee8407e`.
-2. `cd site && bun run check:live https://iron-docs-hom6sa-preview.freebuff.site/`
-   — the stamp commit and the page bytes must match this checkout.
-3. `cd site && bun run check:links https://iron-docs-hom6sa-preview.freebuff.site/`
-   — every internal link, fragment and external link must pass.
+1. Deploy the `site` folder to the preview environment of site **Iron docs**
+   (id `8daaa0b8-a91e-4414-857c-43d2bee8407e`) with the site deploy tool. The
+   manifest is `site/deploy.json`.
+2. `cd site && bun run check:live <preview-deploy-url>` — the stamp commit and
+   the page bytes must match this checkout.
+3. `cd site && bun run check:links <preview-deploy-url>` — every internal
+   link, fragment and external link must pass.
 
 ## Production
 
@@ -40,15 +40,8 @@ do not edit the stamp by hand.
 
 ## Hosts
 
-- Preview (current live site): <https://iron-docs-hom6sa-preview.freebuff.site> — site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`; serves the newest build on the branch.
-- Production: <https://iron-docs-hom6sa.freebuff.site> — published 2026-12-24 from the same build. Read `/build.json` on either host for the current commit.
-- Old host (stale; not current): <https://iron.freebuff.site>. On 2026-12-24 it
-  served build `1218d474` (2026-12-16) from an older site id
-  `5baa04af-eb1e-4d83-899a-8e64fd23b6c4` that the current Freebuff account
-  could not see or deploy. Reconnect that account or site before deploying it.
-  The old preview <https://ironrails-vision-rhkd1q-preview.freebuff.site>
-  served the same stale build.
-- <https://ironrails-vision-rhkd1q.freebuff.site> redirects to the canonical
-  production host.
+- **Live site:** <https://iron-docs-hom6sa.freebuff.site> — site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`. Read `/build.json` on that host for the deployed commit.
+- The preview environment of the same site is for checks before production. Do not link it as the live site.
+- The former docs hosts are retired and must not be linked as current.
 - <https://bindles.github.io/iron-core/> is a mirror of the Iron Core demo. It
   is not the canonical host for the docs or the demo.

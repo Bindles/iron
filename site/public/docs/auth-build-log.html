@@ -6,12 +6,12 @@
   <title>Auth build log — iron</title>
   <meta name="description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-build-log">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/auth-build-log">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Auth build log — iron">
   <meta property="og:description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-build-log">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/auth-build-log">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -56,6 +56,10 @@
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
           </a>
           <a href="/docs/metrics">
             <span>Metrics and drain</span>
@@ -658,7 +662,7 @@ returned 404 for <code>/docs/auth-axum</code>, <code>/docs/auth-crates</code>,
 link checker found three rendered links that still pointed at the Markdown
 file instead of <code>/docs/auth-axum</code>.</li>
 <li>Deployed <code>site/public</code> to the preview and production sites. Production is
-published at <code>https://iron.freebuff.site</code>.</li>
+published at <code>https://iron-docs-hom6sa.freebuff.site</code>.</li>
 <li><code>bun run check:links</code> after deploy — 24 pages, 1,079 internal links and 13
 external links pass. The five auth pages return 200, and <code>auth-crates</code>
 shows <code>Phase 1 complete</code>.</li>
@@ -920,11 +924,9 @@ on the 1.0 board.</li>
 green live run.</li>
 <li>The full workspace suite was not re-run on the 1.0.0 tree; the last full run
 was 3,971 tests in 145 suites on 2026-12-14.</li>
-<li>Canonical site deployment is blocked in this workspace: the Sites backend
-returned <code>environment_not_found</code> for site id
-<code>5baa04af-eb1e-4d83-899a-8e64fd23b6c4</code>, so <code>https://iron.freebuff.site</code> still
-serves build <code>1218d47481fb</code> (16 December) until the site is deployed from an
-account that owns it.</li>
+<li>Canonical docs moved to the <strong>Iron docs</strong> site (id
+<code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>), published at
+<code>https://iron-docs-hom6sa.freebuff.site</code>; the former host is retired.</li>
 </ul>
 <h2 id="2026-12-18-reload-pass-16-worker-lifecycle-multi-controller-memory-and-idle">2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)</h2>
 <p><strong>Status:</strong> iron workspace at 1.0.0; 2.0 board still 3 shipped of 19; local

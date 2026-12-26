@@ -427,7 +427,7 @@ parity harness.
   link checker found three rendered links that still pointed at the Markdown
   file instead of `/docs/auth-axum`.
 - Deployed `site/public` to the preview and production sites. Production is
-  published at `https://iron.freebuff.site`.
+  published at `https://iron-docs-hom6sa.freebuff.site`.
 - `bun run check:links` after deploy — 24 pages, 1,079 internal links and 13
   external links pass. The five auth pages return 200, and `auth-crates`
   shows `Phase 1 complete`.
@@ -680,11 +680,9 @@ throttles a shared store for more than one process.
   green live run.
 - The full workspace suite was not re-run on the 1.0.0 tree; the last full run
   was 3,971 tests in 145 suites on 2026-12-14.
-- Canonical site deployment is blocked in this workspace: the Sites backend
-  returned `environment_not_found` for site id
-  `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`, so `https://iron.freebuff.site` still
-  serves build `1218d47481fb` (16 December) until the site is deployed from an
-  account that owns it.
+- Canonical docs moved to the **Iron docs** site (id
+  `8daaa0b8-a91e-4414-857c-43d2bee8407e`), published at
+  `https://iron-docs-hom6sa.freebuff.site`; the former host is retired.
 
 ## 2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://iron.freebuff.site/schema/describe.schema.json",
+  "$id": "https://iron-docs-hom6sa.freebuff.site/schema/describe.schema.json",
   "title": "iron describe document (schema 1)",
   "description": "Static description of an iron application printed by `iron describe --json`. Read-only and deterministic: keys and list entries are sorted, paths are relative with forward slashes, and no timestamp is included. Fields are stable; add new fields, never rename one.",
   "type": "object",

@@ -1,6 +1,6 @@
 # Iron Core · one program, many views
 
-[Work board](BOARD.md) · [Iron doctrine](../../DOCTRINE.md) · [Rails porting ledger](../../PORTING.md) · [Framework manual](https://iron.freebuff.site/docs/readme)
+[Work board](BOARD.md) · [Iron doctrine](../../DOCTRINE.md) · [Rails porting ledger](../../PORTING.md) · [Framework manual](https://iron-docs-hom6sa.freebuff.site/docs/readme)
 
 ## Why
 

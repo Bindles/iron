@@ -2,7 +2,7 @@
 //
 //   cd site
 //   bun run check:live
-//   bun check-live.mjs https://ironrails-vision-rhkd1q-preview.freebuff.site/
+//   bun check-live.mjs https://iron-docs-hom6sa.freebuff.site/
 //
 // `/build.json` names the commit the deploy came from, so a stale deploy is
 // visible by name. Every file under `public/` is served unchanged, so its

@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser gates — iron</title>
+  <meta name="description" content="Hand checks of generated apps in the Freebuff Local browser: the new-user path, admin CRUD, auth scopes, validation pages, the admin sign-in guard and the app name.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/browser-gate">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Browser gates — iron">
+  <meta property="og:description" content="Hand checks of generated apps in the Freebuff Local browser: the new-user path, admin CRUD, auth scopes, validation pages, the admin sign-in guard and the app name.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/browser-gate">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate" aria-current="page" class="is-active">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#first-gate-new-user-path-2026-12-26">First gate: new-user path (2026-12-26)</a></li>
+              <li><a href="#commands">Commands</a></li>
+              <li><a href="#how-the-browser-was-driven">How the browser was driven</a></li>
+              <li><a href="#steps-and-observed-results">Steps and observed results</a></li>
+              <li><a href="#what-passed-what-broke-what-changed">What passed, what broke, what changed</a></li>
+              <li><a href="#still-open">Still open</a></li>
+              <li><a href="#second-gate-admin-auth-and-validation-2026-12-26">Second gate: admin, auth and validation (2026-12-26)</a></li>
+              <li><a href="#third-gate-admin-sign-in-guard-and-app-name-2026-12-26">Third gate: admin sign-in guard and app name (2026-12-26)</a></li>
+              <li><a href="#still-open-after-three-gates">Still open after three gates</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Quality · Browser gates</p>
+<h1 id="browser-gates">Browser gates</h1>
+<h2 id="first-gate-new-user-path-2026-12-26">First gate: new-user path (2026-12-26)</h2>
+<p>The second gate at the end of this file covers the admin page, auth scopes,
+validation errors and the home-page command card note from this first gate.</p>
+<ul>
+<li><strong>Date:</strong> 2026-12-26</li>
+<li><strong>Commit tested:</strong> <code>abd85d28</code> (branch <code>feat/iron-core-roundtrip</code>, clean tree)</li>
+<li><strong>Host:</strong> Windows 10 x64, Git Bash</li>
+<li><strong>CLI binary:</strong> <code>target/release/iron.exe</code>, 6,833,152 bytes, sha256
+<code>d9197e02489f5cd8cf43b38077a80e237b8dabfbb2248891a28d3481b66bce3c</code></li>
+<li><strong>Browser:</strong> Freebuff Local browser (packaged Chromium, Electron):
+Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213.
+User agent:
+<code>Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Freebuff/0.0.213 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36</code></li>
+<li><strong>Result:</strong> Pass. No app bug broke the path and no code fix was needed.</li>
+</ul>
+<h2 id="commands">Commands</h2>
+<p>The shell environment has <code>PORT=0</code> set, so the gate sets <code>PORT=3000</code> for a
+fixed address. The app is outside the repository, so <code>IRON_PATH</code> points at the
+local <code>crates/iron</code> checkout.</p>
+<p>Terminal 1:</p>
+<pre><code class="language-sh">export IRON_PATH=&quot;C:/Project/ironruby/work/iron-auth-mail/crates/iron&quot;
+IRON=/c/Project/ironruby/work/iron-auth-mail/target/release/iron.exe
+rm -rf &quot;$TEMP/iron-browser-gate&quot; &amp;&amp; mkdir -p &quot;$TEMP/iron-browser-gate&quot;
+cd &quot;$TEMP/iron-browser-gate&quot;
+&quot;$IRON&quot; new demo
+cd demo
+PORT=3000 &quot;$IRON&quot; dev
+</code></pre>
+<p>Terminal 2 (same app folder and <code>IRON_PATH</code>):</p>
+<pre><code class="language-sh">cd &quot;$TEMP/iron-browser-gate/demo&quot;
+&quot;$IRON&quot; generate scaffold post title:string body:text
+&quot;$IRON&quot; generate scaffold comment body:text
+</code></pre>
+<p>The browser opened <code>http://127.0.0.1:3000</code> in the Freebuff Local browser tab.</p>
+<h2 id="how-the-browser-was-driven">How the browser was driven</h2>
+<p>The desktop Freebuff window was minimized during most of the run. The first
+nav-link click used the browser panel&#39;s pointer click; after that, the pointer
+click tool reported success without reaching the page, so links and buttons
+were activated in the same rendered page and forms were submitted natively.
+Text was entered through the browser panel into the real form fields. Every
+page result below was read from the rendered page (accessibility snapshots and
+a screenshot); every request was checked in the <code>iron dev</code> log.</p>
+<h2 id="steps-and-observed-results">Steps and observed results</h2>
+<h3 id="1-iron-new-demo-and-iron-dev">1. <code>iron new demo</code> and <code>iron dev</code></h3>
+<ul>
+<li><code>iron new demo</code> exited 0. It wrote <code>AGENTS.md</code>, <code>Cargo.toml</code>, <code>README.md</code>,
+<code>db/</code>, <code>public/</code>, <code>src/</code>, <code>views/</code> and printed:
+<code>Created demo in demo.</code> followed by <code>Next: cd demo</code>, <code>iron dev</code>,
+<code>cargo run</code>, and <code>Then open http://127.0.0.1:3000 in a browser.</code></li>
+<li><code>iron dev</code> built in 91.6 s, reported 1 route, database
+<code>file:db/development.json</code>, and <code>listening http://127.0.0.1:3000</code>.</li>
+<li>Browser home page loaded: title <code>Home · demo</code>, header brand <code>demo</code>, nav with
+only <code>Home</code>, heading <code>Welcome to demo</code>, cards <code>Add a resource</code>,
+<code>Apply migrations</code>, <code>Inspect routes</code>, <code>Application: demo</code>, footer
+<code>Built with iron.</code> The stylesheet <code>/app.css</code> loaded (200/304). No console
+errors at this point.</li>
+</ul>
+<h3 id="2-iron-generate-scaffold-post-titlestring-bodytext">2. <code>iron generate scaffold post title:string body:text</code></h3>
+<ul>
+<li>Output: <code>Scaffolded Post with seven action(s).</code> and
+<code>Route /posts and a nav link were added. Run iron dev and open http://127.0.0.1:3000/posts.</code></li>
+<li><code>iron dev</code> detected <code>Restarting: Rust source changed</code>, rebuilt automatically
+and restarted with 10 routes (including <code>GET /posts</code>, <code>POST /posts</code>,
+<code>/posts/:id/edit</code> and <code>DELETE /posts/:id</code>).</li>
+<li>Reloaded home page: nav now showed <code>Home</code> and <code>Posts</code>.</li>
+</ul>
+<h3 id="3-post-list-create-edit-delete">3. Post list, create, edit, delete</h3>
+<ul>
+<li>Activated the <code>Posts</code> nav link: browser moved to <code>http://127.0.0.1:3000/posts</code>.
+Title <code>Posts · demo</code>, heading <code>Posts</code>, <code>New post</code> link, and empty state
+<code>No posts yet.</code> with <code>Create the first one.</code> Server log: <code>GET /posts</code> 200.</li>
+<li><code>New post</code> opened <code>/posts/new</code>: heading <code>New post</code>, form with <code>Title</code>,
+<code>Body</code>, <code>Save</code>, and <code>Back to posts</code>.</li>
+<li>Typed Title <code>Browser gate post</code> and Body
+<code>Created in the browser gate on 2026-12-26.</code> and submitted. Server log:
+<code>POST /posts</code> 302, then <code>GET /posts/1</code> 200. Page showed flash
+<code>Post was created.</code>, heading <code>Post #1</code>, Id <code>1</code>, Title <code>Browser gate post</code>,
+Body <code>Created in the browser gate on 2026-12-26.</code>, Created
+<code>December 26, 2026</code>, Updated <code>just now</code>, plus <code>Edit</code> and <code>Delete</code>.</li>
+<li>Posts list showed a table with columns <code>TITLE</code> and <code>BODY</code>, and one row:
+<code>Browser gate post</code> / <code>Created in the browser gate on 2026-12-26.</code> /
+<code>Show</code>, <code>Edit</code>, <code>Delete</code>.</li>
+<li><code>Edit</code> opened <code>/posts/1/edit</code>: heading <code>Edit post</code> with the saved Title and
+Body already filled in. Changed Title to <code>Browser gate post (edited)</code> and
+Body to <code>Edited in the browser gate on 2026-12-26.</code>, then submitted. Server
+log: <code>POST /posts/1</code> (PATCH override) 302, then <code>GET /posts/1</code> 200. Page
+showed flash <code>Post was updated.</code> and the new Title and Body.</li>
+<li><code>Delete</code> opened the delete form (<code>POST /posts/1</code> with <code>_method=delete</code>).
+Submitting it gave <code>DELETE /posts/1</code> 302, then <code>GET /posts</code> 200. Page showed
+flash <code>Post was deleted.</code> and the empty state <code>No posts yet.</code> with
+<code>Create the first one.</code></li>
+</ul>
+<h3 id="4-default-admin-or-auth-page">4. Default admin or auth page</h3>
+<p>A plain scaffold adds no admin or auth page: the generated app has no
+<code>iron-admin</code> dependency, no admin/auth nav links, and no admin or auth route.
+As a check, <code>/admin/posts</code> returned the 404 page titled
+<code>404 — Page not found</code>: <code>The page you were looking for does not exist.</code>,
+<code>not_found</code>, <code>No route matches GET /admin/posts</code>. The server log shows
+<code>GET /admin/posts</code> 404, and the browser console has one 404 error from this
+deliberate probe. This item is not applicable to a plain scaffold.</p>
+<h3 id="5-second-resource-iron-generate-scaffold-comment-bodytext">5. Second resource: <code>iron generate scaffold comment body:text</code></h3>
+<ul>
+<li>Output: <code>Scaffolded Comment with seven action(s).</code> and
+<code>Route /comments and a nav link were added. Run iron dev and open http://127.0.0.1:3000/comments.</code></li>
+<li><code>iron dev</code> rebuilt and restarted automatically with 19 routes (including
+<code>/comments</code> and <code>/comments/:id</code>).</li>
+<li>Reloaded home page: nav showed <code>Home</code>, <code>Comments</code>, <code>Posts</code> (the new
+<code>Comments</code> link landed before <code>Posts</code>, with normal spacing in the
+screenshot). The <code>Comments</code> link points to <code>/comments</code>.</li>
+<li>Activated the <code>Comments</code> nav link: browser moved to <code>/comments</code>. Title
+<code>Comments · demo</code>, heading <code>Comments</code>, <code>New comment</code> link, empty state
+<code>No comments yet.</code> with <code>Create the first one.</code></li>
+<li><code>New comment</code> opened <code>/comments/new</code>: heading <code>New comment</code>, form with
+<code>Body</code>, <code>Save</code>, and <code>Back to comments</code>. Typed
+<code>Second resource works in the browser gate.</code> and submitted. Server log:
+<code>POST /comments</code> 302, then <code>GET /comments/1</code> 200. Page showed flash
+<code>Comment was created.</code>, heading <code>Comment #1</code>, Id <code>1</code>, Body
+<code>Second resource works in the browser gate.</code>, Created <code>December 26, 2026</code>,
+Updated <code>just now</code>.</li>
+<li><code>Edit</code> opened <code>/comments/1/edit</code>: heading <code>Edit comment</code> with the saved Body
+filled in. Changed Body to <code>Edited second resource in the browser gate.</code> and
+submitted. Server log: <code>POST /comments/1</code> (PATCH override) 302, then
+<code>GET /comments/1</code> 200. Page showed flash <code>Comment was updated.</code> and the new
+Body.</li>
+<li><code>Delete</code> submitted the delete form: <code>DELETE /comments/1</code> 302, then
+<code>GET /comments</code> 200. Page showed flash <code>Comment was deleted.</code> and the empty
+state <code>No comments yet.</code> with <code>Create the first one.</code></li>
+</ul>
+<h3 id="network-and-console-summary">Network and console summary</h3>
+<ul>
+<li>All document requests returned 200; <code>/app.css</code> returned 200 or 304.</li>
+<li>Form posts returned 302 and redirected to the show or list page, which
+returned 200.</li>
+<li>The only 404 was the deliberate <code>/admin/posts</code> probe, and the only console
+error is its 404 message.</li>
+</ul>
+<h2 id="what-passed-what-broke-what-changed">What passed, what broke, what changed</h2>
+<ul>
+<li><strong>Passed:</strong> home page load, scaffold route wiring, first scaffold nav link
+(<code>Posts</code>), post list, create, show, edit, delete, second scaffold nav link
+(<code>Comments</code>) and comment list, create, show, edit, delete, automatic
+<code>iron dev</code> rebuild and migration on each scaffold, and the expected 404 for
+an absent admin page.</li>
+<li><strong>Broke:</strong> nothing in iron. The only rough spot was the browser tool&#39;s
+pointer clicks when the desktop window was minimized; in-page clicks and
+native form submissions worked.</li>
+<li><strong>Fixed:</strong> no code change; this document is the only change.</li>
+</ul>
+<h2 id="still-open">Still open</h2>
+<ul>
+<li>A plain scaffold has no admin or auth page; generating
+<code>iron generate admin post</code> or <code>iron generate auth</code> and checking those pages
+in the browser is a separate gate.</li>
+<li>Re-run on a visible window to confirm every pointer click (only the first
+nav-link click used the pointer).</li>
+<li>Other browsers (Firefox, WebKit), small screens, <code>iron dev --refresh</code> browser
+reload, and validation error rendering were not part of this gate.</li>
+<li>Cosmetic note: the scaffold command example in the home page card scrolls
+horizontally at 1280x720; it is readable and was not changed.</li>
+</ul>
+<h2 id="second-gate-admin-auth-and-validation-2026-12-26">Second gate: admin, auth and validation (2026-12-26)</h2>
+<ul>
+<li><strong>Date:</strong> 2026-12-26</li>
+<li><strong>Commit tested:</strong> <code>a1b2b658</code> for the two fixes in this gate. The temp app
+was generated just before that commit with the same generators, then rebuilt
+from the path crates and given the stylesheet generated by the rebuilt CLI
+at <code>a1b2b658</code>.</li>
+<li><strong>Host:</strong> Windows 10 x64, Git Bash</li>
+<li><strong>CLI binary:</strong> <code>target/release/iron.exe</code>, 6,833,152 bytes, sha256
+<code>a47ac0cf05a3b46d036b1a44ca6ba5536cca4d7092a3b7b92e1290c6433821de</code></li>
+<li><strong>Browser:</strong> Freebuff Local browser (packaged Chromium, Electron):
+Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64.
+User agent: same as the first gate above.</li>
+<li><strong>Result:</strong> Pass after two small fixes. Admin CRUD, both auth scopes and the
+validation error pages worked. The admin &quot;New Post&quot; link was broken and is
+fixed; the home command card now wraps at 1281x720.</li>
+</ul>
+<h3 id="commands-1">Commands</h3>
+<p>Fresh temp app in <code>$TEMP/iron-browser-gate2</code> with the same <code>IRON_PATH</code>:</p>
+<pre><code class="language-sh">export IRON_PATH=&quot;C:/Project/ironruby/work/iron-auth-mail/crates/iron&quot;
+IRON=/c/Project/ironruby/work/iron-auth-mail/target/release/iron.exe
+rm -rf &quot;$TEMP/iron-browser-gate2&quot; &amp;&amp; mkdir -p &quot;$TEMP/iron-browser-gate2&quot;
+cd &quot;$TEMP/iron-browser-gate2&quot;
+&quot;$IRON&quot; new demo
+cd demo
+&quot;$IRON&quot; generate scaffold post title:string body:text
+&quot;$IRON&quot; generate admin post
+&quot;$IRON&quot; generate auth
+&quot;$IRON&quot; generate auth member
+PORT=3000 &quot;$IRON&quot; dev
+</code></pre>
+<p>Output: <code>iron new</code> exited 0. Scaffold printed <code>Scaffolded Post with seven action(s).</code> and <code>Route /posts and a nav link were added.</code> Admin printed
+<code>Mounted /admin/posts behind no authentication.</code> and <code>Guard the admin namespace before you deploy it.</code> Auth printed <code>Mounted /auth.</code> and the
+<code>/auth/register</code> URL; the <code>member</code> scope printed <code>Mounted /member/auth.</code> and
+the <code>/member/auth/register</code> URL. <code>iron dev</code> compiled 232 packages and listened
+on <code>http://127.0.0.1:3000</code> at 06:36:17 UTC with 19 routes (admin posts, public
+posts and root; the auth routers are mounted separately) and database
+<code>file:db/development.json</code>.</p>
+<h3 id="protected-pages-before-sign-in">Protected pages before sign-in</h3>
+<ul>
+<li>Signed out, <code>GET /auth/account</code> returned 303 to <code>/auth/login</code>; the browser
+landed on <code>/auth/login</code>, titled <code>Sign in · iron</code>, with heading
+<code>Welcome back</code>, fields <code>Email</code> and <code>Password</code>, a <code>Keep me signed in</code>
+checkbox, a <code>Sign in</code> button, and links <code>Forgot your password?</code>,
+<code>Create an account</code> and <code>Email me a sign-in link</code>.</li>
+<li>Signed out, <code>/member/auth/account</code> redirected to <code>/member/auth/login</code> with
+the same sign-in form.</li>
+</ul>
+<h3 id="default-auth-scope-auth">Default auth scope (<code>/auth</code>)</h3>
+<ul>
+<li><code>Create an account</code> opened <code>/auth/register</code>, titled <code>Create account · iron</code>,
+with heading <code>Create your account</code>, fields <code>Email</code>, <code>Password</code>,
+<code>Confirm password</code>, button <code>Create account</code>, and link
+<code>Already registered? Sign in</code>.</li>
+<li>Registered <code>gate@example.com</code> and submitted. The browser went to <code>/</code> home.
+<code>/auth/account</code> showed title <code>Your account · iron</code>, heading <code>Your account</code>,
+<code>Signed in as gate@example.com.</code>, sections <code>Email</code>, <code>Password</code>,
+<code>Two-factor authentication</code>, <code>API tokens</code>, <code>Delete account</code>, and <code>Session</code>
+with a <code>Sign out</code> button.</li>
+<li><code>Sign out</code> submitted <code>/auth/logout</code> and landed on <code>/auth/login</code>. Going to
+<code>/auth/account</code> again redirected to <code>/auth/login</code>.</li>
+<li>Signed in with <code>gate@example.com</code> and the same password. The browser went to
+<code>/</code> home, and <code>/auth/account</code> showed <code>Signed in as gate@example.com.</code> again.</li>
+</ul>
+<h3 id="named-auth-scope-memberauth">Named auth scope (<code>/member/auth</code>)</h3>
+<ul>
+<li>Registered <code>member@example.com</code> at <code>/member/auth/register</code>; the browser went
+to <code>/</code> home. <code>/member/auth/account</code> showed <code>member@example.com</code> and form
+actions under <code>/member/auth/...</code>.</li>
+<li><code>Sign out</code> landed on <code>/member/auth/login</code>; <code>/member/auth/account</code> again
+redirected to <code>/member/auth/login</code>.</li>
+<li>Signed in as <code>member@example.com</code>; the browser went to <code>/</code> home and
+<code>/member/auth/account</code> showed <code>member@example.com</code>.</li>
+<li>With both scopes signed in, <code>/member/auth/account</code> showed
+<code>member@example.com</code> and <code>/auth/account</code> showed <code>gate@example.com</code>: the two
+scopes keep separate sessions.</li>
+</ul>
+<h3 id="admin-page-adminposts">Admin page (<code>/admin/posts</code>)</h3>
+<ul>
+<li>A signed-out browser session could open <code>/admin/posts</code>, because the
+generated admin namespace is mounted without authentication (the generator
+prints a warning and a TODO to guard it). The index was titled
+<code>Post · Admin</code> with heading <code>Post</code>, columns ID, TITLE, BODY, CREATED AT,
+UPDATED AT, ACTIONS, empty state <code>No records yet.</code>, and a <code>New Post</code> link.</li>
+<li><strong>Broke:</strong> the header <code>New Post</code> link pointed to <code>/admin/posts#new</code> and
+stayed on the index, because the index has no <code>#new</code> form. I changed the
+header link to <code>&lt;base&gt;/new</code> in <code>crates/iron-admin/src/render.rs</code> and added
+<code>header_new_link_opens_the_new_form</code> in <code>crates/iron-admin/src/tests/index.rs</code>.
+After the rebuild, <code>New Post</code> opened <code>/admin/posts/new</code>, titled
+<code>New Post · Post</code>, with heading <code>New Post</code>, fields <code>Title</code> and <code>Body</code>,
+buttons <code>Create Post</code> and <code>Cancel</code>.</li>
+<li>Create: submitted Title <code>Admin gate post</code> and Body
+<code>Created from the admin page in the browser gate on 2026-12-26.</code> The server
+log showed <code>POST /admin/posts</code> 302 then <code>GET /admin/posts</code> 200. The flash was
+<code>Post was created.</code>, and row ID 1 showed the title, body, and <code>View</code>,
+<code>Edit</code>, <code>Delete</code> actions.</li>
+<li>Edit: <code>Edit</code> opened <code>/admin/posts/1/edit</code>, titled <code>Edit Post · Post</code>, heading
+<code>Edit Post</code>, with the saved values filled in. Submitted Title
+<code>Admin gate post (edited)</code> and Body
+<code>Edited from the admin page in the browser gate.</code> through
+<code>PATCH /admin/posts/1</code> (method override) 302 then <code>GET /admin/posts</code> 200.
+The flash was <code>Post was updated.</code> and row 1 showed the new title and body.</li>
+<li>Delete: submitted the row Delete form (<code>_method=delete</code>). The server log
+showed <code>DELETE /admin/posts/1</code> 302 then <code>GET /admin/posts</code> 200. The flash was
+<code>Post was deleted.</code> and the page showed <code>No records yet.</code></li>
+<li>On the fixed build I also created <code>Admin link fix post</code> (row ID 2) from the
+<code>New Post</code> link (<code>Post was created.</code>) and deleted it (<code>Post was deleted.</code>,
+empty list again).</li>
+</ul>
+<h3 id="validation-error-pages">Validation error pages</h3>
+<ul>
+<li>Public scaffold <code>/posts/new</code>: submitted the empty form. The server log showed
+<code>POST /posts</code> 422; the page stayed at <code>/posts</code> and re-rendered heading
+<code>New post</code> with <code>Please fix the following:</code> and list items
+<code>Title can&#39;t be blank</code> and <code>Body can&#39;t be blank</code>. I then typed Title
+<code>Typed title kept on error</code> with Body still empty and submitted: <code>POST /posts</code> 422, the error list showed only <code>Body can&#39;t be blank</code>, and the Title
+field kept <code>Typed title kept on error</code>.</li>
+<li>Admin <code>/admin/posts/new</code>: submitted the empty form: <code>POST /admin/posts</code> 422;
+the page re-rendered heading <code>New Post</code> with <code>This Post could not be saved:</code>
+and list items <code>Title can&#39;t be blank</code> and <code>Body can&#39;t be blank</code>, plus
+<code>can&#39;t be blank</code> next to each field. I then typed Title <code>Admin gate post</code>
+with Body still empty and submitted: 422, the error list showed only
+<code>Body can&#39;t be blank</code>, and the Title field kept <code>Admin gate post</code>.</li>
+<li>The browser console had four 422 errors, one for each deliberate invalid
+submit; no other console errors. Every other page and stylesheet request
+returned 200 or 304.</li>
+</ul>
+<h3 id="home-page-command-card">Home page command card</h3>
+<ul>
+<li>Fixed the cosmetic note from the first gate in
+<code>crates/iron-cli/src/templates.rs</code>: the generated stylesheet now has
+<code>.card pre { white-space: pre-wrap; overflow-wrap: anywhere; }</code>, and
+<code>templates::tests::scaffold_views_post_delete_forms</code> checks it.</li>
+<li>In the browser at 1281x720 the <code>Add a resource</code> card shows
+<code>iron generate scaffold post title:string body:text</code> on two lines. Each
+<code>.card pre</code> had <code>scrollWidth</code> 273 equal to <code>clientWidth</code> 273 and no
+horizontal overflow; the screenshot confirmed the wrapped command. The
+other two card commands fit on one line.</li>
+</ul>
+<h3 id="checks">Checks</h3>
+<ul>
+<li><code>cargo fmt --all -- --check</code>: pass.</li>
+<li><code>cargo test -p iron-admin --offline header_new_link_opens_the_new_form</code>: 1
+passed, 0 failed (41 filtered).</li>
+<li><code>cargo test -p iron-cli --offline --bin iron scaffold_views_post_delete_forms</code>:
+1 passed, 0 failed (346 filtered).</li>
+<li>Release rebuild <code>cargo build -p iron-cli --release --offline</code> at <code>a1b2b658</code>:
+6,833,152 bytes, sha256 <code>a47ac0cf…</code>, under the 7,815,552 ceiling.</li>
+<li>Full perf gate
+<code>node scripts/perf-budget.mjs --json benchmarks/results/2026-12-26-windows-admin-auth-gate-perf-budget.json</code>
+passed every row: routed 2,701 ns, overhead 1,510.3 ns, 19 allocations /
+4,869 bytes, <code>current_user</code> 1.2 µs, API-token 1.7 µs, cold start 25.4 ms,
+DB fixture browse 0.7 ms / read 0.6 ms, load p50 53.8 µs / p99 170.8 µs /
+13.1 MiB / 0 errors.</li>
+<li>Site docs <code>bun run docs</code>, <code>bun run test:docs</code>, <code>bun run check:docs</code>: pass.
+Release artifact and provenance checks: pass after the records-only refresh.</li>
+</ul>
+<h3 id="how-the-browser-was-driven-1">How the browser was driven</h3>
+<p>The desktop Freebuff window stayed minimized. Links and buttons were activated
+in the rendered page and forms were submitted natively, with values typed into
+the real form fields through the browser panel. Every page result was read
+from the rendered page (snapshots, a screenshot and in-page checks); the
+<code>iron dev</code> log was checked for page, admin and posts requests. Auth routes are
+mounted separately and do not appear in the <code>iron dev</code> request log. Pointer
+clicks were not verified in this run.</p>
+<h2 id="third-gate-admin-sign-in-guard-and-app-name-2026-12-26">Third gate: admin sign-in guard and app name (2026-12-26)</h2>
+<ul>
+<li><strong>Date:</strong> 2026-12-26</li>
+<li><strong>Commit tested:</strong> <code>cf95c387</code> (release CLI built from this commit; the docs
+record follows it).</li>
+<li><strong>Host:</strong> Windows 10 x64, Git Bash</li>
+<li><strong>CLI binary:</strong> <code>target/release/iron.exe</code>, 6,834,688 bytes, sha256
+<code>85a4461db4c2a3d0b3b81815911bf06df6c1da0be0c42be19b442797b962c4cf</code></li>
+<li><strong>Browser:</strong> Freebuff Local browser (packaged Chromium, Electron):
+Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64.
+User agent: same as the first gate above.</li>
+<li><strong>Result:</strong> Pass. No app bug broke the path.</li>
+</ul>
+<p>The rule now written in the generated <code>src/admin.rs</code>, the <code>iron-admin</code> README
+and the <code>RequireSignIn</code> docs:</p>
+<ul>
+<li>When the app installs the <strong>default</strong> auth scope (<code>Application::install_auth</code>,
+which <code>iron generate auth</code> does), every generated admin action requires a
+signed-in user. A signed-out request gets <code>302</code> to
+<code>/auth/login?next=&lt;encoded path and query&gt;</code>. The login page says
+&quot;Sign in to continue.&quot;, keeps <code>next</code> in a hidden field, and after sign-in
+returns to the requested admin page. Register and the TOTP step carry <code>next</code>
+the same way. <code>next</code> must be a same-origin path starting with one <code>/</code>, at
+most 2048 bytes, with no backslash or control characters; anything else is
+ignored and sign-in uses <code>after_sign_in_path</code>.</li>
+<li>When the app does <strong>not</strong> install the default auth scope (no
+<code>iron generate auth</code>), <code>RequireSignIn</code> passes every request through and the
+admin stays open as before. A named scope installed only with
+<code>install_auth_in</code> is not the default scope and also leaves the admin open;
+that admin needs a custom guard.</li>
+</ul>
+<h3 id="commands-2">Commands</h3>
+<p>Fresh temp apps in <code>$TEMP/iron-admin-guard-gate</code> with the same <code>IRON_PATH</code>:</p>
+<pre><code class="language-sh">export IRON_PATH=&quot;C:/Project/ironruby/work/iron-auth-mail/crates/iron&quot;
+IRON=/c/Project/ironruby/work/iron-auth-mail/target/release/iron.exe
+rm -rf &quot;$TEMP/iron-admin-guard-gate&quot; &amp;&amp; mkdir -p &quot;$TEMP/iron-admin-guard-gate&quot;
+cd &quot;$TEMP/iron-admin-guard-gate&quot;
+&quot;$IRON&quot; new demo
+cd demo
+&quot;$IRON&quot; generate model post title:string body:text
+&quot;$IRON&quot; generate admin post
+&quot;$IRON&quot; generate auth
+PORT=3000 &quot;$IRON&quot; dev
+</code></pre>
+<p>A second app <code>demo-noauth</code> ran <code>iron new</code>, <code>generate model post</code> and
+<code>generate admin post</code> only, with no <code>generate auth</code>, on the same port after
+stopping the first server.</p>
+<p>Output: admin printed <code>Mounted /admin/posts.</code> and <code>Admin pages require a signed-in user when auth is installed; without auth they stay open.</code> The
+generated <code>src/routes.rs</code> wrapped the controller in
+<code>iron::auth::RequireSignIn&lt;iron_admin::AdminController&lt;...&gt;&gt;</code>; the generated
+<code>src/auth.rs</code> set <code>app_name: &quot;demo&quot;.to_string()</code> from <code>APP_NAME</code>. <code>iron dev</code>
+listened on <code>http://127.0.0.1:3000</code> with 10 routes.</p>
+<h3 id="steps-and-observed-results-1">Steps and observed results</h3>
+<ul>
+<li>Signed-out <code>/admin/posts?q=gate</code>: redirected to
+<code>/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate</code>, title <code>Sign in · demo</code>,
+heading <code>Welcome back</code>, text <code>Sign in to demo.</code> and
+<code>Sign in to continue.</code>, hidden <code>next</code> value <code>/admin/posts?q=gate</code>, and
+<code>Create an account</code> linking to
+<code>/auth/register?next=%2Fadmin%2Fposts%3Fq%3Dgate</code>. The dev log showed
+<code>GET /admin/posts?q=gate</code> <code>302 Found</code>.</li>
+<li>Followed <code>Create an account</code>: <code>/auth/register?next=%2Fadmin%2Fposts%3Fq%3Dgate</code>,
+title <code>Create account · demo</code>, hidden <code>next</code> <code>/admin/posts?q=gate</code>, and
+<code>Already registered? Sign in</code> linking to
+<code>/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate</code>. Typed <code>gate@example.com</code>
+and the password into the real fields through the browser panel; native
+submit returned to <code>/admin/posts?q=gate</code> with <code>Post</code> and <code>No records yet.</code>;
+the dev log showed <code>200 OK</code>.</li>
+<li>Signed in, <code>/admin/posts/new</code> opened the <code>New Post</code> form with <code>Title</code> and
+<code>Body</code> fields (<code>200 OK</code>).</li>
+<li>Signed out from <code>/auth/account</code> (<code>Sign out</code>). <code>/admin/posts?q=gate</code> again
+redirected to <code>/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate</code>; typed the
+email and password and submitted. The login page said <code>Sign in to demo.</code>
+and <code>Sign in to continue.</code>; sign-in returned to <code>/admin/posts?q=gate</code> with
+<code>No records yet.</code> (<code>200 OK</code> in the dev log).</li>
+<li>Signed out, <code>/auth/login?next=https%3A%2F%2Fevil.example</code> showed
+<code>Sign in to demo.</code> only: no hidden <code>next</code> input and no <code>Sign in to continue.</code>
+Signing in went to <code>/</code> (home page), not to the external URL.</li>
+<li>App without auth (<code>demo-noauth</code>): <code>/admin/posts</code> opened directly with <code>Post</code>
+and <code>No records yet.</code> (<code>200 OK</code>); no sign-in page and no <code>src/auth.rs</code>.</li>
+<li>Browser console was empty; no console errors were reported.</li>
+</ul>
+<h3 id="checks-1">Checks</h3>
+<ul>
+<li><code>cargo fmt --all -- --check</code>: pass.</li>
+<li><code>cargo clippy --offline -p iron-framework -p iron-auth-core -p iron-admin -p iron-cli --all-targets -- -D warnings</code>: pass.</li>
+<li><code>cargo test -p iron-admin --offline --lib auth_guard</code>: 4 passed, 0 failed
+(signed-out redirect and return after register and after sign-in,
+signed-in page, external <code>next</code> rejection, app without auth open).</li>
+<li><code>cargo test -p iron-auth-core --offline --lib</code>: 103 passed, 0 failed, 1
+ignored.</li>
+<li><code>cargo test -p iron-framework --offline --lib auth::tests</code>: 33 passed, 0
+failed.</li>
+<li><code>cargo test -p iron-cli --offline --test first_run_text</code>: 14 passed, 0
+failed; <code>--bin iron auth_generator</code>: 4 passed; <code>--bin iron admin_generator</code>:
+2 passed.</li>
+<li>Release rebuild <code>cargo build --release --offline -p iron-cli --bin iron</code> at
+<code>cf95c387</code>: 6,834,688 bytes, sha256 <code>85a4461d…</code>, under the 7,815,552
+ceiling.</li>
+<li>Full perf gate
+<code>node scripts/perf-budget.mjs --json benchmarks/results/2026-12-26-windows-admin-guard-perf-budget.json</code>
+passed every row: routed 4,175.7 ns, overhead 2,868.5 ns, 19 allocations /
+4,869 bytes, <code>current_user</code> 1.3 µs, API-token 1.9 µs, cold start 59.1 ms,
+DB fixture browse 1.0 ms / read 0.8 ms, load p50 108.7 µs / p99 700 µs /
+8 MiB / 0 errors.</li>
+<li>Site docs <code>bun run docs</code>, <code>bun run test:docs</code>, <code>bun run check:docs</code>: pass.
+Release artifact and provenance checks: pass after the records-only refresh.</li>
+</ul>
+<h3 id="how-the-browser-was-driven-2">How the browser was driven</h3>
+<p>The desktop Freebuff window stayed minimized. Links were activated in the
+rendered page and forms were submitted natively, with values typed into the
+real form fields through the browser panel. Every page result was read from
+the rendered page (snapshots and in-page checks); the <code>iron dev</code> log was
+checked for admin requests. Auth routes are mounted separately and do not
+appear in the <code>iron dev</code> request log. Pointer clicks were not verified in this
+run.</p>
+<h2 id="still-open-after-three-gates">Still open after three gates</h2>
+<ul>
+<li>Full pointer-click pass with the Freebuff window visible.</li>
+<li>Other browsers (Firefox, WebKit), small screens, <code>iron dev --refresh</code>.</li>
+<li>Auth password reset, confirmation and magic-link emails (the generated
+default uses <code>NoopMailer</code> and discards mail), OAuth, passkeys, TOTP and
+API-token pages.</li>
+<li>An admin guarded only by a named auth scope (<code>install_auth_in</code> without the
+default scope) still needs a custom guard; the generated guard covers the
+default scope only.</li>
+<li>Earlier roadmap items that need other hosts or Nick are unchanged.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/roadmap-2"><span>Previous</span>Roadmap 2.0</a>
+<a class="doc-pager-next" href="/docs/metrics"><span>Next</span>Metrics and drain →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

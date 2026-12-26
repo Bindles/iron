@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>iron roadmap and current state — iron</title>
-  <meta name="description" content="The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
+  <meta name="description" content="The living iron roadmap: what iron is now, the finished rounds including the admin sign-in guard and app name, the next open card, and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/roadmap">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/roadmap">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="iron roadmap and current state — iron">
-  <meta property="og:description" content="The living iron roadmap: what iron is now, the finished hot-reload rounds R11–R21, the next open card R14 (hotreload.toml, scaffold and external adopters), and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/roadmap">
+  <meta property="og:description" content="The living iron roadmap: what iron is now, the finished rounds including the admin sign-in guard and app name, the next open card, and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/roadmap">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -56,6 +56,10 @@
           <a href="/docs/roadmap-2">
             <span>Roadmap 2.0</span>
             <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
           </a>
           <a href="/docs/metrics">
             <span>Metrics and drain</span>
@@ -284,7 +288,7 @@
 <li>The 2026-12-24 full sync (approved by Nick) adds the living docs (<code>ROADMAP.md</code>, README, <code>LOCAL_NOTES.md</code>, <code>scripts/README.md</code>, CHANGELOG, AGENTS and CLAUDE), rebuilds the site, runs the Windows checks and pushes the branch (<code>50b17266</code>). PRs #3–#7 are left unchanged; they are based on current <code>origin/main</code> and merge cleanly.</li>
 <li>Windows CI fixes on the same branch: <code>e95df055</code> makes the hot-slice rustc worker accept the Rust 1.101 driver export <code>compiler_entrypoint</code> and keeps Core examples LF; <code>eb80fb77</code> keeps <code>examples/hello-hot-reload</code> LF and builds the reload benchmark prebuild as two cargo calls. Release records are refreshed in <code>9395cbe2</code> and <code>79c6699e</code>. The tested head for CI on 2026-12-24 is <code>79c6699e</code>; this docs update and its release-record follow-up come after it.</li>
 <li>GitHub Actions on <code>79c6699e</code> (2026-12-24): <a href="https://github.com/Bindles/iron/actions/runs/51644620519" target="_blank" rel="noreferrer">Browser gate run <code>51644620519</code></a> passes all six jobs (Chromium, Firefox rerun, WebKit, hello example, CLI markup lane and <code>windows-hot-reload-tests</code>); <a href="https://github.com/Bindles/iron/actions/runs/51644620537" target="_blank" rel="noreferrer">CI run <code>51644620537</code></a> passes every job except <code>Hot-reload swap (macos-latest)</code>, which GitHub cancelled while queued.</li>
-<li>Site (Nick&#39;s decision, 2026-12-24): <strong>current live site</strong> <code>https://iron-docs-hom6sa-preview.freebuff.site/</code> (site <strong>Iron docs</strong>, id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>), serving the newest build on the branch. Production <code>https://iron-docs-hom6sa.freebuff.site/</code> is published from the same build. The <strong>old host</strong> <code>https://iron.freebuff.site</code> is stale: it belongs to site id <code>5baa04af-eb1e-4d83-899a-8e64fd23b6c4</code>, which this account cannot see; that host served build <code>1218d474</code> from 2026-12-16. Do not link the old host as current. The GitHub repository Homepage points to the current live site. Both hosts serve the newest build on the branch; read <code>/build.json</code> on either host for the current commit.</li>
+<li>Site (Nick&#39;s decision, 2026-12-24; URL confirmed 2026-12-26): <strong>live site</strong> <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a> (site <strong>Iron docs</strong>, id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>). Read <a href="https://iron-docs-hom6sa.freebuff.site/build.json" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/build.json</a> for the deployed commit. The GitHub repository Homepage, the README and the docs site point to this URL; the retired hosts are not linked.</li>
 <li>2026-12-25 Research 2027 request-path pass (<code>47d9d457</code>): routed <code>GET /</code>
 2.37 µs, overhead over axum 1.28 µs, 19.00 allocations / 4,837 bytes. Closed
 the routed GET, axum overhead and allocation-byte research boxes. Load p50
