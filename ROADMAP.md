@@ -952,10 +952,14 @@ Checks on Windows 2026-12-26: `cargo fmt --all -- --check` pass;
 --all-targets -- -D warnings` pass; a fresh `iron new` README shows the new
 sentence; release rebuild `cargo build --release -p iron-cli --locked
 --offline` gives 6,831,104 bytes (`sha256 a5528d07…`), same size as the nav
-pass, under the 7,815,552 ceiling. Site docs regenerated and checked; release
-records refreshed in a records-only follow-up and checked. Not run:
-`iron-cli --tests`, Linux/macOS checks, browser gate, full perf gate (no
-framework path changed), Miri/Kani, fuzz.
+pass, under the 7,815,552 ceiling. The full perf gate passed every row with
+this binary: routed 2,651.9 ns, overhead 1,498.9 ns, 19 allocations / 4,869
+bytes, auth 1.1 / 1.7 µs, cold start 34.8 ms, browse 0.7 ms, read 0.6 ms, load
+p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors; raw
+`benchmarks/results/2026-12-26-windows-readme-perf-budget.json`. Site docs
+regenerated and checked; release records refreshed in a records-only follow-up
+and checked. Not run: `iron-cli --tests`, Linux/macOS checks, browser gate,
+Miri/Kani, fuzz.
 
 ## Update rule
 

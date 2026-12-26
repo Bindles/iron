@@ -858,5 +858,10 @@ Release binary after the README change: 6,831,104 bytes, sha256
 `a5528d0766ea6721cbdd2a577e10cc0689113ca40172db0edcab9e621ccfad3f` (same
 size as the nav-pass build `0a163638…`; under 7,815,552). Site docs
 regenerated and checked; release records refreshed in a records-only follow-up
-and checked. Not run: `iron-cli --tests`, Linux/macOS, browser gate, full perf
-gate (no framework change), Miri/Kani, fuzz.
+and checked. Full perf gate (`node scripts/perf-budget.mjs --json
+benchmarks/results/2026-12-26-windows-readme-perf-budget.json`) passed every
+row with the 6,831,104-byte binary: routed 2,651.9 ns, overhead 1,498.9 ns, 19
+allocations / 4,869 bytes, auth 1.1 / 1.7 µs, cold start 34.8 ms, browse 0.7
+ms, read 0.6 ms, load p50 52.8 µs / p99 167.6 µs / 8.1 MiB, 0 errors (budget
+7,815,552 bytes). Not run: `iron-cli --tests`, Linux/macOS, browser gate,
+Miri/Kani, fuzz.

@@ -18,6 +18,9 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `templates::tests::project_templates_are_consistent`. The release CLI binary
   stays 6,831,104 bytes (`sha256 a5528d07…`). The full `iron-cli` unit suite
   passed serially: 342 passed, 0 failed, in 412.44 s (`--test-threads=1`).
+  The full perf gate also passed every row with this binary (routed 2,651.9 ns,
+  overhead 1,498.9 ns, load p50 52.8 µs, cold start 34.8 ms, 0 errors;
+  `benchmarks/results/2026-12-26-windows-readme-perf-budget.json`).
 - Generated scaffold nav link (2026-12-26): the generated layout has an
   `<!-- iron:nav -->` marker, `iron generate scaffold` inserts the new resource
   link (`<a href="/posts">Posts</a>`) after it, and `iron destroy scaffold`
