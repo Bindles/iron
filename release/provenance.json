@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "1db392528c0a01786c13a0f4a990c9ce624e7f43",
+    "commit": "25f4eb27af3b56d3d21a41f249009f0438de9684",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-26T07:46:46.305Z",
+  "generated_at_utc": "2026-12-26T07:49:07.787Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 72854,
-      "sha256": "6876baf5d042720ce9bfae7099ad8ff930b7598816313ff93f03e73affa9b723"
+      "bytes": 73207,
+      "sha256": "8914134b73fea5e73cb1f2dc531595288be886459d93210598e6039d16f99e90"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 81761,
-      "sha256": "8a2b1e189f048265586795f9ad251e0d44162ed94e346ee2b84d7e1532b39a92"
+      "bytes": 82185,
+      "sha256": "89a72286ab9b6b59b626fd3082ccbed610f33c54f9d24fcf278d5864cdf48ce8"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -6732,8 +6732,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 113119,
-      "sha256": "0d8ea6f385f620bf6df882bc86439b64b9b8a05e0d1ac56f8753b98b8e96e8c7"
+      "bytes": 113609,
+      "sha256": "e4072d09971d55a4dc78d4ede227d00dc7a61fa773a2f1d58a230b83794f205c"
     },
     {
       "path": "site/public/docs/upgrading.html",
