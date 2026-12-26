@@ -142,6 +142,7 @@ jobs:
           bun test
           crates/hotreload-axum/tests/live_client.test.mjs
           crates/hotreload-axum/tests/live_fuzz.test.mjs
+          crates/hotreload-axum/tests/decisions.test.mjs
           crates/hotreload-axum/tests/trace_replay.test.mjs
           scripts/browser-gate.test.mjs
       - name: Install Playwright outside the repository

@@ -96,7 +96,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - name: Run the refresh client DOM patch tests
-        run: bun test crates/hotreload-axum/tests/live_client.test.mjs
+        run: bun test crates/hotreload-axum/tests/live_client.test.mjs crates/hotreload-axum/tests/decisions.test.mjs
 
   docs:
     name: Docs

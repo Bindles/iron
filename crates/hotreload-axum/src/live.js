@@ -1319,6 +1319,25 @@
     return null;
   }
 
+  // The document patch decision table shared with
+  // hotreload_axum::decisions::document_patch_decision; the fixture in
+  // tests/decisions_cases.json keeps both sides in step.
+  function documentPatchDecision(facts) {
+    if (!facts.hasDocument) return "missing-document";
+    if (!facts.sameRootNode) return "document-changed";
+    if (facts.stylesChanged && facts.styleGuard) return "inline-style-csp";
+    if (facts.headPlanReason) return facts.headPlanReason;
+    if (
+      facts.afterGeneration !== null &&
+      facts.afterGeneration !== undefined &&
+      typeof facts.seen === "number" &&
+      facts.afterGeneration < facts.seen
+    ) {
+      return "baseline-race";
+    }
+    return null;
+  }
+
   // The reload reason for a parsed baseline/new document pair before any DOM
   // patch runs. Returns null when the pair can be diffed safely.
   function documentPatchReason(before, after, options) {
@@ -1333,28 +1352,26 @@
       !before.documentElement ||
       !after.documentElement
     ) {
-      return "missing-document";
+      return documentPatchDecision({ hasDocument: false });
     }
     if (before.documentElement.nodeName !== after.documentElement.nodeName) {
-      return "document-changed";
+      return documentPatchDecision({ hasDocument: true, sameRootNode: false });
     }
     const beforeStyles = styleTexts(before);
     const afterStyles = styleTexts(after);
     const stylesChanged =
       beforeStyles.length !== afterStyles.length ||
       beforeStyles.some((text, index) => text !== afterStyles[index]);
-    if (stylesChanged && settings.styleGuard) return "inline-style-csp";
     const headPlan = planHeadPatch(before.head, after.head);
-    if (!headPlan.ok) return headPlan.reason;
-    if (
-      settings.afterGeneration !== null &&
-      settings.afterGeneration !== undefined &&
-      typeof settings.seen === "number" &&
-      settings.afterGeneration < settings.seen
-    ) {
-      return "baseline-race";
-    }
-    return null;
+    return documentPatchDecision({
+      hasDocument: true,
+      sameRootNode: true,
+      stylesChanged,
+      styleGuard: !!settings.styleGuard,
+      headPlanReason: headPlan.ok ? null : headPlan.reason,
+      afterGeneration: settings.afterGeneration,
+      seen: settings.seen,
+    });
   }
 
   function responseReason(response, pageUrl) {
@@ -2091,6 +2108,7 @@
       normalizeDoc,
       responseReason,
       baselineGenerationReason,
+      documentPatchDecision,
       documentPatchReason,
       changePlan,
       routeMatches,

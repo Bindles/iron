@@ -62,6 +62,7 @@ use futures_util::StreamExt as _;
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::decisions::{bound_report_generation, RELOAD_REASONS};
 use crate::trace::{
     trace_file_with_reload_id, write_trace_file, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES,
 };
@@ -77,30 +78,9 @@ const MAX_ERROR_BYTES: usize = 16 * 1024;
 const MAX_REPORT_BYTES: usize = 1024;
 const DEFAULT_HEARTBEAT: Duration = Duration::from_secs(10);
 
-/// Every reason code a browser client may report before a full reload. The
-/// client uses the same set; an unknown code is refused, so the endpoint
-/// cannot be used to fill the status with arbitrary text.
-const RELOAD_REASONS: &[&str] = &[
-    "asset",
-    "unknown-change",
-    "style-unavailable",
-    "no-dom",
-    "no-baseline",
-    "no-baseline-stamp",
-    "baseline-race",
-    "fetch-failed",
-    "non-html",
-    "redirected",
-    "missing-document",
-    "document-changed",
-    "head-changed",
-    "inline-style-csp",
-    "script-changed",
-    "shape-changed",
-    "template-changed",
-    "server-restarted",
-];
-
+// Every reason code a browser client may report lives in
+// `crate::decisions::RELOAD_REASONS`; the client and the server check the
+// same set, and an unknown code is refused.
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
 const LIVE_RELOAD_STYLE: &str = include_str!("live.css");
 
@@ -926,12 +906,15 @@ impl LiveReload {
         if !RELOAD_REASONS.contains(&reason) {
             return plain_status(StatusCode::BAD_REQUEST, "unknown reload reason");
         }
-        let generation = value
+        let reported_generation = value
             .get("generation")
             .and_then(|value| value.as_u64())
             .unwrap_or(0);
         {
             let mut status = self.lock();
+            // A report can never record a generation ahead of the server, so
+            // `last_reload.generation` stays bounded by the live generation.
+            let generation = bound_report_generation(reported_generation, status.generation);
             let reload_id = value
                 .get("reload_id")
                 .and_then(|value| value.as_u64())
@@ -2923,6 +2906,9 @@ mod tests {
     #[tokio::test]
     async fn the_report_endpoint_is_capped_validated_and_shown_in_status() {
         let live = LiveReload::new();
+        for _ in 0..4 {
+            live.bump();
+        }
         let app = live.clone().wrap(Router::new());
         let report = |body: String| {
             let app = app.clone();
@@ -2968,6 +2954,13 @@ mod tests {
         let response = report(huge).await;
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(live.last_reload().unwrap().reason, "script-changed");
+
+        // A report that claims a future generation is bounded to the server's
+        // current generation, so last_reload can never pass it.
+        let response = report("{\"reason\":\"asset\",\"generation\":99}".to_string()).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(live.last_reload().unwrap().reason, "asset");
+        assert_eq!(live.last_reload().unwrap().generation, 4);
     }
 
     async fn app_status(app: &Router) -> String {
