@@ -1143,3 +1143,40 @@ from final HEAD; live `build.json` names final HEAD. Not run: Cargo tests
 pass with visible window, other browsers, small screens. Site docs
 regenerated and checked; release records refreshed in a records-only
 follow-up and checked.
+
+## Docs link check green (2026-12-26)
+
+Changes in `c1926fe1`; previous tip `27cc3a80`. Live production
+`check:links` before the fix exited 1 with three internal 404s (the roadmap
+link to `agent2agent/BOARD.md`; the changelog links to
+`benchmarks/reload/results/soak-8b7d1d1.json` and `routes-8b7d1d1.json`) and
+external GitHub 404s (`go/spike/main.go`, `spike_test.go`, `results.json` on
+`main`, and `https://github.com/Bindles/gohotreload`).
+
+Fix: `site/docs-registry.mjs` link overrides point the roadmap board link at
+`agent2agent/BOARD.md` on the `feat/iron-core-roundtrip` branch, the two
+changelog reload result links at the existing `/docs/hot-reload` and
+`/docs/reload-routes` pages, and the three `go/spike` file links at their
+branch blobs (all resolve, HTTP 200). `GO_RELOAD_SPIKE.md` drops the dead
+`https://github.com/Bindles/gohotreload` link (HTTP 404 on 2026-12-20) and
+links the in-repo brief files `SUBDOCTRINE.md`, `GO-PARITY.md` and
+`KANBAN.md` to the iron repository on `main` (HTTP 200). Regenerated
+`changelog.html`, `go-reload-spike.html` and `roadmap.html` (plus the round
+record page).
+
+Checks: `cd site && bun run docs`, `bun run test:docs` (2 pass) and
+`bun run check:docs` pass. Preview deploy at `c1926fe1`: `check:live` matches
+the commit and every file byte. The first preview `check:links` run hit a
+stale cached roadmap page and still reported the old board 404; immediate
+rerun exits 0 (49 pages, 3,174 internal links, 56 external links, 0 failed).
+The final tree is deployed to preview and production from the final HEAD;
+`check:live https://iron-docs-hom6sa.freebuff.site/` passes commit and every
+file byte, and `bun run check:links https://iron-docs-hom6sa.freebuff.site/`
+exits 0. Live pages re-checked: `/docs/roadmap`, `/docs/changelog`,
+`/docs/go-reload-spike`, `/docs/hot-reload` and `/docs/reload-routes` return
+HTTP 200 with the new targets. Site docs regenerated and checked; release
+records refreshed in a records-only follow-up and checked. Next open card:
+the external adopters in R14 and open roadmap items that need other hosts or
+Nick. Not run: Cargo tests (docs-only change), full workspace gate,
+Linux/macOS checks, browser pointer-click pass with a visible window, other
+browsers, small screens.

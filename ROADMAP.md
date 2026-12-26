@@ -1172,6 +1172,29 @@ schemes. Open: full pointer-click pass with a visible window, other
 browsers, small screens, auth emails/OAuth/passkeys/TOTP/API tokens, earlier
 roadmap items that need other hosts or Nick.
 
+## Docs link check green (2026-12-26)
+
+Changes in `c1926fe1`. Retargeted the broken links in the docs site without
+changing historical text: `site/docs-registry.mjs` link overrides send the
+roadmap link to `agent2agent/BOARD.md` to the file on the
+`feat/iron-core-roundtrip` branch, the two changelog reload result links to
+the existing `/docs/hot-reload` and `/docs/reload-routes` pages, and the
+`go/spike/main.go`, `go/spike/spike_test.go` and `go/spike/results.json`
+links to the branch files. In `GO_RELOAD_SPIKE.md`, the dead
+`https://github.com/Bindles/gohotreload` link is dropped because the
+repository returns HTTP 404; the in-repo brief files `SUBDOCTRINE.md`,
+`GO-PARITY.md` and `KANBAN.md` now link to the iron repository. Regenerated
+`changelog.html`, `go-reload-spike.html` and `roadmap.html`.
+
+Checks: `cd site && bun run docs`, `bun run test:docs` (2 pass) and
+`bun run check:docs` pass. Preview deploy of `c1926fe1`: `check:live` matches
+the commit and every file byte; `check:links` exits 0 (49 pages, 3,174
+internal links, 56 external links, 0 failed). The final tree is deployed to
+preview and production from the final HEAD; production `check:live` passes
+and `check:links https://iron-docs-hom6sa.freebuff.site/` exits 0. Next open
+card: the external adopters in R14 and the open roadmap items that need other
+hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

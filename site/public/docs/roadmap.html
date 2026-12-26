@@ -258,6 +258,7 @@
               <li><a href="#admin-auth-and-validation-browser-gate-2026-12-26">Admin, auth and validation browser gate (2026-12-26)</a></li>
               <li><a href="#admin-sign-in-guard-and-app-name-2026-12-26">Admin sign-in guard and app name (2026-12-26)</a></li>
               <li><a href="#live-docs-site-deploy-and-url-cleanup-2026-12-26">Live docs site deploy and URL cleanup (2026-12-26)</a></li>
+              <li><a href="#docs-link-check-green-2026-12-26">Docs link check green (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1416,6 +1417,26 @@ docs nav links work and include Browser gates; the dark-only theme
 schemes. Open: full pointer-click pass with a visible window, other
 browsers, small screens, auth emails/OAuth/passkeys/TOTP/API tokens, earlier
 roadmap items that need other hosts or Nick.</p>
+<h2 id="docs-link-check-green-2026-12-26">Docs link check green (2026-12-26)</h2>
+<p>Changes in <code>c1926fe1</code>. Retargeted the broken links in the docs site without
+changing historical text: <code>site/docs-registry.mjs</code> link overrides send the
+roadmap link to <code>agent2agent/BOARD.md</code> to the file on the
+<code>feat/iron-core-roundtrip</code> branch, the two changelog reload result links to
+the existing <code>/docs/hot-reload</code> and <code>/docs/reload-routes</code> pages, and the
+<code>go/spike/main.go</code>, <code>go/spike/spike_test.go</code> and <code>go/spike/results.json</code>
+links to the branch files. In <code>GO_RELOAD_SPIKE.md</code>, the dead
+<code>https://github.com/Bindles/gohotreload</code> link is dropped because the
+repository returns HTTP 404; the in-repo brief files <code>SUBDOCTRINE.md</code>,
+<code>GO-PARITY.md</code> and <code>KANBAN.md</code> now link to the iron repository. Regenerated
+<code>changelog.html</code>, <code>go-reload-spike.html</code> and <code>roadmap.html</code>.</p>
+<p>Checks: <code>cd site &amp;&amp; bun run docs</code>, <code>bun run test:docs</code> (2 pass) and
+<code>bun run check:docs</code> pass. Preview deploy of <code>c1926fe1</code>: <code>check:live</code> matches
+the commit and every file byte; <code>check:links</code> exits 0 (49 pages, 3,174
+internal links, 56 external links, 0 failed). The final tree is deployed to
+preview and production from the final HEAD; production <code>check:live</code> passes
+and <code>check:links https://iron-docs-hom6sa.freebuff.site/</code> exits 0. Next open
+card: the external adopters in R14 and the open roadmap items that need other
+hosts or Nick.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
