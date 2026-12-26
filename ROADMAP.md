@@ -1155,8 +1155,14 @@ URLs were removed repo-wide. Set the GitHub repository Homepage to
 
 Checks: `cd site && bun run docs`, `bun run test:docs`, `bun run check:docs`
 pass; the repository has no old or preview host URLs. The latest build is
-deployed to the preview and production environments from the final tree, and
-`check:live` / `check:links` run against the live URL. Verified on the live
+deployed to the preview and production environments from the final tree;
+`check:live https://iron-docs-hom6sa.freebuff.site/` passes commit and every
+file byte. `check:links https://iron-docs-hom6sa.freebuff.site/` still exits 1
+on pre-existing failures: internal links to repo files outside the docs
+registry (`agent2agent/BOARD.md` from the roadmap; two
+`benchmarks/reload/results` files from the changelog) and external GitHub
+404s (`go/spike` files on `main` and `Bindles/gohotreload`); it reports no
+failure for `/docs/browser-gate` or the live URLs. Verified on the live
 URL <https://iron-docs-hom6sa.freebuff.site/>: `/build.json` names the
 deployed commit; the home page loads; the roadmap shows the admin sign-in
 guard round and its rule; `/docs/browser-gate` loads with the third gate;

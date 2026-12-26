@@ -1400,8 +1400,14 @@ URLs were removed repo-wide. Set the GitHub repository Homepage to
 <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a>.</p>
 <p>Checks: <code>cd site &amp;&amp; bun run docs</code>, <code>bun run test:docs</code>, <code>bun run check:docs</code>
 pass; the repository has no old or preview host URLs. The latest build is
-deployed to the preview and production environments from the final tree, and
-<code>check:live</code> / <code>check:links</code> run against the live URL. Verified on the live
+deployed to the preview and production environments from the final tree;
+<code>check:live https://iron-docs-hom6sa.freebuff.site/</code> passes commit and every
+file byte. <code>check:links https://iron-docs-hom6sa.freebuff.site/</code> still exits 1
+on pre-existing failures: internal links to repo files outside the docs
+registry (<code>agent2agent/BOARD.md</code> from the roadmap; two
+<code>benchmarks/reload/results</code> files from the changelog) and external GitHub
+404s (<code>go/spike</code> files on <code>main</code> and <code>Bindles/gohotreload</code>); it reports no
+failure for <code>/docs/browser-gate</code> or the live URLs. Verified on the live
 URL <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a>: <code>/build.json</code> names the
 deployed commit; the home page loads; the roadmap shows the admin sign-in
 guard round and its rule; <code>/docs/browser-gate</code> loads with the third gate;

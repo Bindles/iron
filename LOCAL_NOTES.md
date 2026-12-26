@@ -1122,9 +1122,14 @@ updated from the preview URL to `https://iron-docs-hom6sa.freebuff.site/`
 Checks: `cd site && bun run docs`, `bun run test:docs` (2 pass), `bun run
 check:docs` pass. Deployed the tree (stamped at final HEAD) to the preview
 environment first, then production. `cd site && bun run check:live
-https://iron-docs-hom6sa.freebuff.site/` passes commit and every file byte;
-`bun run check:links https://iron-docs-hom6sa.freebuff.site/` passes every
-internal link, fragment and external link. Browser check on the live URL in
+https://iron-docs-hom6sa.freebuff.site/` passes commit and every file byte.
+`bun run check:links https://iron-docs-hom6sa.freebuff.site/` still exits 1 on
+pre-existing failures: internal links to repo files not in the docs registry
+(`agent2agent/BOARD.md` from the roadmap; `benchmarks/reload/results/soak-8b7d1d1.json`
+and `routes-8b7d1d1.json` from the changelog) and external GitHub 404s
+(`go/spike/main.go`, `spike_test.go`, `results.json` on `main` and
+`Bindles/gohotreload`). It reports no failure for `/docs/browser-gate` or the
+live URLs. Browser check on the live URL in
 the Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0,
 Freebuff 0.0.213, Windows 10 x64): home page loads; docs nav (Auth, The
 wager, Promises, What works, Architecture, Doctrine, Hosts, Docs) works and
