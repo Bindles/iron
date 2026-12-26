@@ -800,8 +800,9 @@ iron generate controller posts index show
 iron generate scaffold post title:string body:text published:boolean
 ```
 
-A scaffold creates the model, a full CRUD controller, the views and a
-migration. Add its route to `src/routes.rs` (the generator prints the line).
+A scaffold creates the model, a full CRUD controller, the views, a migration
+and its `app.resources` route in `src/routes.rs` automatically. If
+`src/routes.rs` is missing, the generator prints the line to add.
 
 ## Deploy
 
@@ -1988,6 +1989,8 @@ mod tests {
         assert!(generated_readme.contains("cargo run -- seed"));
         assert!(generated_readme.contains("iron deploy:init"));
         assert!(generated_readme.contains("iron smoke"));
+        assert!(generated_readme.contains("route in `src/routes.rs` automatically"));
+        assert!(!generated_readme.contains("Add its route to `src/routes.rs`"));
 
         let routes = routes_rs();
         assert!(routes.contains("// iron:routes"));
