@@ -37,6 +37,8 @@ pub enum Error {
     PayloadTooLarge(String),
     /// 422 — validation failed.
     UnprocessableEntity(String),
+    /// 429 — the client sent too many requests in a window.
+    TooManyRequests(String),
     /// 500 — persistence failure.
     Database(String),
     /// 500 — template compilation or rendering failure.
@@ -150,6 +152,19 @@ impl Error {
     pub fn database(message: impl Into<String>) -> Self {
         Error::Database(message.into())
     }
+    /// A 429 when the client sent too many requests in a window.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron_foundation::error::Error;
+    /// let error = Error::too_many_requests("slow down");
+    /// assert_eq!(error.status().code(), 429);
+    /// assert_eq!(error.kind(), "too_many_requests");
+    /// ```
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Error::TooManyRequests(message.into())
+    }
     /// A 500 for a template failure.
     ///
     /// # Examples
@@ -209,6 +224,7 @@ impl Error {
             Error::RequestTimeout(_) => Status::REQUEST_TIMEOUT,
             Error::PayloadTooLarge(_) => Status::PAYLOAD_TOO_LARGE,
             Error::UnprocessableEntity(_) => Status::UNPROCESSABLE_ENTITY,
+            Error::TooManyRequests(_) => Status::TOO_MANY_REQUESTS,
             _ => Status::INTERNAL_SERVER_ERROR,
         }
     }
@@ -233,6 +249,7 @@ impl Error {
             | Error::RequestTimeout(m)
             | Error::PayloadTooLarge(m)
             | Error::UnprocessableEntity(m)
+            | Error::TooManyRequests(m)
             | Error::Database(m)
             | Error::Template(m)
             | Error::Config(m)
@@ -260,6 +277,7 @@ impl Error {
             Error::RequestTimeout(_) => "request_timeout",
             Error::PayloadTooLarge(_) => "payload_too_large",
             Error::UnprocessableEntity(_) => "unprocessable_entity",
+            Error::TooManyRequests(_) => "too_many_requests",
             Error::Database(_) => "database",
             Error::Template(_) => "template",
             Error::Config(_) => "config",
@@ -279,6 +297,37 @@ impl Error {
     /// ```
     pub fn is_server_error(&self) -> bool {
         self.status().is_server_error()
+    }
+
+    /// Whether this is a uniqueness conflict from a unique index.
+    ///
+    /// SQLite says `UNIQUE constraint failed`; the in-memory adapter says
+    /// `unique index`. Both are the only errors `create_or_find_by` may
+    /// rescue; an unknown message is not treated as a conflict.
+    ///
+    /// ```rust
+    /// # use iron_foundation::error::Error;
+    /// assert!(Error::database("UNIQUE constraint failed: posts.title").is_unique_violation());
+    /// assert!(!Error::database("row 1 does not exist").is_unique_violation());
+    /// ```
+    pub fn is_unique_violation(&self) -> bool {
+        self.message().to_ascii_lowercase().contains("unique")
+    }
+
+    /// Whether this is a uniqueness conflict that names `column`.
+    ///
+    /// `create_or_find_by` uses this to rescue only the index it is racing
+    /// on. A conflict on another column is a real error, not a reason to
+    /// return an unrelated row.
+    ///
+    /// ```rust
+    /// # use iron_foundation::error::Error;
+    /// assert!(Error::database("UNIQUE constraint failed: posts.title").is_unique_violation_on("title"));
+    /// assert!(!Error::database("UNIQUE constraint failed: posts.slug").is_unique_violation_on("title"));
+    /// ```
+    pub fn is_unique_violation_on(&self, column: &str) -> bool {
+        let message = self.message().to_ascii_lowercase();
+        message.contains("unique") && message.contains(&column.to_ascii_lowercase())
     }
 }
 

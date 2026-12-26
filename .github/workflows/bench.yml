@@ -82,7 +82,9 @@ jobs:
         run: bun test scripts/perf-budget.test.mjs
       - name: Build the release CLI for the binary size budget
         run: cargo build --release -p iron-cli --locked
-      - name: Run the request, auth, load and binary budgets
+      - name: Build the DB-backed fixture server for the fixture budgets
+        run: cargo build --release --manifest-path benchmarks/frameworks/apps/iron/Cargo.toml --locked
+      - name: Run the request, auth, load, binary and fixture budgets
         run: node scripts/perf-budget.mjs --json bench-output/budget.json
       - name: Upload the budget result
         if: always()

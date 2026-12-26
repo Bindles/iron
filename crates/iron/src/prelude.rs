@@ -44,8 +44,9 @@ pub use crate::{
     all, ar, count, create, destroy, find, find_by, find_or_create_by, first, save, update, where_,
 };
 
-/// `#[controller]` and `#[derive(Model)]`, plus the traits they implement.
-pub use iron_derive::{controller, Model};
+/// `#[controller]`, plus the trait it implements. `Model` (trait and derive)
+/// comes from `crate::orm::Model` above.
+pub use iron_derive::controller;
 
 /// Async trait support for controller implementations.
 pub use crate::async_trait;

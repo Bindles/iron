@@ -179,6 +179,8 @@ pub fn derive_model(input: TokenStream) -> TokenStream {
 fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     let struct_name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+    let options = model_options(&input)?;
+    let krate = &options.krate;
 
     let fields = match &input.data {
         Data::Struct(data) => match &data.fields {
@@ -214,9 +216,9 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         let kind = syn::Ident::new(kind, ident.span());
         let primary_key = name == "id";
         field_metas.push(quote! {
-            ::iron::orm::FieldMeta {
+            #krate::FieldMeta {
                 name: #name,
-                kind: ::iron::orm::ColumnType::#kind,
+                kind: #krate::ColumnType::#kind,
                 nullable: #nullable,
                 primary_key: #primary_key,
             }
@@ -245,7 +247,6 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         ));
     }
 
-    let options = model_options(&input)?;
     let table = options.table;
     let associations = options.associations;
 
@@ -260,20 +261,20 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
             self.id = ::std::option::Option::Some(id);
         }
 
-        fn from_row(row: ::serde_json::Value) -> ::iron::Result<Self> {
+        fn from_row(row: ::serde_json::Value) -> #krate::Result<Self> {
             ::serde_json::from_value(row).map_err(|error| {
-                ::iron::Error::database(::std::format!(
+                #krate::Error::database(::std::format!(
                     "could not load a {} row: {error}",
-                    <Self as ::iron::orm::Model>::table_name()
+                    <Self as #krate::Model>::table_name()
                 ))
             })
         }
 
-        fn to_row(&self) -> ::iron::Result<::serde_json::Value> {
+        fn to_row(&self) -> #krate::Result<::serde_json::Value> {
             ::serde_json::to_value(self).map_err(|error| {
-                ::iron::Error::database(::std::format!(
+                #krate::Error::database(::std::format!(
                     "could not store a {} row: {error}",
-                    <Self as ::iron::orm::Model>::table_name()
+                    <Self as #krate::Model>::table_name()
                 ))
             })
         }
@@ -340,7 +341,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         let callback = syn::Ident::new(hook.callback, hook.method.span());
         let method = &hook.method;
         methods.push(quote! {
-            fn #callback(&mut self) -> ::iron::Result<()> {
+            fn #callback(&mut self) -> #krate::Result<()> {
                 self.#method()
             }
         });
@@ -357,8 +358,10 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         None => quote! {},
     };
 
-    let association_methods: Vec<TokenStream2> =
-        associations.iter().map(association_method).collect();
+    let association_methods: Vec<TokenStream2> = associations
+        .iter()
+        .map(|association| association_method(association, krate))
+        .collect();
     let association_impl = if association_methods.is_empty() {
         quote! {}
     } else {
@@ -370,9 +373,9 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     };
 
     Ok(quote! {
-        impl #impl_generics ::iron::orm::Model for #struct_name #type_generics #where_clause {
+        impl #impl_generics #krate::Model for #struct_name #type_generics #where_clause {
             const COLUMNS: &'static [&'static str] = &[#(#columns),*];
-            const FIELDS: &'static [::iron::orm::FieldMeta] = &[#(#field_metas),*];
+            const FIELDS: &'static [#krate::FieldMeta] = &[#(#field_metas),*];
 
             #table_method
 
@@ -383,7 +386,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     })
 }
 
-fn association_method(association: &Association) -> TokenStream2 {
+fn association_method(association: &Association, krate: &syn::Path) -> TokenStream2 {
     let method = &association.method;
     let target = &association.target;
     match &association.shape {
@@ -391,15 +394,15 @@ fn association_method(association: &Association) -> TokenStream2 {
             let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
             quote! {
                 /// Load this `has_many` association with the active database.
-                pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
-                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
-                        ::iron::Error::database(::std::format!(
+                pub async fn #method(&self) -> #krate::Result<::std::vec::Vec<#target>> {
+                    let id = <Self as #krate::Model>::id(self).ok_or_else(|| {
+                        #krate::Error::database(::std::format!(
                             "cannot load `{}` for an unsaved {}",
                             ::std::stringify!(#method),
-                            <Self as ::iron::orm::Model>::table_name()
+                            <Self as #krate::Model>::table_name()
                         ))
                     })?;
-                    let db = ::iron::orm::active_record::database()?;
+                    let db = #krate::active_record::database()?;
                     db.has_many::<#target>(#foreign_key_lit, id).await
                 }
             }
@@ -408,23 +411,23 @@ fn association_method(association: &Association) -> TokenStream2 {
             let foreign_key_lit = LitStr::new(&foreign_key.to_string(), foreign_key.span());
             quote! {
                 /// Load this `has_one` association with the active database.
-                pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
-                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
-                        ::iron::Error::database(::std::format!(
+                pub async fn #method(&self) -> #krate::Result<::std::option::Option<#target>> {
+                    let id = <Self as #krate::Model>::id(self).ok_or_else(|| {
+                        #krate::Error::database(::std::format!(
                             "cannot load `{}` for an unsaved {}",
                             ::std::stringify!(#method),
-                            <Self as ::iron::orm::Model>::table_name()
+                            <Self as #krate::Model>::table_name()
                         ))
                     })?;
-                    let db = ::iron::orm::active_record::database()?;
+                    let db = #krate::active_record::database()?;
                     db.has_one::<#target>(#foreign_key_lit, id).await
                 }
             }
         }
         AssociationShape::BelongsTo { foreign_key } => quote! {
             /// Load this `belongs_to` association with the active database.
-            pub async fn #method(&self) -> ::iron::Result<::std::option::Option<#target>> {
-                let db = ::iron::orm::active_record::database()?;
+            pub async fn #method(&self) -> #krate::Result<::std::option::Option<#target>> {
+                let db = #krate::active_record::database()?;
                 // A generated `references` field is an `i64`; a hand-written
                 // one may be an `Option<i64>`. `Into` accepts both.
                 db.belongs_to::<#target>(self.#foreign_key.into()).await
@@ -439,15 +442,15 @@ fn association_method(association: &Association) -> TokenStream2 {
             let target_key_lit = LitStr::new(&target_key.to_string(), target_key.span());
             quote! {
                 /// Load this `has_many_through` association with the active database.
-                pub async fn #method(&self) -> ::iron::Result<::std::vec::Vec<#target>> {
-                    let id = <Self as ::iron::orm::Model>::id(self).ok_or_else(|| {
-                        ::iron::Error::database(::std::format!(
+                pub async fn #method(&self) -> #krate::Result<::std::vec::Vec<#target>> {
+                    let id = <Self as #krate::Model>::id(self).ok_or_else(|| {
+                        #krate::Error::database(::std::format!(
                             "cannot load `{}` for an unsaved {}",
                             ::std::stringify!(#method),
-                            <Self as ::iron::orm::Model>::table_name()
+                            <Self as #krate::Model>::table_name()
                         ))
                     })?;
-                    let db = ::iron::orm::active_record::database()?;
+                    let db = #krate::active_record::database()?;
                     db.has_many_through::<#join, #target>(#join_key_lit, id, #target_key_lit)
                         .await
                 }
@@ -461,6 +464,7 @@ struct ModelOptions {
     table: Option<LitStr>,
     hooks: Vec<Hook>,
     associations: Vec<Association>,
+    krate: syn::Path,
 }
 
 /// One association declaration. The shape carries the keys, so a
@@ -690,13 +694,32 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
         table: None,
         hooks: Vec::new(),
         associations: Vec::new(),
+        krate: syn::parse_quote!(::iron),
     };
     for attribute in &input.attrs {
         if !attribute.path().is_ident("model") {
             continue;
         }
         attribute.parse_nested_meta(|meta| {
-            if meta.path.is_ident("table") {
+            if meta.path.is_ident("crate") {
+                let value = meta.value()?;
+                let literal: Lit = value.parse()?;
+                match literal {
+                    Lit::Str(text) => {
+                        options.krate = syn::parse_str::<syn::Path>(&text.value()).map_err(|_| {
+                            syn::Error::new_spanned(
+                                &text,
+                                "`crate` must name a crate, as in `#[model(crate = \"iron_orm\")]`",
+                            )
+                        })?;
+                        Ok(())
+                    }
+                    other => Err(syn::Error::new_spanned(
+                        other,
+                        "`crate` must be a string literal, as in `#[model(crate = \"iron_orm\")]`",
+                    )),
+                }
+            } else if meta.path.is_ident("table") {
                 let value = meta.value()?;
                 let literal: Lit = value.parse()?;
                 match literal {
@@ -771,9 +794,9 @@ fn model_options(input: &DeriveInput) -> syn::Result<ModelOptions> {
                 }
             } else {
                 Err(meta.error(
-                    "unsupported `#[model]` option; understood: `table = \"...\"`, the \
-                     twelve callbacks, and `has_many`, `has_one`, `belongs_to` or \
-                     `has_many_through` associations",
+                    "unsupported `#[model]` option; understood: `crate = \"...\"`, \
+                     `table = \"...\"`, the twelve callbacks, and `has_many`, \
+                     `has_one`, `belongs_to` or `has_many_through` associations",
                 ))
             }
         })?;

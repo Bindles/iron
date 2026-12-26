@@ -9,35 +9,6 @@ use crate::testing::{row, seed, Comment, CountingAdapter, Post, Reply, Tag, Tagg
 use crate::{Database, Model, Where, WhereOp};
 
 #[tokio::test]
-async fn preload_has_one_costs_one_query_and_keeps_the_first_child() {
-    let counting = Arc::new(CountingAdapter::new());
-    let db = Database::with_adapter(counting.clone());
-    seed(&db).await;
-
-    let posts = Post::all(&db).await.unwrap();
-    let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
-    let before = counting.selects();
-    let profiles = db
-        .preload_has_one::<Comment>("post_id", &ids)
-        .await
-        .unwrap();
-    assert_eq!(counting.selects() - before, 1, "one query for every parent");
-    assert_eq!(profiles.len(), 2, "the third post has no child");
-    assert_eq!(profiles[&ids[0]].body, "comment 0");
-    assert_eq!(profiles[&ids[1]].body, "comment 0");
-    assert!(!profiles.contains_key(&ids[2]));
-
-    // No parents means no query, not an empty `IN ()` statement.
-    let before = counting.selects();
-    assert!(db
-        .preload_has_one::<Comment>("post_id", &[])
-        .await
-        .unwrap()
-        .is_empty());
-    assert_eq!(counting.selects(), before);
-}
-
-#[tokio::test]
 async fn preload_groups_children_and_costs_one_query() {
     let counting = Arc::new(CountingAdapter::new());
     let db = Database::with_adapter(counting.clone());
@@ -60,6 +31,106 @@ async fn preload_groups_children_and_costs_one_query() {
     // No parents, no query, empty map.
     let empty = db.preload::<Comment>("post_id", &[]).await.unwrap();
     assert!(empty.is_empty());
+}
+
+#[tokio::test]
+async fn preload_has_one_costs_one_query_and_keeps_the_first_child() {
+    let counting = Arc::new(CountingAdapter::new());
+    let db = Database::with_adapter(counting.clone());
+    seed(&db).await;
+
+    let posts = Post::all(&db).await.unwrap();
+    let ids: Vec<i64> = posts.iter().filter_map(|post| post.id).collect();
+    let before = counting.selects();
+    let children = db
+        .preload_has_one::<Comment>("post_id", &ids)
+        .await
+        .unwrap();
+    assert_eq!(counting.selects() - before, 1, "one query for every parent");
+    assert_eq!(children.len(), 2, "the third post has no child");
+    assert_eq!(children[&ids[0]].body, "comment 0");
+    assert_eq!(children[&ids[1]].body, "comment 0");
+    assert!(!children.contains_key(&ids[2]));
+
+    // A duplicate parent id makes no second query, and a stale id is absent.
+    let before = counting.selects();
+    let repeated = db
+        .preload_has_one::<Comment>("post_id", &[ids[0], ids[0], 999])
+        .await
+        .unwrap();
+    assert_eq!(counting.selects() - before, 1);
+    assert_eq!(repeated.len(), 1);
+    assert!(!repeated.contains_key(&999));
+
+    // No parents means no query, not an empty `IN ()` statement.
+    let before = counting.selects();
+    assert!(db
+        .preload_has_one::<Comment>("post_id", &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(counting.selects(), before);
+}
+
+#[tokio::test]
+async fn preload_has_one_agrees_on_memory_and_sqlite() {
+    let memory = Database::memory();
+    seed(&memory).await;
+    let sqlite = Database::sqlite_memory().unwrap();
+    seed(&sqlite).await;
+
+    let ids: Vec<i64> = Post::all(&memory)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|post| post.id)
+        .collect();
+    let from_memory = memory
+        .preload_has_one::<Comment>("post_id", &ids)
+        .await
+        .unwrap();
+    let from_sqlite = sqlite
+        .preload_has_one::<Comment>("post_id", &ids)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        from_memory.keys().collect::<Vec<_>>(),
+        from_sqlite.keys().collect::<Vec<_>>()
+    );
+    for (id, child) in &from_memory {
+        assert_eq!(from_sqlite[id].body, child.body);
+    }
+
+    // Duplicate parent ids and a stale id give the same answer on both.
+    let repeated = [ids[0], ids[0], 999];
+    let from_memory = memory
+        .preload_has_one::<Comment>("post_id", &repeated)
+        .await
+        .unwrap();
+    let from_sqlite = sqlite
+        .preload_has_one::<Comment>("post_id", &repeated)
+        .await
+        .unwrap();
+    assert_eq!(from_memory.len(), 1);
+    assert_eq!(
+        from_memory.keys().collect::<Vec<_>>(),
+        from_sqlite.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(from_memory[&ids[0]].body, from_sqlite[&ids[0]].body);
+    assert!(!from_sqlite.contains_key(&999));
+
+    // No parents gives an empty map on both.
+    assert!(memory
+        .preload_has_one::<Comment>("post_id", &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(sqlite
+        .preload_has_one::<Comment>("post_id", &[])
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

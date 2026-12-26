@@ -26,8 +26,8 @@ derive and the association work that already shipped.
 | Field types | `string`, `text`, `integer`, `bigint`, `boolean`, `float`, `timestamp`, `references` | `FieldKind::parse` |
 | Scaffold output | Model, migration, controller, five views, route registration | `generate_scaffold` |
 | Derive | `has_many`, `has_one`, `belongs_to`, nine callbacks, `table` | `crates/iron-derive/src/lib.rs` |
-| ORM associations | `has_many`, `has_one`, `belongs_to`, `has_many_through`, `has_and_belongs_to_many`, `has_many_count`, `has_many_dependent`, `has_many_where`, `preload`, `preload_has_one`, `preload_belongs_to`, `preload_through`, `preload_through_where`, `preload_nested` | `crates/iron/src/orm/associations.rs` |
-| Migrations | `create_table`, `drop_table`, `add_column`, `remove_column`, `rename_column`, `add_index`, `remove_index`, reversible migrations, rollback and status | `crates/iron/src/orm/migrations.rs` |
+| ORM associations | `has_many`, `has_one`, `belongs_to`, `has_many_through`, `has_and_belongs_to_many`, `has_many_count`, `has_many_dependent`, `has_many_where`, `preload`, `preload_has_one`, `preload_belongs_to`, `preload_through`, `preload_through_where`, `preload_nested` | `crates/iron-orm/src/associations.rs` |
+| Migrations | `create_table`, `drop_table`, `add_column`, `remove_column`, `rename_column`, `add_index`, `remove_index`, reversible migrations, rollback and status | `crates/iron-orm/src/migrations.rs` |
 
 Three gaps followed from that table. All three are now landed:
 
@@ -705,9 +705,9 @@ the command and the exit code; "it should pass" is not a result.
   admin templates, `FieldKind`, `permitted_names`, `assignments`.
 - `crates/iron-derive/src/lib.rs`: `CALLBACKS` (nine), `Association`,
   `AssociationKind`, `parse_association`, the generated methods.
-- `crates/iron/src/orm/associations.rs`: `has_many_through` signature and
+- `crates/iron-orm/src/associations.rs`: `has_many_through` signature and
   behaviour.
-- `crates/iron/src/orm/migrations.rs`: `Table::references` adds a nullable
+- `crates/iron-orm/src/migrations.rs`: `Table::references` adds a nullable
   BigInt and no index; `Schema::add_index` exists.
 - `crates/iron/src/view/helpers.rs`: `select(object, field, options,
   selected)`, `[value, label]` pairs.

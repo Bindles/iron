@@ -5,8 +5,12 @@ use super::*;
 use crate::adapter::{Column, ColumnType, Direction, Index, Join, Order, Where, WhereOp};
 use crate::memory::MemoryAdapter;
 use crate::testing::{row, schema};
-use serde_json::json;
+use crate::{Database, Model};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value as Json};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 
 fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -207,6 +211,39 @@ async fn updates_merge_and_missing_rows_are_errors() {
 }
 
 #[tokio::test]
+async fn an_update_returns_the_complete_merged_row() {
+    let adapter = SqliteAdapter::memory().unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert(
+            "posts",
+            row(&[
+                ("title", json!("before")),
+                ("body", json!("kept")),
+                ("published", json!(true)),
+                ("views", json!(3)),
+                ("metadata", json!({"draft": false})),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    // `RETURNING *` returns the row the `UPDATE` wrote, with the untouched
+    // columns already merged in, not just the changed ones.
+    let updated = adapter
+        .update("posts", 1, row(&[("views", json!(9))]))
+        .await
+        .unwrap();
+
+    assert_eq!(updated.get("id"), Some(&json!(1)));
+    assert_eq!(updated.get("title"), Some(&json!("before")));
+    assert_eq!(updated.get("body"), Some(&json!("kept")));
+    assert_eq!(updated.get("published"), Some(&json!(true)));
+    assert_eq!(updated.get("views"), Some(&json!(9)));
+    assert_eq!(updated.get("metadata"), Some(&json!({"draft": false})));
+}
+
+#[tokio::test]
 async fn selects_with_filters_ordering_and_paging() {
     let adapter = SqliteAdapter::memory().unwrap();
     adapter.ensure_table(&schema()).await.unwrap();
@@ -383,15 +420,41 @@ async fn declared_text_limits_are_enforced() {
 }
 
 #[tokio::test]
-async fn values_persist_across_reopens() {
+async fn values_persist_and_other_connections_see_ddl() {
     let path = temp_path("persist");
     {
-        let adapter = SqliteAdapter::open(&path).unwrap();
-        adapter.ensure_table(&schema()).await.unwrap();
-        adapter
+        let first = SqliteAdapter::open(&path).unwrap();
+        first.ensure_table(&schema()).await.unwrap();
+        first
             .insert("posts", row(&[("title", json!("Hello"))]))
             .await
             .unwrap();
+
+        // The second connection reads and caches the first schema.
+        let second = SqliteAdapter::open(&path).unwrap();
+        let found = second.find("posts", 1).await.unwrap().unwrap();
+        assert_eq!(found.get("title"), Some(&json!("Hello")));
+
+        // DDL through the first connection must invalidate the second's
+        // memo; otherwise its cached column list hides the new `slug`.
+        let mut extended = schema();
+        extended.push(Column {
+            name: "slug".into(),
+            kind: ColumnType::Text,
+            nullable: true,
+            primary_key: false,
+            limit: None,
+        });
+        first.ensure_table(&extended).await.unwrap();
+        first
+            .insert(
+                "posts",
+                row(&[("title", json!("Slugged")), ("slug", json!("hello"))]),
+            )
+            .await
+            .unwrap();
+        let found = second.find("posts", 2).await.unwrap().unwrap();
+        assert_eq!(found.get("slug"), Some(&json!("hello")));
     }
     {
         let adapter = SqliteAdapter::open(&path).unwrap();
@@ -413,6 +476,41 @@ async fn tables_and_drop_table() {
     assert!(adapter.tables().await.unwrap().is_empty());
     // Dropping a missing table is not an error.
     adapter.drop_table("posts").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cached_find_plan_is_rebuilt_after_drop_and_recreate() {
+    let adapter = SqliteAdapter::memory().unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert("posts", row(&[("title", json!("Before"))]))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .find("posts", 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .get("title"),
+        Some(&json!("Before"))
+    );
+
+    adapter.drop_table("posts").await.unwrap();
+    adapter.ensure_table(&schema()).await.unwrap();
+    adapter
+        .insert("posts", row(&[("title", json!("After"))]))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .find("posts", 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .get("title"),
+        Some(&json!("After"))
+    );
 }
 
 #[tokio::test]
@@ -644,106 +742,6 @@ async fn exercise(adapter: &dyn Adapter) -> Vec<String> {
     lines
 }
 
-#[test]
-fn an_and_or_group_renders_as_or_inside_parentheses() {
-    let query = Query {
-        wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
-        and_or_groups: vec![vec![
-            Where::new("title", WhereOp::Like, json!("%rust%")),
-            Where::new("body", WhereOp::Like, json!("%rust%")),
-        ]],
-        ..Query::new()
-    };
-    let (sql, values) = super::sql::query_where_clause(&query, None).unwrap();
-    assert_eq!(
-        sql,
-        " WHERE (\"published\" = ?) AND (iron_like(\"title\", ?) OR iron_like(\"body\", ?))"
-    );
-    assert_eq!(values.len(), 3);
-}
-
-#[tokio::test]
-async fn and_or_groups_are_anded_with_the_base_filter() {
-    async fn titles(adapter: &dyn Adapter, query: &Query) -> Vec<String> {
-        adapter
-            .select("posts", query)
-            .await
-            .unwrap()
-            .iter()
-            .map(|post| post.get("title").unwrap().as_str().unwrap().to_string())
-            .collect()
-    }
-
-    let sqlite = SqliteAdapter::memory().unwrap();
-    let memory = MemoryAdapter::new();
-    for adapter in [&sqlite as &dyn Adapter, &memory] {
-        adapter.ensure_table(&schema()).await.unwrap();
-        for (title, body, published) in [
-            ("Rust", "systems", true),
-            ("Rails", "rust", true),
-            ("Draft", "rust", false),
-        ] {
-            adapter
-                .insert(
-                    "posts",
-                    row(&[
-                        ("title", json!(title)),
-                        ("body", json!(body)),
-                        ("published", json!(published)),
-                    ]),
-                )
-                .await
-                .unwrap();
-        }
-    }
-
-    let search = Query {
-        wheres: vec![Where::new("published", WhereOp::Eq, json!(true))],
-        and_or_groups: vec![vec![
-            Where::new("title", WhereOp::Like, json!("%rust%")),
-            Where::new("body", WhereOp::Like, json!("%rust%")),
-        ]],
-        orders: vec![Order {
-            column: "id".to_string(),
-            direction: Direction::Asc,
-        }],
-        ..Query::new()
-    };
-    // Rust matches by title, Rails by body, Draft by body but is unpublished.
-    // An AND inside the group would lose Rust and Rails; a base OR would keep
-    // Draft.
-    assert_eq!(
-        titles(&sqlite, &search).await,
-        vec!["Rust".to_string(), "Rails".to_string()],
-        "columns are ORed, and the group is still ANDed with the base filter"
-    );
-    assert_eq!(
-        titles(&memory, &search).await,
-        titles(&sqlite, &search).await
-    );
-
-    let two_groups = Query {
-        and_or_groups: vec![
-            vec![Where::new("title", WhereOp::Like, json!("%u%"))],
-            vec![Where::new("title", WhereOp::Like, json!("%t%"))],
-        ],
-        orders: vec![Order {
-            column: "id".to_string(),
-            direction: Direction::Asc,
-        }],
-        ..Query::new()
-    };
-    assert_eq!(titles(&sqlite, &two_groups).await, vec!["Rust".to_string()]);
-    assert_eq!(
-        titles(&memory, &two_groups).await,
-        titles(&sqlite, &two_groups).await
-    );
-    assert_eq!(
-        titles(&memory, &two_groups).await,
-        titles(&sqlite, &two_groups).await
-    );
-}
-
 #[tokio::test]
 async fn both_adapters_agree_on_the_query_script() {
     let memory = MemoryAdapter::new();
@@ -817,6 +815,141 @@ async fn non_text_like_matches(adapter: &dyn Adapter) -> usize {
         ..Query::new()
     };
     adapter.select("posts", &searched).await.unwrap().len()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TypedPost {
+    id: Option<i64>,
+    title: String,
+    body: Option<String>,
+    published: Option<bool>,
+    views: Option<i64>,
+    metadata: Option<Json>,
+}
+
+static TYPED_ROWS: AtomicUsize = AtomicUsize::new(0);
+static AFTER_FIND: AtomicBool = AtomicBool::new(false);
+
+impl Model for TypedPost {
+    const COLUMNS: &'static [&'static str] =
+        &["id", "title", "body", "published", "views", "metadata"];
+
+    fn table_name() -> String {
+        "posts".to_string()
+    }
+
+    fn id(&self) -> Option<i64> {
+        self.id
+    }
+
+    fn set_id(&mut self, id: i64) {
+        self.id = Some(id);
+    }
+
+    fn from_row(row: Json) -> crate::Result<Self> {
+        serde_json::from_value(row).map_err(|error| Error::database(error.to_string()))
+    }
+
+    fn to_row(&self) -> crate::Result<Json> {
+        serde_json::to_value(self).map_err(|error| Error::database(error.to_string()))
+    }
+
+    #[cfg(feature = "sqlite")]
+    fn from_sql_row(row: &rusqlite::Row<'_>, schema: &TableSchema) -> crate::Result<Self> {
+        TYPED_ROWS.fetch_add(1, Ordering::Relaxed);
+        let index = |name: &str| {
+            schema
+                .columns
+                .iter()
+                .position(|column| column.name == name)
+                .unwrap_or_else(|| panic!("missing column `{name}`"))
+        };
+        let sql = |error: rusqlite::Error| Error::database(error.to_string());
+        let metadata = match row
+            .get::<_, Option<String>>(index("metadata"))
+            .map_err(sql)?
+        {
+            Some(text) => Some(
+                serde_json::from_str(&text).map_err(|error| Error::database(error.to_string()))?,
+            ),
+            None => None,
+        };
+        Ok(TypedPost {
+            id: Some(row.get(index("id")).map_err(sql)?),
+            title: row.get(index("title")).map_err(sql)?,
+            body: row.get(index("body")).map_err(sql)?,
+            published: row.get(index("published")).map_err(sql)?,
+            views: row.get(index("views")).map_err(sql)?,
+            metadata,
+        })
+    }
+
+    fn after_find(&mut self) -> crate::Result<()> {
+        AFTER_FIND.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn typed_sqlite_find_and_where_decode_rows_and_run_hooks() {
+    let db = Database::sqlite_memory().unwrap();
+    db.adapter().ensure_table(&schema()).await.unwrap();
+    db.adapter()
+        .insert(
+            "posts",
+            row(&[
+                ("title", json!("Typed")),
+                ("body", json!("Body")),
+                ("published", json!(true)),
+                ("views", json!(3)),
+                ("metadata", json!({"tags": ["rust"]})),
+            ]),
+        )
+        .await
+        .unwrap();
+    db.adapter()
+        .insert(
+            "posts",
+            row(&[("title", json!("Nulls")), ("published", json!(false))]),
+        )
+        .await
+        .unwrap();
+
+    TYPED_ROWS.store(0, Ordering::Relaxed);
+    AFTER_FIND.store(false, Ordering::Relaxed);
+    let found = TypedPost::find(&db, 1).await.unwrap();
+    assert_eq!(found.title, "Typed");
+    assert_eq!(found.body.as_deref(), Some("Body"));
+    assert_eq!(found.published, Some(true));
+    assert_eq!(found.metadata, Some(json!({"tags": ["rust"]})));
+    assert!(AFTER_FIND.load(Ordering::Relaxed));
+
+    let matching = TypedPost::where_eq(&db, "published", true).await.unwrap();
+    assert_eq!(matching.len(), 1);
+    assert_eq!(matching[0].views, Some(3));
+    assert!(TYPED_ROWS.load(Ordering::Relaxed) >= 2);
+
+    let nulls = TypedPost::where_eq(&db, "published", false).await.unwrap();
+    assert_eq!(nulls.len(), 1);
+    assert_eq!(nulls[0].body, None);
+    assert_eq!(nulls[0].metadata, None);
+
+    let last = TypedPost::query(&db).last().await.unwrap().unwrap();
+    assert_eq!(last.id, Some(2));
+    assert!(TypedPost::find_optional(&db, 99).await.unwrap().is_none());
+    assert!(TypedPost::find(&db, 99).await.is_err());
+
+    // A handle built from the trait object cannot expose the concrete SQLite
+    // adapter, so the same query keeps the JSON path and still works.
+    let boxed = Database::with_adapter(Arc::new(SqliteAdapter::memory().unwrap()));
+    boxed.adapter().ensure_table(&schema()).await.unwrap();
+    boxed
+        .adapter()
+        .insert("posts", row(&[("title", json!("Boxed"))]))
+        .await
+        .unwrap();
+    let boxed_found = TypedPost::find(&boxed, 1).await.unwrap();
+    assert_eq!(boxed_found.title, "Boxed");
 }
 
 #[tokio::test]

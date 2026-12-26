@@ -34,7 +34,7 @@ makes the substitution impossible without editing `resources`.
 
 **Falsifier.** `save` invokes a validation.
 
-**Evidence.** `Model::save` in `crates/iron/src/orm/model.rs` calls only
+**Evidence.** `Model::save` in `crates/iron-orm/src/model.rs` calls only
 `before_save`, the adapter write and the after hooks; validation is a separate
 `validate` call made by the controller. The test
 `orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject`
@@ -56,7 +56,7 @@ points, and dropping a builder runs nothing.
 **Falsifier.** Constructing or dropping a query executes SQL.
 
 **Evidence.** `QueryBuilder::{all, first, count}` in
-`crates/iron/src/orm/query.rs` are the only places that reach the adapter;
+`crates/iron-orm/src/query.rs` are the only places that reach the adapter;
 there is no `Drop` impl. Tests `query::tests::first_last_and_exists` and
 `query::tests::count_and_all_returns_both` exercise the builder's execution
 points; `sqlite::tests::selects_with_filters_ordering_and_paging` runs the
@@ -107,7 +107,7 @@ disables one.
   `secure_mode_marks_every_cookie`, `destroying_clears_the_cookie_and_the_entry`.
 - Static traversal: `server::tests::static_files_are_served_and_traversal_is_refused`,
   `view::helpers::tests::include_tags_escape_paths_and_refuse_traversal`.
-- SQL binding: `crates/iron/src/orm/sqlite/sql.rs` binds every value; the
+- SQL binding: `crates/iron-orm/src/sqlite/sql.rs` binds every value; the
   test `sql_values_are_bound_on_the_sqlite_route` posts a title that would drop
   the table through the blog's real SQLite route, reads the row back by exact
   title, and keeps all seeded rows.
@@ -144,7 +144,7 @@ in the named edge list), not discovered in production.
 reading the source.
 
 **Evidence.** Module docs beside the transaction code
-(`crates/iron/src/orm/`), the file adapter, SQLite strictness, `has_one`, the
+(`crates/iron-orm/src/`), the file adapter, SQLite strictness, `has_one`, the
 template subset, the layer-5 crates' divergence sections; the README's "Not
 implemented"; `PORTING.md` for the remaining work.
 

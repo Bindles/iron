@@ -697,6 +697,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .table tr:last-child td { border-bottom: 0; }
 .table .actions a { margin-right: 0.75rem; text-decoration: none; }
 .table .actions a:last-child { margin-right: 0; }
+.inline-form { display: inline; margin: 0; }
+.link-button { background: none; border: 0; padding: 0; margin-left: 0.75rem; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 
 .empty { color: var(--muted); }
 
@@ -1509,6 +1511,11 @@ pub fn index_erb(names: &Names, fields: &[Field]) -> String {
 %%CELLS%%          <td class="actions">
             <a href="<%= urls.%%PLURAL%% %>/<%= %%SINGULAR%%.id %>">Show</a>
             <a href="<%= urls.%%PLURAL%% %>/<%= %%SINGULAR%%.id %>/edit">Edit</a>
+            <form class="inline-form" method="post" action="<%= urls.%%PLURAL%% %>/<%= %%SINGULAR%%.id %>">
+              <input type="hidden" name="_method" value="delete">
+              <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+              <button class="link-button" type="submit">Delete</button>
+            </form>
           </td>
         </tr>
       <% end %>
@@ -1571,6 +1578,11 @@ pub fn show_erb(names: &Names, fields: &[Field]) -> String {
 
 <div class="actions">
   <a class="button" href="<%= urls.edit_%%SINGULAR%% %>">Edit</a>
+  <form class="inline-form" method="post" action="<%= urls.%%PLURAL%% %>/<%= @%%SINGULAR%%.id %>">
+    <input type="hidden" name="_method" value="delete">
+    <input type="hidden" name="authenticity_token" value="<%= csrf_token %>">
+    <button class="button secondary" type="submit">Delete</button>
+  </form>
 </div>
 "#,
         &[
@@ -1915,6 +1927,25 @@ mod tests {
 
         let show = show_erb(&names, &fields);
         assert!(show.contains("@post.id"));
+    }
+
+    #[test]
+    fn scaffold_views_post_delete_forms() {
+        let fields = vec![field("title:string")];
+        let names = names("post");
+        let index = index_erb(&names, &fields);
+        let show = show_erb(&names, &fields);
+        for view in [&index, &show] {
+            assert!(view.contains("method=\"post\""));
+            assert!(view.contains("name=\"_method\" value=\"delete\""));
+            assert!(view.contains("name=\"authenticity_token\" value=\"<%= csrf_token %>\""));
+            assert!(view.contains("action=\"<%= urls.posts %>/"));
+        }
+        assert!(index.contains("<%= post.id %>"));
+        assert!(show.contains("<%= @post.id %>"));
+        let css = app_css();
+        assert!(css.contains(".inline-form"));
+        assert!(css.contains(".link-button"));
     }
 
     #[test]

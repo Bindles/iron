@@ -9,7 +9,7 @@ description = "An ActiveRecord-shaped ORM with five adapters, usable without the
 
 [dependencies]
 iron-foundation = { version = "1.0.0", path = "../iron-foundation" }
-iron-derive-spec = { version = "1.0.0", path = "../iron-derive-spec" }
+iron-derive = { version = "1.0.0", path = "../iron-derive" }
 serde.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
@@ -21,6 +21,9 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 futures-util = "0.3"
 rusqlite = { version = "0.44", features = ["bundled", "functions"], optional = true }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
+# The pool and its per-connection prepared-statement cache. The adapter still
+# builds every SQL string itself; deadpool only manages leases and statements.
+deadpool-postgres = { version = "0.15", optional = true }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
 
 [features]
@@ -28,7 +31,7 @@ mysql_async = { version = "0.37", default-features = false, features = ["minimal
 # SQL client. `iron` turns the three on for its own default feature set.
 default = []
 sqlite = ["dep:rusqlite"]
-postgres = ["dep:tokio-postgres"]
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres"]
 mysql = ["dep:mysql_async"]
 
 [dev-dependencies]

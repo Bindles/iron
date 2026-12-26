@@ -349,11 +349,16 @@ pub use controller::{Context, Controller};
 pub use cors::Cors;
 pub use error::{Error, Result};
 pub use http::{escape_html, HeaderMap, Method, Request, Response, Status};
-pub use orm::Validation;
+#[cfg(feature = "sqlite")]
+pub use iron_orm::rusqlite;
+pub use iron_orm::{active_record, ColumnType, FieldMeta};
+/// ActiveRecord-style calls on `iron::active_record::with_database`.
+pub use iron_orm::{
+    all, ar, count, create, destroy, find, find_by, find_or_create_by, first, save, update, where_,
+};
+pub use orm::{Model, Validation};
 pub use params::{ParamValue, Params};
 pub use problem::Problem;
-#[cfg(feature = "sqlite")]
-pub use rusqlite;
 pub use sse::SseEvent;
 
 /// Re-exported so applications do not need to depend on `async-trait`.
@@ -373,6 +378,3 @@ pub use async_trait::async_trait;
 /// }
 /// ```
 pub use iron_derive::controller;
-
-/// Derive macro that implements [`orm::Model`].
-pub use iron_derive::Model;

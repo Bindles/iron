@@ -10,6 +10,15 @@
 //! | `save` (insert) | `before_save`, `before_create`, write, `after_create`, `after_save` |
 //! | `save` (update) | `before_save`, `before_update`, write, `after_update`, `after_save` |
 //! | `destroy` | `before_destroy`, delete, `after_destroy` |
+//! | commit | queued `after_commit` hooks, once the outermost transaction commits |
+//! | rollback | queued `after_rollback` hooks, after the rollback finishes |
+//!
+//! `after_commit` and `after_rollback` are transaction hooks: a write outside
+//! a transaction commits immediately and runs `after_commit` before `save`
+//! or `destroy` returns; a write inside a transaction is queued until the
+//! outermost transaction has an outcome. A nested savepoint that commits
+//! merges its queue into its parent; a savepoint that rolls back runs
+//! `after_rollback` for its own records and leaves the parent's queue alone.
 //!
 //! A `before_*` error stops the save or the destroy before it happens; an
 //! `after_*` error returns the error with the write already done, and only
@@ -24,20 +33,188 @@
 //! a hook cannot write, `save` holds the write lock while the hooks run, so
 //! no second writer can commit between a `before_*` hook and the write it
 //! guards.
+//!
+//! A load is separate: `from_row` (or `from_sql_row`), then `after_find`, then
+//! `after_initialize`. A new record runs only `after_initialize`, through
+//! [`Model::initialize_new`]; `save` calls it on an insert, because a bare
+//! struct literal cannot. A direct write runs no load hook.
+//!
+//! An update of a model with a `lock_version` column is guarded: the statement
+//! matches the version the record was loaded with, writes the next one, and a
+//! version another write already moved is a `stale object` error.
+//! `update_columns` and `touch` do not check it, as in Rails.
+
+use std::sync::Mutex;
 
 use serde_json::{Map as JsonMap, Value as Json};
 
+use super::adapter::{Query, Where, WhereOp};
 use super::Database;
 use super::Model;
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
+
+/// The outcome a deferred transaction hook observes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallbackOutcome {
+    Commit,
+    Rollback,
+}
+
+pub(super) type TransactionCallback = Box<dyn FnOnce(CallbackOutcome) -> Result<()> + Send>;
+
+/// Pending transaction hooks, one frame per open transaction or savepoint.
+///
+/// The database's write lock serialises transactions, so the stack belongs to
+/// the one active transaction; every clone and nested handle shares it.
+pub(super) struct CallbackQueue {
+    frames: Mutex<Vec<Vec<TransactionCallback>>>,
+}
+
+impl CallbackQueue {
+    pub(super) fn new() -> CallbackQueue {
+        CallbackQueue {
+            frames: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Vec<TransactionCallback>>> {
+        self.frames
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn begin_frame(&self) {
+        self.lock().push(Vec::new());
+    }
+
+    pub(super) fn finish_frame(&self) -> Vec<TransactionCallback> {
+        self.lock().pop().unwrap_or_default()
+    }
+
+    /// Queue a hook in the current transaction frame.
+    pub(super) fn queue(&self, callback: TransactionCallback) {
+        let mut frames = self.lock();
+        if let Some(frame) = frames.last_mut() {
+            frame.push(callback);
+            return;
+        }
+        drop(frames);
+        // A handle at depth 0 never queues; this fallback only protects
+        // against a lost frame and runs the hook as a committed write.
+        let _ = callback(CallbackOutcome::Commit);
+    }
+
+    /// Move a committed savepoint's hooks into its parent transaction.
+    pub(super) fn merge_frame(&self, frame: Vec<TransactionCallback>) {
+        let mut frames = self.lock();
+        if let Some(parent) = frames.last_mut() {
+            parent.extend(frame);
+            return;
+        }
+        drop(frames);
+        let _ = run_callbacks(frame, CallbackOutcome::Commit);
+    }
+}
+
+/// Run every hook in order. Each hook runs even if an earlier one fails; the
+/// first error is returned after all hooks have had their chance.
+pub(super) fn run_callbacks(
+    frame: Vec<TransactionCallback>,
+    outcome: CallbackOutcome,
+) -> Result<()> {
+    let mut first_error = None;
+    for callback in frame {
+        if let Err(error) = callback(outcome) {
+            if first_error.is_none() {
+                first_error = Some(error);
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// One transaction's frame. If the transaction future is dropped before an
+/// outcome, the guard pops the frame and runs its rollback hooks.
+pub(super) struct CallbackFrame<'a> {
+    queue: &'a CallbackQueue,
+    armed: bool,
+}
+
+impl<'a> CallbackFrame<'a> {
+    pub(super) fn new(queue: &'a CallbackQueue) -> CallbackFrame<'a> {
+        queue.begin_frame();
+        CallbackFrame { queue, armed: true }
+    }
+
+    pub(super) fn take(&mut self) -> Vec<TransactionCallback> {
+        self.armed = false;
+        self.queue.finish_frame()
+    }
+}
+
+impl Drop for CallbackFrame<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let frame = self.queue.finish_frame();
+            let _ = run_callbacks(frame, CallbackOutcome::Rollback);
+        }
+    }
+}
+
+/// Queue the model's `after_commit` / `after_rollback` hooks using a decoded
+/// copy of its current row. The hooks run on that copy after the transaction
+/// outcome, not on the caller's value.
+fn enqueue_model_callbacks<M: Model>(db: &Database, row: Json) {
+    db.callbacks().queue(Box::new(move |outcome| {
+        let mut model = M::from_row(row)?;
+        match outcome {
+            CallbackOutcome::Commit => model.after_commit(),
+            CallbackOutcome::Rollback => model.after_rollback(),
+        }
+    }));
+}
 
 /// Save with the callbacks: `before_save`, then `before_create` or
 /// `before_update`, the write, then `after_create` or `after_update`, then
 /// `after_save`.
 pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
+    save_inner(model, db, None).await.map(|_| ())
+}
+
+/// Save with the callbacks, writing only the columns that differ from
+/// `baseline`, and return the row as storage now holds it.
+///
+/// A tracked record knows the row it was loaded from, so it can send an
+/// `UPDATE` for the columns it changed instead of the whole row. The
+/// filtering happens after the hooks, so a field a hook edits is written
+/// too. A hook that edits a field after the write changes only the model;
+/// the returned baseline keeps that field changed, so a later save writes
+/// it instead of losing it.
+pub(super) async fn save_changes<M: Model>(
+    model: &mut M,
+    db: &Database,
+    baseline: &JsonMap<String, Json>,
+) -> Result<JsonMap<String, Json>> {
+    save_inner(model, db, Some(baseline))
+        .await?
+        .ok_or_else(|| Error::database("a tracked save did not return its stored row"))
+}
+
+async fn save_inner<M: Model>(
+    model: &mut M,
+    db: &Database,
+    baseline: Option<&JsonMap<String, Json>>,
+) -> Result<Option<JsonMap<String, Json>>> {
     // A write outside a transaction takes the write lock, so it cannot be
     // committed halfway through someone else's rollback.
     let _writing = db.writing().await;
+
+    // A literal has no constructor to intercept, so the first save is the
+    // closest point to Rails' `new`: run after_initialize once, before the
+    // save hooks. An update has an id and does not run it.
+    if model.id().is_none() {
+        model.initialize_new()?;
+    }
 
     model.before_save()?;
     let inserting = model.id().is_none();
@@ -49,13 +226,67 @@ pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
 
     let now = iron_foundation::time::now_rfc3339();
     let table = M::table_name();
-    match model.id() {
+    let stored = match model.id() {
         Some(id) => {
             model.set_timestamps("", &now);
             let row = model.to_row()?;
-            let changes = into_object(row)?;
-            db.adapter().update(&table, id, changes).await?;
+            let mut changes = into_object(row)?;
+            let lock_version = if M::COLUMNS.contains(&"lock_version") {
+                let old = changes
+                    .get("lock_version")
+                    .and_then(Json::as_i64)
+                    .ok_or_else(|| {
+                        Error::database(format!(
+                            "`{}` has a lock_version column that is not an integer",
+                            M::table_name()
+                        ))
+                    })?;
+                changes.insert("lock_version".to_string(), Json::from(old + 1));
+                Some(old)
+            } else {
+                None
+            };
+            let stored = if let Some(baseline) = baseline {
+                changes.retain(|column, value| baseline.get(column) != Some(value));
+                let mut stored = baseline.clone();
+                for (column, value) in &changes {
+                    stored.insert(column.clone(), value.clone());
+                }
+                Some(stored)
+            } else {
+                None
+            };
+            if let Some(old) = lock_version {
+                // One statement checks the version and writes the next one, so
+                // two writers cannot both pass the check on a SQL adapter.
+                let query = Query {
+                    wheres: vec![
+                        Where::new("id", WhereOp::Eq, Json::from(id)),
+                        Where::new("lock_version", WhereOp::Eq, Json::from(old)),
+                    ],
+                    ..Query::new()
+                };
+                let updated = db.adapter().update_where(&table, &query, changes).await?;
+                if updated != 1 {
+                    return Err(Error::Conflict(format!(
+                        "stale object: `{table}` row {id} no longer has lock_version {old}"
+                    )));
+                }
+                let mut row = model.to_row()?;
+                let Json::Object(object) = &mut row else {
+                    return Err(Error::database("model did not serialise to an object"));
+                };
+                object.insert("lock_version".to_string(), Json::from(old + 1));
+                *model = M::from_row(row)?;
+            } else {
+                // `save` does not use the stored row. On SQLite this skips
+                // `RETURNING *` and decoding every column just to throw it away.
+                db.adapter()
+                    .update_discarding_row(&table, id, changes)
+                    .await?;
+            }
             model.after_update()?;
+            stored
         }
         None => {
             model.set_timestamps(&now, &now);
@@ -68,11 +299,22 @@ pub(super) async fn save<M: Model>(model: &mut M, db: &Database) -> Result<()> {
             }
             // `after_create` sees the primary key the insert assigned.
             model.after_create()?;
+            if baseline.is_some() {
+                Some(created)
+            } else {
+                None
+            }
         }
-    }
+    };
 
     model.after_save()?;
-    Ok(())
+    if db.is_nested() {
+        let row = model.to_row()?;
+        enqueue_model_callbacks::<M>(db, row);
+    } else {
+        model.after_commit()?;
+    }
+    Ok(stored)
 }
 
 /// Destroy with the callbacks: `before_destroy`, the delete,
@@ -84,11 +326,19 @@ pub(super) async fn destroy<M: Model>(model: &mut M, db: &Database) -> Result<bo
     let _writing = db.writing().await;
 
     model.before_destroy()?;
+    let row = model.to_row()?;
     let destroyed = match model.id() {
         Some(id) => db.adapter().delete(&M::table_name(), id).await?,
         None => false,
     };
     model.after_destroy()?;
+    if destroyed {
+        if db.is_nested() {
+            enqueue_model_callbacks::<M>(db, row);
+        } else {
+            model.after_commit()?;
+        }
+    }
     Ok(destroyed)
 }
 
@@ -122,6 +372,8 @@ mod tests {
         log: Vec<&'static str>,
         #[serde(skip)]
         fail: Option<&'static str>,
+        #[serde(skip)]
+        late_title: Option<String>,
     }
 
     impl Callback {
@@ -131,6 +383,7 @@ mod tests {
                 title: title.to_string(),
                 log: Vec::new(),
                 fail: None,
+                late_title: None,
             }
         }
 
@@ -185,6 +438,9 @@ mod tests {
         }
 
         fn after_update(&mut self) -> Result<()> {
+            if let Some(title) = self.late_title.take() {
+                self.title = title;
+            }
             self.record("after_update")
         }
 
@@ -328,6 +584,37 @@ mod tests {
 
         assert!(result.is_err());
         assert!(Callback::all(&db).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tracked_save_keeps_an_after_update_change_dirty() {
+        use crate::Tracked;
+        use serde_json::json;
+
+        let db = Database::sqlite_memory().unwrap();
+        db.adapter().ensure_table(&schema()).await.unwrap();
+        let mut model = Callback::new("first");
+        model.save(&db).await.unwrap();
+        let id = model.id.unwrap();
+
+        let mut tracked: Tracked<Callback> = Tracked::load(&db, id).await.unwrap();
+        tracked.model_mut().title = "edited".to_string();
+        tracked.model_mut().late_title = Some("late".to_string());
+        tracked.save(&db).await.unwrap();
+
+        // The write used `edited`; `after_update` then changed the model.
+        // That late value was never stored, so it must not become clean.
+        assert_eq!(Callback::find(&db, id).await.unwrap().title, "edited");
+        assert_eq!(tracked.model().title, "late");
+        assert_eq!(tracked.changed().unwrap(), vec!["title".to_string()]);
+        assert_eq!(
+            tracked.saved_changes().get("title").unwrap().new,
+            json!("edited")
+        );
+
+        tracked.save(&db).await.unwrap();
+        assert_eq!(Callback::find(&db, id).await.unwrap().title, "late");
+        assert!(!tracked.is_changed().unwrap());
     }
 
     #[tokio::test]

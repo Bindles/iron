@@ -123,8 +123,8 @@ test and the shared cases both pass.
 
 | Battery | Path | Rails equal | Owns | State |
 |---|---|---|---|---|
-| `iron::orm` | `crates/iron/src/orm/`, `crates/iron-derive` | Active Record | models, queries, associations, validations, callbacks, transactions | ● |
-| `iron::migrations` | `crates/iron/src/orm/migrations.rs` | ActiveRecord::Migration | schema changes, reversibility, rollback, status | ● |
+| `iron::orm` | `crates/iron-orm/src/`, `crates/iron-derive` | Active Record | models, queries, associations, validations, callbacks, transactions | ● |
+| `iron::migrations` | `crates/iron-orm/src/migrations.rs` | ActiveRecord::Migration | schema changes, reversibility, rollback, status | ● |
 | `iron::seeds` | `crates/iron-cli/src/seed.rs`, generated `src/db/seeds.rs` | `db/seeds.rb` | sample data, idempotent seed command | ● |
 | `iron::pagination` | `crates/iron-pagination` | Kaminari | page, per, links, counts | ● |
 | `iron::search` | `crates/iron-search` | Ransack, pg_search | filters, full text, ranking | ● |

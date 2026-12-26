@@ -20,6 +20,10 @@
 //! enough to swap, while the typed model stays the thing application code
 //! touches.
 //!
+//! `iron` re-exports this crate as `iron::orm`, so the same ORM serves both
+//! the framework and an application that uses the ORM without the web
+//! framework.
+//!
 //! ```ignore
 //! let mut post = Post { title: "Hello".into(), ..Default::default() };
 //! post.save(&db).await?;                       // INSERT
@@ -32,6 +36,15 @@
 //! imports are the application's. [`Model`] and [`Database`] have the
 //! compiled forms.
 
+// Lets `#[derive(Model)]` with `#[model(crate = "iron_orm")]` name this crate
+// inside its own unit tests.
+extern crate self as iron_orm;
+
+/// Rails-style calls with an ambient database and named attributes.
+///
+/// Controllers run inside this scope automatically. Code outside a request
+/// uses [`active_record::with_database`] or [`active_record::connect`].
+pub mod active_record;
 /// The storage contract: [`Adapter`] and the row operations every backend
 /// implements.
 ///
@@ -84,6 +97,8 @@ mod model;
 #[cfg(feature = "mysql")]
 pub mod mysql;
 mod nested;
+/// Query observers for hosts that trace database work.
+pub mod observer;
 /// A PostgreSQL database.
 ///
 /// ```no_run
@@ -96,6 +111,9 @@ mod nested;
 /// ```
 #[cfg(feature = "postgres")]
 pub mod postgres;
+mod prefix;
+/// The names a standalone ORM user normally needs.
+pub mod prelude;
 /// The model-scoped query builder.
 ///
 /// ```
@@ -119,22 +137,22 @@ mod transaction;
 mod validation;
 
 pub use adapter::{
-    Adapter, Column, ColumnType, Direction, FieldMeta, Index, Join, Order, Query, TableSchema,
-    Where, WhereOp,
+    Adapter, Aggregate, Column, ColumnType, Direction, FieldMeta, Index, Join, Order, Query,
+    TableSchema, Where, WhereOp,
 };
-/// The names a standalone ORM user normally needs.
-pub mod prelude;
-
 pub use database::Database;
 pub use dirty::{Change, Changes, Reload, Tracked};
 /// `#[derive(Model)]`, plus the trait it implements.
-pub use iron_derive_spec::Model;
+pub use iron_derive::Model;
 pub use iron_foundation::{Error, Result};
 pub use migrations::{Migration, Migrator, Schema, TableBuilder};
 pub use model::Model;
 pub use nested::{reject_all_blank, NestedAttributes};
 pub use query::QueryBuilder;
-pub use validation::{Validate, Validation};
+pub use validation::{Uniqueness, Validate, Validation, ValidationContext};
+
+#[cfg(feature = "sqlite")]
+pub use rusqlite;
 
 #[cfg(all(test, feature = "sqlite"))]
 mod testing;

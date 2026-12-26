@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map as JsonMap, Value as Json};
 
-use crate::error::{Error, Result};
-use crate::orm::{Column, ColumnType, Database, Model, TableSchema, Tracked, Validation};
+use crate::{Column, ColumnType, Database, Model, TableSchema, Tracked, Validation};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct Extra {
@@ -240,7 +240,7 @@ async fn sole_requires_exactly_one_row() {
     let db = Database::memory();
     assert_eq!(
         Extra::query(&db).sole().await.unwrap_err().status(),
-        crate::http::Status::NOT_FOUND
+        iron_foundation::http::Status::NOT_FOUND
     );
 
     Extra::new("one", 0, true).save(&db).await.unwrap();
@@ -257,7 +257,7 @@ async fn sole_requires_exactly_one_row() {
     Extra::new("two", 0, true).save(&db).await.unwrap();
     assert_eq!(
         Extra::query(&db).sole().await.unwrap_err().status(),
-        crate::http::Status::CONFLICT
+        iron_foundation::http::Status::CONFLICT
     );
     assert_eq!(
         Extra::query(&db)
@@ -276,7 +276,7 @@ async fn create_or_find_by_inserts_then_reads_a_unique_conflict() {
     db.adapter()
         .create_index(
             "extras",
-            &crate::orm::Index {
+            &crate::Index {
                 name: "index_extras_on_title".to_string(),
                 columns: vec!["title".to_string()],
                 unique: true,
@@ -520,7 +520,7 @@ async fn bulk_writes_are_atomic_across_chunks() {
     db.adapter()
         .create_index(
             "extras",
-            &crate::orm::Index {
+            &crate::Index {
                 name: "index_extras_on_title_unique".to_string(),
                 columns: vec!["title".to_string()],
                 unique: true,
@@ -580,7 +580,7 @@ async fn failed_direct_writes_leave_the_model_alone() {
     db.adapter()
         .create_index(
             "extras",
-            &crate::orm::Index {
+            &crate::Index {
                 name: "index_extras_on_title_unique".to_string(),
                 columns: vec!["title".to_string()],
                 unique: true,

@@ -61,8 +61,8 @@ missing, in one sentence.
 An item with `iron > 0` must name its evidence:
 
 - a test name, which must exist as `fn <name>` under
-  `crates/iron/src/orm/`, or
-- a source file under `crates/iron/src/orm/`.
+  `crates/iron-orm/src/`, or
+- a source file under `crates/iron-orm/src/`.
 
 The scorer fails when evidence is missing. A feature is not counted because a
 doc comment says so; it is counted because a test or the implementation is in

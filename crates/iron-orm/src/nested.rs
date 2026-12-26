@@ -73,7 +73,7 @@
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::{Database, Model, Validation};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 /// Rails' `accepts_nested_attributes_for :children`.
 ///

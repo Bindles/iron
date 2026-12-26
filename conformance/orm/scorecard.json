@@ -77,7 +77,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+          "evidence": "crates/iron-orm/src/tests/dirty.rs"
         }
       ]
     },
@@ -288,14 +288,14 @@
           "weight": 2,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/associations.rs"
+          "evidence": "crates/iron-orm/src/tests/associations.rs"
         },
         {
           "id": "has_one",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/associations.rs"
+          "evidence": "crates/iron-orm/src/tests/associations.rs"
         },
         {
           "id": "has_many_through",
@@ -309,7 +309,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/associations.rs"
+          "evidence": "crates/iron-orm/src/tests/associations.rs"
         },
         {
           "id": "polymorphic",
@@ -323,14 +323,14 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/associations.rs"
+          "evidence": "crates/iron-orm/src/associations.rs"
         },
         {
           "id": "includes_eager_loading",
           "weight": 2,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/associations.rs"
+          "evidence": "crates/iron-orm/src/tests/associations.rs"
         },
         {
           "id": "nested_preload",
@@ -351,7 +351,7 @@
           "weight": 0.5,
           "rails": 1,
           "iron": 0.5,
-          "evidence": "crates/iron/src/orm/tests/associations.rs",
+          "evidence": "crates/iron-orm/src/tests/associations.rs",
           "why": "has_many_dependent is an explicit call, not a declaration."
         },
         {
@@ -378,21 +378,21 @@
           "weight": 2,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/callbacks.rs"
+          "evidence": "crates/iron-orm/src/callbacks.rs"
         },
         {
           "id": "before_after_destroy",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/callbacks.rs"
+          "evidence": "crates/iron-orm/src/callbacks.rs"
         },
         {
           "id": "conditional_callbacks",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/callbacks.rs"
+          "evidence": "crates/iron-orm/src/callbacks.rs"
         },
         {
           "id": "around_callbacks",
@@ -406,7 +406,7 @@
           "weight": 1.5,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/callbacks.rs",
+          "evidence": "crates/iron-orm/src/callbacks.rs",
           "why": "Model hooks are queued per transaction/savepoint and run after the outermost commit or rollback; deferred hooks run on a decoded row copy."
         },
         {
@@ -422,7 +422,7 @@
           "weight": 0.5,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/callbacks.rs"
+          "evidence": "crates/iron-orm/src/callbacks.rs"
         }
       ]
     },
@@ -434,7 +434,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "absence",
@@ -448,35 +448,35 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "numericality",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "inclusion_exclusion",
           "weight": 1.5,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "format",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "confirmation",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs"
+          "evidence": "crates/iron-orm/src/validation.rs"
         },
         {
           "id": "acceptance",
@@ -490,7 +490,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs",
+          "evidence": "crates/iron-orm/src/validation.rs",
           "why": "Database::validate_uniqueness scopes by columns and excludes the current row; it returns a normal Validation merged with model rules."
         },
         {
@@ -498,7 +498,7 @@
           "weight": 0.5,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/validation.rs",
+          "evidence": "crates/iron-orm/src/validation.rs",
           "why": "Validate::validate_in accepts create, update and named contexts; the default delegates to validate()."
         }
       ]
@@ -511,21 +511,21 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+          "evidence": "crates/iron-orm/src/tests/dirty.rs"
         },
         {
           "id": "changes",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+          "evidence": "crates/iron-orm/src/tests/dirty.rs"
         },
         {
           "id": "saved_changes",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/dirty.rs"
+          "evidence": "crates/iron-orm/src/tests/dirty.rs"
         },
         {
           "id": "attribute_was",
@@ -587,7 +587,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 0.5,
-          "evidence": "crates/iron/src/orm/database.rs",
+          "evidence": "crates/iron-orm/src/database.rs",
           "why": "Explicit handles exist, but a model cannot switch connections."
         }
       ]
@@ -607,7 +607,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/migrations.rs"
+          "evidence": "crates/iron-orm/src/migrations.rs"
         },
         {
           "id": "change_column",
@@ -621,7 +621,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/migrations.rs"
+          "evidence": "crates/iron-orm/src/migrations.rs"
         },
         {
           "id": "indexes_unique",
@@ -642,7 +642,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/migrations.rs"
+          "evidence": "crates/iron-orm/src/migrations.rs"
         },
         {
           "id": "schema_dump",
@@ -661,42 +661,42 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/sqlite/mod.rs"
+          "evidence": "crates/iron-orm/src/sqlite/mod.rs"
         },
         {
           "id": "postgresql",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/postgres/mod.rs"
+          "evidence": "crates/iron-orm/src/postgres/mod.rs"
         },
         {
           "id": "mysql",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/mysql/mod.rs"
+          "evidence": "crates/iron-orm/src/mysql/mod.rs"
         },
         {
           "id": "in_memory",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/memory.rs"
+          "evidence": "crates/iron-orm/src/memory.rs"
         },
         {
           "id": "json_file",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/file.rs"
+          "evidence": "crates/iron-orm/src/file.rs"
         },
         {
           "id": "connection_pool",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/postgres/mod.rs"
+          "evidence": "crates/iron-orm/src/postgres/mod.rs"
         },
         {
           "id": "query_cache",
@@ -723,21 +723,21 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/model.rs"
+          "evidence": "crates/iron-orm/src/model.rs"
         },
         {
           "id": "table_naming_inflection",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/model.rs"
+          "evidence": "crates/iron-orm/src/model.rs"
         },
         {
           "id": "field_metadata",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/adapter.rs"
+          "evidence": "crates/iron-orm/src/adapter.rs"
         },
         {
           "id": "normalizes",
@@ -791,7 +791,7 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/sqlite/sql.rs"
+          "evidence": "crates/iron-orm/src/sqlite/sql.rs"
         },
         {
           "id": "unknown_column_errors",
@@ -817,14 +817,14 @@
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/active_record.rs"
+          "evidence": "crates/iron-orm/src/active_record.rs"
         },
         {
           "id": "nested_attributes",
           "weight": 1,
           "rails": 1,
           "iron": 1,
-          "evidence": "crates/iron/src/orm/tests/nested.rs"
+          "evidence": "crates/iron-orm/src/tests/nested.rs"
         }
       ]
     }

@@ -1,6 +1,13 @@
-//! Collected validation failures, Rails' `model.errors`.
+//! Collected validation failures, Rails' `model.errors`, validation contexts
+//! and the database-backed uniqueness check.
+
+use std::marker::PhantomData;
 
 use serde_json::{Map as JsonMap, Value as Json};
+
+use super::adapter::{Query, Where, WhereOp};
+use super::{Database, Model};
+use crate::{Error, Result};
 
 /// Collected validation failures.
 ///
@@ -39,6 +46,36 @@ impl Validation {
         if value.trim().is_empty() {
             self.errors
                 .push((field.to_string(), "can't be blank".to_string()));
+        }
+        self
+    }
+
+    /// The value must be empty, Rails' `absence: true`.
+    ///
+    /// ```
+    /// # use iron_orm::Validation;
+    /// let errors = Validation::new().absence("discount", "10");
+    /// assert_eq!(errors.on("discount"), Some("must be blank"));
+    /// ```
+    pub fn absence(mut self, field: &str, value: &str) -> Validation {
+        if !value.trim().is_empty() {
+            self.errors
+                .push((field.to_string(), "must be blank".to_string()));
+        }
+        self
+    }
+
+    /// A confirmation box must be ticked, Rails' `acceptance: true`.
+    ///
+    /// ```
+    /// # use iron_orm::Validation;
+    /// let errors = Validation::new().acceptance("terms", false);
+    /// assert_eq!(errors.on("terms"), Some("must be accepted"));
+    /// ```
+    pub fn acceptance(mut self, field: &str, accepted: bool) -> Validation {
+        if !accepted {
+            self.errors
+                .push((field.to_string(), "must be accepted".to_string()));
         }
         self
     }
@@ -308,6 +345,25 @@ impl Validation {
         self
     }
 
+    /// Combine two validation results, keeping every message in order.
+    ///
+    /// Use this to add a database-backed rule (such as
+    /// [`Database::validate_uniqueness`]) to a model's synchronous rules.
+    ///
+    /// ```
+    /// # use iron_orm::Validation;
+    /// let errors = Validation::new()
+    ///     .presence("title", "")
+    ///     .merge(Validation::new().add("slug", "has already been taken"));
+    /// assert_eq!(errors.len(), 2);
+    /// assert_eq!(errors.on("title"), Some("can't be blank"));
+    /// assert_eq!(errors.on("slug"), Some("has already been taken"));
+    /// ```
+    pub fn merge(mut self, other: Validation) -> Validation {
+        self.errors.extend(other.errors);
+        self
+    }
+
     /// Whether no rule failed.
     ///
     /// ```
@@ -393,40 +449,274 @@ impl Validation {
     }
 }
 
-/// A model whose validation can be called through a trait bound.
+/// Rails' validation context: `on: :create`, `on: :update`, or a named
+/// context such as `:publish`.
 ///
-/// The derive cannot write this impl, because it does not know the model's
-/// rules. `iron generate model` writes it, and a hand-written model adds the
-/// same three lines beside its inherent `validate` method.
+/// `ValidationContext::parse` turns the lower-case names `create` and `update`
+/// into the two built-in contexts and everything else into a named context.
+///
+/// ```
+/// # use iron_orm::ValidationContext;
+/// assert_eq!(ValidationContext::parse("create"), ValidationContext::Create);
+/// assert_eq!(ValidationContext::parse("update"), ValidationContext::Update);
+/// assert_eq!(
+///     ValidationContext::parse("publish"),
+///     ValidationContext::Custom("publish")
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ValidationContext {
+    /// Rules declared `on: :create`.
+    Create,
+    /// Rules declared `on: :update`.
+    Update,
+    /// A named validation context, such as `:publish`.
+    Custom(&'static str),
+}
+
+impl ValidationContext {
+    /// Build a context from its name: `"create"` and `"update"` are built in,
+    /// and any other static name becomes [`ValidationContext::Custom`].
+    pub fn parse(name: &'static str) -> ValidationContext {
+        match name {
+            "create" => ValidationContext::Create,
+            "update" => ValidationContext::Update,
+            other => ValidationContext::Custom(other),
+        }
+    }
+
+    /// The context name Rails writes in `on:`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ValidationContext::Create => "create",
+            ValidationContext::Update => "update",
+            ValidationContext::Custom(name) => name,
+        }
+    }
+}
+
+impl std::fmt::Display for ValidationContext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// A model's validation rules, callable without naming its concrete type.
+///
+/// The derive cannot generate this: validation is application policy, not
+/// column metadata. A generic tool such as an admin calls it before a save so
+/// the rules live in one place, next to the model.
 ///
 /// ```
 /// # use iron_orm::{Validate, Validation};
-/// struct Post {
-///     title: String,
-/// }
-///
-/// impl Post {
+/// struct Post { title: String }
+/// impl Validate for Post {
 ///     fn validate(&self) -> Validation {
 ///         Validation::new().presence("title", &self.title)
 ///     }
 /// }
+/// assert!(Post { title: String::new() }.validate().on("title").is_some());
+/// ```
 ///
-/// impl Validate for Post {
+/// A model with context-dependent rules overrides [`Validate::validate_in`].
+/// The default implementation delegates to [`Validate::validate`], so adding a
+/// context never changes existing models.
+///
+/// ```
+/// # use iron_orm::{Validate, Validation, ValidationContext};
+/// struct User { email: String, password: String }
+/// impl Validate for User {
 ///     fn validate(&self) -> Validation {
-///         Post::validate(self)
+///         Validation::new().presence("email", &self.email)
+///     }
+///
+///     fn validate_in(&self, context: ValidationContext) -> Validation {
+///         match context {
+///             ValidationContext::Create => self.validate().presence("password", &self.password),
+///             _ => self.validate(),
+///         }
 ///     }
 /// }
-///
-/// fn check<M: Validate>(model: &M) -> Validation {
-///     model.validate()
-/// }
-///
-/// let errors = check(&Post { title: String::new() });
-/// assert_eq!(errors.on("title"), Some("can't be blank"));
+/// let user = User { email: "ada@example.com".into(), password: String::new() };
+/// assert!(user.validate().is_empty());
+/// assert_eq!(user.validate_in(ValidationContext::Create).on("password"), Some("can't be blank"));
 /// ```
 pub trait Validate {
-    /// The model's validation result.
+    /// The model's validation result, with no context.
     fn validate(&self) -> Validation;
+
+    /// The model's validation result for a Rails validation context.
+    ///
+    /// The default delegates to [`Validate::validate`]. Override it to add
+    /// rules for `create`, `update` or a named context.
+    fn validate_in(&self, _context: ValidationContext) -> Validation {
+        self.validate()
+    }
+
+    /// Validate in the built-in `create` context.
+    fn validate_create(&self) -> Validation {
+        self.validate_in(ValidationContext::Create)
+    }
+
+    /// Validate in the built-in `update` context.
+    fn validate_update(&self) -> Validation {
+        self.validate_in(ValidationContext::Update)
+    }
+}
+
+/// A database-backed Rails uniqueness check, built by
+/// [`Database::validate_uniqueness`].
+///
+/// The check runs one `SELECT` against the model's table and returns a
+/// [`Validation`] with `"has already been taken"` on the field when another
+/// row has the same value. Add `.scoped_by(column, value)` to restrict the
+/// match to a tenant or any other column, and `.except(id)` when updating the
+/// row itself so it does not conflict with its old value. A null value passes,
+/// as in Rails (pair uniqueness with a presence rule when the value is
+/// required).
+#[derive(Debug)]
+pub struct Uniqueness<'a, M: Model> {
+    db: &'a Database,
+    field: String,
+    value: Json,
+    scopes: Vec<(String, Json)>,
+    exclude_id: Option<i64>,
+    message: String,
+    model: PhantomData<fn() -> M>,
+}
+
+impl<'a, M: Model> Uniqueness<'a, M> {
+    /// Build a uniqueness check for `field` with `value`.
+    pub fn new(db: &'a Database, field: &str, value: impl Into<Json>) -> Uniqueness<'a, M> {
+        Uniqueness {
+            db,
+            field: field.to_string(),
+            value: value.into(),
+            scopes: Vec::new(),
+            exclude_id: None,
+            message: "has already been taken".to_string(),
+            model: PhantomData,
+        }
+    }
+
+    /// Require the scoping `column` to equal `value` for a row to conflict.
+    ///
+    /// Call it more than once to scope by several columns, for example a
+    /// tenant column and a parent foreign key.
+    pub fn scoped_by(mut self, column: &str, value: impl Into<Json>) -> Uniqueness<'a, M> {
+        self.scopes.push((column.to_string(), value.into()));
+        self
+    }
+
+    /// Ignore the row with this primary key (the record being updated).
+    pub fn except(mut self, id: i64) -> Uniqueness<'a, M> {
+        self.exclude_id = Some(id);
+        self
+    }
+
+    /// Ignore the row with this primary key when the record is persisted.
+    pub fn except_id(mut self, id: Option<i64>) -> Uniqueness<'a, M> {
+        self.exclude_id = id;
+        self
+    }
+
+    /// Replace the Rails default message `"has already been taken"`.
+    pub fn message(mut self, message: impl Into<String>) -> Uniqueness<'a, M> {
+        self.message = message.into();
+        self
+    }
+
+    /// Run the query and return the validation result.
+    ///
+    /// An unknown field or scope column is a database error, not a silently
+    /// ignored condition. A table that does not exist yet has no conflicting
+    /// rows, so the result is empty.
+    pub async fn validate(self) -> Result<Validation> {
+        let table = M::table_name();
+        if !M::COLUMNS.contains(&self.field.as_str()) {
+            return Err(Error::database(format!(
+                "unknown column `{}` for model `{table}`",
+                self.field
+            )));
+        }
+        for (column, _) in &self.scopes {
+            if !M::COLUMNS.contains(&column.as_str()) {
+                return Err(Error::database(format!(
+                    "unknown scope column `{column}` for model `{table}`"
+                )));
+            }
+        }
+        if self.value.is_null() {
+            return Ok(Validation::new());
+        }
+        if self.db.adapter().schema(&table).await?.is_none() {
+            return Ok(Validation::new());
+        }
+
+        let mut query = Query::new();
+        query.wheres.push(Where::new(
+            self.field.clone(),
+            WhereOp::Eq,
+            self.value.clone(),
+        ));
+        for (column, value) in &self.scopes {
+            let op = if value.is_null() {
+                WhereOp::IsNull
+            } else {
+                WhereOp::Eq
+            };
+            query
+                .wheres
+                .push(Where::new(column.clone(), op, value.clone()));
+        }
+        if let Some(id) = self.exclude_id {
+            query
+                .wheres
+                .push(Where::new("id", WhereOp::NotEq, Json::from(id)));
+        }
+        let rows = self.db.adapter().select(&table, &query).await?;
+        if rows.is_empty() {
+            Ok(Validation::new())
+        } else {
+            Ok(Validation::new().add(&self.field, self.message))
+        }
+    }
+}
+
+impl Database {
+    /// Start a Rails uniqueness validation for model `M`.
+    ///
+    /// ```
+    /// # use iron_orm::{Database, Model};
+    /// # use serde::{Deserialize, Serialize};
+    /// # #[derive(Serialize, Deserialize, iron_orm::Model)]
+    /// # #[model(crate = "iron_orm")]
+    /// # struct Account { id: Option<i64>, tenant_id: i64, slug: String }
+    /// # #[tokio::main]
+    /// # async fn main() -> iron_orm::Result<()> {
+    /// let db = Database::memory();
+    /// let mut first = Account { id: None, tenant_id: 1, slug: "hello".into() };
+    /// first.save(&db).await?;
+    /// let duplicate = db.validate_uniqueness::<Account>("slug", "hello")
+    ///     .scoped_by("tenant_id", 1)
+    ///     .validate()
+    ///     .await?;
+    /// assert_eq!(duplicate.on("slug"), Some("has already been taken"));
+    /// let other_tenant = db.validate_uniqueness::<Account>("slug", "hello")
+    ///     .scoped_by("tenant_id", 2)
+    ///     .validate()
+    ///     .await?;
+    /// assert!(other_tenant.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate_uniqueness<M: Model>(
+        &self,
+        field: &str,
+        value: impl Into<Json>,
+    ) -> Uniqueness<'_, M> {
+        Uniqueness::new(self, field, value)
+    }
 }
 
 #[cfg(test)]
@@ -562,5 +852,34 @@ mod tests {
         let validation = Validation::new().presence("title", "Hello");
         assert!(validation.is_empty());
         assert_eq!(validation.to_json(), serde_json::json!({}));
+    }
+
+    #[test]
+    fn merge_keeps_every_message_in_order() {
+        let merged = Validation::new()
+            .presence("title", "")
+            .merge(Validation::new().add("slug", "has already been taken"));
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged.on("title"), Some("can't be blank"));
+        assert_eq!(merged.on("slug"), Some("has already been taken"));
+    }
+
+    #[test]
+    fn contexts_parse_and_display_by_name() {
+        assert_eq!(
+            ValidationContext::parse("create"),
+            ValidationContext::Create
+        );
+        assert_eq!(
+            ValidationContext::parse("update"),
+            ValidationContext::Update
+        );
+        assert_eq!(
+            ValidationContext::parse("publish"),
+            ValidationContext::Custom("publish")
+        );
+        assert_eq!(ValidationContext::Create.to_string(), "create");
+        assert_eq!(ValidationContext::Update.as_str(), "update");
+        assert_eq!(ValidationContext::Custom("publish").as_str(), "publish");
     }
 }

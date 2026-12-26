@@ -47,8 +47,8 @@ when awaited.
 **Gap.** Both are source-level claims. No test observes a validation call from
 `save`, and no test holds an unawaited builder and watches the adapter.
 
-**Owns.** `crates/iron/src/orm/tests/falsifiers.rs` (new) and the `mod
-falsifiers;` line in `crates/iron/src/orm/tests.rs`. No other file.
+**Owns.** `crates/iron-orm/src/tests/falsifiers.rs` (new) and the `mod
+falsifiers;` line in `crates/iron-orm/src/tests.rs`. No other file.
 
 **Acceptance.**
 

@@ -159,7 +159,7 @@ items are closed work; a card that re-adds them is a duplicate.
 | Core stack | Router, controllers, filters, ORM, migrations, ERB, sessions, CSRF, flash, assets, i18n in views | `crates/iron/src/`; README |
 | Hot reload | Generation swap, cdylib worker, thin-plugin dev host, SSE, style swap, scroll restore, 270 ms budget defined | `crates/hotreload*`, `crates/iron-cli/src/dev`; [`HOT_RELOAD.md`](HOT_RELOAD.md) |
 | Generators | `new`, `generate model/controller/scaffold/admin/migration`, `dev`, `console`, `routes`, `db:*` | `crates/iron-cli/src/cli.rs` |
-| Associations | `has_many`, `has_one`, `belongs_to`; call-site `has_many_through`, HABTM, preload variants | `crates/iron/src/orm/associations.rs` |
+| Associations | `has_many`, `has_one`, `belongs_to`; call-site `has_many_through`, HABTM, preload variants | `crates/iron-orm/src/associations.rs` |
 | Auth | Devise-shaped core: register, sign in, reset, confirm, lock, remember, TOTP, magic links, API tokens, passkey crate | `crates/iron-auth-*`; [`AUTH.md`](AUTH.md) |
 | Batteries | audit, cache, cable, flags, guard, health, jobs, mail, media, money, notifications, pagination, policy, schedule, search, slug, soft-delete, state, storage, tenancy, throttle, webhooks, admin | `crates/iron-*` |
 | Neutral cores | slug, money, state, health, soft-delete, guard — Wave 1 done | `LONGTERM_GOALS.md` |
@@ -204,7 +204,7 @@ All cards in this section are complete. Cards from `Ready` that also landed are 
 | Card | May write | Must not touch |
 |---|---|---|
 | I-10 | `crates/iron-cli/src/cli.rs`, `main.rs`, `generators.rs`, `templates.rs` | `crates/iron/**`, root `Cargo.toml`, docs |
-| I-11 | `crates/iron-derive/src/lib.rs`, `crates/iron/tests/derive_through.rs` | `crates/iron/src/orm/associations.rs`, CLI, docs |
+| I-11 | `crates/iron-derive/src/lib.rs`, `crates/iron/tests/derive_through.rs` | `crates/iron-orm/src/associations.rs`, CLI, docs |
 | V-01 | `crates/iron-trace/**` | root `Cargo.toml`, every existing crate |
 | D-01 | `CONFORMANCE.md` | source, other docs |
 | D-02 | `GENERATORS_AND_ASSOCIATIONS.md` | source, other docs |
@@ -257,7 +257,7 @@ All checks below exited 0 on the combined tree.
 | P-05 | Media host adapter under fixture spec v6: `/media/policy`, `/media/assets`, `/media/assets/*`, `/media/variants`, `/media/signed-urls` and `/media/signed-urls/verify` routes over `iron_media`, `media` capability and five shared media cases (upload metadata, variant generate/dedupe, signed URL create/verify/expiry, asset delete/validation/errors, policy/capacity/reset) — commit `9090193` | `cargo test -p iron-conformance` (21 unit + 15 runner + 4 shared passed); `cargo test -p conformance-fixture` (10 unit + 8 fixture + 2 handshake + 1 tenancy + 1 webhooks + 1 media passed); real CLI: 5/5 `--filter media.`, 49/49 core, 50/50 `--level all` (0 failed, 0 skipped); Go `go test -count=1 ./...` and `go vet ./...` passed, `--filter media.` 5/5, `--level all` 50/50, shared hash `2209624b31d165bde5d51f3ee3b7261cc79f7cb53b09b2b69531be8fd7a07ee0` equals iron's; clippy targeted clean |
 | P-06 | Jobs host adapter under fixture spec v7: `/jobs/queue`, `/jobs/queue/enqueue`, `/jobs/queue/run`, `/jobs/queue/reopen`, `/scheduler/next`, `/scheduler/jobs`, `/scheduler/tick`, `/scheduler/leader`, `/scheduler/lease/acquire` and `/scheduler/lease` routes over `iron_jobs::FileAdapter` and `iron_schedule::Scheduler`, `jobs` capability and five shared jobs cases (queue enqueue/run/reopen, retries/discard/unknown, cron/DST occurrences, missed-run tick/restart, hook failure/leader fencing) — commit `093a93d` | `cargo test -p iron-conformance --test shared --test runner` (4 shared + 15 runner passed); `cargo test -p conformance-fixture --test jobs --test handshake --lib` (1 jobs + 2 handshake + 10 unit passed); real CLI: 5/5 `--filter jobs.`, 54/54 core, 55/55 `--level all` (0 failed, 0 skipped); Go `go test ./conformance` passes all 55 shared cases, `go test ./conformance/fixture ./cmd/conformance-fixture` and `go vet` passed, shared hash `8fcb8af4fadb761e0dc79a7698d4d1f96c7938698762ae74a9166afa9fb5b567` equals iron's; full `go test ./...` keeps the legacy `TestSharedVectors/scopes-sign-in-and-logout-isolation` 404 failure under GO-AUTH-01; clippy not run for P-06 |
 | I-23 | Seeds in the fixture: `default_seed.rows` (3 users, 3 posts, 2 comments, 2 tags, 2 post_tags, 1 api_token) load on every reset in Rust `reset_inner` and Go `Reset`, with next-id restoration; fixture tests assert seeded rows and reset behavior | `cargo test -p conformance-fixture` (`seed_http_posts_files_trace_and_reset_work_end_to_end`, auth seed tests passed); Go fixture tests (`go/conformance/fixture`) assert seed rows and seed login restored after reset; Go keeps a hardcoded copy of seed rows |
-| ORM-05 | Changed-column updates implemented in `Tracked`/`save_changes` (`crates/iron/src/orm/dirty.rs`, `callbacks.rs`); `update` benchmark on `Tracked` writes only changed columns | `cargo test -p iron-framework --lib orm::tests::dirty` tests `a_tracked_save_sends_only_changed_columns`; checked-in benchmark raw 1,000 updates 0.4853 s (2,060.5 ops/s) vs Rails 0.4114 s (2,430.6 ops/s), ratio 0.8477x (display 0.80x), above the 0.70x target; caveat: plain `Model::save` still writes the whole row |
+| ORM-05 | Changed-column updates implemented in `Tracked`/`save_changes` (`crates/iron-orm/src/dirty.rs`, `callbacks.rs`); `update` benchmark on `Tracked` writes only changed columns | `cargo test -p iron-framework --lib orm::tests::dirty` tests `a_tracked_save_sends_only_changed_columns`; checked-in benchmark raw 1,000 updates 0.4853 s (2,060.5 ops/s) vs Rails 0.4114 s (2,430.6 ops/s), ratio 0.8477x (display 0.80x), above the 0.70x target; caveat: plain `Model::save` still writes the whole row |
 | O-01 | ORM first slice: associations (`has_many`, `has_one`, join table), validations and callbacks are implemented and exercised together (`Article` validation, `before_save` slug callback and `has_many` notes) and in `examples/blog` (`Post` has `before_save = ensure_preview_token`, `Validate`, nested `Comment` validation and `has_many` comments) | `cargo test -p iron-framework --lib orm::tests::slice::validations_callbacks_and_associations_work_together` (memory and SQLite); `cargo test -p blog` tests `create_edit_and_destroy_change_the_database_and_redirect`, `an_invalid_nested_comment_rolls_the_post_back` and `comments_are_created_through_the_nested_route`; per-module tests in `iron` ORM callbacks/selection/validation cover each seam |
 | `AUTH-01/C-01` | Scope config and registry landed in `iron-auth-core` (commit `6a541d2`): `scope`/`table_prefix` on `AuthConfig`, default `user` and empty prefix keep existing names, named scope derives `/<scope>/auth` and `<scope>_`, per-scope cookie helpers, `AuthRegistry` duplicate checks; facade `AuthConfig` exposes both fields and maps them to core | `cargo test -p iron-auth-core --lib --tests` (100 unit passed, 1 ignored; all integration tests passed); `cargo test -p iron-framework --lib auth::` (36 passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
 | `AUTH-01/C-02` | `auth.v2` envelope core landed in `iron-auth-core` (commit `6a541d2`): one-key versioned JSON envelope with strict parse/serialize, 16 KiB limit, fail-closed reads, legacy flat-key mapping and next-write migration cleanup, per-scope set/remove and CSRF, rotation preserving other scopes; U1–U17 tests in `session_envelope.rs` | `cargo test -p iron-auth-core --lib --tests` (100 unit passed, 1 ignored; all integration tests passed); `cargo check --workspace --all-targets` passed; clippy targeted `-D warnings` passed |
@@ -965,7 +965,7 @@ These are the five cards for W1. They follow the
 
 - **Owns:** `crates/iron-derive/src/lib.rs`,
   `crates/iron/tests/derive_through.rs`.
-- **Reads:** `crates/iron/src/orm/associations.rs` (`has_many_through`, line
+- **Reads:** `crates/iron-orm/src/associations.rs` (`has_many_through`, line
   753), `crates/iron/tests/derive_model.rs`,
   `crates/iron/tests/associations.rs`.
 - **Deliverable:** `#[model(has_many_through = "tags:Tag:Tagging:post_id:tag_id")]`
@@ -1021,7 +1021,7 @@ These are the five cards for W1. They follow the
 
 - **Owns:** `GENERATORS_AND_ASSOCIATIONS.md`.
 - **Reads:** `crates/iron-cli/src/{cli,generators,templates}.rs`,
-  `crates/iron-derive/src/lib.rs`, `crates/iron/src/orm/associations.rs`,
+  `crates/iron-derive/src/lib.rs`, `crates/iron-orm/src/associations.rs`,
   `crates/iron/tests/derive_model.rs`, `README.md`.
 - **Deliverable:** G1 (destroy, `--pretend`, marker), G2 (references wiring:
   `belongs_to` and a select), A11 (derived through), the out-of-scope table,

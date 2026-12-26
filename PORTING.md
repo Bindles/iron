@@ -484,7 +484,7 @@ a load, not a substitute for rebuilding the host.
 
 Files: `crates/iron/Cargo.toml`, `crates/iron/build.rs`,
 `crates/iron/src/app_services.rs`, `crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
-`crates/iron/src/orm/{database,mod}.rs`, `crates/iron/src/prelude.rs`, and the
+`crates/iron-orm/src/{database,mod}.rs`, `crates/iron/src/prelude.rs`, and the
 network adapter tests' feature gates.
 
 Exit tests: the default workspace gate; `cargo test -p iron-framework

@@ -1,28 +1,48 @@
 //! Row operations: insert, find, update, select, count, delete and restore,
-//! each a `?`-parameter statement run on the adapter's connection.
+//! each a `?`-parameter statement run on a pooled connection.
+//!
+//! `Conn::exec` prepares a statement once and keeps it in the driver's
+//! per-connection LRU cache. Every data statement carries the schema
+//! generation in a leading comment, so DDL makes the next execution a new
+//! statement instead of reusing a plan that saw the old shape.
+
+use std::sync::Mutex;
 
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row};
 use serde_json::{Map as JsonMap, Value as Json};
 
-use super::schema::{create_table, infer_schema, schema_of, table_exists};
+use super::schema::{cached_schema, create_table, infer_schema, SchemaCache};
 use super::sql::{self, mysql_error, quote_ident, quote_list, Params};
 use crate::adapter::{enforce_limits, Query};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
+
+fn statement(cache: &Mutex<SchemaCache>, sql: String) -> String {
+    let generation = cache
+        .lock()
+        .expect("the MySQL schema cache is not poisoned")
+        .generation();
+    format!("/* iron schema {generation} */ {sql}")
+}
 
 pub(super) async fn insert(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     row: JsonMap<String, Json>,
 ) -> Result<JsonMap<String, Json>> {
-    let schema = match schema_of(conn, table).await? {
+    let schema = match cached_schema(conn, cache, table).await? {
         Some(schema) => schema,
         None => {
             // Inserting into a table nobody declared creates it from the
             // first row, which is what the other adapters do.
             let schema = infer_schema(table, &row);
             create_table(conn, &schema).await?;
-            schema
+            cache
+                .lock()
+                .expect("the MySQL schema cache is not poisoned")
+                .remember(table, schema.clone());
+            std::sync::Arc::new(schema)
         }
     };
 
@@ -54,7 +74,9 @@ pub(super) async fn insert(
             quote_list(&columns)
         )
     };
-    conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
+    conn.exec_drop(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
     let id = conn.last_insert_id().ok_or_else(|| {
         Error::database(format!("mysql: inserting into `{table}` returned no id"))
     })?;
@@ -68,13 +90,11 @@ pub(super) async fn insert(
 
 pub(super) async fn find(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     id: i64,
 ) -> Result<Option<JsonMap<String, Json>>> {
-    if !table_exists(conn, table).await? {
-        return Ok(None);
-    }
-    let Some(schema) = schema_of(conn, table).await? else {
+    let Some(schema) = cached_schema(conn, cache, table).await? else {
         return Ok(None);
     };
     let columns = sql::select_columns(table, &schema, false);
@@ -83,20 +103,41 @@ pub(super) async fn find(
         quote_ident(table),
         quote_ident("id")
     );
-    let mut rows: Vec<Row> = conn.exec(&sql, (id,)).await.map_err(mysql_error)?;
+    let mut rows: Vec<Row> = conn
+        .exec(statement(cache, sql), (id,))
+        .await
+        .map_err(mysql_error)?;
     let Some(mut row) = rows.pop() else {
         return Ok(None);
     };
     super::decode_row(&mut row, &schema).map(Some)
 }
 
+pub(super) async fn delete(
+    conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
+    table: &str,
+    id: i64,
+) -> Result<bool> {
+    let sql = format!(
+        "DELETE FROM {} WHERE {} = ?",
+        quote_ident(table),
+        quote_ident("id")
+    );
+    conn.exec_drop(statement(cache, sql), (id,))
+        .await
+        .map_err(mysql_error)?;
+    Ok(conn.affected_rows() > 0)
+}
+
 pub(super) async fn update(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     id: i64,
     changes: JsonMap<String, Json>,
 ) -> Result<JsonMap<String, Json>> {
-    let schema = schema_of(conn, table)
+    let schema = cached_schema(conn, cache, table)
         .await?
         .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
 
@@ -121,7 +162,7 @@ pub(super) async fn update(
     if assignments.is_empty() {
         // Nothing to write: prove the row exists instead of reporting a
         // successful update of no columns.
-        return match find(conn, table, id).await? {
+        return match find(conn, cache, table, id).await? {
             Some(row) => Ok(row),
             None => Err(Error::database(format!("row {id} does not exist"))),
         };
@@ -134,11 +175,12 @@ pub(super) async fn update(
         assignments.join(", "),
         quote_ident("id")
     );
-    conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
-    // Read the row back: the adapter returns the stored values, and `find`
-    // distinguishes a missing row from a successful write without depending
-    // on the driver's affected count.
-    match find(conn, table, id).await? {
+    conn.exec_drop(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
+    // MySQL reports zero affected rows when the new values are the old ones,
+    // so a zero is not proof the row is missing; read it back to decide.
+    match find(conn, cache, table, id).await? {
         Some(row) => Ok(row),
         None => Err(Error::database(format!("row {id} does not exist"))),
     }
@@ -152,6 +194,7 @@ pub(super) async fn update(
 /// of the join columns matter, and `update_all` never sends one.
 pub(super) async fn update_where(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     query: &Query,
     changes: JsonMap<String, Json>,
@@ -164,7 +207,7 @@ pub(super) async fn update_where(
             "update_where does not accept a joined query: update the rows a read selects",
         ));
     }
-    let schema = schema_of(conn, table)
+    let schema = cached_schema(conn, cache, table)
         .await?
         .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
 
@@ -194,21 +237,21 @@ pub(super) async fn update_where(
         quote_ident(table),
         assignments.join(", ")
     );
-    conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
+    conn.exec_drop(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
     Ok(conn.affected_rows())
 }
 
 pub(super) async fn select(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     query: &Query,
 ) -> Result<Vec<JsonMap<String, Json>>> {
-    if !table_exists(conn, table).await? {
+    let Some(schema) = cached_schema(conn, cache, table).await? else {
         // Unknown tables are empty rather than an error, which is what the
         // in-memory adapter does and what `Model::all` relies on.
-        return Ok(Vec::new());
-    }
-    let Some(schema) = schema_of(conn, table).await? else {
         return Ok(Vec::new());
     };
 
@@ -229,17 +272,22 @@ pub(super) async fn select(
         sql::order_clause_for(qualify.then_some(table), query),
         sql::limit_clause(query)
     );
-    let rows: Vec<Row> = conn.exec(&sql, params).await.map_err(mysql_error)?;
+    let rows: Vec<Row> = conn
+        .exec(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
     rows.into_iter()
         .map(|mut row| super::decode_row(&mut row, &schema))
         .collect()
 }
 
-pub(super) async fn count(conn: &mut Conn, table: &str, query: &Query) -> Result<u64> {
-    if !table_exists(conn, table).await? {
-        return Ok(0);
-    }
-    let Some(schema) = schema_of(conn, table).await? else {
+pub(super) async fn count(
+    conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
+    table: &str,
+    query: &Query,
+) -> Result<u64> {
+    let Some(schema) = cached_schema(conn, cache, table).await? else {
         return Ok(0);
     };
 
@@ -261,7 +309,10 @@ pub(super) async fn count(conn: &mut Conn, table: &str, query: &Query) -> Result
         sql::join_clause(table, query),
         wheres
     );
-    let mut rows: Vec<Row> = conn.exec(&sql, params).await.map_err(mysql_error)?;
+    let mut rows: Vec<Row> = conn
+        .exec(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
     let row = rows
         .pop()
         .ok_or_else(|| Error::database("mysql: COUNT returned no row"))?;
@@ -271,43 +322,46 @@ pub(super) async fn count(conn: &mut Conn, table: &str, query: &Query) -> Result
     Ok(count.max(0) as u64)
 }
 
-pub(super) async fn delete_where(conn: &mut Conn, table: &str, query: &Query) -> Result<u64> {
-    if !table_exists(conn, table).await? {
-        return Ok(0);
-    }
+pub(super) async fn delete_where(
+    conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
+    table: &str,
+    query: &Query,
+) -> Result<u64> {
     if !query.joins.is_empty() {
         return Err(Error::database(
             "delete_all does not accept a joined query: delete the rows a read selects",
         ));
     }
-    let schema = schema_of(conn, table)
-        .await?
-        .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
+    let Some(schema) = cached_schema(conn, cache, table).await? else {
+        return Ok(0);
+    };
 
     let mut params: Params = Vec::new();
     let wheres = sql::query_where_clause(query, None, &schema, &mut params)?;
     let sql = format!("DELETE FROM {}{wheres}", quote_ident(table));
-    conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
+    conn.exec_drop(statement(cache, sql), params)
+        .await
+        .map_err(mysql_error)?;
     Ok(conn.affected_rows())
 }
 
 pub(super) async fn restore_rows(
     conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
     table: &str,
     rows: Vec<JsonMap<String, Json>>,
 ) -> Result<()> {
-    if !table_exists(conn, table).await? {
-        return Err(Error::database(format!(
-            "cannot restore rows into `{table}`: the table does not exist"
-        )));
-    }
-    let schema = schema_of(conn, table)
+    let schema = cached_schema(conn, cache, table)
         .await?
         .ok_or_else(|| Error::database(format!("table `{table}` does not exist")))?;
 
-    conn.query_drop(format!("DELETE FROM {}", quote_ident(table)))
-        .await
-        .map_err(mysql_error)?;
+    conn.query_drop(statement(
+        cache,
+        format!("DELETE FROM {}", quote_ident(table)),
+    ))
+    .await
+    .map_err(mysql_error)?;
 
     for row in rows {
         let columns: Vec<String> = row.keys().cloned().collect();
@@ -329,7 +383,9 @@ pub(super) async fn restore_rows(
             quote_ident(table),
             quote_list(&columns)
         );
-        conn.exec_drop(&sql, params).await.map_err(mysql_error)?;
+        conn.exec_drop(statement(cache, sql), params)
+            .await
+            .map_err(mysql_error)?;
     }
 
     // Restoring rows writes their ids explicitly, which leaves AUTO_INCREMENT
@@ -337,10 +393,13 @@ pub(super) async fn restore_rows(
     // collide with a restored one. An empty table restarts at 1.
     if schema.has_column("id") {
         let mut rows: Vec<Row> = conn
-            .query(format!(
-                "SELECT MAX({}) AS max_id FROM {}",
-                quote_ident("id"),
-                quote_ident(table)
+            .query(statement(
+                cache,
+                format!(
+                    "SELECT MAX({}) AS max_id FROM {}",
+                    quote_ident("id"),
+                    quote_ident(table)
+                ),
             ))
             .await
             .map_err(mysql_error)?;

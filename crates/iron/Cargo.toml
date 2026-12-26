@@ -20,9 +20,9 @@ default = ["sqlite", "postgres", "mysql", "auth"]
 # SQLite, tokio-postgres and mysql_async out of the dependency graph and the
 # linked binary. The constructors are gated with the feature; configuring a
 # disabled driver is a startup error, not a silent fallback.
-sqlite = ["dep:rusqlite"]
-postgres = ["dep:tokio-postgres", "dep:deadpool-postgres"]
-mysql = ["dep:mysql_async"]
+sqlite = ["iron-orm/sqlite"]
+postgres = ["iron-orm/postgres"]
+mysql = ["iron-orm/mysql"]
 # Devise-style authentication, included by default. It is a module rather than
 # a separate crate so `Application::install_auth` can use the application's
 # database and session store, and so a controller can ask its context for the
@@ -56,7 +56,9 @@ iron-search = { version = "1.0.0", path = "../iron-search" }
 iron-tenancy = { version = "1.0.0", path = "../iron-tenancy" }
 iron-webhooks = { version = "1.0.0", path = "../iron-webhooks" }
 iron-derive = { version = "1.0.0", path = "../iron-derive" }
+iron-foundation = { version = "1.0.0", path = "../iron-foundation" }
 iron-health = { version = "1.0.0", path = "../iron-health" }
+iron-orm = { version = "1.0.0", path = "../iron-orm" }
 iron-i18n = { version = "1.0.0", path = "../iron-i18n" }
 iron-trace = { version = "1.0.0", path = "../iron-trace" }
 serde.workspace = true
@@ -82,18 +84,6 @@ hyper-util = { version = "0.1", features = ["server-auto", "http1", "tokio"] }
 flate2 = "1"
 brotli = "7"
 tower = { version = "0.5", features = ["util"] }
-rusqlite = { version = "0.44", features = ["bundled", "functions"], optional = true }
-# The network database the adapter contract was missing: see PORTING.md's
-# A6 card. This is the driver, not a second ORM; every query is built by
-# `orm::postgres` and bound as a `$n` parameter.
-tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
-# The pool and its per-connection prepared-statement cache. The adapter still
-# builds every SQL string itself; deadpool only manages leases and statements.
-deadpool-postgres = { version = "0.15", optional = true }
-# The MySQL driver the A6 card requires: a network database behind the same
-# Adapter seam, with every value bound as a `?` parameter. TLS features are
-# deliberately off; the adapter documents that limit.
-mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
 # Argon2id is the password hash; the default parameters are OWASP's. SHA-256
 # hashes one-time tokens before they are stored, so a database leak does not
 # hand out usable reset, confirmation, unlock or remember tokens.
@@ -122,6 +112,10 @@ iron-throttle = { version = "1.0.0", path = "../iron-throttle" }
 iron-auth-core = { version = "1.0.0", path = "../iron-auth-core" }
 iron-auth-axum = { version = "1.0.0", path = "../iron-auth-axum" }
 tower-sessions = "0.15"
+# SQL drivers used directly by the ORM benchmarks, the row-cost example and
+# the network-database tests.
+rusqlite = { version = "0.44", features = ["bundled", "functions"] }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 
 [build-dependencies]
 abi-fingerprint = { version = "1.0.0", path = "../abi-fingerprint" }

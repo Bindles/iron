@@ -5,6 +5,11 @@
 
 mod associations;
 mod dirty;
+mod extras;
+mod falsifiers;
+mod lifecycle;
+mod locking;
 mod nested;
+mod slice;
 mod stage_one;
 mod transactions;

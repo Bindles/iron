@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::adapter::{Adapter, Aggregate, Index, Query, TableSchema};
-use crate::error::Result;
+use crate::Result;
 
 #[derive(Debug)]
 pub(super) struct PrefixedAdapter {

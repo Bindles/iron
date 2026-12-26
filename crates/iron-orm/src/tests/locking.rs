@@ -3,11 +3,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::http::Status;
+use iron_foundation::http::Status;
 
-use crate::orm::{Database, Model, Tracked};
+use crate::{Database, Model, Tracked};
 
-#[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
+#[derive(Debug, Clone, Serialize, Deserialize, iron_orm::Model)]
+#[model(crate = "iron_orm")]
 struct LockedPost {
     id: Option<i64>,
     title: String,
@@ -15,7 +16,8 @@ struct LockedPost {
     updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, iron::Model)]
+#[derive(Debug, Clone, Serialize, Deserialize, iron_orm::Model)]
+#[model(crate = "iron_orm")]
 struct UnlockedPost {
     id: Option<i64>,
     title: String,

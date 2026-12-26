@@ -5,7 +5,7 @@
 //! allows:
 //!
 //! ```text
-//! use iron::prelude::*;
+//! use iron_orm::prelude::*;
 //!
 //! let post = ar!(Post.find_by(id: 1)).await?;
 //! let posts = ar!(Post.where(published: true))?
@@ -42,19 +42,79 @@
 //! `strong_params!` for a user-supplied hash, including `id`, timestamps and
 //! foreign keys.
 
+use std::cell::Cell;
 use std::future::Future;
+use std::mem::ManuallyDrop;
+use std::pin::Pin;
 use std::sync::OnceLock;
+use std::task::{Context, Poll};
 
 use serde_json::Value as Json;
 
 use super::{Database, Model, QueryBuilder};
-use crate::error::{Error, Result};
+use crate::{Error, Result};
 
-tokio::task_local! {
-    static CURRENT_DATABASE: Database;
+// The database active on this thread while a request action is polled. A scope
+// future sets the pointer only around `poll` and the drop of the inner future,
+// and restores the previous value before it returns, so a value never leaks
+// into another task that runs on the same thread.
+thread_local! {
+    #[allow(clippy::missing_const_for_thread_local)]
+    static CURRENT_DATABASE: Cell<*const Database> = const { Cell::new(std::ptr::null()) };
 }
 
 static DEFAULT_DATABASE: OnceLock<Database> = OnceLock::new();
+
+/// Restores the previous database pointer when a poll or drop finishes.
+struct DatabaseRestore(*const Database);
+
+impl Drop for DatabaseRestore {
+    fn drop(&mut self) {
+        let _ = CURRENT_DATABASE.try_with(|cell| cell.set(self.0));
+    }
+}
+
+fn set_current_database(db: *const Database) -> DatabaseRestore {
+    let previous = CURRENT_DATABASE
+        .try_with(|cell| cell.replace(db))
+        .unwrap_or(std::ptr::null());
+    DatabaseRestore(previous)
+}
+
+/// The future behind [`with_database`].
+///
+/// This is a hand-written scope instead of a `tokio::task_local!`: the hot
+/// request path pays one thread-local pointer swap per poll instead of
+/// swapping an `Option<Database>` in and out of a `RefCell`.
+struct DatabaseScope<F> {
+    db: Database,
+    inner: ManuallyDrop<F>,
+}
+
+impl<F: Future> Future for DatabaseScope<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // SAFETY: neither field is moved out of the pinned future. The
+        // pointer borrowed from `db` is used only during this poll and is
+        // cleared before the function returns.
+        let this = unsafe { self.get_unchecked_mut() };
+        let _restore = set_current_database(&this.db);
+        // SAFETY: `inner` is never moved; it is pinned along with `self`.
+        let inner = unsafe { Pin::new_unchecked(&mut *this.inner) };
+        inner.poll(cx)
+    }
+}
+
+impl<F> Drop for DatabaseScope<F> {
+    fn drop(&mut self) {
+        // The inner future is dropped with the database in scope, as a
+        // task-local scope does, so its own drop code can still reach it.
+        let _restore = set_current_database(&self.db);
+        // SAFETY: `inner` is dropped exactly once here and never read again.
+        unsafe { std::ptr::drop_in_place(&mut *self.inner) };
+    }
+}
 
 /// One named attribute for a finder, create or update call.
 ///
@@ -85,7 +145,11 @@ pub async fn with_database<F, T>(db: Database, future: F) -> T
 where
     F: Future<Output = T>,
 {
-    CURRENT_DATABASE.scope(db, future).await
+    DatabaseScope {
+        db,
+        inner: ManuallyDrop::new(future),
+    }
+    .await
 }
 
 /// The database this task uses for Rails-style calls.
@@ -93,8 +157,14 @@ where
 /// A controller gets one from the application. Other code gets one from
 /// [`with_database`] or [`connect`].
 pub fn database() -> Result<Database> {
-    if let Ok(db) = CURRENT_DATABASE.try_with(|db| db.clone()) {
-        return Ok(db);
+    let db = CURRENT_DATABASE
+        .try_with(Cell::get)
+        .unwrap_or(std::ptr::null());
+    if !db.is_null() {
+        // SAFETY: a non-null pointer is set only by a `DatabaseScope` while it
+        // polls or drops its inner future, and it points to that scope's
+        // pinned database, which outlives the call.
+        return Ok(unsafe { (&*db).clone() });
     }
     DEFAULT_DATABASE.get().cloned().ok_or_else(|| {
         Error::internal(
@@ -190,7 +260,7 @@ pub async fn count<M: Model>() -> Result<u64> {
 #[macro_export]
 macro_rules! find {
     ($model:ty, $id:expr $(,)?) => {
-        $crate::orm::active_record::find::<$model>($id)
+        $crate::active_record::find::<$model>($id)
     };
 }
 
@@ -202,8 +272,8 @@ macro_rules! find {
 #[macro_export]
 macro_rules! find_by {
     ($model:ty, $($field:ident : $value:expr),+ $(,)?) => {
-        $crate::orm::active_record::find_by::<$model>(vec![
-            $( (stringify!($field), $crate::orm::active_record::value($value)) ),+
+        $crate::active_record::find_by::<$model>(vec![
+            $( (stringify!($field), $crate::active_record::value($value)) ),+
         ])
     };
 }
@@ -216,8 +286,8 @@ macro_rules! find_by {
 #[macro_export]
 macro_rules! find_or_create_by {
     ($model:ty, $($field:ident : $value:expr),+ $(,)?) => {
-        $crate::orm::active_record::find_or_create_by::<$model>(vec![
-            $( (stringify!($field), $crate::orm::active_record::value($value)) ),+
+        $crate::active_record::find_or_create_by::<$model>(vec![
+            $( (stringify!($field), $crate::active_record::value($value)) ),+
         ])
     };
 }
@@ -230,8 +300,8 @@ macro_rules! find_or_create_by {
 #[macro_export]
 macro_rules! where_ {
     ($model:ty, $($field:ident : $value:expr),+ $(,)?) => {
-        $crate::orm::active_record::filter::<$model>(vec![
-            $( (stringify!($field), $crate::orm::active_record::value($value)) ),+
+        $crate::active_record::filter::<$model>(vec![
+            $( (stringify!($field), $crate::active_record::value($value)) ),+
         ])
     };
 }
@@ -244,8 +314,8 @@ macro_rules! where_ {
 #[macro_export]
 macro_rules! create {
     ($model:ty $(, $field:ident : $value:expr)* $(,)?) => {
-        $crate::orm::active_record::create::<$model>(vec![
-            $( (stringify!($field), $crate::orm::active_record::value($value)) ),*
+        $crate::active_record::create::<$model>(vec![
+            $( (stringify!($field), $crate::active_record::value($value)) ),*
         ])
     };
 }
@@ -258,8 +328,8 @@ macro_rules! create {
 #[macro_export]
 macro_rules! update {
     ($record:expr, $($field:ident : $value:expr),+ $(,)?) => {
-        $crate::orm::active_record::update(&mut $record, vec![
-            $( (stringify!($field), $crate::orm::active_record::value($value)) ),+
+        $crate::active_record::update(&mut $record, vec![
+            $( (stringify!($field), $crate::active_record::value($value)) ),+
         ])
     };
 }
@@ -272,7 +342,7 @@ macro_rules! update {
 #[macro_export]
 macro_rules! save {
     ($record:expr $(,)?) => {
-        $crate::orm::active_record::save(&mut $record)
+        $crate::active_record::save(&mut $record)
     };
 }
 
@@ -284,7 +354,7 @@ macro_rules! save {
 #[macro_export]
 macro_rules! destroy {
     ($record:expr $(,)?) => {
-        $crate::orm::active_record::destroy(&mut $record)
+        $crate::active_record::destroy(&mut $record)
     };
 }
 
@@ -296,7 +366,7 @@ macro_rules! destroy {
 #[macro_export]
 macro_rules! all {
     ($model:ty $(,)?) => {
-        $crate::orm::active_record::all::<$model>()
+        $crate::active_record::all::<$model>()
     };
 }
 
@@ -308,7 +378,7 @@ macro_rules! all {
 #[macro_export]
 macro_rules! first {
     ($model:ty $(,)?) => {
-        $crate::orm::active_record::first::<$model>()
+        $crate::active_record::first::<$model>()
     };
 }
 
@@ -320,7 +390,7 @@ macro_rules! first {
 #[macro_export]
 macro_rules! count {
     ($model:ty $(,)?) => {
-        $crate::orm::active_record::count::<$model>()
+        $crate::active_record::count::<$model>()
     };
 }
 

@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::testing::{row, schema, Post};
 use crate::{Column, ColumnType, Database, Index, Model, Query, TableSchema};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 #[tokio::test]
 async fn a_transaction_keeps_every_write_when_it_succeeds() {

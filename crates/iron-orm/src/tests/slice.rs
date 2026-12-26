@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-use crate::error::{Error, Result};
-use crate::orm::{Column, ColumnType, Database, Model, TableSchema, Validate, Validation};
+use crate::{Column, ColumnType, Database, Model, TableSchema, Validate, Validation};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Article {

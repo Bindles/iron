@@ -202,8 +202,9 @@ conversion.
 
 ### O2 — Derive: crate path and `FIELDS`
 
-**Files:** `crates/iron-derive/src/lib.rs`; `crates/iron/src/orm/model.rs`,
-`adapter.rs`, `mod.rs`; `crates/iron/src/orm/tests/derive.rs`.
+**Files:** `crates/iron-derive/src/lib.rs`; `crates/iron-orm/src/model.rs`,
+`adapter.rs`, `lib.rs`; `crates/iron/tests/derive_model.rs`,
+`crates/iron-orm/tests/derive_fields.rs`.
 
 **API:** `#[model(crate = "iron_orm")]` changes every emitted path from
 `::iron::` to the named crate. `Model::FIELDS` is emitted from the field types,

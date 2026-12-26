@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde_json::Value as Json;
 
 use crate::adapter::{like_matches, ColumnType, Direction, Query, Where, WhereOp};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 /// The SQL function that stands in for `LIKE`.
 ///
@@ -237,11 +237,12 @@ pub(super) fn where_clause(
     Ok((sql, values))
 }
 
-/// One AND-of-OR group: its clauses are ORed with each other.
+/// ` WHERE …` for a whole query, including its OR groups.
 ///
-/// `where_clause` ANDs its input, which is right for `wheres` and wrong for a
-/// search group. Rendering each clause alone and joining with `OR` keeps the
-/// bind order the same as the text.
+/// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
+/// `WHERE (a) OR (b)`, and `.or(where(b))` on an unrestricted query becomes
+/// `WHERE (1 = 1) OR (b)`, which matches every row, as the in-memory matcher
+/// does.
 pub(super) fn where_group_clause(
     group: &[Where],
     table: Option<&str>,
@@ -257,12 +258,6 @@ pub(super) fn where_group_clause(
     Ok((parts.join(" OR "), values))
 }
 
-/// ` WHERE …` for a whole query, including its OR groups.
-///
-/// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
-/// `WHERE (a) OR (b)`, and `.or(where(b))` on an unrestricted query becomes
-/// `WHERE (1 = 1) OR (b)`, which matches every row, as the in-memory matcher
-/// does.
 pub(super) fn query_where_clause(
     query: &Query,
     table: Option<&str>,

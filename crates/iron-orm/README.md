@@ -86,15 +86,26 @@ client. `iron` turns all three on for its own default feature set.
 
 ## What it does
 
-- `Model` derive: table name, columns, primary key, timestamps and `FIELDS`.
+- `Model` derive: table name, columns, primary key, timestamps and `FIELDS`,
+  plus lifecycle callbacks (`after_find`, `after_initialize`, `before_save`,
+  `after_save`, `after_commit`, `after_rollback` and their siblings).
 - Query builder: `where_eq`, `where_any`, `or`, ordering, paging, `find_each`,
-  aggregates, `pluck`, `update_all`, `delete_all`.
-- Associations: `has_many`, `belongs_to`, `preload`, `preload_has_one`.
+  `in_batches`, aggregates, `pluck`, `update_all`, `delete_all`, `sole`,
+  `create_or_find_by`, `insert_all`, `upsert_all`.
+- ActiveRecord helpers: `active_record::with_database` and the `ar!`, `find!`,
+  `where_!`, `create!`, `update!` and `destroy!` macros.
+- Optimistic locking through `Tracked` and a `lock_version` column.
+- Associations: `has_many`, `has_one`, `belongs_to`, `has_many_through`,
+  `has_and_belongs_to_many`, `preload` and nested attributes.
 - Migrations: `create_table`, column changes, `add_index`, `remove_index`,
-  named and unique indexes, rollback.
-- Transactions: `save_with_nested` writes a parent and its children together.
-- Validation is a separate `Validate` trait: `save` does not run it, so the
-  caller checks `validate()` first.
+  named and unique indexes, schema dump/restore, rollback.
+- Transactions: `save_with_nested` writes a parent and its children together;
+  `transaction` rolls back on error or panic and nests savepoints.
+- Validation is a separate `Validate` trait (including `Uniqueness` and
+  `ValidationContext`): `save` does not run it, so the caller checks
+  `validate()` first.
+- Query observers (`observer::set`) let a host trace ORM queries; a standalone
+  user pays one pointer check per query.
 
 ## Limits
 
@@ -108,8 +119,8 @@ client. `iron` turns all three on for its own default feature set.
   `IRON_MYSQL_URL`; the tests are `--ignored` by default.
 - `update_all` uses one statement on SQLite, PostgreSQL and MySQL. The memory
   and JSON file adapters use a correct row loop.
-- No polymorphic associations, counter cache, single-table inheritance,
-  optimistic locking, enums or association proxy.
+- No polymorphic associations, counter cache, single-table inheritance, enums
+  or association proxy.
 - `uniqueness` is not a validation: declare a unique index.
 - Foreign keys are not created by `has_many`; add them in a migration.
 - The JSON file adapter is single-host and not compacted.

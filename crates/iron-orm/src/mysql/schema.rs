@@ -7,13 +7,74 @@
 //! its own about a table, so two processes pointed at the same database agree
 //! about its shape. Only the connection's current database is visible.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::sql::{declared_type, mysql_error, quote_ident};
 use crate::adapter::{Column, ColumnType, Index, TableSchema};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
+
+/// One adapter's memo of table schemas.
+///
+/// A point read used to ask `information_schema.tables` and then run the
+/// five-way `information_schema.columns` query. On a local MariaDB server
+/// that schema query takes about 0.4 s, so the cache removes most of the
+/// point-read latency. Every adapter DDL path clears it.
+#[derive(Debug, Default)]
+pub(super) struct SchemaCache {
+    tables: HashMap<String, Option<Arc<TableSchema>>>,
+    generation: u64,
+}
+
+impl SchemaCache {
+    pub(super) fn clear(&mut self) {
+        self.tables.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(super) fn remember(&mut self, table: &str, schema: TableSchema) {
+        self.tables
+            .insert(table.to_string(), Some(Arc::new(schema)));
+    }
+
+    fn get(&self, table: &str) -> Option<Option<Arc<TableSchema>>> {
+        self.tables.get(table).cloned()
+    }
+
+    fn insert(&mut self, table: &str, schema: Option<Arc<TableSchema>>) {
+        self.tables.insert(table.to_string(), schema);
+    }
+}
+
+/// One table's schema, read from the catalogue at most once per generation.
+pub(super) async fn cached_schema(
+    conn: &mut Conn,
+    cache: &Mutex<SchemaCache>,
+    table: &str,
+) -> Result<Option<Arc<TableSchema>>> {
+    if let Some(cached) = cache
+        .lock()
+        .expect("the MySQL schema cache is not poisoned")
+        .get(table)
+    {
+        return Ok(cached);
+    }
+
+    let schema = schema_of(conn, table).await?.map(Arc::new);
+    cache
+        .lock()
+        .expect("the MySQL schema cache is not poisoned")
+        .insert(table, schema.clone());
+    Ok(schema)
+}
 
 /// Whether a table exists in the current database.
 pub(super) async fn table_exists(conn: &mut Conn, table: &str) -> Result<bool> {
