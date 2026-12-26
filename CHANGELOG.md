@@ -9,6 +9,21 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Template and stylesheet reload target (`4b8ff859`, 2026-12-26): the
+  `iron dev` save-burst settle window drops from 100 ms to 20 ms (two quiet
+  10 ms rescans) while a template and stylesheet burst stays one
+  `markup-style` generation. `changed_view_paths` reads GET routes from
+  `routes.iron` data routes (`root`, `get`, `resources`) and ignores
+  `register_controller` in `src/routes.rs`, so data-route apps keep
+  route-scoped markup patches. New `benchmarks/reload/assets.mjs` measured a
+  clean seven-trial run at `4b8ff859`: template median 30 ms (detect 26,
+  request 5), style median 42 ms (detect 38, request 3), combined 36 ms
+  (range 30-44), closing the Research 2027 "Template/CSS update" target
+  (<50 ms). The "Hot-reload handler patch" row is also marked met on the hot
+  lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms edit-to-paint;
+  full-plugin fallback 313.9 ms). PR #4 (`feat/hotreload-plan`) applies
+  cleanly to `origin/main` `34cf2eb3` but conflicts on this branch HEAD in 7
+  files; it is not a small rebase and stays unchanged.
 - Hot-reload decisions and Rattle contracts (`9a87101d`, 2026-12-26):
   `hotreload_axum::decisions` states the client's change plan, route match,
   baseline generation, response and document-patch decisions as pure total

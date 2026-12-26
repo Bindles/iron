@@ -583,3 +583,61 @@ doc-tests); `bun test crates/hotreload-axum/tests/*.test.mjs` 79 pass,
 0 fail; `cargo clippy -p hotreload-axum --all-targets -- -D warnings`
 passed; `cargo fmt --all -- --check` passed. Not run: Linux/macOS checks,
 the full workspace gate, browser gate.
+
+## Template/CSS reload pass (2026-12-26)
+
+Commit `4b8ff859` closes the Research 2027 "Template/CSS update" target row
+(<50 ms) with a clean measurement and fixes two things the run exposed.
+
+- **Settle window.** The first smoke run of `benchmarks/reload/assets.mjs`
+  measured 122-145 ms, above the 50 ms target, because `settle_save_burst`
+  waited for five quiet 20 ms rescans (100 ms stable) on every non-restart
+  change. `BURST_STEP` is now 10 ms and `BURST_QUIET_STEPS` is 2 (20 ms
+  stable, capped at 12 rescans = 120 ms). A template and stylesheet saved in
+  one burst still become one `markup-style` generation.
+- **View scoping from data routes.** `changed_view_paths` now also reads
+  `routes.iron`: `root`, `get` and `resources` map to view paths; non-GET
+  verbs and `redirect` render no conventional view. The compiled scan skips
+  `register_controller::<...>()` (it adds no route). Unmodelled compiled
+  constructs or an unparseable data file still return an unscoped notice.
+  The reference app's template edits now report `paths: ["/"]` instead of
+  `[]`.
+- **Benchmark.** New `benchmarks/reload/assets.mjs` drives `iron dev
+  --refresh` on `examples/reference`: it toggles the eyebrow text in
+  `views/home/index.html.erb` and a marker comment in `public/app.css`, then
+  records save -> watcher line -> first `GET /` or `GET /app.css` with the new
+  bytes. It rejects a trial with `Restarting:`, `Built in` or `Ready in`, or
+  with the wrong status change/mode/paths.
+
+Clean seven-trial run at `4b8ff859` (Windows 11, i5-11400, 15.7 GiB,
+rustc/cargo 1.100.1, tree clean): template median **30 ms** (detect 26,
+request 5, range 30-32), style median **42 ms** (detect 38, request 3, range
+40-44), combined median **36 ms** (range 30-44); target <50 ms met. All 7
+template trials reported `change=markup`, paths `["/"]`; all 7 style trials
+reported `change=style`, `mode=styles`, paths `[]`. Raw file:
+`benchmarks/results/2026-12-26-windows-template-css-reload.json`.
+
+The `RESEARCH_2027.md` targets table was updated: `Template/CSS update` is now
+met with 30/42/36 ms; `Hot-reload handler patch` is also marked met on the hot
+lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms edit-to-paint;
+the full-plugin fallback stays recorded at 313.9 ms).
+
+PR #4 check: `feat/hotreload-plan` at `e38b56e0` is mergeable clean into
+`origin/main` `34cf2eb3`, but a test rebase onto this branch HEAD (in a
+temporary worktree) conflicts in 7 files: `.github/workflows/ci.yml`,
+`Cargo.lock`, `Cargo.toml`, `crates/hotreload-axum/Cargo.toml`,
+`crates/hotreload-axum/src/live.js`, `crates/hotreload-axum/src/live.rs` and
+`crates/hotreload-axum/tests/live_client.test.mjs`. The live.js/live.rs
+conflicts are semantic against R11-R21 client/status code and the Rattle
+decisions pass, not a small rebase. The PR branch was not changed, nothing was
+merged, and the temporary worktree was removed.
+
+Checks on Windows 2026-12-26 at `4b8ff859`: `cargo test -p iron-cli --bin iron
+view` 26 pass, 0 fail; `cargo test -p iron-cli --bin iron route_data` 4 pass,
+0 fail; `cargo test -p iron-cli --bin iron burst` 1 pass;
+`cargo test -p iron-cli --bin iron a_mid_write_core_snapshot_settles` 1 pass;
+`cargo clippy -p iron-cli --all-targets -- -D warnings` pass;
+`cargo fmt --all -- --check` pass; `bun benchmarks/reload/assets.mjs` clean
+seven-trial run pass. Reference-view scoping test
+`route_data_views_are_scoped_like_compiled_routes` pass. Not run: Linux/macOS
+checks, browser gate, full workspace gate.

@@ -24,6 +24,31 @@ stamp carries its expected edition so a delayed frame cannot leak forward.
 The published run uses the median of seven measured reloads, records the
 machine, toolchain, commit and raw trials, and is saved under `results/`.
 
+## Template and stylesheet reload (2026-12-26)
+
+`assets.mjs` drives `iron dev --refresh` on `examples/reference` and toggles
+`views/home/index.html.erb` (eyebrow text) and `public/app.css` (a marker
+comment). It records save -> watcher line -> first `GET /` or `GET /app.css`
+with the new bytes, the same way `routes.mjs` measures the route data lane.
+It also checks that no `Restarting:`, `Built in` or `Ready in` line appears,
+and that the status reports `change=markup` with `paths: ["/"]` for the
+template and `change=style`, `mode=styles` for the stylesheet.
+
+Clean seven-trial run at `4b8ff859` (Windows 11, i5-11400, rustc/cargo
+1.100.1, tree clean): template median **30 ms** (detect 26, request 5, range
+30-32), style median **42 ms** (detect 38, request 3, range 40-44), combined
+median **36 ms** (range 30-44); target <50 ms met. Raw result:
+[`../results/2026-12-26-windows-template-css-reload.json`](../results/2026-12-26-windows-template-css-reload.json).
+Run it with:
+
+```bash
+bun benchmarks/reload/assets.mjs --out benchmarks/results/<name>.json
+```
+
+`--skip-prebuild` reuses `target/debug`; `--trials N` sets the trials per lane
+(default 7). The run edits only the view and stylesheet and restores both in
+a `finally` block.
+
 ## Gate status (2026-12-18)
 
 The latest clean run at commit `109abf9` (seven trials, clean tree, branch

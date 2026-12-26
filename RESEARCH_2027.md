@@ -136,6 +136,19 @@ the open items are the remaining 2027 work.
   apply 16,878.5 ns/op. Raw files:
   `benchmarks/results/2026-12-26-windows-routes-data.txt` and
   `benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
+- [x] Template/CSS update target under 50 ms (`4b8ff859`, 2026-12-26). The
+  save-burst settle window is cut from 100 ms (five 20 ms quiet rescans) to
+  20 ms (two 10 ms rescans), and view notices are scoped from `routes.iron`
+  data routes so data-route apps keep route-scoped markup patches.
+  `benchmarks/reload/assets.mjs` measures the template and stylesheet lanes
+  the same way as the route data benchmark (atomic save, watcher line, first
+  GET with the new bytes; no `Restarting:`, `Built in` or `Ready in` line).
+  Clean seven-trial run at `4b8ff859` on Windows: template median **30 ms**
+  (detect 26, request 5), style median **42 ms** (detect 38, request 3),
+  combined median **36 ms** (range 30-44), all under the 50 ms target; every
+  trial took the in-place lane (`change=markup`, paths `["/"]`;
+  `change=style`, mode `styles`). Raw file:
+  `benchmarks/results/2026-12-26-windows-template-css-reload.json`.
 - [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
   `iron-auth-actix` exports `scope(auth)` with every core auth route, a
   `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
@@ -699,8 +712,8 @@ consecutive releases.
 | Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
 | API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
-| Hot-reload handler patch | Build-bound | <300 ms p50 | open | Instrumented swap |
-| Template/CSS update | Refresh only | <50 ms | open | SSE timestamp |
+| Hot-reload handler patch | 5.5 ms route data; 148.0 ms route hot slice; 30.3 ms edit-to-paint | <300 ms p50 | met on the hot lanes | Instrumented swap and gate; full-plugin fallback 313.9 ms stays over 300 ms |
+| Template/CSS update | 30 ms template; 42 ms style; 36 ms combined | <50 ms | met | Save -> watcher line -> first GET (`benchmarks/reload/assets.mjs`) |
 | Binary size, demo/admin | Baseline | −25% | open | `cargo bloat` + `ls` |
 | Fuzzing | Scaffold only | 30 days clean | open | `cargo-fuzz` |
 
@@ -708,7 +721,10 @@ The targets are deliberately modest. A 25% cut in routed latency and a 25%
 cut in binary size are credible with the work above; a 10x claim would require
 a different architecture and a different workload. The final pass met the
 routed latency, overhead, allocation-count, allocation-byte, working-set and
-load p50 targets.
+load p50 targets. The 2026-12-26 clean run met the template/CSS update target
+(30 ms template, 42 ms style, 36 ms combined) and the handler-patch target on
+the hot lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms
+edit-to-paint); the full-plugin fallback stays at 313.9 ms.
 
 ---
 
@@ -849,7 +865,8 @@ CI budget. Use the final numbers in this brief: **2.37 µs routed GET, 1.28 µs
 overhead over bare axum, 19.00 allocations / 4,837 bytes and 48.7 µs p50 /
 130.8 µs p99 after a fixed-rate load at 8.0 MiB**. The routed latency,
 overhead, allocation-count, allocation-byte, working-set and load p50 targets
-are met.
+are met. The template/CSS update target is met too: template 30 ms, style
+42 ms and combined 36 ms median on 2026-12-26.
 
 The next pieces of work are the items still open above: jemalloc on a host
 where it links, passkey parity in Go (owner decision), 30-day fuzzing,

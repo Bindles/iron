@@ -242,6 +242,7 @@
               <li><a href="#research-2027-full-plugin-and-generic-worker-route-table-pass-2026-12-25">Research 2027 full-plugin and generic-worker route-table pass (2026-12-25)</a></li>
               <li><a href="#research-2027-routes-as-data-pass-2026-12-26">Research 2027 routes-as-data pass (2026-12-26)</a></li>
               <li><a href="#rattle-hot-reload-decisions-pass-2026-12-26">Rattle hot-reload decisions pass (2026-12-26)</a></li>
+              <li><a href="#templatecss-reload-pass-2026-12-26">Template/CSS reload pass (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -262,6 +263,7 @@
 <li><code>examples/hello-hot-reload</code> is the runnable example. <code>scripts/browser-gate.mjs</code> proves 30 named steps; <code>scripts/hello-hot-reload-gate.mjs</code> proves the four example edits; <code>scripts/hotreload-trace-replay.mjs</code> replays a trace file or a live trace URL.</li>
 <li>Routes can be loaded from a text file (<code>routes.iron</code>) and swapped into the live route table without compiling <code>routes.rs</code>; <code>iron dev</code> watches the file.</li>
 <li>The browser client&#39;s hot-reload decisions (change plan, route match, baseline stamp, response check, document patch) are also pure Rust in <code>hotreload_axum::decisions</code>, with Rattle-style contracts, a shared Rust/Bun fixture and contract-mutation tests; the report endpoint caps <code>last_reload.generation</code> at the server generation.</li>
+<li>Template and stylesheet edits reload in place in 30 ms and 42 ms (combined 36 ms) on the clean 2026-12-26 run, and view notices are route-scoped from <code>routes.iron</code> data routes as well as compiled routes.</li>
 <li>The static docs site lives in <code>site/</code> and is built from these Markdown files (<code>cd site &amp;&amp; bun run docs</code>). Deployment and preview checks are in <code>site/DEPLOY.md</code>.</li>
 </ul>
 <p>The 2.0 plan (one executable contract, two certified runtimes, agent-native by default) is <a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>; its completion record, checks and open items are in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and the broader board is <a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>. Open owner or external items include the two external adopters (H17/card R14), the independent security review (D10), canonical Go auth (A2-05), the canonical Go brief (A2-19), live S3 and external signing.</p>
@@ -353,6 +355,27 @@ Bun, and contract-mutation tests reject one mutant per rule. The report
 endpoint now bounds <code>last_reload.generation</code> to the server&#39;s current
 generation. Checks on Windows 2026-12-26: <code>cargo test -p hotreload-axum</code>
 93 pass, 0 fail (78 lib, 7 fixture, 6 mutation, 2 streaming); <code>bun test crates/hotreload-axum/tests/*.test.mjs</code> 79 pass, 0 fail; clippy <code>-D warnings</code> on <code>hotreload-axum</code> and <code>cargo fmt --all -- --check</code> pass.</li>
+<li>2026-12-26 template/CSS reload pass (<code>4b8ff859</code>): the save-burst settle
+window drops from 100 ms to 20 ms, so template and stylesheet edits reload
+inside the 50 ms Research 2027 target while a template+stylesheet burst
+stays one generation. <code>changed_view_paths</code> now reads GET routes from
+<code>routes.iron</code> data routes (<code>root</code>, <code>get</code>, <code>resources</code>, skipping non-GET and
+<code>redirect</code>; <code>register_controller</code> is ignored by the compiled scan), so
+data-route apps keep route-scoped markup patches; unmodelled routes and bad
+data fall back to an unscoped notice. New <code>benchmarks/reload/assets.mjs</code>
+measured a clean seven-trial run at <code>4b8ff859</code> (Windows, i5-11400):
+template median 30 ms (detect 26, request 5), style median 42 ms (detect
+38, request 3), combined 36 ms (range 30-44); target &lt;50 ms met; all trials
+took the in-place lane, with paths <code>[&quot;/&quot;]</code> for the template and <code>[]</code> for
+the style. Raw file:
+<code>benchmarks/results/2026-12-26-windows-template-css-reload.json</code>. Checks on
+Windows 2026-12-26: <code>cargo test -p iron-cli --bin iron view</code> 26 pass,
+<code>route_data</code> 4 pass; clippy <code>-D warnings</code> on <code>iron-cli</code> and <code>cargo fmt --all -- --check</code> pass. PR #4 check: clean on <code>origin/main</code> <code>34cf2eb3</code> (GitHub
+mergeable clean), but it conflicts on this branch HEAD in 7 files
+(<code>.github/workflows/ci.yml</code>, <code>Cargo.lock</code>, <code>Cargo.toml</code>,
+<code>crates/hotreload-axum/Cargo.toml</code>, <code>src/live.js</code>, <code>src/live.rs</code>,
+<code>tests/live_client.test.mjs</code>), so it is not a small rebase; PR #4 is left
+unchanged.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -774,6 +797,60 @@ passes 79 tests, 0 fail across 4 files; <code>cargo clippy -p hotreload-axum --a
 tables cover the checks before any DOM work. The Rust URL check is a small
 same-origin comparison helper (absolute URLs and root-relative paths), not a
 full WHATWG URL parser.</p>
+<p>Still left in <code>RESEARCH_2027.md</code>: jemalloc on a host where it links; Go
+passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
+static musl artifacts and WASI policy components. Rocket session
+listing/revocation needs a host session directory; R14&#39;s two external
+adopters still need Nick and external repositories.</p>
+<h2 id="templatecss-reload-pass-2026-12-26">Template/CSS reload pass (2026-12-26)</h2>
+<p>Commit <code>4b8ff859</code> closes the Research 2027 &quot;Template/CSS update&quot; target row
+(&lt;50 ms) with a clean measurement and fixes what the first run exposed. The
+first smoke run of <code>benchmarks/reload/assets.mjs</code> measured 122-145 ms, above
+the target, because every non-restart change waited in <code>settle_save_burst</code> for
+five quiet 20 ms rescans (100 ms stable). The window is now two quiet 10 ms
+rescans (20 ms stable, capped at 12 rescans), so a single template or
+stylesheet edit reloads inside the target while a template and stylesheet
+saved in one burst still land in one <code>markup-style</code> generation.</p>
+<p>View scoping now reads <code>routes.iron</code> data routes too. <code>changed_view_paths</code>
+parses <code>root</code>, <code>get</code> and <code>resources</code> lines from <code>routes.iron</code> (other verbs and
+<code>redirect</code> render no conventional view), and the compiled route scan skips
+<code>register_controller::&lt;...&gt;()</code>, which adds no route. Unmodelled compiled
+constructs or an unparseable data file still return an unscoped notice, so a
+view edit is never narrowed to the wrong path.</p>
+<p><code>benchmarks/reload/assets.mjs</code> measures the template lane (<code>GET /</code> after an
+eyebrow text toggle in <code>views/home/index.html.erb</code>) and the style lane (<code>GET /app.css</code> after a marker toggle in <code>public/app.css</code>) the same way as
+<code>routes.mjs</code>: atomic save, watcher line, first request with the new bytes. It
+also checks that no <code>Restarting:</code>, <code>Built in</code> or <code>Ready in</code> line appears, that
+the status reports <code>change=markup</code> with <code>paths: [&quot;/&quot;]</code> for the template and
+<code>change=style</code>, <code>mode=styles</code> for the stylesheet, and that the page keeps its
+live client. Clean seven-trial run at <code>4b8ff859</code> (Windows 11, i5-11400, 15.7
+GiB, rustc/cargo 1.100.1): template median <strong>30 ms</strong> (detect 26, request 5),
+style median <strong>42 ms</strong> (detect 38, request 3), combined median <strong>36 ms</strong>
+(range 30-44); target &lt;50 ms met. Raw file:
+<code>benchmarks/results/2026-12-26-windows-template-css-reload.json</code>. The
+<code>Hot-reload handler patch</code> row is also marked met on the hot lanes (5.5 ms
+route data, 148.0 ms route hot slice, 30.3 ms edit-to-paint; full-plugin
+fallback 313.9 ms stays recorded).</p>
+<p>PR #4 check (2026-12-26): <code>feat/hotreload-plan</code> at <code>e38b56e0</code> is mergeable
+clean into <code>origin/main</code> <code>34cf2eb3</code> according to GitHub, but a test rebase
+onto this HEAD conflicts in 7 files: <code>.github/workflows/ci.yml</code>, <code>Cargo.lock</code>,
+<code>Cargo.toml</code>, <code>crates/hotreload-axum/Cargo.toml</code>, <code>src/live.js</code>, <code>src/live.rs</code>
+and <code>tests/live_client.test.mjs</code> (semantic conflicts with R11-R21 client and
+status changes, plus the Rattle decisions pass). This is not a small rebase,
+so PR #4 is left unchanged; nobody merged it.</p>
+<p>Files: <code>crates/iron-cli/src/dev.rs</code>, <code>benchmarks/reload/assets.mjs</code>,
+<code>benchmarks/results/2026-12-26-windows-template-css-reload.json</code>.</p>
+<p>Checks on Windows 2026-12-26 at <code>4b8ff859</code>: <code>cargo test -p iron-cli --bin iron view</code> 26 pass, 0 fail; <code>cargo test -p iron-cli --bin iron route_data</code> 4 pass,
+0 fail; <code>cargo test -p iron-cli --bin iron burst</code> 1 pass;
+<code>cargo test -p iron-cli --bin iron a_mid_write_core_snapshot_settles</code> 1 pass;
+<code>cargo clippy -p iron-cli --all-targets -- -D warnings</code> pass;
+<code>cargo fmt --all -- --check</code> pass; <code>bun benchmarks/reload/assets.mjs</code> clean
+seven-trial run pass. Reference-view scoping test
+<code>route_data_views_are_scoped_like_compiled_routes</code> pass.</p>
+<p>Limits: the benchmark covers the reference app&#39;s single template and single
+stylesheet on Windows; the non-Windows watcher falls back to the 40 ms poll,
+so its detect stage can be up to one poll longer. Closing the template/CSS
+row does not change the open 2027 items.</p>
 <p>Still left in <code>RESEARCH_2027.md</code>: jemalloc on a host where it links; Go
 passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
 static musl artifacts and WASI policy components. Rocket session

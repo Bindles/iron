@@ -1,0 +1,483 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-26T01:59:33.546Z",
+  "commit": "4b8ff859e20401f113bdb3794807b52844d4812b",
+  "branch": "feat/iron-core-roundtrip",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT_10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "template": "GET / (toggle the eyebrow text in views/home/index.html.erb)",
+    "stylesheet": "GET /app.css (toggle a marker comment in public/app.css)",
+    "reload_command": "iron dev --refresh",
+    "timing_env": "IRON_DEV_TIMING=1",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "reload_model": "thin-plugin host: a view edit bumps the generation with change=markup (in-place markup patch lane) and a stylesheet edit bumps it with change=style (in-place style swap lane); neither runs a compiler, link or plugin generation"
+  },
+  "methodology": {
+    "start_event": "start of the atomic save of the view or stylesheet file",
+    "detect_end": "watcher prints `Template changed; the page patches changed markup in place.` or `Stylesheet changed; the page updates its styles without a reload.` (printed after the status generation bump)",
+    "request_end": "first GET / (new template marker) or GET /app.css (new stylesheet marker) on loopback with the expected bytes",
+    "no_rebuild_evidence": "no `Restarting:`, `Built in` or `Ready in` line appears between save and the new request; status reports building=false and change=markup or change=style",
+    "total": "detect + request stage times (save to first request with the new bytes)"
+  },
+  "checks": {
+    "template_lane": {
+      "passed": true,
+      "lane": "template",
+      "total_trials": 7,
+      "hot_path_trials": 7,
+      "status_change": "markup",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact_in_all_trials": true
+    },
+    "style_lane": {
+      "passed": true,
+      "lane": "style",
+      "total_trials": 7,
+      "hot_path_trials": 7,
+      "status_change": "style",
+      "page_intact_in_all_trials": true
+    }
+  },
+  "target": {
+    "name": "Template/CSS update",
+    "budget_ms": 50,
+    "template_median_ms": 30,
+    "style_median_ms": 42,
+    "combined_median_ms": 36,
+    "met": true,
+    "source": "RESEARCH_2027.md targets table"
+  },
+  "warmup": {
+    "template_b": {
+      "lane": "template",
+      "edit": "warmup template B",
+      "to_b": true,
+      "detect_ms": 26,
+      "request_ms": 5,
+      "total_ms": 31,
+      "status_generation": 2,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    "template_a": {
+      "lane": "template",
+      "edit": "warmup template A",
+      "to_b": false,
+      "detect_ms": 26,
+      "request_ms": 5,
+      "total_ms": 31,
+      "status_generation": 3,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    "style_b": {
+      "lane": "style",
+      "edit": "warmup style B",
+      "to_b": true,
+      "detect_ms": 38,
+      "request_ms": 6,
+      "total_ms": 44,
+      "status_generation": 4,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    "style_a": {
+      "lane": "style",
+      "edit": "warmup style A",
+      "to_b": false,
+      "detect_ms": 39,
+      "request_ms": 2,
+      "total_ms": 41,
+      "status_generation": 5,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    }
+  },
+  "measurements": {
+    "template": {
+      "detect_ms": {
+        "budget_ms": null,
+        "median_ms": 26,
+        "min_ms": 25,
+        "max_ms": 27,
+        "within_budget": null,
+        "trials_ms": [
+          26,
+          26,
+          26,
+          26,
+          27,
+          26,
+          25
+        ]
+      },
+      "request_ms": {
+        "budget_ms": null,
+        "median_ms": 5,
+        "min_ms": 3,
+        "max_ms": 6,
+        "within_budget": null,
+        "trials_ms": [
+          4,
+          5,
+          4,
+          5,
+          3,
+          6,
+          5
+        ]
+      },
+      "total_ms": {
+        "budget_ms": null,
+        "median_ms": 30,
+        "min_ms": 30,
+        "max_ms": 32,
+        "within_budget": null,
+        "trials_ms": [
+          30,
+          31,
+          30,
+          31,
+          30,
+          32,
+          30
+        ]
+      }
+    },
+    "style": {
+      "detect_ms": {
+        "budget_ms": null,
+        "median_ms": 38,
+        "min_ms": 38,
+        "max_ms": 40,
+        "within_budget": null,
+        "trials_ms": [
+          38,
+          38,
+          38,
+          40,
+          39,
+          38,
+          38
+        ]
+      },
+      "request_ms": {
+        "budget_ms": null,
+        "median_ms": 3,
+        "min_ms": 2,
+        "max_ms": 6,
+        "within_budget": null,
+        "trials_ms": [
+          3,
+          6,
+          2,
+          3,
+          2,
+          4,
+          4
+        ]
+      },
+      "total_ms": {
+        "budget_ms": null,
+        "median_ms": 42,
+        "min_ms": 40,
+        "max_ms": 44,
+        "within_budget": null,
+        "trials_ms": [
+          41,
+          44,
+          40,
+          43,
+          41,
+          42,
+          42
+        ]
+      }
+    },
+    "template_css_total_ms": {
+      "budget_ms": null,
+      "median_ms": 36,
+      "min_ms": 30,
+      "max_ms": 44,
+      "within_budget": null,
+      "trials_ms": [
+        30,
+        31,
+        30,
+        31,
+        30,
+        32,
+        30,
+        41,
+        44,
+        40,
+        43,
+        41,
+        42,
+        42
+      ]
+    }
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "lane": "template",
+      "edit": "template A->B",
+      "to_b": true,
+      "detect_ms": 26,
+      "request_ms": 4,
+      "total_ms": 30,
+      "status_generation": 6,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 2,
+      "lane": "template",
+      "edit": "template B->A",
+      "to_b": false,
+      "detect_ms": 26,
+      "request_ms": 5,
+      "total_ms": 31,
+      "status_generation": 7,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 3,
+      "lane": "template",
+      "edit": "template A->B",
+      "to_b": true,
+      "detect_ms": 26,
+      "request_ms": 4,
+      "total_ms": 30,
+      "status_generation": 8,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 4,
+      "lane": "template",
+      "edit": "template B->A",
+      "to_b": false,
+      "detect_ms": 26,
+      "request_ms": 5,
+      "total_ms": 31,
+      "status_generation": 9,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 5,
+      "lane": "template",
+      "edit": "template A->B",
+      "to_b": true,
+      "detect_ms": 27,
+      "request_ms": 3,
+      "total_ms": 30,
+      "status_generation": 10,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 6,
+      "lane": "template",
+      "edit": "template B->A",
+      "to_b": false,
+      "detect_ms": 26,
+      "request_ms": 6,
+      "total_ms": 32,
+      "status_generation": 11,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 7,
+      "lane": "template",
+      "edit": "template A->B",
+      "to_b": true,
+      "detect_ms": 25,
+      "request_ms": 5,
+      "total_ms": 30,
+      "status_generation": 12,
+      "status_change": "markup",
+      "status_mode": "reload",
+      "status_paths": [
+        "/"
+      ],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 8,
+      "lane": "style",
+      "edit": "style add marker",
+      "to_b": true,
+      "detect_ms": 38,
+      "request_ms": 3,
+      "total_ms": 41,
+      "status_generation": 14,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 9,
+      "lane": "style",
+      "edit": "style remove marker",
+      "to_b": false,
+      "detect_ms": 38,
+      "request_ms": 6,
+      "total_ms": 44,
+      "status_generation": 15,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 10,
+      "lane": "style",
+      "edit": "style add marker",
+      "to_b": true,
+      "detect_ms": 38,
+      "request_ms": 2,
+      "total_ms": 40,
+      "status_generation": 16,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 11,
+      "lane": "style",
+      "edit": "style remove marker",
+      "to_b": false,
+      "detect_ms": 40,
+      "request_ms": 3,
+      "total_ms": 43,
+      "status_generation": 17,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 12,
+      "lane": "style",
+      "edit": "style add marker",
+      "to_b": true,
+      "detect_ms": 39,
+      "request_ms": 2,
+      "total_ms": 41,
+      "status_generation": 18,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 13,
+      "lane": "style",
+      "edit": "style remove marker",
+      "to_b": false,
+      "detect_ms": 38,
+      "request_ms": 4,
+      "total_ms": 42,
+      "status_generation": 19,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    },
+    {
+      "trial": 14,
+      "lane": "style",
+      "edit": "style add marker",
+      "to_b": true,
+      "detect_ms": 38,
+      "request_ms": 4,
+      "total_ms": 42,
+      "status_generation": 20,
+      "status_change": "style",
+      "status_mode": "styles",
+      "status_paths": [],
+      "page_intact": true,
+      "rebuilt": false
+    }
+  ]
+}

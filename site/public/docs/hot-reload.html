@@ -965,6 +965,27 @@ hot-reload job run <code>decisions.test.mjs</code>.</p>
 the checks before any DOM work. The Rust URL check is a small same-origin
 comparison helper for absolute URLs and root-relative paths, not a full
 WHATWG URL parser.</p>
+<h4 id="template-and-stylesheet-reload-target-2026-12-26">Template and stylesheet reload target (2026-12-26)</h4>
+<p><code>benchmarks/reload/assets.mjs</code> measures the template and stylesheet lanes on
+<code>examples/reference</code> the same way as the route data benchmark: atomic save,
+the watcher line, then the first <code>GET /</code> or <code>GET /app.css</code> with the new bytes,
+with no <code>Restarting:</code>, <code>Built in</code> or <code>Ready in</code> line. The watcher&#39;s
+save-burst settle window is now two quiet 10 ms rescans (20 ms stable, capped
+at 12 rescans), down from five 20 ms rescans (100 ms), so one template or
+stylesheet edit lands inside the 50 ms target while a template and stylesheet
+saved in one burst stay in one <code>markup-style</code> generation. Clean run at
+<code>4b8ff859</code> (Windows, i5-11400, seven trials per lane): template median
+<strong>30 ms</strong> (detect 26, request 5, range 30-32), style median <strong>42 ms</strong> (detect
+38, request 3, range 40-44), combined median <strong>36 ms</strong> (range 30-44). Template
+edits report <code>change=markup</code> with <code>paths: [&quot;/&quot;]</code>; style edits report
+<code>change=style</code> and <code>mode=styles</code>. Raw file:
+<code>benchmarks/results/2026-12-26-windows-template-css-reload.json</code>.</p>
+<p>Route-scoped view notices now also read <code>routes.iron</code> data routes: <code>root</code>,
+<code>get</code> and <code>resources</code> map to view paths; non-GET routes and <code>redirect</code> render
+no conventional view; <code>register_controller::&lt;...&gt;()</code> calls in <code>src/routes.rs</code>
+add no route. If the compiled route file uses unmodelled constructs or the
+data file cannot be parsed, the notice stays unscoped instead of naming a
+wrong path.</p>
 <h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
 <p><code>iron dev</code> runs the application as a child process and rebuilds it through
 Cargo. Its development build asks for a fast linker on the app binary only:

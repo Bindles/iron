@@ -710,6 +710,30 @@ the checks before any DOM work. The Rust URL check is a small same-origin
 comparison helper for absolute URLs and root-relative paths, not a full
 WHATWG URL parser.
 
+#### Template and stylesheet reload target (2026-12-26)
+
+`benchmarks/reload/assets.mjs` measures the template and stylesheet lanes on
+`examples/reference` the same way as the route data benchmark: atomic save,
+the watcher line, then the first `GET /` or `GET /app.css` with the new bytes,
+with no `Restarting:`, `Built in` or `Ready in` line. The watcher's
+save-burst settle window is now two quiet 10 ms rescans (20 ms stable, capped
+at 12 rescans), down from five 20 ms rescans (100 ms), so one template or
+stylesheet edit lands inside the 50 ms target while a template and stylesheet
+saved in one burst stay in one `markup-style` generation. Clean run at
+`4b8ff859` (Windows, i5-11400, seven trials per lane): template median
+**30 ms** (detect 26, request 5, range 30-32), style median **42 ms** (detect
+38, request 3, range 40-44), combined median **36 ms** (range 30-44). Template
+edits report `change=markup` with `paths: ["/"]`; style edits report
+`change=style` and `mode=styles`. Raw file:
+`benchmarks/results/2026-12-26-windows-template-css-reload.json`.
+
+Route-scoped view notices now also read `routes.iron` data routes: `root`,
+`get` and `resources` map to view paths; non-GET routes and `redirect` render
+no conventional view; `register_controller::<...>()` calls in `src/routes.rs`
+add no route. If the compiled route file uses unmodelled constructs or the
+data file cannot be parsed, the notice stays unscoped instead of naming a
+wrong path.
+
 #### `iron dev` reload loop
 
 `iron dev` runs the application as a child process and rebuilds it through
