@@ -169,6 +169,14 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   that exact line; older layouts without the marker are left alone. Focused
   tests, fmt and clippy pass; a fresh generated app adds and restores the nav
   line with `iron generate scaffold` and `iron destroy scaffold`.
+- 2026-12-26 admin, auth and validation browser gate (`a1b2b658`,
+  `docs/BROWSER-GATE.md`): in the Freebuff Local browser (Chromium
+  156.0.8078.109, Electron 45.5.0), `/admin/posts` CRUD, `/auth` and
+  `/member/auth` sign-up/sign-in/sign-out and protected `/account` redirects,
+  and empty-form validation error pages passed. Fixed the admin `New Post`
+  link (`/admin/posts#new` -> `/admin/posts/new`) and wrapped home command
+  cards at 1280x720. Release CLI 6,833,152 bytes (`sha256 a47ac0cf…`); full
+  perf gate, fmt and focused tests pass.
 - 2026-12-26 browser gate (`docs/BROWSER-GATE.md`): the new-user path at
   `abd85d28` passed in the Freebuff Local browser (Chromium 156.0.8078.109,
   Electron 45.5.0): home page, Posts scaffold nav link and CRUD, Comments
@@ -1060,6 +1068,34 @@ auth page; `/admin/posts` returned the expected 404. No app bug broke the
 path, so no code fix was made. Open: admin/auth generated page gate, a
 visible-window pointer click pass, other browsers and small screens,
 `iron dev --refresh`, validation error rendering.
+
+## Admin, auth and validation browser gate (2026-12-26)
+
+`docs/BROWSER-GATE.md` adds the second browser gate at `a1b2b658` in the
+Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff
+0.0.213, Windows 10 x64). Fresh temp app (`iron new demo`, `generate scaffold
+post title:string body:text`, `generate admin post`, `generate auth`,
+`generate auth member`): `/admin/posts` listed posts and create/edit/delete
+worked with flashes "Post was created.", "Post was updated." and "Post was
+deleted."; `/auth` and `/member/auth` sign-up, sign-in and sign-out worked;
+signed-out `/auth/account` and `/member/auth/account` redirected to their
+sign-in pages; the two scopes kept separate sessions. Empty form submits on
+`/posts/new` and `/admin/posts/new` returned 422 and showed errors, and typed
+values stayed in the form. Fixed the admin header `New Post` link, which went
+to `/admin/posts#new` where no anchor exists, to `/admin/posts/new`
+(`crates/iron-admin/src/render.rs`, test `header_new_link_opens_the_new_form`).
+Fixed the home command card sideways scroll by wrapping card `pre` text in
+the generated stylesheet (`crates/iron-cli/src/templates.rs`, checked in
+`scaffold_views_post_delete_forms`); at 1281x720 the command wraps with no
+horizontal overflow. Checks: fmt pass; focused iron-admin and iron-cli tests
+pass; release rebuild 6,833,152 bytes (`sha256 a47ac0cf…`); full perf gate
+passed (routed 2,701 ns, overhead 1,510.3 ns, 19 allocations / 4,869 bytes,
+auth 1.2 / 1.7 µs, cold start 25.4 ms, browse 0.7 ms, read 0.6 ms, load p50
+53.8 µs / p99 170.8 µs / 13.1 MiB, 0 errors; raw
+`benchmarks/results/2026-12-26-windows-admin-auth-gate-perf-budget.json`).
+Open: no pointer-click pass with a visible window; auth emails/mailer, OAuth,
+passkeys, TOTP, API tokens and other browsers not covered; generated auth
+pages show "Sign in to iron." from default `AuthConfig`, not changed.
 
 ## Update rule
 

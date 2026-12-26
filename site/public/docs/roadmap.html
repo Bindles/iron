@@ -251,6 +251,7 @@
               <li><a href="#first-run-text-generator-hints-and-cli-errors-2026-12-26">First-run text, generator hints and CLI errors (2026-12-26)</a></li>
               <li><a href="#full-package-serial-suite-at-a948d0da-2026-12-26">Full package serial suite at a948d0da (2026-12-26)</a></li>
               <li><a href="#browser-gate-2026-12-26">Browser gate (2026-12-26)</a></li>
+              <li><a href="#admin-auth-and-validation-browser-gate-2026-12-26">Admin, auth and validation browser gate (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -422,6 +423,14 @@ browser gate. Raw results: <code>benchmarks/results/2026-12-26-windows-fixture- 
 that exact line; older layouts without the marker are left alone. Focused
 tests, fmt and clippy pass; a fresh generated app adds and restores the nav
 line with <code>iron generate scaffold</code> and <code>iron destroy scaffold</code>.</li>
+<li>2026-12-26 admin, auth and validation browser gate (<code>a1b2b658</code>,
+<code>docs/BROWSER-GATE.md</code>): in the Freebuff Local browser (Chromium
+156.0.8078.109, Electron 45.5.0), <code>/admin/posts</code> CRUD, <code>/auth</code> and
+<code>/member/auth</code> sign-up/sign-in/sign-out and protected <code>/account</code> redirects,
+and empty-form validation error pages passed. Fixed the admin <code>New Post</code>
+link (<code>/admin/posts#new</code> -&gt; <code>/admin/posts/new</code>) and wrapped home command
+cards at 1280x720. Release CLI 6,833,152 bytes (<code>sha256 a47ac0cf…</code>); full
+perf gate, fmt and focused tests pass.</li>
 <li>2026-12-26 browser gate (<code>docs/BROWSER-GATE.md</code>): the new-user path at
 <code>abd85d28</code> passed in the Freebuff Local browser (Chromium 156.0.8078.109,
 Electron 45.5.0): home page, Posts scaffold nav link and CRUD, Comments
@@ -1307,6 +1316,31 @@ auth page; <code>/admin/posts</code> returned the expected 404. No app bug broke
 path, so no code fix was made. Open: admin/auth generated page gate, a
 visible-window pointer click pass, other browsers and small screens,
 <code>iron dev --refresh</code>, validation error rendering.</p>
+<h2 id="admin-auth-and-validation-browser-gate-2026-12-26">Admin, auth and validation browser gate (2026-12-26)</h2>
+<p><code>docs/BROWSER-GATE.md</code> adds the second browser gate at <code>a1b2b658</code> in the
+Freebuff Local browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff
+0.0.213, Windows 10 x64). Fresh temp app (<code>iron new demo</code>, <code>generate scaffold post title:string body:text</code>, <code>generate admin post</code>, <code>generate auth</code>,
+<code>generate auth member</code>): <code>/admin/posts</code> listed posts and create/edit/delete
+worked with flashes &quot;Post was created.&quot;, &quot;Post was updated.&quot; and &quot;Post was
+deleted.&quot;; <code>/auth</code> and <code>/member/auth</code> sign-up, sign-in and sign-out worked;
+signed-out <code>/auth/account</code> and <code>/member/auth/account</code> redirected to their
+sign-in pages; the two scopes kept separate sessions. Empty form submits on
+<code>/posts/new</code> and <code>/admin/posts/new</code> returned 422 and showed errors, and typed
+values stayed in the form. Fixed the admin header <code>New Post</code> link, which went
+to <code>/admin/posts#new</code> where no anchor exists, to <code>/admin/posts/new</code>
+(<code>crates/iron-admin/src/render.rs</code>, test <code>header_new_link_opens_the_new_form</code>).
+Fixed the home command card sideways scroll by wrapping card <code>pre</code> text in
+the generated stylesheet (<code>crates/iron-cli/src/templates.rs</code>, checked in
+<code>scaffold_views_post_delete_forms</code>); at 1281x720 the command wraps with no
+horizontal overflow. Checks: fmt pass; focused iron-admin and iron-cli tests
+pass; release rebuild 6,833,152 bytes (<code>sha256 a47ac0cf…</code>); full perf gate
+passed (routed 2,701 ns, overhead 1,510.3 ns, 19 allocations / 4,869 bytes,
+auth 1.2 / 1.7 µs, cold start 25.4 ms, browse 0.7 ms, read 0.6 ms, load p50
+53.8 µs / p99 170.8 µs / 13.1 MiB, 0 errors; raw
+<code>benchmarks/results/2026-12-26-windows-admin-auth-gate-perf-budget.json</code>).
+Open: no pointer-click pass with a visible window; auth emails/mailer, OAuth,
+passkeys, TOTP, API tokens and other browsers not covered; generated auth
+pages show &quot;Sign in to iron.&quot; from default <code>AuthConfig</code>, not changed.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

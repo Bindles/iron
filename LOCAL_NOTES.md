@@ -961,3 +961,60 @@ events. No app bug, so no code fix; docs-only commit. Not run: generated
 admin/auth pages, other browsers, small screens, `--refresh`, validation error
 UI. Site docs regenerated and checked; release records refreshed in a
 records-only follow-up and checked.
+
+## Admin, auth and validation browser gate (2026-12-26)
+
+Recorded in `docs/BROWSER-GATE.md`. Base/previous tip `abf37dea`; fixes in
+`a1b2b658`. Fresh temp app `$TEMP/iron-browser-gate2/demo` with
+`IRON_PATH=.../crates/iron`: `iron new demo`; `generate scaffold post
+title:string body:text`; `generate admin post`; `generate auth`; `generate
+auth member`; `PORT=3000 iron dev`. In the Freebuff Local browser (Chromium
+156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64):
+
+- Signed-out `/auth/account` and `/member/auth/account` redirected to their
+  sign-in pages. Default `/auth`: registered `gate@example.com` -> home;
+  `/auth/account` showed "Signed in as gate@example.com."; Sign out ->
+  `/auth/login`; protected page redirected again; sign-in -> home and account
+  again. Member scope: registered `member@example.com` -> home;
+  `/member/auth/account` showed member email; Sign out -> `/member/auth/login`;
+  protected page redirected; sign-in worked. Both scopes stayed signed in at
+  once with separate sessions.
+- Admin `/admin/posts` (signed-out visit reached it; still no auth guard):
+  empty state "No records yet."; **bug found:** header `New Post` linked to
+  `/admin/posts#new` (no anchor), staying on the index. Fixed render.rs header
+  link to `<base>/new` plus test `header_new_link_opens_the_new_form`
+  (iron-admin). Admin create (`Admin gate post`), edit
+  (`Admin gate post (edited)`), delete all worked with flashes "Post was
+  created.", "Post was updated.", "Post was deleted." and method-override
+  PATCH/DELETE 302 -> index 200. Rebuilt temp app with fix: `New Post` opened
+  `/admin/posts/new`; created and deleted `Admin link fix post`.
+- Validation: empty `/posts/new` submit -> POST /posts 422, "Please fix the
+  following:", `Title can't be blank` / `Body can't be blank`; then typed
+  Title `Typed title kept on error` with empty Body -> 422, only Body error,
+  Title kept. Empty `/admin/posts/new` submit -> 422, "This Post could not be
+  saved:" + both errors and inline field errors; typed Title `Admin gate post`
+  with empty Body -> 422, only Body error, Title kept. Console had four 422
+  errors from these submits; all other requests 200/304.
+- Home command card: fixed sideways scroll in `crates/iron-cli/src/templates.rs`
+  (`.card pre { white-space: pre-wrap; overflow-wrap: anywhere; }`, asserted in
+  `scaffold_views_post_delete_forms`). Rebuilt release CLI (6,833,152 bytes,
+  sha256 `a47ac0cf…`), copied generated `public/app.css` from a fresh `iron new
+  fixgen` into the demo app; at 1281x720 each card `pre` had scrollWidth 273 =
+  clientWidth 273, command wrapped onto two lines (screenshot checked).
+- Checks: `cargo fmt --all -- --check` pass; `cargo test -p iron-admin
+  --offline header_new_link_opens_the_new_form` 1 pass; `cargo test -p iron-cli
+  --offline --bin iron scaffold_views_post_delete_forms` 1 pass; full perf gate
+  `node scripts/perf-budget.mjs --json
+  benchmarks/results/2026-12-26-windows-admin-auth-gate-perf-budget.json`
+  passed every row (routed 2,701 ns, overhead 1,510.3 ns, 19 allocations /
+  4,869 bytes, auth 1.2 / 1.7 µs, cold start 25.4 ms, browse 0.7 ms / read
+  0.6 ms, load p50 53.8 µs / p99 170.8 µs / 13.1 MiB, 0 errors).
+- Browser driving: Freebuff window minimized; links activated in page and
+  forms submitted natively; values typed via browser panel; dev log checked
+  for page/admin/posts requests (auth routes are mounted separately and do not
+  log in `iron dev`). No pointer-click pass.
+- Not run/changed: auth email flows (NoopMailer), OAuth/passkeys/TOTP/API
+  tokens, other browsers, small screens, `--refresh`, admin sign-in guard.
+  Generated auth pages say "Sign in to iron." from default `AuthConfig`; not
+  changed. Site docs regenerated and checked; release records refreshed in a
+  records-only follow-up and checked.
