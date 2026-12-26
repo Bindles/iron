@@ -221,7 +221,7 @@ where
 fn header<R: AdminResource>(ctx: &RenderContext) -> String {
     format!(
         "<header class=\"admin-header\"><a class=\"brand\" href=\"{}\">{}</a>\
-         <nav><a href=\"{}#new\">{}</a></nav></header>\n",
+         <nav><a href=\"{}/new\">{}</a></nav></header>\n",
         escape(ctx.base_path),
         escape(&R::label()),
         escape(ctx.base_path),

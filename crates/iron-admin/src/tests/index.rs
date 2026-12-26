@@ -4,6 +4,20 @@ use super::*;
 use iron::prelude::*;
 
 #[tokio::test]
+async fn header_new_link_opens_the_new_form() {
+    let app = app().await;
+    let html = get(&app, "/admin/posts").await.body_string();
+    assert!(
+        html.contains("<a href=\"/admin/posts/new\">New Post</a>"),
+        "the header New link must open the new form: {html}"
+    );
+    assert!(
+        !html.contains("/admin/posts#new"),
+        "the index has no #new anchor: {html}"
+    );
+}
+
+#[tokio::test]
 async fn thirty_rows_put_rows_eleven_to_twenty_on_page_two() {
     let app = app().await;
     seed(&app, 30).await;

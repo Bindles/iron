@@ -684,6 +684,11 @@ pre {
 
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
+.card pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .page-header {
   display: flex;
   align-items: center;
@@ -1952,6 +1957,9 @@ mod tests {
         let css = app_css();
         assert!(css.contains(".inline-form"));
         assert!(css.contains(".link-button"));
+        assert!(
+            css.contains(".card pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}")
+        );
         let layout = layout_erb("blog");
         assert!(layout.contains("<a href=\"/\">Home</a>"));
         assert!(layout.contains("<!-- iron:nav -->"));
