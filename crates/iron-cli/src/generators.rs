@@ -742,6 +742,7 @@ pub fn generate_scaffold_with(
             names.controller, names.plural
         );
     }
+    register_nav(&mut generator, &names)?;
 
     println!();
     println!("Scaffolded {} with seven action(s).", names.title);
@@ -1183,6 +1184,29 @@ fn register_route(generator: &mut Generator, names: &Names) -> Result<(), String
         plural = names.plural
     );
     generator.insert_after("src/routes.rs", "// iron:routes", &routes)?;
+    Ok(())
+}
+
+/// Add a nav link for the resource after the layout's `<!-- iron:nav -->` marker.
+///
+/// Older layouts without the marker are left alone.
+fn register_nav(generator: &mut Generator, names: &Names) -> Result<(), String> {
+    let relative = "views/layouts/application.html.erb";
+    let path = generator.path(relative);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| format!("could not read {relative}: {error}"))?;
+    if !source.contains("<!-- iron:nav -->") {
+        return Ok(());
+    }
+    let label = iron::inflect::titleize(&names.plural);
+    generator.insert_after(
+        relative,
+        "<!-- iron:nav -->",
+        &format!("      <a href=\"/{}\">{}</a>", names.plural, label),
+    )?;
     Ok(())
 }
 

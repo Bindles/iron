@@ -534,6 +534,7 @@ pub fn layout_erb(app_name: &str) -> String {
     <a class="brand" href="/">%%APP%%</a>
     <nav>
       <a href="/">Home</a>
+      <!-- iron:nav -->
     </nav>
   </header>
 
@@ -1946,6 +1947,9 @@ mod tests {
         let css = app_css();
         assert!(css.contains(".inline-form"));
         assert!(css.contains(".link-button"));
+        let layout = layout_erb("blog");
+        assert!(layout.contains("<a href=\"/\">Home</a>"));
+        assert!(layout.contains("<!-- iron:nav -->"));
     }
 
     #[test]
