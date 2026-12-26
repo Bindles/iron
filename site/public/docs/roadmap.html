@@ -244,6 +244,7 @@
               <li><a href="#rattle-hot-reload-decisions-pass-2026-12-26">Rattle hot-reload decisions pass (2026-12-26)</a></li>
               <li><a href="#templatecss-reload-pass-2026-12-26">Template/CSS reload pass (2026-12-26)</a></li>
               <li><a href="#research-2027-auth-hot-path-pass-2026-12-26">Research 2027 auth hot-path pass (2026-12-26)</a></li>
+              <li><a href="#research-2027-binary-size-pass-2026-12-26">Research 2027 binary size pass (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -387,6 +388,16 @@ API-token auth median 1.80 µs (range 1.7–2.0), meeting the ≤1.5 µs and
 <code>benchmarks/results/2026-12-26-windows-auth-hot-path.txt</code>. Perf-budget gate
 (<code>--skip-load</code>): pass (routed 2,356.3 ns, overhead 1,265.8 ns, 19.00
 allocations / 4,869 bytes, <code>current_user</code> 1.1 µs, API-token 1.7 µs).</li>
+<li>2026-12-26 Research 2027 binary-size pass and budget gate: the release
+<code>iron</code> CLI fell from 10,420,736 bytes (sha256 <code>06d9b0b0…</code>) at <code>77481805</code> to
+6,849,536 bytes (sha256 <code>28a60d6c…</code>), −34.3%, with the same command
+<code>cargo build --release -p iron-cli --locked</code> on Windows. <code>iron-cli</code> depends
+on <code>iron-framework</code> with <code>default-features = false</code>; release profile
+overrides build <code>iron-cli</code> (with <code>strip = &quot;symbols&quot;</code>) and cold CLI tooling
+crates at <code>opt-level = &quot;s&quot;</code> while hot crates stay at <code>opt-level = 3</code>.
+<code>scripts/perf-budget.mjs</code> now gates the CLI binary at 7,815,552 bytes (the
+−25% target) and records its SHA-256; the budget CI job builds the CLI first.
+Raw file: <code>benchmarks/results/2026-12-26-windows-binary-size.txt</code>.</li>
 <li>Work log: <code>LOCAL_NOTES.md</code> in the repository root.</li>
 </ul>
 <h2 id="finished-rounds-r11r21">Finished rounds R11–R21</h2>
@@ -937,6 +948,60 @@ non-Windows host); Go passkeys (owner decision); the 30-day fuzz campaign and
 long Miri/Kani record (Linux/long runs); PGO/BOLT, static musl artifacts and
 WASI policy components; binary size −25%; R14&#39;s two external adopters; D10
 independent security review; PR #4 is not a small rebase and stays untouched.</p>
+<h2 id="research-2027-binary-size-pass-2026-12-26">Research 2027 binary size pass (2026-12-26)</h2>
+<p>Commit <code>008a163c</code> closes the <code>RESEARCH_2027.md</code> &quot;Binary size&quot; target row on
+Windows. The shipped <code>iron</code> CLI release binary, built with the same command
+<code>cargo build --release -p iron-cli --locked</code> before and after, fell from
+10,420,736 bytes at <code>77481805</code> (sha256
+<code>06d9b0b0ccc5c3086b609971436ac12460cb56a54af58db5036b298c573e79d4</code>,
+<code>target/release/iron.exe</code>) to 6,849,536 bytes (sha256
+<code>28a60d6c2eb07cda584a06e5f5e7ca0c50445e86032e45611d9bb372f3cf8111</code>), a
+3,571,200-byte (34.27%) cut. The target was ≤7,815,552 bytes (−25%); it is met.</p>
+<p>Where the size went before: <code>.text</code> 8,358,288 bytes of the 10,420,736-byte
+file, <code>.rdata</code> 1,389,128, <code>.xdata</code> 467,396, <code>.pdata</code> 115,668, <code>.reloc</code> 37,252
+(<code>cargo bloat</code> is not installed here, so the section table and dependency tree
+are the evidence). <code>iron-cli</code> now depends on <code>iron-framework</code> with
+<code>default-features = false</code> (tests keep default features through a
+dev-dependency), so rusqlite/libsqlite3-sys, mysql_async, tokio-postgres,
+deadpool-postgres, argon2 and iron-auth-core leave its normal tree; five
+<code>#[cfg(feature = ...)]</code> gates in <code>crates/iron/src</code> keep the no-default-features
+build clean. Release keeps <code>opt-level = 3</code> for the framework, runtime and
+crypto crates and sets per-package <code>opt-level = &quot;s&quot;</code> for <code>iron-cli</code> (plus
+<code>strip = &quot;symbols&quot;</code>) and cold CLI tooling crates (<code>iron-up</code>,
+<code>iron-conformance</code>, <code>iron-trace</code>, <code>syn</code>, <code>proc-macro2</code>, <code>regex</code>,
+<code>regex-automata</code>, <code>regex-syntax</code>). A global <code>opt-level = &quot;s&quot;</code> was tried and
+reverted: it reached 6,433,280 bytes but regressed the routed bench to
+3,117.9 ns (overhead 1,595.3 ns), over the closed targets. The final binary
+has no <code>.debug_*</code> sections. Every direct <code>iron-cli</code> dependency is used;
+<code>crates/iron/src/orm</code> still duplicates <code>crates/iron-orm</code>, recorded as a
+follow-up candidate, not part of this cut.</p>
+<p>Next open point taken: the binary-size ceiling left open in
+<code>PERFORMANCE_BUDGET.md</code> (&quot;Not covered yet&quot;). <code>scripts/perf-budget.mjs</code> now
+reads <code>target/release/iron[.exe]</code> (<code>--binary PATH</code>, <code>--skip-binary</code>), fails
+above 7,815,552 bytes and records SHA-256 in the JSON;
+<code>scripts/perf-budget.test.mjs</code> covers pass, one-byte-over and skip;
+<code>.github/workflows/bench.yml</code> runs that test and builds the release CLI in
+the budget job before the full run. <code>PERFORMANCE_BUDGET.md</code> and
+<code>benchmarks/README.md</code> list the binary row; cold start and a DB-backed fixture
+remain under &quot;Not covered yet&quot;.</p>
+<p>Full perf-budget on Windows 2026-12-26 after the change: routed <code>GET /</code>
+2,325.2 ns, overhead 1,257.2 ns, 19.00 allocations / 4,869 bytes, CLI binary
+6,849,536 / 7,815,552 bytes, <code>current_user</code> 1.1 µs, API-token 1.7 µs, load p50
+47.8 µs / p99 81.6 µs / 13.2 MiB, 0 errors; gate passed
+(<code>benchmarks/results/2026-12-26-windows-binary-perf-budget.json</code>). Checks:
+<code>cargo fmt --all -- --check</code> pass; <code>cargo test -p iron-cli --bin iron</code> 341
+pass; <code>cargo test -p iron-cli --tests</code> pass (341 unit, 14 integration);
+<code>cargo clippy -p iron-cli --all-targets -- -D warnings</code> pass; <code>cargo clippy -p iron-framework --no-default-features -- -D warnings</code> pass, also with
+<code>--features auth</code> and <code>--features sqlite</code>; <code>cargo test -p iron-framework --lib</code> 687 pass; <code>bun test scripts/perf-budget.test.mjs</code> 3 pass; release
+binary <code>routes</code> and <code>doctor</code> smoke ok; site docs regenerated and checked.
+Not run: Linux/macOS checks, full workspace gate, browser gate, Miri/Kani,
+30-day fuzz. Raw size file:
+<code>benchmarks/results/2026-12-26-windows-binary-size.txt</code>.</p>
+<p>Still left in <code>RESEARCH_2027.md</code>: jemalloc on a host where it links (needs a
+non-Windows host); Go passkeys (owner decision); the 30-day fuzz campaign and
+long Miri/Kani record (Linux/long runs); PGO/BOLT, static musl artifacts and
+WASI policy components; R14&#39;s two external adopters; D10 independent security
+review; PR #4 is not a small rebase and stays untouched.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

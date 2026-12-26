@@ -18,6 +18,7 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The 2026-12-25 precise fixed-rate run is 130.8 µs. |
 | Load working set | same bench | 64 MiB | The 2026-12-25 precise fixed-rate run is 8.0 MiB; the 2027 target is 10 MiB and is met. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
+| Release CLI binary (`iron`) | `cargo build --release -p iron-cli --locked`, then the file size | 7,815,552 bytes | Ceiling is 75% of the 10,420,736-byte Windows baseline at `77481805` (the `RESEARCH_2027.md` −25% target). The 2026-12-26 Windows build is 6,849,536 bytes (`sha256 28a60d6c…`), −34.3%: `iron-cli` no longer pulls SQL drivers or auth, and `iron-cli` plus the cold CLI tooling crates build with `opt-level = "s"` while the framework, runtime and crypto crates stay at `opt-level = 3`. `scripts/perf-budget.mjs` checks the size and SHA-256 of `target/release/iron` (`iron.exe` on Windows); the CI budget job builds the release CLI on `ubuntu-latest` first. Raw file: `benchmarks/results/2026-12-26-windows-binary-size.txt`. |
 | Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 4.0 ms at `109abf9` (seven trials, clean tree; raw 3-10 ms plus shared-host outliers at 53 and 67 ms; median 4.0 ms; previous: 8.0 ms at `7a2b60d`, 8.0 ms at `8584291`, 8.0 ms at `9665c00`, 8.0 ms at `0d491d0`, 2.0 ms at `58874fa`, 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
 | Reload rebuild | same harness | 200 ms | Reference-app median 2.1 ms at `109abf9` (raw 1.7-180.3 ms: trial 1 was a shared-host outlier at 180.3 ms on the persistent rustc worker because the literal length changed; trials 2-7 were 1.7-2.6 ms on the guarded literal fast path with 0.2-0.4 ms literal patch), within budget; the general non-literal controller compile runs warm on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms at normal priority; 133.0 ms rebuild at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor (trial 1 120.6 ms / soak 125.5 ms at `7a2b60d`, 125.7 ms / soak 126.1 ms at `8584291`, 176.1 ms at `9665c00`, soak 181.4 ms there, 207.6 ms in the prior soak pass; 187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`); hot-slice compile flags did not show a clean win in pass 15 and were not changed. |
 | Reload swap, warm, first request | same harness | 10 ms | Reference-app median 1.6 ms at `109abf9` (raw 1.5-2.2 ms; 3.5 ms at `7a2b60d`, 3.9 ms at `8584291`, 4.0 ms at `9665c00`, 3.9 ms at `0d491d0`, 4.1 ms at `58874fa`, 4.0 ms at `fcfd795`, 4.1 ms at `b2cb2bd`, 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); cached scaffold image + host slot activation, binary-search PE export lookup and route payload action omission, within budget. |
@@ -139,9 +140,12 @@ cost was within run variation and it supplies the connection limits.
 node scripts/perf-budget.mjs
 ```
 
-A full run compiles the release benchmarks, runs the auth bench and runs the
-fixed-rate load test. It takes a few minutes. A smoke run proves the parser and
-the benches execute; it does not enforce the budget:
+A full run compiles the release benchmarks, runs the auth bench, runs the
+fixed-rate load test and checks the release CLI binary size. Build the CLI
+first (`cargo build --release -p iron-cli --locked`); the script reads
+`target/release/iron` or `target/release/iron.exe` by default. It takes a few
+minutes. A smoke run proves the parser and the benches execute; it does not
+enforce the budget:
 
 ```bash
 node scripts/perf-budget.mjs --smoke
@@ -150,19 +154,25 @@ node scripts/perf-budget.mjs --smoke
 The smoke run is informational because its sample is too small. Pass
 `--enforce-smoke` only when testing the gate itself.
 
-The script can also read saved bench output. Add `--skip-auth` and
-`--skip-load` when the saved files only cover the request and allocation
+The script can also read saved bench output. Add `--skip-auth`, `--skip-load`
+and `--skip-binary` when the saved files only cover the request and allocation
 benches:
 
 ```bash
 cargo bench -p iron-framework --bench request > request.txt
 cargo bench -p iron-framework --bench alloc > alloc.txt
 node scripts/perf-budget.mjs --request-file request.txt --alloc-file alloc.txt \
-  --skip-auth --skip-load
+  --skip-auth --skip-load --skip-binary
 ```
 
 `--json PATH` writes the measured values, budgets and pass/fail result as JSON.
 CI uploads that file with the bench artifacts.
+
+The binary check sizes `target/release/iron.exe` on Windows and
+`target/release/iron` elsewhere. Pass `--binary PATH` for another file or
+`--skip-binary` to skip it. CI builds the release CLI in the budget job before
+the run. The check fails when the file is larger than 7,815,552 bytes and
+records the file's SHA-256 in the JSON.
 
 The reload bar has its own gate on a recorded or live harness result:
 
@@ -859,9 +869,9 @@ reviewed commit if the new cost is deliberate.
 
 ## Not covered yet
 
-This pass covers the request, allocation, auth and fixed-rate load paths. It
-does not yet put a ceiling on binary size, cold start, or a DB-backed fixture
-app. The reload bar is recorded in `benchmarks/reload/README.md` and checked by
+This pass covers the request, allocation, auth, fixed-rate load and release
+CLI binary size paths. It does not yet put a ceiling on cold start or a
+DB-backed fixture app. The reload bar is recorded in `benchmarks/reload/README.md` and checked by
 `benchmarks/reload/gate.mjs` against the rows in this file. The latest recorded
 run fails the rebuild and paint budgets, so the gate is not wired into a
 blocking CI job yet.
@@ -870,6 +880,9 @@ blocking CI job yet.
 
 - The CI job runs on Linux. The local reference values above are from Windows;
   use the Linux job for the shared budget.
+- The binary size check reads the file the script is pointed at. CI measures
+  the Linux executable; the Windows release number (6,849,536 bytes) is the
+  recorded reference and sizes differ by target.
 - The request and allocation benches run in one process. They measure the
   framework path, not a database or a network round trip.
 - The load benchmark's client and server share one host, so its throughput is a

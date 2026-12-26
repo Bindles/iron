@@ -245,6 +245,20 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Release CLI binary size cut 34.3% and size budget (2026-12-26):
+<code>cargo build --release -p iron-cli --locked</code> on Windows now gives
+<code>target/release/iron.exe</code> at 6,849,536 bytes (sha256 <code>28a60d6c…</code>) against
+10,420,736 bytes (sha256 <code>06d9b0b0…</code>) at <code>77481805</code>; the −25% target
+(≤7,815,552 bytes) is met. <code>iron-cli</code> depends on <code>iron-framework</code> with
+<code>default-features = false</code>, so rusqlite/libsqlite3-sys, mysql_async,
+tokio-postgres, deadpool-postgres, argon2 and iron-auth-core leave the normal
+tree (tests keep default features through a dev-dependency). Release keeps
+<code>opt-level = 3</code> for the framework, runtime and crypto crates and sets
+<code>opt-level = &quot;s&quot;</code> plus <code>strip = &quot;symbols&quot;</code> for <code>iron-cli</code> and cold CLI
+tooling crates. <code>scripts/perf-budget.mjs</code> now gates the CLI binary at
+7,815,552 bytes and records its SHA-256 (<code>--binary PATH</code>, <code>--skip-binary</code>);
+the budget CI job builds the release CLI first. Raw file:
+<code>benchmarks/results/2026-12-26-windows-binary-size.txt</code>.</li>
 <li>Template and stylesheet reload target (<code>4b8ff859</code>, 2026-12-26): the
 <code>iron dev</code> save-burst settle window drops from 100 ms to 20 ms (two quiet
 10 ms rescans) while a template and stylesheet burst stays one

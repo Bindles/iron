@@ -213,6 +213,21 @@ the open items are the remaining 2027 work.
   6,609.7-7,914.5 ns, overhead 3,541.1-4,265 ns; bare axum 3,025.5-3,649.5 ns
   against the 1,092.5 ns baseline); `iron-framework` and the ceilings are
   unchanged.
+- [x] Binary size at least 25% below the `77481805` baseline (2026-12-26).
+  `cargo build --release -p iron-cli --locked` on Windows: 10,420,736 bytes
+  (sha256 `06d9b0b0…`, target/release/iron.exe before) to 6,849,536 bytes
+  (sha256 `28a60d6c…`, after), a 3,571,200-byte cut (34.3%); target
+  ≤7,815,552 bytes met. `iron-cli` now depends on `iron-framework` with
+  `default-features = false`, so rusqlite/libsqlite3-sys, mysql_async,
+  tokio-postgres, deadpool-postgres, argon2 and iron-auth-core are gone from
+  its normal dependency tree (tests keep default features through a
+  dev-dependency). Release keeps `opt-level = 3` for the framework, runtime
+  and crypto crates and adds per-package `opt-level = "s"` for `iron-cli`
+  (with `strip = "symbols"`) and cold CLI tooling crates (`iron-up`,
+  `iron-conformance`, `iron-trace`, `syn`, `proc-macro2`, `regex`,
+  `regex-automata`, `regex-syntax`). `scripts/perf-budget.mjs` now gates the
+  CLI binary at 7,815,552 bytes and records its SHA-256. Raw file:
+  `benchmarks/results/2026-12-26-windows-binary-size.txt`.
 - [ ] A 30-day continuous fuzz campaign and a clean long-running Miri/Kani
   record.
 - [ ] PGO/BOLT, static musl release artifacts and WASI policy components.
@@ -730,7 +745,7 @@ consecutive releases.
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
 | Hot-reload handler patch | 5.5 ms route data; 148.0 ms route hot slice; 30.3 ms edit-to-paint | <300 ms p50 | met on the hot lanes | Instrumented swap and gate; full-plugin fallback 313.9 ms stays over 300 ms |
 | Template/CSS update | 30 ms template; 42 ms style; 36 ms combined | <50 ms | met | Save -> watcher line -> first GET (`benchmarks/reload/assets.mjs`) |
-| Binary size, demo/admin | Baseline | −25% | open | `cargo bloat` + `ls` |
+| Binary size (release CLI, Windows) | 6,849,536 B (−34.3% from 10,420,736 B) | −25% | met | `cargo build --release -p iron-cli --locked` + `ls` + `sha256sum`; budget in `scripts/perf-budget.mjs` |
 | Fuzzing | Scaffold only | 30 days clean | open | `cargo-fuzz` |
 
 The targets are deliberately modest. A 25% cut in routed latency and a 25%
@@ -743,7 +758,12 @@ the hot lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms
 edit-to-paint); the full-plugin fallback stays at 313.9 ms. On 2026-12-26 the
 auth hot-path targets also closed: seven Windows runs at `444f324a` gave median
 p50 1.20 µs for the session check `current_user` (target ≤1.5 µs) and 1.80 µs
-for API-token auth (target ≤2.0 µs).
+for API-token auth (target ≤2.0 µs). On 2026-12-26 the binary size target also
+closed: the release `iron` CLI fell from 10,420,736 bytes at `77481805` to
+6,849,536 bytes (−34.3%, −3,571,200 bytes), both built with the same command
+`cargo build --release -p iron-cli --locked` on the same Windows host, and a
+binary-size ceiling (7,815,552 bytes) is now checked by
+`scripts/perf-budget.mjs`.
 
 ---
 

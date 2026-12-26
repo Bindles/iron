@@ -680,3 +680,72 @@ load.
 Limits: the bench uses the in-memory store; a database store round trip
 dominates the saved microseconds, so this is parsing/allocation hygiene, not a
 capacity claim. One of the seven session runs was a host-noise outlier.
+
+## Binary size pass (2026-12-26)
+
+Commit `008a163c` closes the Research 2027 "Binary size" target row: the
+shipped release CLI on Windows fell from 10,420,736 bytes at `77481805` to
+6,849,536 bytes, a 3,571,200-byte (34.27%) cut; the target was ≤7,815,552
+bytes (−25%). Both builds used `cargo build --release -p iron-cli --locked`
+on the same host.
+
+- **Where the size went.** Baseline `objdump -h`: `.text` 8,358,288 bytes of
+the 10,420,736-byte file, `.rdata` 1,389,128, `.xdata` 467,396, `.pdata`
+115,668. `cargo bloat` is not installed here; the section table and the
+dependency tree were the evidence.
+- **Dropped unused features.** `crates/iron-cli/Cargo.toml` now depends on
+`iron-framework` with `default-features = false`; a `[dev-dependencies]`
+entry re-enables default features for the CLI tests. The normal tree no
+longer contains rusqlite/libsqlite3-sys, mysql_async, tokio-postgres,
+deadpool-postgres, argon2 or iron-auth-core (`cargo tree -p iron-cli -e
+normal --prefix none`). Five small `#[cfg(feature = ...)]` gates in
+`crates/iron/src/{application,controller,host_services,middleware/trace,
+view/i18n}.rs` keep the no-default-features build warning-free.
+- **Release profile.** A global `opt-level = "s"` cut the binary to 6,433,280
+bytes but regressed the routed bench to 3,117.9 ns (overhead 1,595.3 ns),
+above the closed Research targets, so it was reverted. The final
+`[profile.release]` keeps the default `opt-level = 3` for the framework,
+runtime, crypto and hot paths and adds per-package `opt-level = "s"` for
+`iron-cli` (with `strip = "symbols"`, because the package override otherwise
+kept debug sections), `iron-up`, `iron-conformance`, `iron-trace`, `syn`,
+`proc-macro2`, `regex`, `regex-automata` and `regex-syntax`. No `panic =
+"abort"`. The final executable has no `.debug_*` section.
+- **Dead deps and duplication.** Every direct `iron-cli` dependency is used.
+`crates/iron/src/orm` still carries a second ORM next to `crates/iron-orm`;
+that duplication was not merged in this pass and is recorded as a follow-up
+candidate, not a size claim.
+- **Binary budget gate.** `scripts/perf-budget.mjs` now sizes the release CLI
+(`--binary PATH`, default `target/release/iron[.exe]`; `--skip-binary` skips
+it) against a 7,815,552-byte ceiling and records its SHA-256 in the JSON.
+`scripts/perf-budget.test.mjs` covers pass, one-byte-over and
+missing/skipped; `.github/workflows/bench.yml` runs that test and builds the
+release CLI in the budget job before the full run. `PERFORMANCE_BUDGET.md`
+and `benchmarks/README.md` note the binary is now covered.
+
+Numbers (Windows 11 x86_64, rustc/cargo 1.100.1):
+
+| | Bytes | SHA-256 |
+|---|---:|---|
+| Before (`77481805`) | 10,420,736 | `06d9b0b0ccc5c3086b609971436ac12460cb56a54af58db5036b298c573e79d4` |
+| After | 6,849,536 | `28a60d6c2eb07cda584a06e5f5e7ca0c50445e86032e45611d9bb372f3cf8111` |
+| Change | −3,571,200 (−34.27%) | target ≤7,815,552 (−25%) met |
+
+Raw file: `benchmarks/results/2026-12-26-windows-binary-size.txt`.
+
+Checks on Windows 2026-12-26: `cargo fmt --all -- --check` pass; `cargo test
+-p iron-cli --bin iron` 341 pass; `cargo test -p iron-cli --tests` pass (341
+unit, core_parity 1, deploy_smoke 3, describe 3, dev_core_process 3,
+dev_mcp_process 1, json_envelope 3); `cargo clippy -p iron-cli --all-targets
+-- -D warnings` pass; `cargo clippy -p iron-framework --no-default-features --
+-D warnings` pass, also with `--features auth` and `--features sqlite`;
+`cargo test -p iron-framework --lib` 687 pass; `bun test
+scripts/perf-budget.test.mjs` 3 pass; `node scripts/perf-budget.mjs --json
+benchmarks/results/2026-12-26-windows-binary-perf-budget.json` full run pass
+(routed 2,325.2 ns, overhead 1,257.2 ns, 19.00 allocations / 4,869 bytes,
+CLI binary 6,849,536 / 7,815,552 bytes, `current_user` 1.1 µs, API-token
+1.7 µs, load p50 47.8 µs / p99 81.6 µs / 13.2 MiB, 0 errors); release binary
+smoke: `--version`, `--help`, `routes` and `doctor` in `examples/reference`
+ok; site docs regenerated and checked. Release records are refreshed in the
+records-only follow-up commit and checked with `--check`. Not run:
+Linux/macOS checks, full workspace gate, browser gate, Miri/Kani, 30-day
+fuzz.

@@ -254,8 +254,14 @@ behavior.
 The budget uses absolute ceilings in CI, because the GitHub runner class is not
 this Windows host. The allocation ceilings are 24 allocations and 7,200 bytes
 per routed request; the earlier 32 and 8,000 ceilings only guarded the old
-baseline and did not enforce the allocation target. A recorded run can be used
-for the research brief's >5% regression rule on the same host:
+baseline and did not enforce the allocation target. The full run also gates
+the release CLI executable at 7,815,552 bytes (75% of the 10,420,736-byte
+Windows baseline at `77481805`, the Research 2027 −25% target) and records
+its SHA-256; the 2026-12-26 Windows build is 6,849,536 bytes (−34.3%). The
+script reads `target/release/iron` (`iron.exe` on Windows) by default; pass
+`--binary PATH` or `--skip-binary`, and the CI budget job builds the release
+CLI first. A recorded run can be used for the research brief's >5% regression
+rule on the same host:
 
 ```sh
 node scripts/perf-budget.mjs \
