@@ -633,13 +633,13 @@ impl Auth {
     /// The current user for a session, enforcing version, lockout, confirmation
     /// and absolute timeout.
     pub async fn current_user(&self, session: &dyn Session) -> AuthResult<Option<PublicUser>> {
-        let envelope = session_envelope::read(session)
+        let Some(entry) = session_envelope::read_login(session, &self.inner.config.scope)
             .await
-            .map_err(AuthError::from_session)?;
-        let Some(entry) = envelope.get(&self.inner.config.scope) else {
+            .map_err(AuthError::from_session)?
+        else {
             return Ok(None);
         };
-        let Some(id) = parse_user_id(entry) else {
+        let Some(id) = entry.user_id.parse::<i64>().ok() else {
             return Ok(None);
         };
         let Some((user, totp)) = self

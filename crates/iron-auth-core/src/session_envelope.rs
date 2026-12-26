@@ -32,7 +32,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::Serialize;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -237,6 +238,37 @@ impl ScopeEnvelope {
                 limit: AUTH_ENVELOPE_MAX_BYTES,
             });
         }
+        // The compact form written by `to_json` is scanned directly. Any
+        // other shape goes through the borrowed serde path and then the
+        // general parser, which keeps the exact error rules for malformed
+        // input, escapes, wrong types and duplicate keys.
+        let mut canonical = ScopeEnvelope::new();
+        if scan_canonical(
+            input,
+            |scope, user_id, session_version, csrf, started_at| {
+                canonical.scopes.insert(
+                    scope.to_string(),
+                    ScopeSession {
+                        user_id: user_id.to_string(),
+                        session_version,
+                        csrf: csrf.to_string(),
+                        started_at,
+                    },
+                );
+            },
+        )
+        .is_some()
+        {
+            return Ok(canonical);
+        }
+        match serde_json::from_str::<WireEnvelope<'_>>(input) {
+            Ok(wire) => parse_wire(wire),
+            Err(_) => Self::parse_value(input),
+        }
+    }
+
+    /// The general parser over a `Value` tree.
+    fn parse_value(input: &str) -> Result<ScopeEnvelope, EnvelopeError> {
         let value: Value = serde_json::from_str(input)
             .map_err(|error| EnvelopeError::InvalidJson(error.to_string()))?;
         let root = value.as_object().ok_or(EnvelopeError::InvalidRoot)?;
@@ -408,6 +440,290 @@ impl ScopeEnvelope {
             None => false,
         }
     }
+}
+
+/// Scan the compact form written by [`ScopeEnvelope::to_json`] and hand every
+/// validated entry to `visit`.
+///
+/// Returns `None` for any other text, including whitespace, escapes, a
+/// different field order, unknown fields, duplicate keys or a malformed
+/// number, so the caller uses the general parser and its exact error rules.
+fn scan_canonical<'a>(
+    input: &'a str,
+    mut visit: impl FnMut(&'a str, &'a str, u64, &'a str, i64),
+) -> Option<()> {
+    fn take(input: &str, at: &mut usize, literal: &str) -> Option<()> {
+        let rest = input.get(*at..)?;
+        if rest.starts_with(literal) {
+            *at += literal.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    let mut at = 0usize;
+    take(input, &mut at, "{\"v\":2,\"scopes\":{")?;
+    if take(input, &mut at, "}}").is_some() {
+        return (at == input.len()).then_some(());
+    }
+    loop {
+        take(input, &mut at, "\"")?;
+        let rest = input.get(at..)?;
+        let end = rest.find('"')?;
+        let scope = &rest[..end];
+        if scope.bytes().any(|byte| byte == b'\\' || byte < 0x20) || !is_valid_scope_name(scope) {
+            return None;
+        }
+        at += end;
+        take(input, &mut at, "\":{\"user_id\":\"")?;
+        let rest = input.get(at..)?;
+        let end = rest.find('"')?;
+        let user_id = &rest[..end];
+        if !is_canonical_user_id(user_id) {
+            return None;
+        }
+        at += end;
+        take(input, &mut at, "\",\"session_version\":")?;
+        let (session_version, next) = take_unsigned(input, at)?;
+        at = next;
+        take(input, &mut at, ",\"csrf\":\"")?;
+        let rest = input.get(at..)?;
+        let end = rest.find('"')?;
+        let csrf = &rest[..end];
+        if csrf.is_empty() || csrf.bytes().any(|byte| byte == b'\\' || byte < 0x20) {
+            return None;
+        }
+        at += end;
+        take(input, &mut at, "\",\"started_at\":")?;
+        let (started_at, next) = take_signed(input, at)?;
+        at = next;
+        take(input, &mut at, "}")?;
+        visit(scope, user_id, session_version, csrf, started_at);
+        if take(input, &mut at, ",").is_some() {
+            continue;
+        }
+        take(input, &mut at, "}}")?;
+        return (at == input.len()).then_some(());
+    }
+}
+
+/// Read an unsigned canonical JSON integer at `at`: digits only, no leading
+/// zero and no overflow.
+fn take_unsigned(input: &str, at: usize) -> Option<(u64, usize)> {
+    let bytes = input.as_bytes();
+    let mut index = at;
+    let mut value: u64 = 0;
+    while let Some(byte) = bytes.get(index).filter(|byte| byte.is_ascii_digit()) {
+        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
+        index += 1;
+    }
+    if index == at || (index - at > 1 && bytes[at] == b'0') {
+        return None;
+    }
+    Some((value, index))
+}
+
+/// Read a signed canonical JSON integer at `at`.
+fn take_signed(input: &str, at: usize) -> Option<(i64, usize)> {
+    let bytes = input.as_bytes();
+    let (negative, digits_at) = if bytes.get(at) == Some(&b'-') {
+        (true, at + 1)
+    } else {
+        (false, at)
+    };
+    let (magnitude, next) = take_unsigned(input, digits_at)?;
+    let value = if negative {
+        if magnitude == 0 {
+            return None;
+        }
+        match i64::try_from(magnitude) {
+            Ok(value) => -value,
+            Err(_) if magnitude == (1u64 << 63) => i64::MIN,
+            Err(_) => return None,
+        }
+    } else {
+        i64::try_from(magnitude).ok()?
+    };
+    Some((value, next))
+}
+
+/// Borrowed shape of a well-formed envelope, used by the fast path.
+#[derive(Deserialize)]
+struct WireEnvelope<'a> {
+    v: Option<u64>,
+    #[serde(borrow)]
+    scopes: Option<WireScopes<'a>>,
+}
+
+/// Borrowed scope map, kept as a list so validation can use the same sorted
+/// scope order and last-key-wins rule as the `Value` parser.
+struct WireScopes<'a> {
+    entries: Vec<(&'a str, WireEntry<'a>)>,
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for WireScopes<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScopesVisitor<'a>(std::marker::PhantomData<&'a ()>);
+
+        impl<'de: 'a, 'a> Visitor<'de> for ScopesVisitor<'a> {
+            type Value = WireScopes<'a>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object of scopes")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries: Vec<(&'a str, WireEntry<'a>)> = Vec::new();
+                while let Some((scope, entry)) = map.next_entry::<&'a str, WireEntry<'a>>()? {
+                    if let Some(existing) = entries.iter_mut().find(|(name, _)| *name == scope) {
+                        existing.1 = entry;
+                    } else {
+                        entries.push((scope, entry));
+                    }
+                }
+                Ok(WireScopes { entries })
+            }
+        }
+
+        deserializer.deserialize_map(ScopesVisitor(std::marker::PhantomData))
+    }
+}
+
+/// Borrowed shape of one scope entry.
+#[derive(Deserialize)]
+struct WireEntry<'a> {
+    #[serde(borrow)]
+    user_id: Option<&'a str>,
+    session_version: Option<u64>,
+    #[serde(borrow)]
+    csrf: Option<&'a str>,
+    started_at: Option<i64>,
+}
+
+/// Validate the borrowed shape with the same rules and error order as
+/// [`ScopeEnvelope::parse_value`], then hand every scope entry to `visit`.
+fn for_each_valid_entry<'a>(
+    wire: WireEnvelope<'a>,
+    mut visit: impl FnMut(&'a str, &'a str, u64, &'a str, i64),
+) -> Result<(), EnvelopeError> {
+    if wire.v != Some(u64::from(AUTH_ENVELOPE_VERSION)) {
+        return Err(EnvelopeError::UnsupportedVersion);
+    }
+    let Some(WireScopes { mut entries }) = wire.scopes else {
+        return Err(EnvelopeError::InvalidScopes);
+    };
+    entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    for (scope, entry) in entries {
+        if !is_valid_scope_name(scope) {
+            return Err(EnvelopeError::InvalidScope(scope.to_string()));
+        }
+        let invalid = |field| EnvelopeError::InvalidEntry {
+            scope: scope.to_string(),
+            field,
+        };
+        let user_id = entry.user_id.ok_or_else(|| invalid("user_id"))?;
+        if !is_canonical_user_id(user_id) {
+            return Err(invalid("user_id"));
+        }
+        let session_version = entry
+            .session_version
+            .ok_or_else(|| invalid("session_version"))?;
+        let csrf = entry
+            .csrf
+            .filter(|csrf| !csrf.is_empty())
+            .ok_or_else(|| invalid("csrf"))?;
+        let started_at = entry.started_at.ok_or_else(|| invalid("started_at"))?;
+        visit(scope, user_id, session_version, csrf, started_at);
+    }
+    Ok(())
+}
+
+/// Build the full envelope from the borrowed shape.
+fn parse_wire(wire: WireEnvelope<'_>) -> Result<ScopeEnvelope, EnvelopeError> {
+    let mut envelope = ScopeEnvelope::new();
+    for_each_valid_entry(wire, |scope, user_id, session_version, csrf, started_at| {
+        envelope.scopes.insert(
+            scope.to_string(),
+            ScopeSession {
+                user_id: user_id.to_string(),
+                session_version,
+                csrf: csrf.to_string(),
+                started_at,
+            },
+        );
+    })?;
+    Ok(envelope)
+}
+
+/// The session facts a per-request login check needs: no CSRF value and no
+/// other scopes.
+pub(crate) struct LoginEntry {
+    pub(crate) user_id: String,
+    pub(crate) session_version: u64,
+    pub(crate) started_at: i64,
+}
+
+/// Read one scope's login facts with the same validation and fail-closed rules
+/// as [`read`], without building the full envelope.
+pub(crate) async fn read_login(
+    session: &dyn Session,
+    scope: &str,
+) -> Result<Option<LoginEntry>, SessionError> {
+    if let Some(raw) = session.get(AUTH_ENVELOPE_KEY).await? {
+        if raw.len() > AUTH_ENVELOPE_MAX_BYTES {
+            return Ok(None);
+        }
+        let mut found = None;
+        if scan_canonical(&raw, |name, user_id, session_version, _, started_at| {
+            if name == scope {
+                found = Some(LoginEntry {
+                    user_id: user_id.to_string(),
+                    session_version,
+                    started_at,
+                });
+            }
+        })
+        .is_some()
+        {
+            return Ok(found);
+        }
+        return Ok(match serde_json::from_str::<WireEnvelope<'_>>(&raw) {
+            Ok(wire) => {
+                let mut found = None;
+                let valid =
+                    for_each_valid_entry(wire, |name, user_id, session_version, _, started_at| {
+                        if name == scope {
+                            found = Some(LoginEntry {
+                                user_id: user_id.to_string(),
+                                session_version,
+                                started_at,
+                            });
+                        }
+                    });
+                if valid.is_ok() {
+                    found
+                } else {
+                    None
+                }
+            }
+            Err(_) => ScopeEnvelope::parse_value(&raw).ok().and_then(|envelope| {
+                envelope.get(scope).map(|entry| LoginEntry {
+                    user_id: entry.user_id.clone(),
+                    session_version: entry.session_version,
+                    started_at: entry.started_at,
+                })
+            }),
+        });
+    }
+    Ok(read_legacy(session)
+        .await?
+        .get(scope)
+        .map(|entry| LoginEntry {
+            user_id: entry.user_id.clone(),
+            session_version: entry.session_version,
+            started_at: entry.started_at,
+        }))
 }
 
 impl std::str::FromStr for ScopeEnvelope {
@@ -1010,6 +1326,121 @@ mod tests {
             ScopeEnvelope::parse(&raw),
             Err(EnvelopeError::TooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn canonical_scan_accepts_only_the_compact_written_form() {
+        let mut envelope = ScopeEnvelope::new();
+        envelope
+            .insert("user", entry("42", 4, "csrf-user", 1_765_800_000))
+            .unwrap();
+        envelope
+            .insert("admin", entry("7", 1, "csrf-admin", 1_765_800_300))
+            .unwrap();
+        let raw = envelope.to_json().unwrap();
+        let mut seen = Vec::new();
+        assert!(
+            scan_canonical(&raw, |scope, user_id, version, csrf, started| {
+                seen.push((
+                    scope.to_string(),
+                    user_id.to_string(),
+                    version,
+                    csrf.to_string(),
+                    started,
+                ));
+            })
+            .is_some(),
+            "{raw}"
+        );
+        assert_eq!(
+            seen,
+            vec![
+                (
+                    "admin".to_string(),
+                    "7".to_string(),
+                    1,
+                    "csrf-admin".to_string(),
+                    1_765_800_300
+                ),
+                (
+                    "user".to_string(),
+                    "42".to_string(),
+                    4,
+                    "csrf-user".to_string(),
+                    1_765_800_000
+                ),
+            ]
+        );
+        assert!(scan_canonical("{\"v\":2,\"scopes\":{}}", |_, _, _, _, _| {}).is_some());
+        for other in [
+            r#"{ "v": 2, "scopes": {} }"#,
+            r#"{"scopes":{},"v":2}"#,
+            r#"{"v":2,"scopes":{"user":{"user_id":"1","session_version":1,"csrf":"a\\u0041","started_at":1}}}"#,
+            r#"{"v":2,"scopes":{"user":{"user_id":"1","session_version":01,"csrf":"c","started_at":1}}}"#,
+            r#"{"v":2,"scopes":{"user":{"user_id":"1","session_version":1,"csrf":"c","started_at":-0}}}"#,
+            r#"{"v":2,"scopes":{"user":{"user_id":"1","session_version":1,"csrf":"c","started_at":1,"extra":1}}}"#,
+            r#"{"v":2,"scopes":{"user":{"user_id":"1","session_version":1,"csrf":"c","started_at":1}}} "#,
+        ] {
+            assert!(
+                scan_canonical(other, |_, _, _, _, _| {}).is_none(),
+                "{other}"
+            );
+        }
+        // A non-canonical but valid envelope still parses through the fallback.
+        let reordered = r#"{ "scopes": { "user": { "csrf": "c", "started_at": 5, "session_version": 2, "user_id": "9" } }, "v": 2 }"#;
+        let parsed = ScopeEnvelope::parse(reordered).unwrap();
+        let user = parsed.get("user").unwrap();
+        assert_eq!(
+            (user.user_id.as_str(), user.session_version, user.started_at),
+            ("9", 2, 5)
+        );
+    }
+
+    #[tokio::test]
+    async fn read_login_returns_only_the_requested_scope_and_fails_closed() {
+        let mut envelope = ScopeEnvelope::new();
+        envelope
+            .insert("user", entry("42", 4, "csrf-user", 1_765_800_000))
+            .unwrap();
+        envelope
+            .insert("admin", entry("7", 1, "csrf-admin", 1_765_800_300))
+            .unwrap();
+        let mut session = MemorySession::new();
+        write(&mut session, &envelope).await.unwrap();
+        let login = read_login(&session, "user").await.unwrap().unwrap();
+        assert_eq!(login.user_id, "42");
+        assert_eq!(login.session_version, 4);
+        assert_eq!(login.started_at, 1_765_800_000);
+        let admin = read_login(&session, "admin").await.unwrap().unwrap();
+        assert_eq!((admin.user_id.as_str(), admin.session_version), ("7", 1));
+        assert!(read_login(&session, "missing").await.unwrap().is_none());
+
+        // One bad entry fails the whole envelope; legacy keys still read.
+        set_raw(&mut session, r#"{"v":2,"scopes":{"user":{"user_id":"42","session_version":4,"csrf":"","started_at":1}}}"#).await;
+        assert!(read_login(&session, "user").await.unwrap().is_none());
+        let mut legacy = MemorySession::new();
+        legacy
+            .set(LEGACY_USER_ID_KEY, "7".to_string())
+            .await
+            .unwrap();
+        legacy
+            .set(LEGACY_SESSION_VERSION_KEY, "2".to_string())
+            .await
+            .unwrap();
+        legacy
+            .set(LEGACY_SIGNED_IN_AT_KEY, "1765800000".to_string())
+            .await
+            .unwrap();
+        let login = read_login(&legacy, "user").await.unwrap().unwrap();
+        assert_eq!(
+            (
+                login.user_id.as_str(),
+                login.session_version,
+                login.started_at
+            ),
+            ("7", 2, 1_765_800_000)
+        );
+        assert!(read_login(&legacy, "admin").await.unwrap().is_none());
     }
 
     #[test]
