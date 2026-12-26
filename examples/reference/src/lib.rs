@@ -35,6 +35,14 @@ pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// The route data file, relative to the application root.
+pub const ROUTES_DATA: &str = "routes.iron";
+
+/// The path of the route data file, so a route edit loads without compiling.
+pub fn routes_data_path() -> PathBuf {
+    root().join(ROUTES_DATA)
+}
+
 /// Build the configuration from the environment with reference defaults.
 ///
 /// `PORT`, `HOST`, `IRON_ENV` and `IRON_DATABASE` work as in any iron app. When

@@ -1,21 +1,24 @@
 #!/usr/bin/env bun
-// Route-table hot reload benchmark for examples/reference.
+// Route-table data reload benchmark for examples/reference.
 //
 // It drives the real `iron dev --refresh` loop and toggles one route in
-// examples/reference/src/routes.rs:
+// examples/reference/routes.iron:
 //
-//   add    app.get::<HomeController>("/about", "index");
+//   add    get /about HomeController index
 //   remove the route again
 //
 // Each trial alternates add/remove so every save changes the route table.
-// The run records save -> detect (`Restarting:`), save -> `Built in`,
-// `Built in` -> `Ready in`, `Ready in` -> first `GET /about` with the
-// expected status (200 after add, 404 after remove), and the total. It also
-// checks that the `routes hot rebuild` timing line is present and that
-// `GET /` keeps serving the reference page with its edition unchanged.
+// A route edit is loaded as data, parsed and swapped into the live table by
+// the thin host, with no compiler or plugin generation. The run records
+// save -> detect (`Restarting: route data changed`), load/swap
+// (`Routes loaded in`), load/swap -> first `GET /about` with the expected
+// status (200 after add, 404 after remove), and the total. It also checks
+// that `GET /` keeps serving the reference page with its edition unchanged
+// and runs one models/mod.rs edit through the full plugin fallback for
+// comparison.
 //
 // Run from the repository root:
-//   bun benchmarks/reload/routes.mjs --out benchmarks/reload/results/routes-<short-commit>.json
+//   bun benchmarks/reload/routes.mjs --out benchmarks/results/<name>.json
 //
 // Progress goes to stderr; the raw result object goes to stdout and --out.
 // `--skip-prebuild` reuses target/debug.
@@ -42,16 +45,16 @@ const repoRoot = resolve(__dirname, "..", "..");
 const appDir = join(repoRoot, "examples", "reference");
 const workspaceTarget = resolve(process.env.CARGO_TARGET_DIR ?? join(repoRoot, "target"));
 const ironExeName = process.platform === "win32" ? "iron.exe" : "iron";
-const ROUTES_RS = join(appDir, "src", "routes.rs");
+const ROUTES_DATA = join(appDir, "routes.iron");
 const MODELS_RS = join(appDir, "src", "models", "mod.rs");
-const ORIGINAL_ROUTES = readFileSync(ROUTES_RS, "utf8");
+const ORIGINAL_ROUTES = readFileSync(ROUTES_DATA, "utf8");
 const ORIGINAL_MODELS = readFileSync(MODELS_RS, "utf8");
-const ORIGINAL_MARKER = 'app.root::<HomeController>("index");';
+const ORIGINAL_MARKER = "root HomeController index";
 const ORIGINAL_EDITION = "reference-v1";
 const HOT_LINE = "routes hot rebuild:";
 
 if (!ORIGINAL_ROUTES.includes(ORIGINAL_MARKER)) {
-  throw new Error(`could not find the root route marker in ${ROUTES_RS}`);
+  throw new Error(`could not find the root route marker in ${ROUTES_DATA}`);
 }
 
 function log(message) {
@@ -331,14 +334,11 @@ function atomicWrite(path, contents) {
 }
 
 function routesWithAbout() {
-  return ORIGINAL_ROUTES.replace(
-    ORIGINAL_MARKER,
-    `${ORIGINAL_MARKER}\n    app.get::<HomeController>("/about", "index");`,
-  ).replace(/\s*$/, "\n\n// reload routes benchmark: /about added\n");
+  return `${ORIGINAL_ROUTES.replace(/\s*$/, "")}\nget /about HomeController index\n`;
 }
 
-function routesWithoutAbout(comment) {
-  return `${ORIGINAL_ROUTES.replace(/\s*$/, "")}\n\n// reload routes benchmark: ${comment}\n`;
+function routesWithoutAbout() {
+  return `${ORIGINAL_ROUTES.replace(/\s*$/, "")}\n`;
 }
 
 async function prebuild() {
@@ -383,6 +383,32 @@ async function waitForLog(logs, fromIndex, predicate, timeoutMs, description) {
 const isDetectLine = (line) => line.includes("Restarting: Rust source changed");
 const isBuiltLine = (line) => /^Built in [\d.]+ ms$/.test(line);
 const isReadyLine = (line) => /^Ready in [\d.]+ ms$/.test(line);
+const isDataDetectLine = (line) => line.includes("Restarting: route data changed");
+const isDataLoadedLine = (line) => /^Routes loaded in [\d.]+ ms$/.test(line);
+
+async function waitDataReload(logs, cursor, timeoutMs) {
+  const detected = await waitForLog(
+    logs,
+    cursor,
+    isDataDetectLine,
+    timeoutMs,
+    "the watcher to detect the route data save",
+  );
+  const loaded = await waitForLog(
+    logs,
+    detected.n + 1,
+    isDataLoadedLine,
+    timeoutMs,
+    "the thin host to load and swap the route data",
+  );
+  return {
+    detected,
+    loaded,
+    hot_path: true,
+    hot_compile_ms: null,
+    load_swap_ms: logMs(loaded.text, "Routes loaded in"),
+  };
+}
 
 function logMs(line, prefix) {
   const match = line.match(new RegExp(`^${prefix} ([\\d.]+) ms$`));
@@ -542,19 +568,16 @@ async function runFallback(port, logs, options, expectedAboutStatus) {
   };
 }
 
-async function runEdit(port, logs, options, comment, expectedStatus) {
-  const source = expectedStatus === 200 ? routesWithAbout() : routesWithoutAbout(comment);
+async function runEdit(port, logs, options, _comment, expectedStatus) {
+  const source = expectedStatus === 200 ? routesWithAbout() : routesWithoutAbout();
   const cursor = logs.length;
   const saveAt = Date.now();
-  atomicWrite(ROUTES_RS, source);
-  const reload = await waitReload(logs, cursor, options.timeoutMs);
+  atomicWrite(ROUTES_DATA, source);
+  const reload = await waitDataReload(logs, cursor, options.timeoutMs);
   const visible = await waitForAboutStatus(port, expectedStatus, logs, 30_000, saveAt);
   const detectMs = round(reload.detected.at - saveAt, 1);
-  const requestMs = round(visible.at - reload.ready.at, 1);
-  const totalMs = round(
-    detectMs + reload.rebuild_ms + reload.swap_warm_first_request_ms + Math.max(requestMs, 0),
-    1,
-  );
+  const requestMs = round(visible.at - reload.loaded.at, 1);
+  const totalMs = round(detectMs + reload.load_swap_ms + Math.max(requestMs, 0), 1);
   const page = await httpGet(port, "/", { timeoutMs: 2000 });
   const pageIntact =
     page.status === 200 &&
@@ -574,15 +597,13 @@ async function runEdit(port, logs, options, comment, expectedStatus) {
       })}`,
     );
   }
-  await settleHotEvidence(reload, logs);
   return {
     edit: expectedStatus === 200 ? "add /about" : "remove /about",
     expected_about_status: expectedStatus,
+    data_path: true,
     hot_path: reload.hot_path,
-    hot_compile_ms: reload.hot_compile_ms,
     detect_ms: detectMs,
-    rebuild_ms: round(reload.rebuild_ms, 1),
-    swap_warm_first_request_ms: round(reload.swap_warm_first_request_ms, 1),
+    load_swap_ms: round(reload.load_swap_ms, 1),
     request_ms: requestMs,
     total_ms: totalMs,
     page_intact: pageIntact,
@@ -641,7 +662,7 @@ async function main() {
     if (restored) return;
     restored = true;
     for (const [path, original] of [
-      [ROUTES_RS, ORIGINAL_ROUTES],
+      [ROUTES_DATA, ORIGINAL_ROUTES],
       [MODELS_RS, ORIGINAL_MODELS],
     ]) {
       try {
@@ -674,8 +695,8 @@ async function main() {
         remove: removed,
       };
       log(
-        `warmup: add ${added.total_ms} ms (rebuild ${added.rebuild_ms} ms), ` +
-          `remove ${removed.total_ms} ms (rebuild ${removed.rebuild_ms} ms)`,
+        `warmup: add ${added.total_ms} ms (load/swap ${added.load_swap_ms} ms), ` +
+          `remove ${removed.total_ms} ms (load/swap ${removed.load_swap_ms} ms)`,
       );
     }
 
@@ -692,16 +713,15 @@ async function main() {
       const row = { trial, ...edit };
       trials.push(row);
       log(
-        `trial ${trial} ${row.edit}: detect ${row.detect_ms} ms, rebuild ${row.rebuild_ms} ms, ` +
-          `swap ${row.swap_warm_first_request_ms} ms, request ${row.request_ms} ms, ` +
-          `total ${row.total_ms} ms, hot path ${row.hot_path}`,
+        `trial ${trial} ${row.edit}: detect ${row.detect_ms} ms, load/swap ${row.load_swap_ms} ms, ` +
+          `request ${row.request_ms} ms, total ${row.total_ms} ms, data path ${row.data_path}`,
       );
     }
 
     const hotTrials = trials.filter((trial) => trial.hot_path).length;
     const check = {
       passed: hotTrials === trials.length && trials.every((trial) => trial.page_intact),
-      hot_path_trials: hotTrials,
+      data_path_trials: hotTrials,
       total_trials: trials.length,
       page_intact_in_all_trials: trials.every((trial) => trial.page_intact),
       route_toggles: trials.map((trial) => ({
@@ -724,9 +744,7 @@ async function main() {
 
     const measurements = {
       detect_ms: summarize("detect_ms", trials),
-      rebuild_ms: summarize("rebuild_ms", trials),
-      swap_warm_first_request_ms: summarize("swap_warm_first_request_ms", trials),
-      hot_compile_ms: summarize("hot_compile_ms", trials),
+      load_swap_ms: summarize("load_swap_ms", trials),
       request_ms: summarize("request_ms", trials),
       total_ms: summarize("total_ms", trials),
     };
@@ -744,25 +762,24 @@ async function main() {
       workload: {
         app: "examples/reference",
         route: "GET /about (404 before, 200 after add) and GET /",
-        save_target: "examples/reference/src/routes.rs: add/remove app.get::<HomeController>(\"/about\", \"index\")",
+        save_target: "examples/reference/routes.iron: add/remove `get /about HomeController index`",
         reload_command: "iron dev --refresh",
         timing_env: "IRON_DEV_TIMING=1",
         watcher_poll_ms: 40,
         database: "fresh temporary SQLite file per run",
         reload_model:
-          "thin-plugin host: guarded routes hot slice compiled with rustc --emit=obj and mapped into the host; controller actions stay on the cached hot slice; one models/mod.rs edit at the end runs the full plugin fallback for comparison",
+          "thin-plugin host: routes.iron is read as data, parsed and swapped into the live RouteTable by the host with no compiler, no link and no plugin generation; one models/mod.rs edit at the end runs the full plugin fallback for comparison",
       },
       methodology: {
-        start_event: "start of the atomic save of routes.rs",
-        detect_end: "watcher prints `Restarting: Rust source changed`",
-        rebuild_end: "`Built in <n> ms` printed after the hot rebuild succeeds",
-        swap_warm_first_request_end: "`Ready in <n> ms` printed after the host activates the new generation",
+        start_event: "start of the atomic save of routes.iron",
+        detect_end: "watcher prints `Restarting: route data changed`",
+        load_swap_end: "`Routes loaded in <n> ms` printed after the host swaps the new table",
         request_end: "first GET /about on loopback with the expected status (200 after add, 404 after remove)",
-        hot_path_evidence: "`[iron dev timing] routes hot rebuild:` line seen from the detect line onward (scanned through the first request with a short grace window for stderr delivery order)",
-        total: "detect + rebuild + swap + request stage times",
+        data_path_evidence: "the routes.iron save takes the route data lane with no `Built in` or `routes hot rebuild` compile line",
+        total: "detect + load/swap + request stage times",
       },
       checks: {
-        route_hot_path: check,
+        route_data_path: check,
       },
       warmup,
       measurements,
@@ -791,7 +808,7 @@ async function main() {
       }
     }
     if (restoreError) {
-      throw new Error(`could not restore ${ROUTES_RS}: ${restoreError.message}`);
+      throw new Error(`could not restore ${ROUTES_DATA}: ${restoreError.message}`);
     }
   }
 }

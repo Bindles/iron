@@ -148,6 +148,62 @@ pub(super) fn activate(_host: &Host, _dll: &Path) -> Result<(), String> {
     Err("thin plugin mode needs Windows GNU".to_string())
 }
 
+/// Load route data text into the live thin host without compiling.
+///
+/// No library is linked and no plugin generation changes. The host parses,
+/// validates and swaps the route table in place. A bad file returns an error
+/// and the previous table keeps serving.
+#[cfg(windows)]
+pub(super) fn activate_routes_data(host: &mut Host, source: &str) -> Result<usize, String> {
+    let address = SocketAddr::from(([127, 0, 0, 1], host.port));
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
+        .map_err(|error| format!("could not reach the thin host: {error}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let body = source.as_bytes();
+    let mut request = format!(
+        "POST /__iron_dev/activate_routes HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
+    stream
+        .write_all(&request)
+        .map_err(|error| format!("could not send route data: {error}"))?;
+    let mut response = Vec::new();
+    stream
+        .read_to_end(&mut response)
+        .map_err(|error| format!("could not read route data reply: {error}"))?;
+    let text = String::from_utf8_lossy(&response);
+    let first_line = text.lines().next().unwrap_or("");
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .unwrap_or("");
+    if first_line.contains(" 200 ") {
+        let routes = body
+            .split_once("\"routes\":")
+            .and_then(|(_, rest)| rest.split(|ch: char| !ch.is_ascii_digit()).next())
+            .and_then(|digits| digits.parse::<usize>().ok())
+            .unwrap_or(0);
+        Ok(routes)
+    } else {
+        Err(format!(
+            "route data rejected: {}",
+            if body.trim().is_empty() {
+                first_line
+            } else {
+                body.trim()
+            }
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+pub(super) fn activate_routes_data(_host: &Host, _source: &str) -> Result<usize, String> {
+    Err("route data reload needs the Windows GNU thin host".to_string())
+}
+
 impl Host {
     /// Path of the first plugin DLL, passed to the host when it starts.
     pub(super) fn initial_plugin(&self) -> &Path {

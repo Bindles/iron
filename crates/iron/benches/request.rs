@@ -383,6 +383,44 @@ fn main() {
         let _ = black_box(next_app.build_router());
     });
 
+    // Route data: a route edit is a text load and a table swap, not a compile.
+    // The source has eight routes, the same shape as the reload benchmark app.
+    let route_data = concat!(
+        "get / BenchController index\n",
+        "get /health BenchController index\n",
+        "get /posts BenchController index\n",
+        "get /posts/:id BenchController index\n",
+        "get /about BenchController index\n",
+        "get /admin BenchController index\n",
+        "get /api/items BenchController index\n",
+        "get /api/users/:id BenchController index\n",
+    );
+    let mut data_builder =
+        Application::with_config(Config::new("data-bench").with_environment(Environment::Test))
+            .expect("data route benchmark application");
+    data_builder.register_controller::<BenchController>();
+    measure("route data build", 20_000 / scale, rounds, || {
+        let table = data_builder
+            .routes()
+            .route_table_from_data(black_box(route_data))
+            .expect("route data");
+        black_box(table);
+    });
+    let mut data_app =
+        Application::with_config(Config::new("data-bench").with_environment(Environment::Test))
+            .expect("data route benchmark application");
+    data_app.register_controller::<BenchController>();
+    data_app
+        .apply_routes_data(route_data)
+        .expect("route data benchmark routes");
+    let _data_router = data_app.build_router();
+    measure("route data apply", 20_000 / scale, rounds, || {
+        let table = data_app
+            .apply_routes_data(black_box(route_data))
+            .expect("route data");
+        black_box(table.len());
+    });
+
     // A same-runtime baseline with no iron controller pipeline. The gap is
     // the framework's own cost, not a comparison with another platform.
     let plain = axum::Router::new().route("/", axum::routing::get(|| async { "ok" }));

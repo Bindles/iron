@@ -45,16 +45,16 @@ const workspaceTarget = resolve(
 );
 const ironExeName = process.platform === "win32" ? "iron.exe" : "iron";
 const HOME_RS = join(appDir, "src", "controllers", "home.rs");
-const ROUTES_RS = join(appDir, "src", "routes.rs");
+const ROUTES_DATA = join(appDir, "routes.iron");
 const EDITION_LINE = /pub const EDITION: &str = "[^"]*";/;
 const ORIGINAL_HOME = readFileSync(HOME_RS, "utf8");
-const ORIGINAL_ROUTES = readFileSync(ROUTES_RS, "utf8");
+const ORIGINAL_ROUTES = readFileSync(ROUTES_DATA, "utf8");
 const ORIGINAL_MARKER = ORIGINAL_HOME.match(EDITION_LINE)?.[0] ?? null;
 const ORIGINAL_EDITION =
   ORIGINAL_MARKER?.match(/"([^"]*)"/)?.[1] ?? null;
 const READY_TITLE = "Write the release notes";
-const ROUTE_MARKER = '    app.root::<HomeController>("index");';
-const ABOUT_ROUTE = 'app.get::<HomeController>("/about", "index");';
+const ROUTE_MARKER = "root HomeController index";
+const ABOUT_ROUTE = "get /about HomeController index";
 
 function log(message) {
   process.stderr.write(`[soak] ${message}\n`);
@@ -354,12 +354,12 @@ function sourceWithEdition(edition) {
 
 function sourceWithRoutes(extraRouteLines = []) {
   if (!ORIGINAL_ROUTES.includes(ROUTE_MARKER)) {
-    throw new Error(`could not find the root route marker in ${ROUTES_RS}`);
+    throw new Error(`could not find the root route marker in ${ROUTES_DATA}`);
   }
   if (extraRouteLines.length === 0) return ORIGINAL_ROUTES;
   const eol = ORIGINAL_ROUTES.includes("\r\n") ? "\r\n" : "\n";
-  const suffix = extraRouteLines.map((line) => `${eol}    ${line}`).join("");
-  return ORIGINAL_ROUTES.replace(ROUTE_MARKER, `${ROUTE_MARKER}${suffix}`);
+  const suffix = extraRouteLines.map((line) => `${line}${eol}`).join("");
+  return `${ORIGINAL_ROUTES.replace(/\s*$/, "")}${eol}${suffix}`;
 }
 
 function sameLengthVariant(value) {
@@ -411,6 +411,8 @@ async function waitForLog(logs, fromIndex, predicate, timeoutMs, description) {
 const isDetectLine = (line) => line.includes("Restarting: Rust source changed");
 const isBuiltLine = (line) => /^Built in [\d.]+ ms$/.test(line);
 const isReadyLine = (line) => /^Ready in [\d.]+ ms$/.test(line);
+const isDataDetectLine = (line) => line.includes("Restarting: route data changed");
+const isDataLoadedLine = (line) => /^Routes loaded in [\d.]+ ms$/.test(line);
 const isHotTimingLine = (line) =>
   /^\[iron dev timing\] (routes )?hot rebuild:/.test(line);
 
@@ -459,6 +461,7 @@ async function settleHotEvidence(reload, logs) {
 }
 
 function reloadKind(reload) {
+  if (reload.data_path) return "data-load";
   if (!reload.hot_path) return "fallback";
   return reload.literal_patch_ms > 0 ? "literal-patch" : "hot-compile";
 }
@@ -492,6 +495,33 @@ async function waitReload(logs, cursor, timeoutMs) {
     ...parseHotTiming(findHotLine(logs, detected.n + 1)),
     rebuild_ms: logMs(built.text, "Built in"),
     swap_warm_first_request_ms: logMs(ready.text, "Ready in"),
+  };
+}
+
+async function waitDataReload(logs, cursor, timeoutMs) {
+  const detected = await waitForLog(
+    logs,
+    cursor,
+    isDataDetectLine,
+    timeoutMs,
+    "the watcher to detect the route data save",
+  );
+  const loaded = await waitForLog(
+    logs,
+    detected.n + 1,
+    isDataLoadedLine,
+    timeoutMs,
+    "the thin host to load and swap the route data",
+  );
+  return {
+    detected,
+    loaded,
+    data_path: true,
+    hot_path: true,
+    hot_label: "routes-data",
+    hot_compile_ms: null,
+    literal_patch_ms: null,
+    load_swap_ms: logMs(loaded.text, "Routes loaded in"),
   };
 }
 
@@ -1060,18 +1090,13 @@ async function rapidSavesCheck(port, logs, options, state) {
 async function routeReload(port, logs, options, source, action) {
   const cursor = logs.length;
   const saveAt = Date.now();
-  atomicWrite(ROUTES_RS, source);
-  const reload = await waitReload(logs, cursor, options.timeoutMs);
-  await settleHotEvidence(reload, logs);
+  atomicWrite(ROUTES_DATA, source);
+  const reload = await waitDataReload(logs, cursor, options.timeoutMs);
   const kind = reloadKind(reload);
-  if (
-    kind !== "hot-compile" ||
-    reload.hot_label !== "routes" ||
-    !(reload.hot_compile_ms > 0)
-  ) {
+  if (kind !== "data-load" || reload.hot_label !== "routes-data") {
     throw new Error(
-      `route ${action} did not take the routes hot slice: ` +
-        `${JSON.stringify({ kind, label: reload.hot_label, compile_ms: reload.hot_compile_ms, rebuild_ms: reload.rebuild_ms })}`,
+      `route ${action} did not take the route data lane: ` +
+        `${JSON.stringify({ kind, label: reload.hot_label, load_swap_ms: reload.load_swap_ms })}`,
     );
   }
   return {
@@ -1079,9 +1104,9 @@ async function routeReload(port, logs, options, source, action) {
     save_at: saveAt,
     reload,
     rebuild_path: kind,
-    reload_ms: round(reload.ready.at - saveAt, 1),
-    rebuild_ms: round(reload.rebuild_ms, 1),
-    compile_ms: reload.hot_compile_ms,
+    reload_ms: round(reload.loaded.at - saveAt, 1),
+    rebuild_ms: round(reload.load_swap_ms, 1),
+    compile_ms: null,
   };
 }
 
@@ -1507,7 +1532,7 @@ async function duplicateRouteCheck(port, logs, options, state) {
   const duplicateSource = sourceWithRoutes([ABOUT_ROUTE, ABOUT_ROUTE]);
   const cursor = logs.length;
   const saveAt = Date.now();
-  atomicWrite(ROUTES_RS, duplicateSource);
+  atomicWrite(ROUTES_DATA, duplicateSource);
   const failed = await waitForStatus(
     port,
     "the duplicate-route activation to fail",
@@ -1555,14 +1580,13 @@ async function duplicateRouteCheck(port, logs, options, state) {
 
   const recoveryCursor = logs.length;
   const recoverySave = Date.now();
-  atomicWrite(ROUTES_RS, ORIGINAL_ROUTES);
-  const recovery = await waitReload(logs, recoveryCursor, options.timeoutMs);
-  await settleHotEvidence(recovery, logs);
+  atomicWrite(ROUTES_DATA, ORIGINAL_ROUTES);
+  const recovery = await waitDataReload(logs, recoveryCursor, options.timeoutMs);
   await waitForPage(port, oldEdition, logs, 30_000, "/");
   const recovered = await getJson(port, "/__hotreload/status");
   detail.recovery = {
-    recovery_ms: round(recovery.ready.at - recoverySave, 1),
-    rebuild_ms: round(recovery.rebuild_ms, 1),
+    recovery_ms: round(recovery.loaded.at - recoverySave, 1),
+    rebuild_ms: round(recovery.load_swap_ms, 1),
     rebuild_path: reloadKind(recovery),
     hot_path: recovery.hot_path,
     generation_after: recovered.generation,
@@ -1578,13 +1602,12 @@ async function duplicateRouteCheck(port, logs, options, state) {
 
   const addCursor = logs.length;
   const addSave = Date.now();
-  atomicWrite(ROUTES_RS, sourceWithRoutes([ABOUT_ROUTE]));
-  const addReload = await waitReload(logs, addCursor, options.timeoutMs);
-  await settleHotEvidence(addReload, logs);
+  atomicWrite(ROUTES_DATA, sourceWithRoutes([ABOUT_ROUTE]));
+  const addReload = await waitDataReload(logs, addCursor, options.timeoutMs);
   const aboutAfter = await waitForPage(port, oldEdition, logs, 30_000, "/about");
   const afterAdd = await getJson(port, "/__hotreload/status");
   detail.recovery.route_add_after_recovery = {
-    reload_ms: round(addReload.ready.at - addSave, 1),
+    reload_ms: round(addReload.loaded.at - addSave, 1),
     rebuild_ms: round(addReload.rebuild_ms, 1),
     rebuild_path: reloadKind(addReload),
     about_status: aboutAfter.status,
@@ -1613,7 +1636,7 @@ async function main() {
     throw new Error(`could not read the EDITION marker from ${HOME_RS}`);
   }
   if (!ORIGINAL_ROUTES.includes(ROUTE_MARKER)) {
-    throw new Error(`could not read the route marker from ${ROUTES_RS}`);
+    throw new Error(`could not read the route marker from ${ROUTES_DATA}`);
   }
 
   const startedAt = new Date().toISOString();
@@ -1658,14 +1681,14 @@ async function main() {
     restored = true;
     try {
       atomicWrite(HOME_RS, ORIGINAL_HOME);
-      atomicWrite(ROUTES_RS, ORIGINAL_ROUTES);
+      atomicWrite(ROUTES_DATA, ORIGINAL_ROUTES);
       if (readFileSync(HOME_RS, "utf8") !== ORIGINAL_HOME) {
         throw new Error("the restored home source does not match the original");
       }
-      if (readFileSync(ROUTES_RS, "utf8") !== ORIGINAL_ROUTES) {
+      if (readFileSync(ROUTES_DATA, "utf8") !== ORIGINAL_ROUTES) {
         throw new Error("the restored routes source does not match the original");
       }
-      log("restored controllers/home.rs and routes.rs");
+      log("restored controllers/home.rs and routes.iron");
     } catch (error) {
       restoreError = error;
       console.error(`[soak] could not restore sources: ${error.message}`);
@@ -1697,11 +1720,11 @@ async function main() {
         "15 same-length literal controller reloads on the guarded fast path",
         "15 mixed length-changing (rustc) and same-length literal controller reloads under concurrent GET /",
         "3 rapid saves 25 ms apart converge on the last edit",
-        "route add/remove on the persistent route worker",
-        "route add/remove after a controller edit",
+        "route data add/remove parsed and swapped into the live table with no compiler",
+        "route data add/remove after a controller edit",
         "30-generation memory soak (15 hot compiles, 15 literal patches), host and both workers",
         "idle timeout stops both workers while the page stays up; the next controller edit starts a new worker",
-        "duplicate-route draw failure keeps old generation and route table; recovery through the full plugin",
+        "duplicate-route data rejection keeps old generation and route table; recovery through route data", 
       ],
     },
     checks: {},

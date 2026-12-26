@@ -352,6 +352,28 @@ async fn activate_hot(state: &Arc<Host>, name: &str, payload: Vec<u8>) -> Result
     activate_common(state, name, None, Some(payload)).await
 }
 
+/// Load route data text into the current generation's live route table.
+///
+/// No library is loaded and no router is rebuilt. The new table is validated
+/// before the swap, so a bad file returns an error and the old table keeps
+/// serving.
+fn apply_route_data(state: &Host, body: &[u8]) -> Result<usize, String> {
+    let source =
+        std::str::from_utf8(body).map_err(|error| format!("route data is not UTF-8: {error}"))?;
+    let current = state
+        .current
+        .read()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "no generation loaded".to_string())?;
+    let table = current
+        .app
+        .apply_routes_data(source)
+        .map_err(|error| error.to_string())?;
+    eprintln!("[thin-host] routes data loaded: {} route(s)", table.len());
+    Ok(table.len())
+}
+
 async fn activate_common(
     state: &Arc<Host>,
     raw_path: &str,
@@ -653,6 +675,20 @@ async fn respond_json(
     .await
 }
 
+fn route_data_json(result: Result<usize, String>) -> (u16, &'static str, String) {
+    match result {
+        Ok(routes) => (200, "OK", format!("{{\"ok\":true,\"routes\":{routes}}}")),
+        Err(error) => {
+            eprintln!("[thin-host] routes data rejected: {error}");
+            (
+                422,
+                "Unprocessable Entity",
+                format!("{{\"ok\":false,\"error\":\"{}\"}}", json_escape(&error)),
+            )
+        }
+    }
+}
+
 fn activation_json(result: Result<usize, String>) -> (u16, &'static str, String) {
     match result {
         Ok(generation) => (
@@ -735,6 +771,19 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<Host>) {
         };
 
         let route = target.split('?').next();
+        if method == "POST" && route == Some("/__iron_dev/activate_routes") {
+            let result = apply_route_data(&state, &body);
+            let (code, reason, json) = route_data_json(result);
+            if respond_json(&mut stream, code, reason, &json, close)
+                .await
+                .is_err()
+                || close
+            {
+                return;
+            }
+            continue;
+        }
+
         if method == "POST" && route == Some("/__iron_dev/activate_hot") {
             let label = headers
                 .iter()
@@ -1166,6 +1215,56 @@ mod tests {
             current.app.call(Request::new(Method::Get, "/old")).await
         });
         assert_eq!(missing.status.code(), 404);
+    }
+
+    #[test]
+    fn route_data_swaps_the_live_table_and_rejects_a_bad_file() {
+        use iron::{Application, Method, Request};
+
+        let state = super::Host::new();
+        let first = Box::new(Application::new("route-data-host"));
+        first
+            .apply_routes_data("redirect /old /target\n")
+            .expect("initial routes");
+        super::swap_generation(&state, first);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let old_response = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/old")).await
+        });
+        assert_eq!(old_response.status.code(), 302);
+
+        let applied = super::apply_route_data(&state, b"redirect /new /target\n")
+            .expect("the new route data loads");
+        assert_eq!(applied, 1);
+        let new_response = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/new")).await
+        });
+        assert_eq!(new_response.status.code(), 302);
+        let dropped = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/old")).await
+        });
+        assert_eq!(dropped.status.code(), 404);
+
+        // A bad route file is rejected without replacing the live table or
+        // taking the app down.
+        let rejected = super::apply_route_data(&state, b"redirect /broken\n");
+        assert!(rejected.is_err(), "a malformed route file must be rejected");
+        let still_serving = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/new")).await
+        });
+        assert_eq!(still_serving.status.code(), 302);
+        let still_missing = runtime.block_on(async {
+            let current = state.current.read().unwrap().clone().expect("generation");
+            current.app.call(Request::new(Method::Get, "/broken")).await
+        });
+        assert_eq!(still_missing.status.code(), 404);
     }
 
     #[test]

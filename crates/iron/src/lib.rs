@@ -293,6 +293,7 @@ pub mod prelude;
 /// assert_eq!(problem.to_json()["status"], 404);
 /// ```
 pub mod problem;
+mod route_data;
 /// The Rails-style routing DSL and its compiled route table.
 ///
 /// ```

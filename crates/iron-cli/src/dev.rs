@@ -9,6 +9,9 @@
 //! ## What is watched
 //!
 //! * `src/**/*.rs` — a restart.
+//! * `routes.iron` — not a restart: the route data file is parsed and swapped
+//!   into the live route table without compiling. A bad file is rejected and
+//!   the previous routes keep serving.
 //! * `Cargo.toml` — a restart, because a dependency or feature changed.
 //! * `config/**` — a restart, because settings are read at boot.
 //! * `.env` — a restart. Its values are loaded into the child's environment,
@@ -118,6 +121,9 @@ const POLL: Duration = Duration::from_millis(40);
 
 /// How long a freshly spawned child may take to answer its first HTTP probe.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The route data file at the application root, watched for a data-only reload.
+const ROUTES_DATA_FILE: &str = "routes.iron";
 
 /// Whether cargo started this executable as the `iron dev` rustc wrapper.
 pub fn is_rustc_wrapper_requested() -> bool {
@@ -276,7 +282,10 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
             }
         }
         let next = ChangeStamp::scan(root);
-        let next = if next != stamp && !restart_needed(&stamp, &next) {
+        let next = if next != stamp
+            && !restart_needed(&stamp, &next)
+            && !stamp.routes_data_only_changed(&next)
+        {
             // Editors often save several files in a burst. Wait for a quiet
             // window before choosing a lane, so a template plus stylesheet
             // edit becomes one `markup-style` generation instead of two scans.
@@ -323,6 +332,55 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
                 rust_only,
             );
             mark_serving_if_built(&status, &core_state, generation);
+            continue;
+        }
+        if routes_data_changed(&stamp, &next) {
+            println!("Restarting: route data changed");
+            let reload_started = Instant::now();
+            let path = root.join(ROUTES_DATA_FILE);
+            let mut handled = false;
+            match std::fs::read_to_string(&path) {
+                Ok(source) => {
+                    if let Some(running) = child.as_mut() {
+                        if let Some(host) = running.thin.as_mut() {
+                            handled = true;
+                            match thin::activate_routes_data(host, &source) {
+                                Ok(_routes) => {
+                                    let elapsed = reload_started.elapsed();
+                                    println!("Routes loaded in {:.1} ms", millis(elapsed));
+                                    status.success(elapsed);
+                                }
+                                Err(error) => {
+                                    status.failure(error.clone());
+                                    eprintln!("{error}");
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    handled = true;
+                    let message = format!("could not read {}: {error}", path.display());
+                    status.failure(message.clone());
+                    eprintln!("{message}");
+                }
+            }
+            if !handled {
+                // No live thin host: restart the child so it reads the new
+                // data file at boot. The old child keeps serving on failure.
+                let generation = status.generation();
+                build_and_start(
+                    root,
+                    &package,
+                    proxy.as_ref(),
+                    &status,
+                    &trace_port,
+                    &mut child,
+                    false,
+                );
+                mark_serving_if_built(&status, &core_state, generation);
+            }
+            stamp = next;
             continue;
         }
         let views = views_changed(&stamp, &next);
@@ -1154,6 +1212,7 @@ pub struct ChangeStamp {
     manifest: Fingerprint,
     config: Fingerprint,
     env: Fingerprint,
+    routes_data: Fingerprint,
     views: Fingerprint,
     styles: Fingerprint,
     assets: Fingerprint,
@@ -1176,6 +1235,7 @@ impl ChangeStamp {
             manifest: fingerprint_file(&root.join("Cargo.toml")),
             config: fingerprint_dir(&root.join("config"), None),
             env: fingerprint_file(&root.join(".env")),
+            routes_data: fingerprint_file(&root.join(ROUTES_DATA_FILE)),
             views: fingerprint_views(&root.join("views")),
             styles,
             assets,
@@ -1337,7 +1397,26 @@ impl ChangeStamp {
             && self.manifest == new.manifest
             && self.config == new.config
             && self.env == new.env
+            && self.routes_data == new.routes_data
     }
+
+    /// Whether only `routes.iron` changed, so the data load skips the
+    /// markup/style save-burst wait and swaps immediately.
+    pub fn routes_data_only_changed(&self, new: &ChangeStamp) -> bool {
+        self.routes_data != new.routes_data
+            && self.rust == new.rust
+            && self.manifest == new.manifest
+            && self.config == new.config
+            && self.env == new.env
+            && self.views == new.views
+            && self.styles == new.styles
+            && self.assets == new.assets
+    }
+}
+
+/// Whether the route data file changed, for a reload without a compile.
+pub fn routes_data_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
+    old.routes_data != new.routes_data
 }
 
 /// Whether a template changed under `views/`.
@@ -2233,6 +2312,22 @@ mod tests {
         temp.write("config/app.toml", "x = 1");
         let after_config = ChangeStamp::scan(&temp.0);
         assert!(!after_manifest.rust_only_changed(&after_config));
+    }
+
+    #[test]
+    fn route_data_changes_load_without_a_restart() {
+        let temp = Temp::new("route-data");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("routes.iron", "root HomeController index\n");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write(
+            "routes.iron",
+            "root HomeController index\nget /about HomeController index\n",
+        );
+        let after = ChangeStamp::scan(&temp.0);
+        assert!(routes_data_changed(&before, &after));
+        assert!(!restart_needed(&before, &after));
+        assert!(!before.rust_only_changed(&after));
     }
 
     #[test]

@@ -184,11 +184,21 @@ impl Application {
     }
 
     /// Drop the cached test-client router after a builder change.
-    fn invalidate_call_router(&mut self) {
+    fn invalidate_test_router(&mut self) {
         *self
             .test_router
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
+    /// Builder changes that do not change the route table keep the live table
+    /// (including routes loaded from data) and only drop the test router.
+    fn invalidate_builder(&mut self) {
+        self.invalidate_test_router();
+    }
+
+    fn invalidate_call_router(&mut self) {
+        self.invalidate_test_router();
         self.routes_dirty.store(true, Ordering::Release);
     }
 
@@ -247,7 +257,7 @@ impl Application {
     /// app.mount(axum::Router::new().route("/health", axum::routing::get(|| async { "ok" })));
     /// ```
     pub fn mount(&mut self, router: axum::Router) -> &mut Self {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self.mounted.push(router);
         self
     }
@@ -268,7 +278,7 @@ impl Application {
     /// app.mount_with_fallback(router);
     /// ```
     pub fn mount_with_fallback(&mut self, router: axum::Router) -> &mut Self {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self.mounted.push(router.clone());
         self.fallback_router = Some(router);
         self
@@ -329,7 +339,7 @@ impl Application {
         recorder: Arc<dyn crate::metrics::MetricsRecorder>,
     ) -> &mut Self {
         self.metrics = crate::metrics::HttpMetrics::new(recorder);
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self
     }
 
@@ -450,7 +460,7 @@ impl Application {
     /// ```
     pub fn set_tenancy(&mut self, resolver: iron_tenancy::TenantResolver) -> &mut Self {
         self.host.tenancy = resolver;
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self
     }
 
@@ -529,7 +539,7 @@ impl Application {
     /// ```
     pub fn set_guard(&mut self, guard: crate::host_guard::GuardState) -> &mut Self {
         self.host.guard = std::sync::Arc::new(guard);
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self
     }
 
@@ -549,7 +559,7 @@ impl Application {
     /// # Ok::<(), iron::Error>(())
     /// ```
     pub fn cors(&mut self, cors: Cors) -> Result<&mut Self> {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         cors.validate()?;
         self.cors = Some(cors);
         Ok(self)
@@ -762,7 +772,7 @@ impl Application {
     /// assert_eq!(app.name(), "journal");
     /// ```
     pub fn config_mut(&mut self) -> &mut Config {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         &mut self.config
     }
 
@@ -803,6 +813,61 @@ impl Application {
     pub fn routes(&mut self) -> &mut Router {
         self.invalidate_call_router();
         &mut self.router
+    }
+
+    /// Register a controller type for a route data file.
+    ///
+    /// A route data file names controllers, paths and actions as text. The
+    /// controller type must be registered before the data is loaded so the
+    /// table can bind each controller name to its handler. Registering a
+    /// controller adds no routes by itself.
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// # use iron::Application;
+    /// # struct Home { ctx: Context }
+    /// # #[iron::async_trait]
+    /// # impl Controller for Home {
+    /// #     iron::controller_context!();
+    /// #     async fn index(&mut self) -> Result<Response> { Ok(Response::text("ok")) }
+    /// # }
+    /// let mut app = Application::new("blog");
+    /// app.register_controller::<Home>();
+    /// ```
+    pub fn register_controller<C: Controller>(&mut self) -> &mut Self {
+        self.invalidate_builder();
+        self.router.register_controller::<C>();
+        self
+    }
+
+    /// Load a route table from route data text and swap it into the live table.
+    ///
+    /// The source is one route command per line: `root`, `get`, `post`, `put`,
+    /// `patch`, `delete`, `head`, `options`, `resources` or `redirect`. A
+    /// controller name is its route name (`home`) or Rust type name
+    /// (`HomeController`) already registered with
+    /// [`Application::register_controller`].
+    ///
+    /// The new table is built and validated before the live table changes. A
+    /// parse error, unknown controller, duplicate route or conflicting pattern
+    /// returns an error and leaves the current routes serving. On success the
+    /// already built axum router dispatches through the new table without a
+    /// rebuild, and the old table drops when its last request finishes.
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// let table = app
+    ///     .apply_routes_data("redirect /old /new\n")
+    ///     .expect("valid route data");
+    /// assert_eq!(table.len(), 1);
+    /// ```
+    pub fn apply_routes_data(&self, source: &str) -> Result<RouteTable> {
+        let table = self.router.route_table_from_data(source)?;
+        self.swap_route_table(table.clone());
+        Ok(table)
     }
 
     /// `root to: "home#index"`, without the `.routes()` hop.
@@ -1031,7 +1096,7 @@ impl Application {
     /// assert_eq!(app.database().adapter().describe(), "memory");
     /// ```
     pub fn set_database(&mut self, db: Database) -> &mut Self {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self.db = db;
         self
     }
@@ -3565,6 +3630,95 @@ mod tests {
         assert_eq!(added.status, Status::FOUND);
         let gone = first.call(Request::get("/old")).await;
         assert_eq!(gone.status, Status::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn route_data_serves_new_routes_drops_old_ones_and_rejects_bad_data() {
+        let mut app = Application::new("route-data");
+        app.register_controller::<Quick>();
+        app.apply_routes_data("get /old Quick show\n")
+            .expect("initial route data");
+
+        // The first call builds and caches the axum router on the old table.
+        let old = app.call(Request::get("/old")).await;
+        assert_eq!(old.status, Status::OK);
+        assert_eq!(old.body_string(), "quick");
+
+        let table = app
+            .apply_routes_data("get /new Quick show\n")
+            .expect("new route data");
+        assert_eq!(table.len(), 1);
+        assert!(
+            app.route_table()
+                .routes()
+                .iter()
+                .all(|route| route.pattern != "/old"),
+            "the old route must drop from the live table"
+        );
+        let added = app.call(Request::get("/new")).await;
+        assert_eq!(added.status, Status::OK);
+        assert_eq!(added.body_string(), "quick");
+        let gone = app.call(Request::get("/old")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+
+        // A bad route file is rejected and the serving table stays unchanged.
+        let unknown = app
+            .apply_routes_data("get /broken MissingController show\n")
+            .expect_err("unknown controller must be rejected");
+        assert!(
+            unknown.to_string().contains("unknown controller"),
+            "{unknown}"
+        );
+        let duplicate = app
+            .apply_routes_data("get /x Quick show\nget /x Quick show\n")
+            .expect_err("duplicate route must be rejected");
+        assert!(
+            duplicate.to_string().contains("duplicate route"),
+            "{duplicate}"
+        );
+        let malformed = app
+            .apply_routes_data("get /x Quick\n")
+            .expect_err("malformed line must be rejected");
+        assert!(malformed.to_string().contains("line 1"), "{malformed}");
+
+        let still_serving = app.call(Request::get("/new")).await;
+        assert_eq!(still_serving.status, Status::OK);
+        assert_eq!(still_serving.body_string(), "quick");
+        assert_eq!(
+            app.call(Request::get("/broken")).await.status,
+            Status::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn route_data_resources_match_the_router_dsl() {
+        let mut app = Application::new("route-data-resources");
+        app.register_controller::<Quick>();
+        let table = app
+            .apply_routes_data("resources notes Quick\nredirect /old /new\n")
+            .expect("resource data");
+        assert_eq!(table.len(), 10);
+        assert_eq!(table.pattern("notes"), Some("/notes"));
+        assert_eq!(table.pattern("new_note"), Some("/notes/new"));
+        assert_eq!(table.pattern("note"), Some("/notes/:id"));
+        assert_eq!(table.pattern("edit_note"), Some("/notes/:id/edit"));
+        let redirected = app.call(Request::get("/old")).await;
+        assert_eq!(redirected.status, Status::FOUND);
+    }
+
+    #[tokio::test]
+    async fn route_data_survives_later_mounts_and_config_changes() {
+        let mut app = Application::new("route-data-mount");
+        app.apply_routes_data("redirect /old /new\n")
+            .expect("route data");
+        // Mounted routers, config and other builder changes must not replace
+        // the data table with the router's compiled (empty) route list.
+        app.mount(axum::Router::new().route("/health", axum::routing::get(|| async { "ok" })));
+        app.config_mut().log_requests = false;
+        let redirected = app.call(Request::get("/old")).await;
+        assert_eq!(redirected.status, Status::FOUND);
+        let health = app.call(Request::get("/health")).await;
+        assert_eq!(health.status, Status::OK);
     }
 
     #[tokio::test]
