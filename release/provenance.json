@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "25f4eb27af3b56d3d21a41f249009f0438de9684",
+    "commit": "4e19f4813b43d2c82e1c510f62b1c8fda78fb0ed",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-26T07:49:07.787Z",
+  "generated_at_utc": "2026-12-26T08:01:28.603Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -292,8 +292,8 @@
     },
     {
       "path": "GO_RELOAD_SPIKE.md",
-      "bytes": 18765,
-      "sha256": "eb45a206b594ee735d993d8c098a3d919044ab3a726bdd15eae2e93b5a04630c"
+      "bytes": 18793,
+      "sha256": "c8f4959cbace6c51ac8276a57c788febdb04206d774662477783e8471ccdedfa"
     },
     {
       "path": "HOSTS.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 73207,
-      "sha256": "8914134b73fea5e73cb1f2dc531595288be886459d93210598e6039d16f99e90"
+      "bytes": 75460,
+      "sha256": "6170dbed02ecfc952093dca5fea54e0acbed27ecc90a80a71457c43f2fed44a5"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 82185,
-      "sha256": "89a72286ab9b6b59b626fd3082ccbed610f33c54f9d24fcf278d5864cdf48ce8"
+      "bytes": 83533,
+      "sha256": "5c1a6f1e2e380e7cdc1865e620f3c0ff9953842cbebe513d30971d9ca235ff45"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -6417,8 +6417,8 @@
     },
     {
       "path": "site/docs-registry.mjs",
-      "bytes": 27855,
-      "sha256": "c861d396683e1cc535c889e9e75313d209618e8360aec9e1d8380a64651e087c"
+      "bytes": 28618,
+      "sha256": "db9db68b46268f49bc43e8ce55b9adfcaa46bc4c826ba9acc00a05f821c1825a"
     },
     {
       "path": "site/markdown-lint.mjs",
@@ -6587,8 +6587,8 @@
     },
     {
       "path": "site/public/docs/changelog.html",
-      "bytes": 126802,
-      "sha256": "4252352eabb5d3ab18af0703cf276047527dd93d24f9aa193649c0d6c26e22fe"
+      "bytes": 126749,
+      "sha256": "5c3e70dc50581204304f71ac0f20c1387f55dd6348c577bbf0d4a9d7f40f2a5f"
     },
     {
       "path": "site/public/docs/conformance-kit.html",
@@ -6662,8 +6662,8 @@
     },
     {
       "path": "site/public/docs/go-reload-spike.html",
-      "bytes": 36963,
-      "sha256": "42b0d388c371ae869957ba94d94412c6a1002f39124c3f27085c68307ebd360e"
+      "bytes": 37285,
+      "sha256": "fa7c59e9e92827bd24b6c1d901db3dc710a893824611f702ef0212bbb6265e02"
     },
     {
       "path": "site/public/docs/go-tutorial.html",
@@ -6732,8 +6732,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 113609,
-      "sha256": "e4072d09971d55a4dc78d4ede227d00dc7a61fa773a2f1d58a230b83794f205c"
+      "bytes": 115496,
+      "sha256": "b5dd45f72c6f57fcd504767335b095d4590d369c814aba3d80ff6e3d2af2495b"
     },
     {
       "path": "site/public/docs/upgrading.html",
