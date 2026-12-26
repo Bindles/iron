@@ -42,8 +42,9 @@ const BUDGETS = {
   loadWorkingMib: 64,
   // Release CLI executable (target/release/iron.exe on Windows). The baseline
   // at 77481805 was 10,420,736 bytes; 7,815,552 is 75% of that, the Research
-  // 2027 "-25%" target. The 2026-12-26 Windows build is 6,827,520 bytes after
-  // the ORM move (6,849,536 at the binary-size pass).
+  // 2027 "-25%" target. The 2026-12-26 Windows build is 6,828,032 bytes after
+  // the ORM move (6,827,520 at the budget gate; 6,849,536 at the binary-size
+  // pass).
   binaryBytes: 7_815_552,
   // Cold start and DB-backed fixture latency of the iron fixture server
   // (`crud-auth-upload-v1`). The 2026-12-13 frameworks run measured 46.657 ms

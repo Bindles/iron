@@ -22,7 +22,8 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
   `iron_foundation::http::Status`; `iron`'s `sqlite`/`postgres`/`mysql`
   features forward to `iron-orm`. Tests and doctests moved to `iron-orm`
   (`LIMITATIONS.md`, conformance docs and `scripts/orm-score.mjs` updated).
-  The release CLI binary is 6,827,520 bytes after the move.
+  The release CLI binary is 6,828,032 bytes after the move (`sha256 8dcedc5a…`;
+  6,827,520 at the budget gate).
 - Cold start and DB-backed fixture budgets closed (2026-12-26):
   `benchmarks/frameworks/fixture/iron-budget.mjs` (Node, `node:sqlite`; same
   fixture, database seed, cold-start definition and open-loop load as the

@@ -402,7 +402,8 @@ Raw file: <code>benchmarks/results/2026-12-26-windows-binary-size.txt</code>.</l
 <li>2026-12-26 ORM consolidation, DB fixture budget and scaffold delete pass
 (<code>81dd6f58</code>): <code>crates/iron-orm</code> is the one ORM home (<code>iron::orm</code> re-exports
 it, <code>#[model(crate = &quot;…&quot;)]</code>, errors unified in <code>iron-foundation</code>); the
-release CLI is 6,827,520 bytes (<code>sha256 4dce079a…</code>), −34.5%. New
+release CLI is 6,828,032 bytes (<code>sha256 8dcedc5a…</code>), −34.5% (6,827,520 at
+the budget gate). New
 <code>benchmarks/frameworks/fixture/iron-budget.mjs</code> plus <code>scripts/perf-budget.mjs</code>
 gate cold start at 250 ms and DB fixture browse/read p50 at 3 ms each; five
 Windows runs gave cold-start medians 62.51-124.00 ms and p50 0.90-1.56 /
@@ -1090,7 +1091,9 @@ both pass serially with <code>--test-threads=1</code>
 <code>generated_project_compiles</code> 1 pass in 135.01 s); the new test passed in the
 suite. Full perf gate on the busy host passed on the second run: routed
 <code>GET /</code> 4,845.2 ns, overhead 2,813.7 ns, 19.00 allocations / 4,869 bytes,
-CLI binary 6,827,520 / 7,815,552 bytes (<code>sha256 4dce079a…</code>), <code>current_user</code>
+CLI binary 6,827,520 / 7,815,552 bytes (<code>sha256 4dce079a…</code>; the final release
+rebuild after a later standalone-prelude re-export is 6,828,032 bytes,
+<code>sha256 8dcedc5ade…</code>, +512 bytes), <code>current_user</code>
 1.4 µs, API-token 2.1 µs, cold start 73.1 ms, browse p50 1.2 ms, read p50
 1.1 ms, load p50 148.6 µs / p99 1,101.3 µs / 8.2 MiB, 0 errors
 (<code>benchmarks/results/2026-12-26-windows-orm-perf-budget.json</code>). The first run

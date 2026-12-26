@@ -777,13 +777,16 @@ DB-backed fixture budgets, and added delete controls to generated scaffolds.
   median), browse p50 0.90-1.56 ms (median 1.22), read p50 0.70-1.36 ms
   (median 0.87). Raw runs: `benchmarks/results/2026-12-26-windows-fixture-
   budget{,-run2..-run5}.json` and the summary `.txt`.
-- **Release CLI:** rebuilt after the ORM move: 6,827,520 bytes, sha256
-  `4dce079a8029fdf1322c57aa427721588ed22b0980a4144f5193f11c6c2ff153`
-  (was 6,849,536, `28a60d6c…`); budget 7,815,552 still met.
+- **Release CLI:** final release rebuild after the ORM move: 6,828,032 bytes,
+  sha256
+  `8dcedc5acdc60eb0a82faeb7c138b9299487969aa18dc6fdcfdd766f37420725`
+  (6,827,520 at the budget gate, sha256 `4dce079a…`, before the standalone
+  prelude re-export; was 6,849,536, `28a60d6c…`); budget 7,815,552 still met.
 - **Full perf gate:** first run on the busy host failed routed/overhead
   (6,763.1 / 3,834.3 ns; load p50 160.2 µs) with every other row ok; second
   run passed all rows: routed 4,845.2 ns, overhead 2,813.7 ns, 19.00 allocs /
-  4,869 bytes, CLI binary 6,827,520, `current_user` 1.4 µs, API-token 2.1 µs,
+  4,869 bytes, CLI binary 6,827,520 (6,828,032 at the final release rebuild),
+  `current_user` 1.4 µs, API-token 2.1 µs,
   cold start 73.1 ms, browse p50 1.2 ms, read p50 1.1 ms, load p50 148.6 µs /
   p99 1,101.3 µs / 8.2 MiB, 0 errors. Files:
   `benchmarks/results/2026-12-26-windows-orm-perf-budget.json` and
