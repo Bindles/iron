@@ -967,7 +967,7 @@ test runs two real compiles on one worker PID, checks the compile-error
 fallback and prestarted replacement recovery, and checks the missing-DLL
 exit. The soak now samples host and both workers, checks no full-plugin retry
 on failed controller edits, records worker idle stop/restart and priority,
-and passes all ten phases in <a href="benchmarks/reload/results/soak-8b7d1d1.json"><code>benchmarks/reload/results/soak-8b7d1d1.json</code></a>:
+and passes all ten phases in <a href="/docs/hot-reload"><code>benchmarks/reload/results/soak-8b7d1d1.json</code></a>:
 15 unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile
 149.8 ms), 15 literal patches median 6 ms, failed edit 884 ms with no full
 plugin retry and 241 ms recovery on the prestarted worker, route add/remove
@@ -977,7 +977,7 @@ still 200, and 3,095 concurrent requests (0 bad) through 8 hot compiles
 (201.8 ms loaded vs 149.8 ms unloaded, ratio 1.35) and 7 literal patches.
 Normal-priority clean comparison: 186.8 vs 131.8 ms (ratio 1.42), 3,562
 requests, 0 bad. Clean route run at <code>8b7d1d1</code>:
-<a href="benchmarks/reload/results/routes-8b7d1d1.json"><code>benchmarks/reload/results/routes-8b7d1d1.json</code></a>
+<a href="/docs/reload-routes"><code>benchmarks/reload/results/routes-8b7d1d1.json</code></a>
 measured detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms,
 total 147.5 ms against 545.9 ms fallback, all 7 trials hot.</li>
 <li>Faster host activation and hot-reload pass 15 (<code>109abf9</code>): <code>pe_loader::manual_symbol</code>

@@ -293,15 +293,15 @@ this file does not add a Go hot-reload implementation and it does not claim that
 </tr>
 <tr>
 <td>Harness</td>
-<td><a href="https://github.com/Bindles/iron/blob/main/go/spike/main.go" target="_blank" rel="noreferrer"><code>go/spike/main.go</code></a> (stdlib only)</td>
+<td><a href="https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/main.go" target="_blank" rel="noreferrer"><code>go/spike/main.go</code></a> (stdlib only)</td>
 </tr>
 <tr>
 <td>Tests</td>
-<td><a href="https://github.com/Bindles/iron/blob/main/go/spike/spike_test.go" target="_blank" rel="noreferrer"><code>go/spike/spike_test.go</code></a></td>
+<td><a href="https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/spike_test.go" target="_blank" rel="noreferrer"><code>go/spike/spike_test.go</code></a></td>
 </tr>
 <tr>
 <td>Raw results</td>
-<td><a href="https://github.com/Bindles/iron/blob/main/go/spike/results.json" target="_blank" rel="noreferrer"><code>go/spike/results.json</code></a></td>
+<td><a href="https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/results.json" target="_blank" rel="noreferrer"><code>go/spike/results.json</code></a></td>
 </tr>
 </tbody></table></div>
 <p>A sibling roadmap task may edit fixture sources after this binary was built; the
@@ -309,24 +309,24 @@ binary SHA-256 above is the identity of the measured artifact. No compile,
 build, watcher-detect or browser-paint timings are in these numbers.</p>
 <h2 id="1-canonical-gohotreload-brief-reviewed">1. Canonical <code>gohotreload</code> brief reviewed</h2>
 <p>The canonical repository named by the doctrine,
-<a href="https://github.com/Bindles/gohotreload" target="_blank" rel="noreferrer"><code>https://github.com/Bindles/gohotreload</code></a>,
-returned <strong>HTTP 404</strong> on 2026-12-20. A web search found no public indexed copy
-of that brief. <strong>No <code>Bindles/gohotreload</code> code was imported or executed.</strong> The
-brief was reviewed from the in-repo sources:</p>
+<code>https://github.com/Bindles/gohotreload</code>, returned <strong>HTTP 404</strong> on 2026-12-20.
+A web search found no public indexed copy of that brief. <strong>No
+<code>Bindles/gohotreload</code> code was imported or executed.</strong> The brief was reviewed
+from the in-repo sources in the iron repository:</p>
 <ul>
-<li><code>SUBDOCTRINE.md</code> (Go worker rule and fixed decisions, 2026-12-14): one
+<li><a href="https://github.com/Bindles/iron/blob/main/SUBDOCTRINE.md" target="_blank" rel="noreferrer"><code>SUBDOCTRINE.md</code></a> (Go worker rule and fixed decisions, 2026-12-14): one
 <code>Worker</code> interface with <code>load</code>, <code>handle</code>, <code>stream</code>, <code>warm</code> and <code>shutdown</code>;
 two backends, process and shared library; the process backend wins a tie
 because unload is real; home <code>Bindles/gohotreload</code>; the hot-reload budget is
 40 detect + 200 build + 10 swap/warm + 20 paint = 270 ms; &quot;no performance
 claim without a benchmark in the same change&quot;; a feature is doctrine only
 when iron and Go both pass.</li>
-<li><code>GO-PARITY.md</code> (&quot;Related Go host work&quot;): the Go hot-reload worker rule is
+<li><a href="https://github.com/Bindles/iron/blob/main/GO-PARITY.md" target="_blank" rel="noreferrer"><code>GO-PARITY.md</code></a> (&quot;Related Go host work&quot;): the Go hot-reload worker rule is
 one <code>Worker</code> interface, process and shared-library backends, default by
 measurement, same 270 ms reload bar. GO-00, GO-01, GO-02 and GO-03 are
 recorded there as landed; this card is the spike before any reload worker
 claim.</li>
-<li><code>KANBAN.md</code>: GO-00..GO-03 evidence, the Go rule, and the 2026-12-14 decision
+<li><a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>: GO-00..GO-03 evidence, the Go rule, and the 2026-12-14 decision
 &quot;Go repo: new <code>Bindles/gohotreload</code>&quot;.</li>
 </ul>
 <p>Ecosystem constraints reviewed (not measured here; they are the basis for the
@@ -530,7 +530,7 @@ process alive until its active requests drain, then stop it.</p>
 values are restart trial 1 (<code>failed_window_ms</code> 75.145) and handoff trial 5
 (<code>first_request_ms</code> 66.484); handoff stayed under 66.5 ms in every trial.
 Load median latency rounds to 0.000 ms (<code>&lt;0.5 ms</code>) on loopback in both modes.
-Raw per-trial values are in <a href="https://github.com/Bindles/iron/blob/main/go/spike/results.json" target="_blank" rel="noreferrer"><code>go/spike/results.json</code></a>.</p>
+Raw per-trial values are in <a href="https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/results.json" target="_blank" rel="noreferrer"><code>go/spike/results.json</code></a>.</p>
 <h3 id="32-raw-trials">3.2 Raw trials</h3>
 <p>Restart (stop → start on the same port):</p>
 <div class="table-wrap"><table>

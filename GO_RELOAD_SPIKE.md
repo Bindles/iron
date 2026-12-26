@@ -32,24 +32,24 @@ build, watcher-detect or browser-paint timings are in these numbers.
 ## 1. Canonical `gohotreload` brief reviewed
 
 The canonical repository named by the doctrine,
-[`https://github.com/Bindles/gohotreload`](https://github.com/Bindles/gohotreload),
-returned **HTTP 404** on 2026-12-20. A web search found no public indexed copy
-of that brief. **No `Bindles/gohotreload` code was imported or executed.** The
-brief was reviewed from the in-repo sources:
+`https://github.com/Bindles/gohotreload`, returned **HTTP 404** on 2026-12-20.
+A web search found no public indexed copy of that brief. **No
+`Bindles/gohotreload` code was imported or executed.** The brief was reviewed
+from the in-repo sources in the iron repository:
 
-- `SUBDOCTRINE.md` (Go worker rule and fixed decisions, 2026-12-14): one
+- [`SUBDOCTRINE.md`](SUBDOCTRINE.md) (Go worker rule and fixed decisions, 2026-12-14): one
   `Worker` interface with `load`, `handle`, `stream`, `warm` and `shutdown`;
   two backends, process and shared library; the process backend wins a tie
   because unload is real; home `Bindles/gohotreload`; the hot-reload budget is
   40 detect + 200 build + 10 swap/warm + 20 paint = 270 ms; "no performance
   claim without a benchmark in the same change"; a feature is doctrine only
   when iron and Go both pass.
-- `GO-PARITY.md` ("Related Go host work"): the Go hot-reload worker rule is
+- [`GO-PARITY.md`](GO-PARITY.md) ("Related Go host work"): the Go hot-reload worker rule is
   one `Worker` interface, process and shared-library backends, default by
   measurement, same 270 ms reload bar. GO-00, GO-01, GO-02 and GO-03 are
   recorded there as landed; this card is the spike before any reload worker
   claim.
-- `KANBAN.md`: GO-00..GO-03 evidence, the Go rule, and the 2026-12-14 decision
+- [`KANBAN.md`](KANBAN.md): GO-00..GO-03 evidence, the Go rule, and the 2026-12-14 decision
   "Go repo: new `Bindles/gohotreload`".
 
 Ecosystem constraints reviewed (not measured here; they are the basis for the

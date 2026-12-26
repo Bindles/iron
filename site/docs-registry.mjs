@@ -629,6 +629,30 @@ const linkOverrides = [
   },
   { from: "site/public/tasks.html", to: "/tasks" },
   { from: "go", to: "/docs/go" },
+  {
+    from: "agent2agent/BOARD.md",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/agent2agent/BOARD.md",
+  },
+  {
+    from: "benchmarks/reload/results/soak-8b7d1d1.json",
+    to: "/docs/hot-reload",
+  },
+  {
+    from: "benchmarks/reload/results/routes-8b7d1d1.json",
+    to: "/docs/reload-routes",
+  },
+  {
+    from: "go/spike/main.go",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/main.go",
+  },
+  {
+    from: "go/spike/spike_test.go",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/spike_test.go",
+  },
+  {
+    from: "go/spike/results.json",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/results.json",
+  },
 ];
 
 // A link whose label is the file path in code ticks names a file, not a page,
