@@ -1097,6 +1097,49 @@ Open: no pointer-click pass with a visible window; auth emails/mailer, OAuth,
 passkeys, TOTP, API tokens and other browsers not covered; generated auth
 pages show "Sign in to iron." from default `AuthConfig`, not changed.
 
+## Admin sign-in guard and app name (2026-12-26)
+
+Code fix at `cf95c387`. Generated admin routes now wrap `AdminController` in
+`iron::auth::RequireSignIn`. Rule: when the app installs the default auth
+scope (`iron generate auth`), signed-out admin requests redirect `302` to
+`/auth/login?next=<encoded path and query>`; the login page says "Sign in to
+continue." and keeps `next` in a hidden field; successful sign-in (and
+register/TOTP) returns to a safe same-origin `next` (single leading `/`, at
+most 2048 bytes, no backslash or control characters), otherwise to
+`after_sign_in_path`. Without the default auth scope installed, the guard
+passes through and admin stays open as before; a named scope installed only
+with `install_auth_in` also leaves admin open and needs a custom guard. The
+guard lives in `crates/iron/src/auth/require_sign_in.rs`; `next` handling is
+in `iron-auth-core` (`crates/iron-auth-core/src/service.rs` and `page.rs`);
+generator templates and output are in `iron-cli`; the rule is recorded in
+`crates/iron-admin/README.md`, `src/admin.rs` output and
+`docs/BROWSER-GATE.md`. Generated `src/auth.rs` (default and scoped) sets
+`app_name` from the app's `APP_NAME` constant, so auth pages say "Sign in to
+demo." instead of "Sign in to iron."
+
+Checks: `cargo fmt --all -- --check` and clippy on the changed crates pass.
+Tests: `iron-admin --lib auth_guard` 4 passed (redirect and return after
+register and sign-in, signed-in page, external `next` rejected, no-auth app
+open); `iron-auth-core --lib` 103 passed, 1 ignored; iron auth tests 33
+passed; `iron-cli` first_run_text 14, auth_generator 4, admin_generator 2
+passed. Release rebuild 6,834,688 bytes, sha256 `85a4461d…`, under the
+7,815,552 ceiling. Full perf gate passed (routed 4,175.7 ns, overhead
+2,868.5 ns, 19 allocations / 4,869 bytes, `current_user` 1.3 µs, API-token
+1.9 µs, cold start 59.1 ms, browse 1.0 ms, read 0.8 ms, load p50 108.7 µs /
+p99 700 µs / 8 MiB, 0 errors; raw
+`benchmarks/results/2026-12-26-windows-admin-guard-perf-budget.json`).
+Browser gate 3 in `docs/BROWSER-GATE.md` at `cf95c387` in the Freebuff Local
+browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows
+10 x64): signed-out `/admin/posts?q=gate` redirected to
+`/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate` with "Sign in to demo." and
+"Sign in to continue."; register and sign-in both returned to
+`/admin/posts?q=gate`; signed-in `/admin/posts/new` opened; external `next`
+was ignored and went home; fresh app without auth opened `/admin/posts`
+directly. Open: full pointer-click pass with a visible window, other
+browsers, small screens, `--refresh`, auth emails/OAuth/passkeys/TOTP/API
+tokens, custom guard for named-scope-only admin, earlier roadmap items that
+need other hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

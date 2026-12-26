@@ -1018,3 +1018,76 @@ auth member`; `PORT=3000 iron dev`. In the Freebuff Local browser (Chromium
   Generated auth pages say "Sign in to iron." from default `AuthConfig`; not
   changed. Site docs regenerated and checked; release records refreshed in a
   records-only follow-up and checked.
+
+## Admin sign-in guard and app name (2026-12-26)
+
+Recorded in `docs/BROWSER-GATE.md` as the third gate. Code fix in
+`cf95c387`; previous tip `f7297e81`. Added `iron::auth::RequireSignIn<C>`
+(`crates/iron/src/auth/require_sign_in.rs`, exported from `iron::auth` and the
+prelude, no new dependency): an around filter checks `Context::auth()` for the
+default scope and `current_user()`. When the default auth scope is installed,
+signed-out requests get `302` to `/auth/login?next=<percent-encoded path and
+query>`; when no default auth scope is installed, requests pass through, so
+admin stays open. `iron-auth-core` now understands `next`: `safe_next` accepts
+only a same-origin path starting with one `/`, at most 2048 bytes, no
+backslash or control characters; login/register/TOTP pages carry hidden
+`next`, the login page shows "Sign in to continue.", register/TOTP links keep
+`next`, error replies preserve it, and `sign_in_reply` redirects to `next`
+(or to `/totp?next=...` for the second step) else `after_sign_in_path`.
+Generated `admin_route` wraps `AdminController` in `RequireSignIn`;
+`iron generate admin` now prints `Mounted /admin/posts.` and "Admin pages
+require a signed-in user when auth is installed; without auth they stay
+open." Generated `src/auth.rs` and scoped `src/auth_<scope>.rs` set
+`app_name` from `APP_NAME` in `src/main.rs` (fallback root folder name, then
+`app`), so pages say "Sign in to demo." instead of "Sign in to iron." The
+rule is written in `crates/iron-admin/README.md`, the generated `src/admin.rs`
+header and `RequireSignIn` docs; README/docs generation follows this turn.
+
+Tests added: `crates/iron-admin/src/tests/auth_guard.rs` (dev-dep iron gains
+`auth` feature) with 4 tests: signed-out `/admin/posts?q=gate` -> `302
+/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate`, register with `next` returns to
+admin, fresh login with `next` returns to admin, signed-in user gets admin,
+external `https://...` and `//host` `next` are ignored and sign-in goes home,
+app without auth opens admin. CLI tests updated for new admin message, route
+wrapper and generated `app_name`.
+
+Browser gate 3 at `cf95c387` in the Freebuff Local browser (Chromium
+156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64), release CLI
+6,834,688 bytes sha256
+`85a4461db4c2a3d0b3b81815911bf06df6c1da0be0c42be19b442797b962c4cf`.
+Fresh temp apps in `$TEMP/iron-admin-guard-gate` (`demo` with model post,
+admin post and auth; `demo-noauth` with model post and admin only;
+`IRON_PATH=.../crates/iron`). Observed: signed-out `/admin/posts?q=gate`
+redirected to `/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate`, title
+`Sign in · demo`, "Sign in to demo.", "Sign in to continue.", hidden `next`
+`/admin/posts?q=gate`; `Create an account` kept `next`; register with typed
+email/password returned to `/admin/posts?q=gate` (`No records yet.`); signed-in
+`/admin/posts/new` opened the `New Post` form; `/auth/account` `Sign out`,
+admin redirected again, sign-in returned to `/admin/posts?q=gate`; saved
+values were confirmed before native submit. Signed-out
+`/auth/login?next=https%3A%2F%2Fevil.example` had no hidden `next` and no
+"Sign in to continue.", and sign-in went to `/`. No-auth app `/admin/posts`
+opened directly with `No records yet.` Dev log: `/admin/posts?q=gate` 302
+when signed out, 200 when signed in, 302 after sign-out, 200 after sign-in,
+`/admin/posts/new` 200; auth routes do not appear in the `iron dev` log.
+Browser console empty. Browser driving: desktop window minimized, links
+activated in page, forms native submit via `requestSubmit`, values typed via
+browser panel; no pointer-click pass.
+
+Checks at `cf95c387`: `cargo fmt --all -- --check` pass; `cargo clippy
+--offline -p iron-framework -p iron-auth-core -p iron-admin -p iron-cli
+--all-targets -- -D warnings` pass; `iron-admin --lib auth_guard` 4 pass;
+`iron-auth-core --lib` 103 pass, 1 ignored; `iron-framework --lib auth::tests`
+33 pass; `iron-cli --test first_run_text` 14 pass; `iron-cli --bin iron
+auth_generator` 4 pass; `admin_generator` 2 pass. Release rebuild pass. Full
+perf gate `node scripts/perf-budget.mjs --json
+benchmarks/results/2026-12-26-windows-admin-guard-perf-budget.json` passed
+every row (routed 4,175.7 ns, overhead 2,868.5 ns, 19 allocations / 4,869
+bytes, CLI 6,834,688 bytes, `current_user` 1.3 µs, API-token 1.9 µs, cold
+start 59.1 ms, DB fixture browse 1.0 ms / read 0.8 ms, load p50 108.7 µs /
+p99 700 µs / 8 MiB / 0 errors). Temp apps cleaned; port 3000 closed. Site
+docs regenerated and checked; release records refreshed in a records-only
+follow-up and checked. Not run: full workspace gate, Linux/macOS checks,
+Miri/Kani, fuzz, visible-window pointer clicks, other browsers, `--refresh`,
+auth email/OAuth/passkey/TOTP/API-token flows; named-scope-only admin still
+needs a custom guard.

@@ -252,6 +252,7 @@
               <li><a href="#full-package-serial-suite-at-a948d0da-2026-12-26">Full package serial suite at a948d0da (2026-12-26)</a></li>
               <li><a href="#browser-gate-2026-12-26">Browser gate (2026-12-26)</a></li>
               <li><a href="#admin-auth-and-validation-browser-gate-2026-12-26">Admin, auth and validation browser gate (2026-12-26)</a></li>
+              <li><a href="#admin-sign-in-guard-and-app-name-2026-12-26">Admin sign-in guard and app name (2026-12-26)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1341,6 +1342,46 @@ auth 1.2 / 1.7 µs, cold start 25.4 ms, browse 0.7 ms, read 0.6 ms, load p50
 Open: no pointer-click pass with a visible window; auth emails/mailer, OAuth,
 passkeys, TOTP, API tokens and other browsers not covered; generated auth
 pages show &quot;Sign in to iron.&quot; from default <code>AuthConfig</code>, not changed.</p>
+<h2 id="admin-sign-in-guard-and-app-name-2026-12-26">Admin sign-in guard and app name (2026-12-26)</h2>
+<p>Code fix at <code>cf95c387</code>. Generated admin routes now wrap <code>AdminController</code> in
+<code>iron::auth::RequireSignIn</code>. Rule: when the app installs the default auth
+scope (<code>iron generate auth</code>), signed-out admin requests redirect <code>302</code> to
+<code>/auth/login?next=&lt;encoded path and query&gt;</code>; the login page says &quot;Sign in to
+continue.&quot; and keeps <code>next</code> in a hidden field; successful sign-in (and
+register/TOTP) returns to a safe same-origin <code>next</code> (single leading <code>/</code>, at
+most 2048 bytes, no backslash or control characters), otherwise to
+<code>after_sign_in_path</code>. Without the default auth scope installed, the guard
+passes through and admin stays open as before; a named scope installed only
+with <code>install_auth_in</code> also leaves admin open and needs a custom guard. The
+guard lives in <code>crates/iron/src/auth/require_sign_in.rs</code>; <code>next</code> handling is
+in <code>iron-auth-core</code> (<code>crates/iron-auth-core/src/service.rs</code> and <code>page.rs</code>);
+generator templates and output are in <code>iron-cli</code>; the rule is recorded in
+<code>crates/iron-admin/README.md</code>, <code>src/admin.rs</code> output and
+<code>docs/BROWSER-GATE.md</code>. Generated <code>src/auth.rs</code> (default and scoped) sets
+<code>app_name</code> from the app&#39;s <code>APP_NAME</code> constant, so auth pages say &quot;Sign in to
+demo.&quot; instead of &quot;Sign in to iron.&quot;</p>
+<p>Checks: <code>cargo fmt --all -- --check</code> and clippy on the changed crates pass.
+Tests: <code>iron-admin --lib auth_guard</code> 4 passed (redirect and return after
+register and sign-in, signed-in page, external <code>next</code> rejected, no-auth app
+open); <code>iron-auth-core --lib</code> 103 passed, 1 ignored; iron auth tests 33
+passed; <code>iron-cli</code> first_run_text 14, auth_generator 4, admin_generator 2
+passed. Release rebuild 6,834,688 bytes, sha256 <code>85a4461d…</code>, under the
+7,815,552 ceiling. Full perf gate passed (routed 4,175.7 ns, overhead
+2,868.5 ns, 19 allocations / 4,869 bytes, <code>current_user</code> 1.3 µs, API-token
+1.9 µs, cold start 59.1 ms, browse 1.0 ms, read 0.8 ms, load p50 108.7 µs /
+p99 700 µs / 8 MiB, 0 errors; raw
+<code>benchmarks/results/2026-12-26-windows-admin-guard-perf-budget.json</code>).
+Browser gate 3 in <code>docs/BROWSER-GATE.md</code> at <code>cf95c387</code> in the Freebuff Local
+browser (Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows
+10 x64): signed-out <code>/admin/posts?q=gate</code> redirected to
+<code>/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate</code> with &quot;Sign in to demo.&quot; and
+&quot;Sign in to continue.&quot;; register and sign-in both returned to
+<code>/admin/posts?q=gate</code>; signed-in <code>/admin/posts/new</code> opened; external <code>next</code>
+was ignored and went home; fresh app without auth opened <code>/admin/posts</code>
+directly. Open: full pointer-click pass with a visible window, other
+browsers, small screens, <code>--refresh</code>, auth emails/OAuth/passkeys/TOTP/API
+tokens, custom guard for named-scope-only admin, earlier roadmap items that
+need other hosts or Nick.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
