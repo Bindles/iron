@@ -700,7 +700,7 @@ and restarts itself when those change; the ABI value is the last check before
 a load, not a substitute for rebuilding the host.</p>
 <p>Files: <code>crates/iron/Cargo.toml</code>, <code>crates/iron/build.rs</code>,
 <code>crates/iron/src/app_services.rs</code>, <code>crates/iron/src/application.rs</code>, <code>crates/iron/src/lib.rs</code>,
-<code>crates/iron/src/orm/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
+<code>crates/iron-orm/src/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
 network adapter tests&#39; feature gates.</p>
 <p>Exit tests: the default workspace gate; <code>cargo test -p iron-framework --no-default-features</code> (the no-driver test asserts the startup refusal); and
 <code>cargo test -p iron-framework --no-default-features --features sqlite</code>. The ABI constant

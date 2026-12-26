@@ -18,7 +18,10 @@ host. The numbers are machine-dependent.
 | Load p99, logging off | same bench | 2,000 µs | The 2026-12-25 precise fixed-rate run is 130.8 µs. |
 | Load working set | same bench | 64 MiB | The 2026-12-25 precise fixed-rate run is 8.0 MiB; the 2027 target is 10 MiB and is met. |
 | Load errors | same bench | 0 | A connection or response error fails the load run. |
-| Release CLI binary (`iron`) | `cargo build --release -p iron-cli --locked`, then the file size | 7,815,552 bytes | Ceiling is 75% of the 10,420,736-byte Windows baseline at `77481805` (the `RESEARCH_2027.md` −25% target). The 2026-12-26 Windows build is 6,849,536 bytes (`sha256 28a60d6c…`), −34.3%: `iron-cli` no longer pulls SQL drivers or auth, and `iron-cli` plus the cold CLI tooling crates build with `opt-level = "s"` while the framework, runtime and crypto crates stay at `opt-level = 3`. `scripts/perf-budget.mjs` checks the size and SHA-256 of `target/release/iron` (`iron.exe` on Windows); the CI budget job builds the release CLI on `ubuntu-latest` first. Raw file: `benchmarks/results/2026-12-26-windows-binary-size.txt`. |
+| Release CLI binary (`iron`) | `cargo build --release -p iron-cli --locked`, then the file size | 7,815,552 bytes | Ceiling is 75% of the 10,420,736-byte Windows baseline at `77481805` (the `RESEARCH_2027.md` −25% target). The 2026-12-26 Windows build after the ORM move is 6,827,520 bytes (`sha256 4dce079a…`), −34.5% (6,849,536 bytes at the binary-size pass, `sha256 28a60d6c…`): `iron-cli` no longer pulls SQL drivers or auth, `iron` now re-exports the single `crates/iron-orm` crate instead of compiling a second ORM copy, and `iron-cli` plus the cold CLI tooling crates build with `opt-level = "s"` while the framework, runtime and crypto crates stay at `opt-level = 3`. `scripts/perf-budget.mjs` checks the size and SHA-256 of `target/release/iron` (`iron.exe` on Windows); the CI budget job builds the release CLI on `ubuntu-latest` first. Raw files: `benchmarks/results/2026-12-26-windows-binary-size.txt`, `benchmarks/results/2026-12-26-windows-orm-perf-budget.json`. |
+| Cold start, DB fixture | `benchmarks/frameworks/fixture/iron-budget.mjs` (run by `scripts/perf-budget.mjs`) | 250 ms | `iron-fixture-server` (`crud-auth-upload-v1`), process spawn to the first `200 ok` from `GET /health`, polled every 20 ms, 5 trials, median. Five independent Windows runs on 2026-12-26 gave medians 62.51-124.00 ms (median of run medians 89.50 ms); run 3 had two shared-host outliers (887.8 and 582.2 ms) that its median ignored; the clean 2026-12-13 run measured 46.66 ms. The ceiling is about 2x the slowest run median, to absorb shared-host stalls while still catching regressions. Raw runs: `benchmarks/results/2026-12-26-windows-fixture-budget*.json` and `.txt`. |
+| DB fixture browse p50 | same harness | 3 ms | Signed-in `GET /posts` (20-row query, HTML) at 400 requests/s open loop, 100 requests, 3 trials, median of trial p50 values. Five Windows runs on 2026-12-26 gave 0.90-1.56 ms (median 1.22 ms); the clean 2026-12-13 run measured 0.62 ms. |
+| DB fixture read p50 | same harness | 3 ms | Signed-in `GET /posts/7` (one-row query, HTML), same load and method. Five Windows runs on 2026-12-26 gave 0.70-1.36 ms (median 0.87 ms); the clean 2026-12-13 run measured 0.59 ms. |
 | Reload detect save | `bun benchmarks/reload/measure.mjs` | 40 ms | Reference-app median 4.0 ms at `109abf9` (seven trials, clean tree; raw 3-10 ms plus shared-host outliers at 53 and 67 ms; median 4.0 ms; previous: 8.0 ms at `7a2b60d`, 8.0 ms at `8584291`, 8.0 ms at `9665c00`, 8.0 ms at `0d491d0`, 2.0 ms at `58874fa`, 2.0 ms at `fcfd795`, 8.0 ms at `b2cb2bd`, 9.0 ms at `38125f3`, 3.0 ms at `d967367`, 8.0 ms at `0ed78dc`). |
 | Reload rebuild | same harness | 200 ms | Reference-app median 2.1 ms at `109abf9` (raw 1.7-180.3 ms: trial 1 was a shared-host outlier at 180.3 ms on the persistent rustc worker because the literal length changed; trials 2-7 were 1.7-2.6 ms on the guarded literal fast path with 0.2-0.4 ms literal patch), within budget; the general non-literal controller compile runs warm on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at `8b7d1d1`, 131.8 ms at normal priority; 133.0 ms rebuild at `1a95111`), down from the roughly 180-210 ms fresh-rustc floor (trial 1 120.6 ms / soak 125.5 ms at `7a2b60d`, 125.7 ms / soak 126.1 ms at `8584291`, 176.1 ms at `9665c00`, soak 181.4 ms there, 207.6 ms in the prior soak pass; 187.1 ms at `58874fa`, 181.0 ms at `fcfd795`, 182.2 ms at `b2cb2bd`, 182.1 ms at `38125f3`, 203.9 ms at `d967367`, 173.7 ms at `0ed78dc`); hot-slice compile flags did not show a clean win in pass 15 and were not changed. |
 | Reload swap, warm, first request | same harness | 10 ms | Reference-app median 1.6 ms at `109abf9` (raw 1.5-2.2 ms; 3.5 ms at `7a2b60d`, 3.9 ms at `8584291`, 4.0 ms at `9665c00`, 3.9 ms at `0d491d0`, 4.1 ms at `58874fa`, 4.0 ms at `fcfd795`, 4.1 ms at `b2cb2bd`, 4.2 ms at `38125f3`, 4.4 ms at `d967367`, 3.5 ms at `0ed78dc`); cached scaffold image + host slot activation, binary-search PE export lookup and route payload action omission, within budget. |
@@ -869,20 +872,26 @@ reviewed commit if the new cost is deliberate.
 
 ## Not covered yet
 
-This pass covers the request, allocation, auth, fixed-rate load and release
-CLI binary size paths. It does not yet put a ceiling on cold start or a
-DB-backed fixture app. The reload bar is recorded in `benchmarks/reload/README.md` and checked by
-`benchmarks/reload/gate.mjs` against the rows in this file. The latest recorded
-run fails the rebuild and paint budgets, so the gate is not wired into a
-blocking CI job yet.
+This pass covers the request, allocation, auth, fixed-rate load, release CLI
+binary size, cold-start and DB-backed fixture latency paths. The reload bar
+is recorded in `benchmarks/reload/README.md` and checked by
+`benchmarks/reload/gate.mjs` against the rows in this file; the `reload` CI
+job gates both the latest recorded clean run and a fresh live run (see
+`benchmarks/README.md`). Still not covered: jemalloc (does not link on this
+Windows host), PGO/BOLT and musl artifacts (non-Windows or long runs),
+cross-machine capacity claims, and the 30-day fuzz/Miri/Kani campaign.
 
 ## Limits
 
 - The CI job runs on Linux. The local reference values above are from Windows;
   use the Linux job for the shared budget.
 - The binary size check reads the file the script is pointed at. CI measures
-  the Linux executable; the Windows release number (6,849,536 bytes) is the
-  recorded reference and sizes differ by target.
+  the Linux executable; the Windows release number (6,827,520 bytes after the
+  ORM move) is the recorded reference and sizes differ by target.
+- The cold-start and DB fixture checks use the small `crud-auth-upload-v1`
+  fixture (20 posts, one user) on the same host as the load client. They are a
+  regression guard, not a capacity claim; single cold-start trials on this
+  shared host can stall by 5-8x, so the five-trial median is the metric.
 - The request and allocation benches run in one process. They measure the
   framework path, not a database or a network round trip.
 - The load benchmark's client and server share one host, so its throughput is a

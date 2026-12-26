@@ -270,7 +270,7 @@ makes the substitution impossible without editing <code>resources</code>.</p>
 <h2 id="p2--save-writes-it-does-not-validate">P2 — <code>save</code> writes; it does not validate</h2>
 <p><strong>Promise.</strong> <code>Model::save</code> writes the row and never invokes validation.</p>
 <p><strong>Falsifier.</strong> <code>save</code> invokes a validation.</p>
-<p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron/src/orm/model.rs</code> calls only
+<p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron-orm/src/model.rs</code> calls only
 <code>before_save</code>, the adapter write and the after hooks; validation is a separate
 <code>validate</code> call made by the controller. The test
 <code>orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject</code>
@@ -287,7 +287,7 @@ controller calls it.</p>
 points, and dropping a builder runs nothing.</p>
 <p><strong>Falsifier.</strong> Constructing or dropping a query executes SQL.</p>
 <p><strong>Evidence.</strong> <code>QueryBuilder::{all, first, count}</code> in
-<code>crates/iron/src/orm/query.rs</code> are the only places that reach the adapter;
+<code>crates/iron-orm/src/query.rs</code> are the only places that reach the adapter;
 there is no <code>Drop</code> impl. Tests <code>query::tests::first_last_and_exists</code> and
 <code>query::tests::count_and_all_returns_both</code> exercise the builder&#39;s execution
 points; <code>sqlite::tests::selects_with_filters_ordering_and_paging</code> runs the
@@ -329,7 +329,7 @@ disables one.</p>
 <code>secure_mode_marks_every_cookie</code>, <code>destroying_clears_the_cookie_and_the_entry</code>.</li>
 <li>Static traversal: <code>server::tests::static_files_are_served_and_traversal_is_refused</code>,
 <code>view::helpers::tests::include_tags_escape_paths_and_refuse_traversal</code>.</li>
-<li>SQL binding: <code>crates/iron/src/orm/sqlite/sql.rs</code> binds every value; the
+<li>SQL binding: <code>crates/iron-orm/src/sqlite/sql.rs</code> binds every value; the
 test <code>sql_values_are_bound_on_the_sqlite_route</code> posts a title that would drop
 the table through the blog&#39;s real SQLite route, reads the row back by exact
 title, and keeps all seeded rows.</li>
@@ -357,7 +357,7 @@ in the named edge list), not discovered in production.</p>
 <p><strong>Falsifier.</strong> A user can discover a limitation only in production or by
 reading the source.</p>
 <p><strong>Evidence.</strong> Module docs beside the transaction code
-(<code>crates/iron/src/orm/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
+(<code>crates/iron-orm/src/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
 template subset, the layer-5 crates&#39; divergence sections; the README&#39;s &quot;Not
 implemented&quot;; <code>PORTING.md</code> for the remaining work.</p>
 <p><strong>Status.</strong> The index in <a href="https://github.com/Bindles/iron/blob/main/LIMITATIONS.md" target="_blank" rel="noreferrer"><code>LIMITATIONS.md</code></a> lists each edge

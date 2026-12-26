@@ -2064,13 +2064,17 @@ response after a reload.</li>
 <ul>
 <li><code>iron dev --refresh</code> is the proxy over the child process, wrapped with
 <code>LiveReload</code>; the child gets a private loopback port and no separate refresh
-path. (Landed.)</li>
-<li>Put <code>hotreload</code> in the generated project and document one command for the
-browser, Rust and template loop. (Next.)</li>
+path. <code>iron new</code> documents it as the one command for the browser, Rust and
+template loop: the generated <code>AGENTS.md</code> block lists <code>iron dev [--refresh]</code>.
+(Landed.)</li>
 <li>Gate: a generated application shows the overlay on a compile error, refreshes
 after a template edit, swaps styles after a CSS edit and swaps code after a
-Rust edit, with no manual browser step. The proxy, style lane and
-path-forwarding tests landed; the generated-project gate is still open.</li>
+Rust edit, with no manual browser step. <code>scripts/browser-gate.mjs</code> runs this
+gate against a fresh <code>iron new</code> app; <code>.github/workflows/browser-gate.yml</code> runs
+it as <code>Generated project reloads</code> on Chromium, Firefox and WebKit. Browser
+gate run <code>51644620519</code> passed all six jobs at <code>79c6699e</code> (Firefox passed on
+rerun after one <code>shape-changed-reload</code> failure on attempt 1; see
+<code>ROADMAP.md</code>).</li>
 </ul>
 <h3 id="phase-4-ecosystem-proof">Phase 4: ecosystem proof</h3>
 <ul>
@@ -2095,11 +2099,10 @@ fields are a host API; a breaking change gets a new major version.</li>
 <li>MSRV is 1.89, matching the workspace.</li>
 </ul>
 <h3 id="what-this-plan-does-not-promise">What this plan does not promise</h3>
-<p>No publish date. No green generated-project browser gate until its CI run
-passes. No
-zero-growth claim for a generation that serves a request until the worker
-shutdown path drops its handler and runtime. No streamed request bodies and no
-full-duplex WebSocket messages yet. Those are gates, not footnotes.</p>
+<p>No publish date. No zero-growth claim for a generation that serves a request
+until the worker shutdown path drops its handler and runtime. No streamed
+request bodies and no full-duplex WebSocket messages yet. Those are gates, not
+footnotes.</p>
 <h2 id="the-development-loop-measured">The development loop, measured</h2>
 <p>Four things happen around a swap:</p>
 <ul>

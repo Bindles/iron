@@ -9,6 +9,47 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Added
 
+- Single ORM home (`crates/iron-orm`, 2026-12-26): `crates/iron/src/orm/` is
+  removed and `iron::orm` re-exports `iron-orm`, so `iron::orm::*`,
+  `iron::prelude::*` and existing model paths keep working. `#[derive(Model)]`
+  gains `#[model(crate = "…")]` (default `::iron`) so `iron-orm` compiles its
+  own models; `iron-orm` now depends on `iron-derive`, re-exports `Model` with
+  locking, bulk helpers, active-record macros, nested attributes, tracking and
+  the query observer seam, and its standalone prelude exports the same Rails-
+  style macros and validation/migration types. Error types are unified in
+  `iron-foundation` (adds `Error::TooManyRequests`, `is_unique_violation`,
+  `is_unique_violation_on`); `iron::http::Status` re-exports
+  `iron_foundation::http::Status`; `iron`'s `sqlite`/`postgres`/`mysql`
+  features forward to `iron-orm`. Tests and doctests moved to `iron-orm`
+  (`LIMITATIONS.md`, conformance docs and `scripts/orm-score.mjs` updated).
+  The release CLI binary is 6,827,520 bytes after the move.
+- Cold start and DB-backed fixture budgets closed (2026-12-26):
+  `benchmarks/frameworks/fixture/iron-budget.mjs` (Node, `node:sqlite`; same
+  fixture, database seed, cold-start definition and open-loop load as the
+  cross-framework harness) measures cold start (spawn to first 200 `ok` from
+  `/health`, 20 ms polling, 5 trials), browse p50 and read p50 (signed in,
+  400 req/s, 100 requests, 3 trials). `scripts/perf-budget.mjs` runs it and
+  gates cold start at 250 ms and browse/read p50 at 3 ms each (`--fixture-file`,
+  `--fixture-bin`, `--skip-fixture`; tests in `scripts/perf-budget.test.mjs`);
+  `.github/workflows/bench.yml` builds the fixture server first. Five
+  independent Windows runs on 2026-12-26 gave cold-start medians 62.51-124.00 ms
+  (run-median 89.50 ms), browse p50 0.90-1.56 ms (1.22 ms) and read p50
+  0.70-1.36 ms (0.87 ms); run 3 had two 580-890 ms host stalls that its
+  five-trial median ignored. Raw runs: `benchmarks/results/2026-12-26-windows-
+  fixture-budget*.json` and `.txt`; full gate:
+  `benchmarks/results/2026-12-26-windows-orm-perf-budget.json`. The ceilings,
+  method and limits are recorded in `PERFORMANCE_BUDGET.md`,
+  `benchmarks/README.md`, `benchmarks/frameworks/README.md` and
+  `RESEARCH_2027.md`.
+- Generated scaffold delete controls (2026-12-26): `iron generate scaffold`
+  index and show pages now include a Delete button that posts `_method=delete`
+  with the CSRF token to the member path, so the generated destroy action is
+  usable from the browser; the scaffold stylesheet adds `.inline-form` and
+  `.link-button`. Unit test `scaffold_views_post_delete_forms` covers the
+  generated views. A generated app checked over HTTP (create, edit, delete;
+  `404` after delete) passes. `HOT_RELOAD.md` Phase 3 now records that the
+  generated `AGENTS.md` names `iron dev [--refresh]` and that the generated-
+  project browser gate runs in `.github/workflows/browser-gate.yml`.
 - Release CLI binary size cut 34.3% and size budget (2026-12-26):
   `cargo build --release -p iron-cli --locked` on Windows now gives
   `target/release/iron.exe` at 6,849,536 bytes (sha256 `28a60d6c…`) against

@@ -150,6 +150,18 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   `scripts/perf-budget.mjs` now gates the CLI binary at 7,815,552 bytes (the
   −25% target) and records its SHA-256; the budget CI job builds the CLI first.
   Raw file: `benchmarks/results/2026-12-26-windows-binary-size.txt`.
+- 2026-12-26 ORM consolidation, DB fixture budget and scaffold delete pass
+  (`81dd6f58`): `crates/iron-orm` is the one ORM home (`iron::orm` re-exports
+  it, `#[model(crate = "…")]`, errors unified in `iron-foundation`); the
+  release CLI is 6,827,520 bytes (`sha256 4dce079a…`), −34.5%. New
+  `benchmarks/frameworks/fixture/iron-budget.mjs` plus `scripts/perf-budget.mjs`
+  gate cold start at 250 ms and DB fixture browse/read p50 at 3 ms each; five
+  Windows runs gave cold-start medians 62.51-124.00 ms and p50 0.90-1.56 /
+  0.70-1.36 ms; the full gate passed (routed 4,845.2 ns, load p50 148.6 µs on
+  a busy host). Generated scaffolds now include Delete buttons on index and
+  show pages; `HOT_RELOAD.md` Phase 3 records the live generated-project
+  browser gate. Raw results: `benchmarks/results/2026-12-26-windows-fixture-
+  budget*`, `benchmarks/results/2026-12-26-windows-orm-perf-budget*.json`.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -777,6 +789,102 @@ non-Windows host); Go passkeys (owner decision); the 30-day fuzz campaign and
 long Miri/Kani record (Linux/long runs); PGO/BOLT, static musl artifacts and
 WASI policy components; R14's two external adopters; D10 independent security
 review; PR #4 is not a small rebase and stays untouched.
+
+## ORM consolidation, DB fixture budget and scaffold delete pass (2026-12-26)
+
+Commit `81dd6f58` closes the two `PERFORMANCE_BUDGET.md` ceilings left open
+by the binary-size pass (cold start and the DB-backed fixture) and the ORM
+duplication recorded as a follow-up, plus a generated-scaffold rough edge.
+
+**One ORM home.** `crates/iron-orm` is now the only copy of the ORM.
+`crates/iron/src/orm/` is deleted; `crates/iron/src/orm.rs` is
+`pub use iron_orm::*;`, so `iron::orm::*`, `iron::prelude::*` and every
+existing model path keep working. `iron-derive` gains
+`#[model(crate = "…")]` (default `::iron`) and replaces every hard-coded
+`::iron::` model path; `iron-orm` now depends on `iron-derive`, re-exports
+`Model` with all derives, active-record macros, locking, bulk helpers,
+nested attributes, dirty tracking and validation, and the moved tests and
+docs carry `#[model(crate = "iron_orm")]`. The standalone
+`iron_orm::prelude` now also exports the active-record macros, validation,
+tracking, nested and migration types. `iron` re-exports `iron_orm`'s root
+names (`active_record`, `ColumnType`, `FieldMeta`, `all`, `ar`, `count`,
+`create`, `destroy`, `find`, `find_by`, `find_or_create_by`, `first`, `save`,
+`update`, `where_`, `rusqlite`, `Model`, `Validation`), and its
+`sqlite`/`postgres`/`mysql` features forward to `iron-orm`. Error types are
+unified in `iron-foundation` (adds `Error::TooManyRequests`,
+`is_unique_violation`, `is_unique_violation_on`); `iron::http::Status` now
+re-exports `iron_foundation::http::Status` instead of defining a second
+type. The ORM trace seam is `observer::{QueryObserver, set}` plus
+`wrap_adapter`/`traced_query`; `Database::with_table_prefix` is public and
+unconditional. `LIMITATIONS.md`, `conformance/orm/`, `FALSIFIERS.md`,
+`BATTERIES.md`, `GENERATORS_AND_ASSOCIATIONS.md`, `KANBAN.md`, `PORTING.md`,
+`specs/01-orm.md`, `DOCTRINE_TASKS.md` and `scripts/orm-score.mjs` point at
+the new home.
+
+**Cold start and DB fixture budget.** New
+`benchmarks/frameworks/fixture/iron-budget.mjs` (Node, `node:sqlite`; same
+fixture, 20-post seed, signed-in client, cold-start definition and open-loop
+load as the cross-framework harness) measures cold start (spawn to first 200
+`ok` from `/health`, 20 ms polling, 5 trials, median), browse p50 and read p50
+(400 req/s, 100 requests, 3 trials, median; p99 recorded).
+`scripts/perf-budget.mjs` runs it (`--fixture-file`, `--fixture-bin`,
+`--skip-fixture`; tests in `scripts/perf-budget.test.mjs`, 6 pass) and gates
+cold start at 250 ms and browse/read p50 at 3 ms each;
+`.github/workflows/bench.yml` builds the fixture server first. Five
+independent Windows runs on 2026-12-26 gave cold-start medians 62.51-124.00 ms
+(median 89.50 ms), browse p50 0.90-1.56 ms (median 1.22 ms) and read p50
+0.70-1.36 ms (median 0.87 ms); run 3 had two shared-host outliers (887.8 and
+582.2 ms) that its five-trial median ignored. The ceilings are about 2x the
+slowest run median. Raw runs: `benchmarks/results/2026-12-26-windows-fixture-
+budget*.json` and `.txt`. `PERFORMANCE_BUDGET.md` replaces the stale "Not
+covered yet" text (cold start, DB fixture and the reload gate are all covered
+now) and records the new rows; `benchmarks/README.md`,
+`benchmarks/frameworks/README.md` and `RESEARCH_2027.md` record the method,
+numbers and ceilings.
+
+**Scaffold delete controls.** `iron generate scaffold` generated a `destroy`
+action and advertised full CRUD, but the generated index and show pages had
+no delete control. Both pages now have a Delete button that posts
+`_method=delete` with the CSRF token to the member path; `app.css` adds
+`.inline-form` and `.link-button`. Unit test
+`scaffold_views_post_delete_forms` covers the generated views; a fresh
+generated app checked over HTTP (create, index delete form, show delete
+button, delete via the form, `404` after delete) passes. `HOT_RELOAD.md`
+Phase 3 is updated: the generated `AGENTS.md` names `iron dev [--refresh]`
+and the generated-project browser gate runs in
+`.github/workflows/browser-gate.yml` (Chromium, Firefox and WebKit).
+
+Checks on Windows 2026-12-26: `cargo test -p iron-orm --features sqlite --lib`
+214 pass; full `iron-orm` tests with doctests 313 pass / 7 ignored;
+`cargo test -p iron-orm --no-default-features --lib --tests` 34 + 2 pass;
+`cargo check -p iron-orm --features "sqlite postgres mysql"` pass;
+`cargo test -p iron-framework --lib` 472 pass; iron integration suites `trace`
+4, `limit_index` 1, `derive_model` 8, `derive_through` 3, `active_record` 3,
+`rails_orm_port` 31, `orm_constraints` 10, `falsifier_index` 1 and the auth
+integration suites all pass; `cargo test -p iron-admin-spec` 18 + 4 pass (1
+ignored); `cargo test -p orm-axum` pass; `cargo fmt --all -- --check` pass;
+`cargo clippy -D warnings` pass for `iron-derive`, `iron-foundation`,
+`iron-orm` (sqlite, no-default-features, and sqlite+postgres+mysql),
+`iron-framework` and `iron-cli` all-targets. `cargo test -p iron-cli --bin
+iron` ran 342 tests: 340 passed; the two generated-app compile tests crashed
+rustc with `0xc0000409` while five generated-app builds ran in parallel, and
+both pass serially with `--test-threads=1`
+(`destroy_model_after_scaffold_compiles` 1 pass;
+`generated_project_compiles` 1 pass in 135.01 s); the new test passed in the
+suite. Full perf gate on the busy host passed on the second run: routed
+`GET /` 4,845.2 ns, overhead 2,813.7 ns, 19.00 allocations / 4,869 bytes,
+CLI binary 6,827,520 / 7,815,552 bytes (`sha256 4dce079a…`), `current_user`
+1.4 µs, API-token 2.1 µs, cold start 73.1 ms, browse p50 1.2 ms, read p50
+1.1 ms, load p50 148.6 µs / p99 1,101.3 µs / 8.2 MiB, 0 errors
+(`benchmarks/results/2026-12-26-windows-orm-perf-budget.json`). The first run
+failed the routed and overhead ceilings (6,763.1 ns / 3,834.3 ns; load p50
+160.2 µs) while all other rows passed
+(`benchmarks/results/2026-12-26-windows-orm-perf-budget-attempt1.txt`).
+`bun test scripts/perf-budget.test.mjs` 6 pass; `node scripts/orm-score.mjs
+--json` ok; site docs regenerated and checked; release records refreshed in
+a records-only follow-up and checked. Not rerun this pass: `cargo test -p
+iron-cli --tests` (14 integration tests passed at `b4878620`), Linux/macOS
+checks, full workspace gate, browser gate, Miri/Kani, 30-day fuzz.
 
 ## Update rule
 

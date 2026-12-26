@@ -745,7 +745,10 @@ consecutive releases.
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
 | Hot-reload handler patch | 5.5 ms route data; 148.0 ms route hot slice; 30.3 ms edit-to-paint | <300 ms p50 | met on the hot lanes | Instrumented swap and gate; full-plugin fallback 313.9 ms stays over 300 ms |
 | Template/CSS update | 30 ms template; 42 ms style; 36 ms combined | <50 ms | met | Save -> watcher line -> first GET (`benchmarks/reload/assets.mjs`) |
-| Binary size (release CLI, Windows) | 6,849,536 B (−34.3% from 10,420,736 B) | −25% | met | `cargo build --release -p iron-cli --locked` + `ls` + `sha256sum`; budget in `scripts/perf-budget.mjs` |
+| Binary size (release CLI, Windows) | 6,827,520 B (−34.5% from 10,420,736 B; 6,849,536 at the binary-size pass) | −25% | met | `cargo build --release -p iron-cli --locked` + `ls` + `sha256sum`; budget in `scripts/perf-budget.mjs` |
+| Cold start, DB fixture (`iron-fixture-server`) | 46.7 ms clean (2026-12-13); five Windows runs on 2026-12-26: 62.5-124.0 ms, median 89.5 ms | budget ceiling 250 ms (no 2027 speed target) | closed with budget | Spawn to first 200 `ok` from `/health`, 20 ms polling, 5 trials; `benchmarks/frameworks/fixture/iron-budget.mjs`; raw `benchmarks/results/2026-12-26-windows-fixture-budget*` |
+| DB fixture browse p50 | 0.90-1.56 ms across five runs (median 1.22 ms); 0.62 ms clean (2026-12-13) | budget ceiling 3 ms | closed with budget | Signed-in `GET /posts` (20 rows, HTML), 400 req/s open loop, 100 requests, 3 trials |
+| DB fixture read p50 | 0.70-1.36 ms across five runs (median 0.87 ms); 0.59 ms clean (2026-12-13) | budget ceiling 3 ms | closed with budget | Signed-in `GET /posts/7` (one row, HTML), same load |
 | Fuzzing | Scaffold only | 30 days clean | open | `cargo-fuzz` |
 
 The targets are deliberately modest. A 25% cut in routed latency and a 25%
@@ -763,7 +766,15 @@ closed: the release `iron` CLI fell from 10,420,736 bytes at `77481805` to
 6,849,536 bytes (−34.3%, −3,571,200 bytes), both built with the same command
 `cargo build --release -p iron-cli --locked` on the same Windows host, and a
 binary-size ceiling (7,815,552 bytes) is now checked by
-`scripts/perf-budget.mjs`.
+`scripts/perf-budget.mjs`; after the ORM move the same build gives 6,827,520
+bytes (−34.5%). On 2026-12-26 the cold-start and DB-backed fixture rows also
+closed: `benchmarks/frameworks/fixture/iron-budget.mjs` runs the iron fixture
+server with the same cold-start definition and fixed-rate browse/read load as
+the cross-framework harness, and `scripts/perf-budget.mjs` gates cold start at
+250 ms and browse/read p50 at 3 ms each. Five independent Windows runs gave
+cold-start medians 62.51-124.00 ms (median 89.50 ms) and p50 0.90-1.56 ms
+(browse, median 1.22 ms) / 0.70-1.36 ms (read, median 0.87 ms); the ceilings
+are about 2x the slowest run median, to absorb shared-host stalls.
 
 ---
 

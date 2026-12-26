@@ -1,0 +1,45 @@
+   Compiling iron-foundation v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-foundation)
+   Compiling iron-derive v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-derive)
+   Compiling iron-i18n v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-i18n)
+   Compiling iron-auth-core v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-auth-core)
+   Compiling iron-orm v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-orm)
+   Compiling iron-auth-http v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-auth-http)
+   Compiling iron-auth-axum v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-auth-axum)
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+   Compiling iron-throttle v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-throttle)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 3m 55s
+     Running benches\request.rs (target\release\build\iron-framework/b7741602f2731f28\out\request-b7741602f2731f28.exe)
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1m 04s
+     Running benches\alloc.rs (target\release\build\iron-framework/30ea44eb9c339c62\out\alloc-30ea44eb9c339c62.exe)
+   Compiling iron-foundation v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-foundation)
+   Compiling iron-i18n v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-i18n)
+   Compiling iron-auth-core v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-auth-core)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 54.01s
+     Running benches\auth.rs (target\release\build\iron-auth-core/b49efb0811f0adec\out\auth-b49efb0811f0adec.exe)
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1m 23s
+     Running benches\load.rs (target\release\build\iron-framework/6f9ff27a7841347d\out\load-6f9ff27a7841347d.exe)
+iron performance budget
+full run on win32 x64; machine-dependent, compare runs on the same host
+load: iron accept loop, system allocator, 8 connections at 20000 req/s
+baseline: none; using the absolute ceilings
+
+check                            measured       budget  result
+routed GET /                       6763.1         5000  OVER
+overhead over axum                 3834.3         3500  OVER
+routed allocations                     19           24  ok
+routed allocation bytes              4869        16000  ok
+CLI release binary                6827520      7815552  ok
+current_user p50                      2.4           10  ok
+API-token auth p50                    3.4           20  ok
+cold start (DB fixture)              89.1          250  ok
+DB fixture browse p50                 1.2            3  ok
+DB fixture read p50                   1.0            3  ok
+load p50 (logging off)              160.2          500  ok
+load p99 (logging off)             1237.6         2000  ok
+load working set                     13.2           64  ok
+load errors                             0            0  ok
+
+performance budget failed; fix the regression, or pass --override REASON
+EXIT:1

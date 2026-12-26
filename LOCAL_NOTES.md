@@ -749,3 +749,63 @@ ok; site docs regenerated and checked. Release records are refreshed in the
 records-only follow-up commit and checked with `--check`. Not run:
 Linux/macOS checks, full workspace gate, browser gate, Miri/Kani, 30-day
 fuzz.
+
+## ORM consolidation, DB fixture budget and scaffold delete pass (2026-12-26)
+
+Commit `81dd6f58` moved the ORM to one home, closed the cold-start and
+DB-backed fixture budgets, and added delete controls to generated scaffolds.
+
+- **ORM home:** `crates/iron-orm` only; `crates/iron/src/orm/` deleted;
+  `crates/iron/src/orm.rs` is `pub use iron_orm::*;`. `iron-derive` adds
+  `#[model(crate = "…")]`; `iron-orm` depends on it, re-exports `Model` with
+  all derives/macros/locking/bulk/observer, and its standalone prelude now
+  includes the active-record macros, validation, tracking, nested and
+  migration types. Errors are unified in `iron-foundation` (adds
+  `TooManyRequests`, `is_unique_violation`, `is_unique_violation_on`);
+  `iron::http::Status` re-exports the foundation `Status`; `iron`'s
+  `sqlite`/`postgres`/`mysql` features forward to `iron-orm`; duplicate SQL
+  deps left `iron` normal deps (dev-only where tests/benches need them).
+  Docs updated: `LIMITATIONS.md`, `conformance/orm/*`, `FALSIFIERS.md`,
+  `BATTERIES.md`, `GENERATORS_AND_ASSOCIATIONS.md`, `KANBAN.md`,
+  `PORTING.md`, `specs/01-orm.md`, `DOCTRINE_TASKS.md`,
+  `scripts/orm-score.mjs`.
+- **Fixture budget:** `benchmarks/frameworks/fixture/iron-budget.mjs` runs
+  the release fixture server with `node:sqlite`; `scripts/perf-budget.mjs`
+  calls it and gates cold start 250 ms, browse p50 3 ms, read p50 3 ms.
+  Five Windows runs: cold-start medians 62.51, 85.43, 89.50, 99.30, 124.00 ms
+  (median 89.50; run 3 had 887.8/582.2 ms host outliers ignored by its
+  median), browse p50 0.90-1.56 ms (median 1.22), read p50 0.70-1.36 ms
+  (median 0.87). Raw runs: `benchmarks/results/2026-12-26-windows-fixture-
+  budget{,-run2..-run5}.json` and the summary `.txt`.
+- **Release CLI:** rebuilt after the ORM move: 6,827,520 bytes, sha256
+  `4dce079a8029fdf1322c57aa427721588ed22b0980a4144f5193f11c6c2ff153`
+  (was 6,849,536, `28a60d6c…`); budget 7,815,552 still met.
+- **Full perf gate:** first run on the busy host failed routed/overhead
+  (6,763.1 / 3,834.3 ns; load p50 160.2 µs) with every other row ok; second
+  run passed all rows: routed 4,845.2 ns, overhead 2,813.7 ns, 19.00 allocs /
+  4,869 bytes, CLI binary 6,827,520, `current_user` 1.4 µs, API-token 2.1 µs,
+  cold start 73.1 ms, browse p50 1.2 ms, read p50 1.1 ms, load p50 148.6 µs /
+  p99 1,101.3 µs / 8.2 MiB, 0 errors. Files:
+  `benchmarks/results/2026-12-26-windows-orm-perf-budget.json` and
+  `...-attempt1.txt`.
+- **Scaffold delete:** generated index and show pages now post `_method=delete`
+  with the CSRF token (`.inline-form`, `.link-button` in scaffold CSS). New
+  unit test `scaffold_views_post_delete_forms`; generated app HTTP smoke
+  passed (create 302, delete form on index, delete button on show, delete 302
+  to `/posts`, show 404, title gone). `HOT_RELOAD.md` Phase 3 now records the
+  live generated-project browser gate and `iron dev [--refresh]` in generated
+  `AGENTS.md`.
+- **Checks:** fmt pass; iron-orm sqlite lib 214 pass, full with doctests 313
+  pass / 7 ignored, no-default 34+2 pass; iron-framework lib 472 pass; iron
+  integration suites pass; admin-spec 18+4 (1 ignored); orm-axum pass; clippy
+  `-D warnings` pass on iron-derive, iron-foundation, iron-orm (all feature
+  sets), iron-framework, iron-cli; `bun test scripts/perf-budget.test.mjs` 6
+  pass; `node scripts/orm-score.mjs --json` ok. `cargo test -p iron-cli --bin
+  iron`: 340 passed, 2 failed (both generated-app compile tests crashed rustc
+  `0xc0000409` under five parallel generated-app builds); both passed
+  serially (`--test-threads=1`), and the new test passed in the suite. Not
+  rerun: `cargo test -p iron-cli --tests`, Linux/macOS, full workspace gate,
+  browser gate, Miri/Kani, 30-day fuzz.
+- **Release records:** refreshed after the docs commit in a records-only
+  follow-up and checked with `scripts/release-artifacts.mjs --check` and
+  `scripts/release-provenance.mjs --check`.

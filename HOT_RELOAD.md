@@ -1686,13 +1686,17 @@ template without a bespoke host.
 
 * `iron dev --refresh` is the proxy over the child process, wrapped with
   `LiveReload`; the child gets a private loopback port and no separate refresh
-  path. (Landed.)
-* Put `hotreload` in the generated project and document one command for the
-  browser, Rust and template loop. (Next.)
+  path. `iron new` documents it as the one command for the browser, Rust and
+  template loop: the generated `AGENTS.md` block lists `iron dev [--refresh]`.
+  (Landed.)
 * Gate: a generated application shows the overlay on a compile error, refreshes
   after a template edit, swaps styles after a CSS edit and swaps code after a
-  Rust edit, with no manual browser step. The proxy, style lane and
-  path-forwarding tests landed; the generated-project gate is still open.
+  Rust edit, with no manual browser step. `scripts/browser-gate.mjs` runs this
+  gate against a fresh `iron new` app; `.github/workflows/browser-gate.yml` runs
+  it as `Generated project reloads` on Chromium, Firefox and WebKit. Browser
+  gate run `51644620519` passed all six jobs at `79c6699e` (Firefox passed on
+  rerun after one `shape-changed-reload` failure on attempt 1; see
+  `ROADMAP.md`).
 
 ### Phase 4: ecosystem proof
 
@@ -1718,11 +1722,10 @@ template without a bespoke host.
 
 ### What this plan does not promise
 
-No publish date. No green generated-project browser gate until its CI run
-passes. No
-zero-growth claim for a generation that serves a request until the worker
-shutdown path drops its handler and runtime. No streamed request bodies and no
-full-duplex WebSocket messages yet. Those are gates, not footnotes.
+No publish date. No zero-growth claim for a generation that serves a request
+until the worker shutdown path drops its handler and runtime. No streamed
+request bodies and no full-duplex WebSocket messages yet. Those are gates, not
+footnotes.
 
 ## The development loop, measured
 

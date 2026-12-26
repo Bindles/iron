@@ -245,6 +245,46 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Single ORM home (<code>crates/iron-orm</code>, 2026-12-26): <code>crates/iron/src/orm/</code> is
+removed and <code>iron::orm</code> re-exports <code>iron-orm</code>, so <code>iron::orm::*</code>,
+<code>iron::prelude::*</code> and existing model paths keep working. <code>#[derive(Model)]</code>
+gains <code>#[model(crate = &quot;…&quot;)]</code> (default <code>::iron</code>) so <code>iron-orm</code> compiles its
+own models; <code>iron-orm</code> now depends on <code>iron-derive</code>, re-exports <code>Model</code> with
+locking, bulk helpers, active-record macros, nested attributes, tracking and
+the query observer seam, and its standalone prelude exports the same Rails-
+style macros and validation/migration types. Error types are unified in
+<code>iron-foundation</code> (adds <code>Error::TooManyRequests</code>, <code>is_unique_violation</code>,
+<code>is_unique_violation_on</code>); <code>iron::http::Status</code> re-exports
+<code>iron_foundation::http::Status</code>; <code>iron</code>&#39;s <code>sqlite</code>/<code>postgres</code>/<code>mysql</code>
+features forward to <code>iron-orm</code>. Tests and doctests moved to <code>iron-orm</code>
+(<code>LIMITATIONS.md</code>, conformance docs and <code>scripts/orm-score.mjs</code> updated).
+The release CLI binary is 6,827,520 bytes after the move.</li>
+<li>Cold start and DB-backed fixture budgets closed (2026-12-26):
+<code>benchmarks/frameworks/fixture/iron-budget.mjs</code> (Node, <code>node:sqlite</code>; same
+fixture, database seed, cold-start definition and open-loop load as the
+cross-framework harness) measures cold start (spawn to first 200 <code>ok</code> from
+<code>/health</code>, 20 ms polling, 5 trials), browse p50 and read p50 (signed in,
+400 req/s, 100 requests, 3 trials). <code>scripts/perf-budget.mjs</code> runs it and
+gates cold start at 250 ms and browse/read p50 at 3 ms each (<code>--fixture-file</code>,
+<code>--fixture-bin</code>, <code>--skip-fixture</code>; tests in <code>scripts/perf-budget.test.mjs</code>);
+<code>.github/workflows/bench.yml</code> builds the fixture server first. Five
+independent Windows runs on 2026-12-26 gave cold-start medians 62.51-124.00 ms
+(run-median 89.50 ms), browse p50 0.90-1.56 ms (1.22 ms) and read p50
+0.70-1.36 ms (0.87 ms); run 3 had two 580-890 ms host stalls that its
+five-trial median ignored. Raw runs: <code>benchmarks/results/2026-12-26-windows- fixture-budget*.json</code> and <code>.txt</code>; full gate:
+<code>benchmarks/results/2026-12-26-windows-orm-perf-budget.json</code>. The ceilings,
+method and limits are recorded in <code>PERFORMANCE_BUDGET.md</code>,
+<code>benchmarks/README.md</code>, <code>benchmarks/frameworks/README.md</code> and
+<code>RESEARCH_2027.md</code>.</li>
+<li>Generated scaffold delete controls (2026-12-26): <code>iron generate scaffold</code>
+index and show pages now include a Delete button that posts <code>_method=delete</code>
+with the CSRF token to the member path, so the generated destroy action is
+usable from the browser; the scaffold stylesheet adds <code>.inline-form</code> and
+<code>.link-button</code>. Unit test <code>scaffold_views_post_delete_forms</code> covers the
+generated views. A generated app checked over HTTP (create, edit, delete;
+<code>404</code> after delete) passes. <code>HOT_RELOAD.md</code> Phase 3 now records that the
+generated <code>AGENTS.md</code> names <code>iron dev [--refresh]</code> and that the generated-
+project browser gate runs in <code>.github/workflows/browser-gate.yml</code>.</li>
 <li>Release CLI binary size cut 34.3% and size budget (2026-12-26):
 <code>cargo build --release -p iron-cli --locked</code> on Windows now gives
 <code>target/release/iron.exe</code> at 6,849,536 bytes (sha256 <code>28a60d6c…</code>) against
