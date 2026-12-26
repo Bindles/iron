@@ -4,8 +4,11 @@
 //! [`HostServices`] value travels through [`crate::AppServices`], so a reload
 //! keeps every flag, tenant setting, delivery, upload and indexed document.
 
+#[cfg(feature = "auth")]
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, RwLock};
+#[cfg(feature = "auth")]
+use std::sync::Mutex;
+use std::sync::{Arc, RwLock};
 
 use iron_flags::MemoryFlags;
 use iron_media::MemoryMediaStore;
@@ -16,6 +19,7 @@ use iron_webhooks::InMemoryDeliveryLog;
 
 use crate::host_guard::GuardState;
 use crate::host_state::StateStore;
+#[cfg(feature = "auth")]
 use crate::session::SessionStore;
 
 /// The delivery log capacity used when the host does not choose one.
@@ -63,6 +67,7 @@ pub struct HostServices {
     /// Per-scope auth session stores, keyed by scope name. They travel with
     /// the host like the default session store, so a generation swap keeps
     /// every named scope signed in.
+    #[cfg(feature = "auth")]
     pub(crate) auth_sessions: Arc<Mutex<BTreeMap<String, Arc<SessionStore>>>>,
 }
 
@@ -73,6 +78,7 @@ impl HostServices {
     /// scope owns its cookie and its own store; keeping it here lets a hot
     /// reload keep that scope's sessions. A cookie-name change replaces the
     /// store, so a config change cannot revive stale sessions.
+    #[cfg(feature = "auth")]
     pub(crate) fn auth_session_store(
         &self,
         scope: &str,
@@ -119,6 +125,7 @@ impl Default for HostServices {
             ),
             media: Arc::new(MemoryMediaStore::new()),
             search: Arc::new(MemorySearch::new()),
+            #[cfg(feature = "auth")]
             auth_sessions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }

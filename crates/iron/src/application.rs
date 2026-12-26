@@ -6,7 +6,9 @@
 //! turns them into an `axum::Router`. This is the piece that plays the role of
 //! `Rails.application`.
 
-use std::collections::{BTreeMap, HashMap};
+#[cfg(feature = "auth")]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;

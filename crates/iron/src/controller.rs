@@ -403,6 +403,7 @@ impl Context {
     }
 
     /// The cold parts, created on first use.
+    #[cfg(feature = "auth")]
     fn extras(&self) -> &ContextExtras {
         self.extras
             .get_or_init(|| Box::new(ContextExtras::default()))

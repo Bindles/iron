@@ -13,7 +13,8 @@
 // reason in `PERF_BUDGET_OVERRIDE` or pass `--override`.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import os from "node:os";
 
@@ -29,6 +30,10 @@ const BUDGETS = {
   loadP50Us: 500,
   loadP99Us: 2_000,
   loadWorkingMib: 64,
+  // Release CLI executable (target/release/iron.exe on Windows). The baseline
+  // at 77481805 was 10,420,736 bytes; 7,815,552 is 75% of that, the Research
+  // 2027 "-25%" target. The 2026-12-26 Windows build is 6,849,536 bytes.
+  binaryBytes: 7_815_552,
 };
 
 const LOAD = {
@@ -50,8 +55,10 @@ options:
   --alloc-file PATH       read saved allocation-bench output
   --auth-file PATH        read saved auth-bench output
   --load-file PATH        read saved load-bench JSON
+  --binary PATH           release CLI binary to size (default: target/release/iron[.exe])
   --skip-auth             do not run or check auth
   --skip-load             do not run or check the load test
+  --skip-binary           do not size the release CLI binary
   --baseline PATH         compare against a saved budget JSON
   --max-regression N      baseline tolerance in percent (default: 5)
   --override REASON       accept a failure, with the reason recorded
@@ -72,8 +79,10 @@ function parseArgs(argv) {
     allocFile: null,
     authFile: null,
     loadFile: null,
+    binary: null,
     skipAuth: false,
     skipLoad: false,
+    skipBinary: false,
     baseline: null,
     maxRegression: 5,
     override: process.env.PERF_BUDGET_OVERRIDE?.trim() || "",
@@ -115,6 +124,12 @@ function parseArgs(argv) {
         break;
       case "--skip-load":
         options.skipLoad = true;
+        break;
+      case "--binary":
+        options.binary = take(arg);
+        break;
+      case "--skip-binary":
+        options.skipBinary = true;
         break;
       case "--baseline":
         options.baseline = take(arg);
@@ -196,6 +211,22 @@ function runLoad(smoke) {
   } finally {
     rmSync(path, { force: true });
   }
+}
+
+function readBinary(path) {
+  const target =
+    path ?? join("target", "release", process.platform === "win32" ? "iron.exe" : "iron");
+  let bytes;
+  try {
+    bytes = statSync(target).size;
+  } catch (error) {
+    throw new Error(
+      `could not read the release CLI binary ${target}: ${error.message}; ` +
+        "build it with cargo build --release -p iron-cli --locked, or pass --skip-binary",
+    );
+  }
+  const sha256 = createHash("sha256").update(readFileSync(target)).digest("hex");
+  return { path: target, bytes, sha256 };
 }
 
 function row(text, name, pattern) {
@@ -318,6 +349,7 @@ function main() {
       : options.loadFile
         ? parseLoad(JSON.parse(readFileSync(options.loadFile, "utf8")))
         : parseLoad(runLoad(options.smoke));
+  const binary = options.skipBinary ? null : readBinary(options.binary);
   const baseline = options.baseline ? readBaseline(options.baseline) : null;
 
   const checks = [
@@ -354,6 +386,18 @@ function main() {
       options.maxRegression,
     ),
   ];
+  if (binary) {
+    checks.push(
+      check(
+        "CLI release binary",
+        binary.bytes,
+        "bytes",
+        BUDGETS.binaryBytes,
+        undefined,
+        options.maxRegression,
+      ),
+    );
+  }
   if (auth) {
     checks.push(
       check(
@@ -448,6 +492,7 @@ function main() {
   }
   if (!load) console.log("\nload budget: skipped");
   if (!auth) console.log("auth budget: skipped");
+  if (!binary) console.log("binary budget: skipped");
 
   if (!enforcing) {
     console.log("\nsmoke run: budget result is informational");
@@ -479,7 +524,7 @@ function main() {
           baseline: options.baseline,
           max_regression_percent: options.baseline ? options.maxRegression : null,
           budgets: BUDGETS,
-          measured: { request, alloc, auth, load },
+          measured: { request, alloc, auth, load, binary },
           checks,
           passed: failed.length === 0,
         },

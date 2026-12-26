@@ -119,6 +119,29 @@ debug = "line-tables-only"
 split-debuginfo = "unpacked"
 strip = "symbols"
 
+# The CLI and its language tooling are not on the request hot path. Build
+# those packages for size; the framework, runtime and crypto crates stay at
+# the default -O3 so the routed, overhead and auth latency targets hold.
+[profile.release.package.iron-cli]
+opt-level = "s"
+strip = "symbols"
+[profile.release.package.iron-up]
+opt-level = "s"
+[profile.release.package.iron-conformance]
+opt-level = "s"
+[profile.release.package.iron-trace]
+opt-level = "s"
+[profile.release.package.syn]
+opt-level = "s"
+[profile.release.package.proc-macro2]
+opt-level = "s"
+[profile.release.package.regex]
+opt-level = "s"
+[profile.release.package.regex-automata]
+opt-level = "s"
+[profile.release.package.regex-syntax]
+opt-level = "s"
+
 [profile.bench]
 # The benchmarks measure the same optimisation shape as a release build, so a
 # regression in the served profile shows up here instead of only in production.

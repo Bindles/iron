@@ -492,6 +492,7 @@ fn finish_query(started: Option<f64>, name: impl FnOnce() -> String, rows: usize
 }
 
 /// Time one ORM query when a request trace is active.
+#[cfg(feature = "sqlite")]
 pub(crate) async fn traced_query<T>(
     name: impl FnOnce() -> String,
     future: impl Future<Output = Result<T>>,

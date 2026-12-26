@@ -11,7 +11,11 @@ name = "iron"
 path = "src/main.rs"
 
 [dependencies]
-iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+# The CLI itself uses only the JSON-file database (the application it builds
+# or runs brings its own iron feature set). Keep SQL drivers and auth out of
+# the shipped tool; tests re-enable the default features below to run the
+# in-process application suites.
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron", default-features = false }
 iron-conformance = { version = "1.0.0", path = "../iron-conformance" }
 iron-trace = { version = "1.0.0", path = "../iron-trace" }
 iron-up = { version = "1.0.0", path = "../up" }
@@ -21,3 +25,10 @@ axum = { version = "0.8", features = ["http1", "tokio"] }
 hotreload-axum = { version = "1.0.0", path = "../hotreload-axum" }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 tokio.workspace = true
+
+[dev-dependencies]
+# Test builds of the CLI run in-process apps, so they need the full iron
+# feature set that the shipped binary does not link.
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+
+
