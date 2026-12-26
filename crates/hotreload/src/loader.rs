@@ -7,18 +7,20 @@
 
 use std::ffi::c_void;
 use std::fmt;
-use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use libloading::Library;
-
 use crate::guest::{self, Buffer, EmitFn};
+use crate::manifest::{ManifestError, WorkerManifest, MAX_MANIFEST_BYTES};
+use crate::platform::{LibraryError, LibraryHandle, UnloadTracker};
 use crate::protocol::{
     self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
     PROTOCOL_VERSION,
 };
+use crate::staging::{ArtifactIdentity, StageError, StagedArtifact};
 
 const ABI_SYMBOL: &[u8] = b"hot_reload_abi\0";
 const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
@@ -32,6 +34,15 @@ const SHUTDOWN_SYMBOL: &[u8] = b"hot_reload_shutdown\0";
 /// An optional hook. A worker that has work to do before the first request
 /// (a runtime, a router, a connection) exports it; 0 means ready.
 const WARM_SYMBOL: &[u8] = b"hot_reload_warm\0";
+/// An optional versioned JSON worker manifest.
+const MANIFEST_SYMBOL: &[u8] = b"hot_reload_manifest\0";
+/// Legacy optional read-only route listing. A worker that exports it returns
+/// the same buffer convention as dispatch, containing one route per line. It
+/// is a fallback when `hot_reload_manifest` is absent.
+const ROUTES_SYMBOL: &[u8] = b"hot_reload_routes\0";
+/// Bound the route listing a worker can return. A listing is a diagnostic,
+/// not a response body; an oversized listing is ignored.
+const MAX_ROUTES_BYTES: usize = 64 * 1024;
 
 /// How long a generation's shutdown hook may run before the host abandons the
 /// unload. A stuck hook leaks one mapping; it never blocks the swap.
@@ -44,14 +55,16 @@ type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_vo
 type FreeFn = unsafe extern "C" fn(Buffer);
 type ShutdownFn = unsafe extern "C" fn() -> usize;
 type WarmFn = unsafe extern "C" fn() -> i32;
+type RoutesFn = unsafe extern "C" fn() -> Buffer;
+type ManifestFn = unsafe extern "C" fn() -> Buffer;
 
 /// A failure while opening or validating a worker library.
 #[derive(Debug)]
 pub enum LoadError {
     /// The dynamic loader could not open the file.
-    Open(libloading::Error),
+    Open(LibraryError),
     /// A required export was missing.
-    Symbol(&'static str, libloading::Error),
+    Symbol(&'static str, LibraryError),
     /// The worker does not export the hotreload C-ABI magic.
     AbiMismatch {
         /// The host's fingerprint.
@@ -66,10 +79,40 @@ pub enum LoadError {
         /// The worker's exported version.
         guest: u32,
     },
-    /// The worker could not be staged for loading.
-    Stage(std::io::Error),
+    /// The worker could not be staged for loading, or its source changed
+    /// after staging (the named `artifact-changed-in-place` error).
+    Stage(StageError),
     /// The worker's optional warm hook refused to initialise.
     Warm(i32),
+    /// The worker exported a manifest that failed validation.
+    Manifest(ManifestError),
+    /// A candidate failed its configured health gate and was not published.
+    Health {
+        /// The HTTP method of the health probe.
+        method: String,
+        /// The request path of the health probe.
+        path: String,
+        /// The number of probes attempted.
+        attempts: u32,
+        /// The last failure detail.
+        detail: String,
+    },
+    /// The configured loaded-generation cap is reached.
+    GenerationLimit {
+        /// The number of generations already loaded.
+        loaded: u64,
+        /// The configured cap; zero means unlimited.
+        limit: u64,
+    },
+    /// A retired image is still mapped, so the next generation is refused.
+    StillMapped {
+        /// The staged path that is still mapped.
+        path: PathBuf,
+    },
+    /// A canary operation was requested when no canary is ready.
+    NoCanary,
+    /// The canary changed while its promotion health check was running.
+    CanaryChanged,
 }
 
 impl fmt::Display for LoadError {
@@ -96,6 +139,30 @@ impl fmt::Display for LoadError {
                 formatter,
                 "generation warm hook failed with status {status}; keeping the old generation"
             ),
+            LoadError::Manifest(error) => write!(formatter, "worker manifest: {error}"),
+            LoadError::Health {
+                method,
+                path,
+                attempts,
+                detail,
+            } => write!(
+                formatter,
+                "health check {method} {path} failed after {attempts} attempt(s): {detail}"
+            ),
+            LoadError::GenerationLimit { loaded, limit } => write!(
+                formatter,
+                "generation limit reached: {loaded} generation(s) loaded, cap is {limit}; restart the host"
+            ),
+            LoadError::StillMapped { path } => write!(
+                formatter,
+                "old generation is still mapped at {}; refusing to load the next generation",
+                path.display()
+            ),
+            LoadError::NoCanary => write!(formatter, "no canary generation is ready"),
+            LoadError::CanaryChanged => write!(
+                formatter,
+                "the canary changed while its health check was running; retry"
+            ),
         }
     }
 }
@@ -107,7 +174,13 @@ impl std::error::Error for LoadError {
             LoadError::Stage(error) => Some(error),
             LoadError::AbiMismatch { .. }
             | LoadError::ProtocolMismatch { .. }
-            | LoadError::Warm(_) => None,
+            | LoadError::Warm(_)
+            | LoadError::Manifest(_)
+            | LoadError::Health { .. }
+            | LoadError::GenerationLimit { .. }
+            | LoadError::StillMapped { .. }
+            | LoadError::NoCanary
+            | LoadError::CanaryChanged => None,
         }
     }
 }
@@ -170,7 +243,7 @@ impl From<CodecError> for HandleError {
 /// loaded, which this type guarantees.
 pub struct Generation {
     // `Drop` takes the library before removing the staged file.
-    library: Option<Library>,
+    library: Option<LibraryHandle>,
     dispatch: DispatchFn,
     stream: Option<StreamFn>,
     free: FreeFn,
@@ -179,6 +252,17 @@ pub struct Generation {
     abi: u64,
     protocol: u32,
     staged: Option<PathBuf>,
+    // Optional versioned worker manifest read once after the warm hook.
+    manifest: Option<WorkerManifest>,
+    // Canonical sorted route listing from the manifest or legacy export.
+    routes: Option<Vec<String>>,
+    // Unique route paths for browser route scoping.
+    route_paths: Vec<String>,
+    route_fingerprint: Option<u64>,
+    // Present when a Reloader tracks this generation for in-flight accounting.
+    live: Option<Arc<AtomicU64>>,
+    // Present when a Reloader checks old images before the next load.
+    unloads: Option<Arc<UnloadTracker>>,
 }
 
 impl fmt::Debug for Generation {
@@ -188,6 +272,14 @@ impl fmt::Debug for Generation {
             .field("abi", &format_args!("{:#018x}", self.abi))
             .field("protocol", &self.protocol)
             .field("staged", &self.staged)
+            .field(
+                "manifest",
+                &self
+                    .manifest
+                    .as_ref()
+                    .map(|manifest| manifest.schema_version),
+            )
+            .field("routes", &self.routes.as_ref().map(|routes| routes.len()))
             .finish_non_exhaustive()
     }
 }
@@ -195,9 +287,9 @@ impl fmt::Debug for Generation {
 impl Generation {
     /// Load a library in place.
     ///
-    /// On Windows a loaded DLL cannot be replaced; prefer [`Reloader`], which
-    /// loads a staged link. This constructor is for hosts that already build
-    /// to a unique path.
+    /// On Windows a loaded DLL cannot be replaced; prefer
+    /// [`Reloader`](crate::reloader::Reloader), which loads a staged link. This
+    /// constructor is for hosts that already build to a unique path.
     ///
     /// # Safety
     ///
@@ -205,48 +297,70 @@ impl Generation {
     /// The loader checks the magic and protocol exports, but no host can verify
     /// what a library actually does.
     pub unsafe fn load(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
-        unsafe { Generation::open(path.as_ref(), None) }
+        unsafe { Generation::open(path.as_ref(), None, None) }
     }
 
     /// Load a unique hard link to `path`, leaving the build artifact unlocked.
     ///
     /// This is what [`Reloader`] uses so a running Windows host does not pin
     /// the file cargo is about to replace.
-    /// Adopt a link that [`staging::stage`](crate::staging::stage) already
-    /// made. The caller hashes these exact bytes before loading, so the
+    /// Adopt a snapshot that [`staging::stage_snapshot`](crate::staging::stage_snapshot)
+    /// already made. The caller hashes these exact bytes before loading, so the
     /// signature describes the image that is mapped, not the source file.
-    pub(crate) fn adopt_staged(staged: &Path) -> Result<Generation, LoadError> {
+    ///
+    /// The source snapshot is checked before the library opens and again after
+    /// it opens. A mismatch removes the staged name and returns the named
+    /// `artifact-changed-in-place` error, so unknown bytes are never served.
+    pub(crate) fn adopt_staged(
+        staged: &StagedArtifact,
+        unloads: Option<Arc<UnloadTracker>>,
+        expected_identity: Option<ArtifactIdentity>,
+    ) -> Result<Generation, LoadError> {
+        staged.verify().map_err(LoadError::Stage)?;
+        #[cfg(windows)]
+        if let Some(expected) = expected_identity {
+            staged.verify_identity(expected).map_err(LoadError::Stage)?;
+        }
+        #[cfg(not(windows))]
+        let _ = expected_identity;
+        let path = staged.path();
         // SAFETY: the path came from this crate's staging step, and the caller
         // asked for it to be loaded.
-        match unsafe { Generation::open(staged, Some(staged.to_path_buf())) } {
-            Ok(generation) => Ok(generation),
+        let generation = match unsafe { Generation::open(path, Some(path.to_path_buf()), unloads) }
+        {
+            Ok(generation) => generation,
             Err(error) => {
-                let _ = fs::remove_file(staged);
-                Err(error)
+                staged.discard();
+                return Err(error);
+            }
+        };
+        if let Err(error) = staged.verify() {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
+        #[cfg(windows)]
+        if let Some(expected) = expected_identity {
+            if let Err(error) = staged.verify_identity(expected) {
+                drop(generation);
+                return Err(LoadError::Stage(error));
             }
         }
+        Ok(generation)
     }
 
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
-        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
-        Generation::load_at(staged)
+        let staged = crate::staging::stage_snapshot(path.as_ref()).map_err(LoadError::Stage)?;
+        let expected_identity = crate::staging::artifact_identity(staged.path()).ok();
+        Generation::adopt_staged(&staged, None, expected_identity)
     }
 
-    fn load_at(staged: PathBuf) -> Result<Generation, LoadError> {
-        // SAFETY: the caller asked to load a build artifact; staging only
-        // changes its path, not its contents.
-        match unsafe { Generation::open(&staged, Some(staged.clone())) } {
-            Ok(generation) => Ok(generation),
-            Err(error) => {
-                let _ = fs::remove_file(&staged);
-                Err(error)
-            }
-        }
-    }
-
-    unsafe fn open(path: &Path, staged: Option<PathBuf>) -> Result<Generation, LoadError> {
+    unsafe fn open(
+        path: &Path,
+        staged: Option<PathBuf>,
+        unloads: Option<Arc<UnloadTracker>>,
+    ) -> Result<Generation, LoadError> {
         // SAFETY: the caller promised the library is trusted and compatible.
-        let library = unsafe { Library::new(path) }.map_err(LoadError::Open)?;
+        let library = unsafe { LibraryHandle::open(path) }.map_err(LoadError::Open)?;
         let abi = {
             // SAFETY: the symbol's declared signature is the ABI contract.
             let symbol = unsafe { library.get::<AbiFn>(ABI_SYMBOL) }
@@ -325,6 +439,43 @@ impl Generation {
                 return Err(LoadError::Warm(status));
             }
         }
+        let manifest_fn = match unsafe { library.get::<ManifestFn>(MANIFEST_SYMBOL) } {
+            // SAFETY: optional zero-argument symbol with the buffer contract.
+            Ok(symbol) => Some(*symbol),
+            Err(_) => None,
+        };
+        let manifest = match manifest_fn {
+            Some(manifest_fn) => match read_manifest(manifest_fn, free) {
+                Ok(manifest) => Some(manifest),
+                Err(error) => {
+                    // The warm hook may have built a runtime; reclaim it while
+                    // the library is still mapped before refusing the load.
+                    if let Some(shutdown) = shutdown {
+                        // SAFETY: no request has been dispatched to this
+                        // generation and the library is still loaded.
+                        unsafe { shutdown() };
+                    }
+                    return Err(error);
+                }
+            },
+            None => None,
+        };
+        let (routes, route_paths) = if let Some(manifest) = &manifest {
+            (Some(manifest.route_listing()), manifest.route_paths())
+        } else {
+            let routes_fn = match unsafe { library.get::<RoutesFn>(ROUTES_SYMBOL) } {
+                // SAFETY: optional zero-argument symbol with the buffer contract.
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            };
+            let routes = routes_fn.and_then(|routes_fn| read_routes(routes_fn, free));
+            let route_paths = routes
+                .as_ref()
+                .map(|routes| legacy_route_paths(routes))
+                .unwrap_or_default();
+            (routes, route_paths)
+        };
+        let route_fingerprint = routes.as_ref().map(|routes| fingerprint_routes(routes));
         Ok(Generation {
             library: Some(library),
             dispatch,
@@ -334,7 +485,60 @@ impl Generation {
             abi,
             protocol,
             staged,
+            manifest,
+            routes,
+            route_paths,
+            route_fingerprint,
+            live: None,
+            unloads,
         })
+    }
+
+    /// The validated worker manifest, when the worker exports
+    /// `hot_reload_manifest`.
+    pub fn manifest(&self) -> Option<&WorkerManifest> {
+        self.manifest.as_ref()
+    }
+
+    /// Migration names declared by the manifest, in declaration order.
+    pub fn migrations(&self) -> &[String] {
+        self.manifest
+            .as_ref()
+            .map(|manifest| manifest.migrations.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Unique route paths declared by the manifest or legacy route export,
+    /// for browser route scoping.
+    pub fn route_paths(&self) -> &[String] {
+        &self.route_paths
+    }
+
+    /// The sorted, unique route listing recorded at load, when the worker
+    /// exports `hot_reload_manifest` or `hot_reload_routes`. `None` means the
+    /// worker does not export a listing; `Some(&[])` means it reported an
+    /// empty route table.
+    pub fn routes(&self) -> Option<&[String]> {
+        self.routes.as_deref()
+    }
+
+    /// The number of routes recorded at load; zero when no listing was
+    /// exported.
+    pub fn route_count(&self) -> usize {
+        self.routes.as_ref().map_or(0, Vec::len)
+    }
+
+    /// The stable FNV-1a fingerprint of the sorted route listing, when one was
+    /// exported.
+    pub fn route_fingerprint(&self) -> Option<u64> {
+        self.route_fingerprint
+    }
+
+    /// Start tracking this generation in a Reloader's live counter. The
+    /// matching drop decrements the counter once, after the last Arc is gone.
+    pub(crate) fn track_live(&mut self, live: Arc<AtomicU64>) {
+        live.fetch_add(1, Ordering::Relaxed);
+        self.live = Some(live);
     }
 
     /// The worker's ABI fingerprint.
@@ -489,10 +693,14 @@ where
 
 impl Drop for Generation {
     fn drop(&mut self) {
+        if let Some(live) = self.live.take() {
+            live.fetch_sub(1, Ordering::Relaxed);
+        }
         // This runs only when the last `Arc<Generation>` is gone, so no request
         // can still be inside the library. Reclaim the worker's own state
         // before unloading: a runtime, thread pool or buffer that lives in the
         // library must stop while its code is still mapped.
+        let mut leaked = false;
         if let Some(shutdown) = self.shutdown.take() {
             if !run_shutdown_within(shutdown, SHUTDOWN_TIMEOUT) {
                 // The hook is still running. Unloading now would free code it
@@ -501,21 +709,32 @@ impl Drop for Generation {
                 if let Some(library) = self.library.take() {
                     std::mem::forget(library);
                 }
+                leaked = true;
                 eprintln!(
                     "hotreload: shutdown hook did not finish in {} ms; keeping the generation mapped",
                     SHUTDOWN_TIMEOUT.as_millis()
                 );
-                if let Some(path) = self.staged.take() {
-                    let _ = fs::remove_file(path);
-                }
-                return;
             }
         }
-        // Unload before deleting the staged file: Windows keeps a loaded DLL
-        // open, and Unix is happy either way.
-        self.library.take();
+        if !leaked {
+            // Dropping the handle unloads the image on every OS.
+            self.library.take();
+        }
         if let Some(path) = self.staged.take() {
-            let _ = fs::remove_file(path);
+            let still_mapped = leaked || crate::platform::library_is_mapped(&path);
+            if still_mapped {
+                if !leaked {
+                    eprintln!(
+                        "hotreload: old generation is still mapped at {}; keeping its staged file",
+                        path.display()
+                    );
+                }
+                if let Some(unloads) = &self.unloads {
+                    unloads.record(path);
+                }
+            } else {
+                let _ = crate::platform::remove_library_file(&path);
+            }
         }
     }
 }
@@ -542,6 +761,98 @@ fn run_shutdown_within(hook: ShutdownFn, timeout: Duration) -> bool {
     }
 }
 
+/// Copy and validate the optional manifest out of the worker while it is
+/// loaded.
+fn read_manifest(manifest_fn: ManifestFn, free: FreeFn) -> Result<WorkerManifest, LoadError> {
+    // SAFETY: the symbol's declared signature is the manifest buffer contract.
+    let buffer = unsafe { manifest_fn() };
+    let guard = BufferGuard { buffer, free };
+    let status = guard.buffer.status();
+    if status != guest::STATUS_OK {
+        return Err(LoadError::Manifest(ManifestError::ExportStatus(status)));
+    }
+    let (ptr, len) = guard.buffer.parts();
+    if ptr.is_null() && len != 0 {
+        return Err(LoadError::Manifest(ManifestError::ExportShape(
+            "null pointer with a non-zero length".into(),
+        )));
+    }
+    if len > MAX_MANIFEST_BYTES {
+        return Err(LoadError::Manifest(ManifestError::InvalidJson(format!(
+            "manifest is {len} bytes; the limit is {MAX_MANIFEST_BYTES} bytes"
+        ))));
+    }
+    // SAFETY: the guard keeps the worker allocation live until after parse.
+    let bytes = if len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    };
+    WorkerManifest::parse_json(bytes).map_err(LoadError::Manifest)
+}
+
+/// Extract unique pathnames from a legacy newline-separated route listing.
+fn legacy_route_paths(routes: &[String]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for line in routes {
+        let mut parts = line.split_whitespace();
+        let first = parts.next().unwrap_or("");
+        let path = if first.starts_with('/') {
+            first
+        } else {
+            parts.next().unwrap_or("")
+        };
+        if path.starts_with('/') && !paths.iter().any(|existing| existing == path) {
+            paths.push(path.to_string());
+        }
+    }
+    paths
+}
+
+/// Copy the optional route listing out of the worker while it is loaded.
+/// Invalid status, non-UTF-8, oversize or a null non-empty buffer is treated
+/// as no listing rather than failing the generation.
+fn read_routes(routes_fn: RoutesFn, free: FreeFn) -> Option<Vec<String>> {
+    // SAFETY: the symbol's declared signature is the route-listing contract.
+    let buffer = unsafe { routes_fn() };
+    let guard = BufferGuard { buffer, free };
+    if guard.buffer.status() != guest::STATUS_OK {
+        return None;
+    }
+    let (ptr, len) = guard.buffer.parts();
+    if ptr.is_null() {
+        return (len == 0).then(Vec::new);
+    }
+    if len > MAX_ROUTES_BYTES {
+        return None;
+    }
+    // SAFETY: the guard keeps the worker allocation live until after copy.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut routes: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect();
+    routes.sort();
+    routes.dedup();
+    Some(routes)
+}
+
+/// Stable FNV-1a fingerprint over sorted unique routes. This value is shown
+/// in status and is stable across builds on every platform.
+pub(crate) fn fingerprint_routes(routes: &[String]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for route in routes {
+        for byte in route.bytes().chain(std::iter::once(b'\n')) {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
+}
+
 struct BufferGuard {
     buffer: Buffer,
     free: FreeFn,
@@ -558,11 +869,15 @@ impl Drop for BufferGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::sync::atomic::Ordering;
 
     #[test]
     fn loading_a_missing_library_is_an_open_error() {
-        let missing = std::env::temp_dir().join("hotreload-does-not-exist.dll");
+        let missing = std::env::temp_dir().join(format!(
+            "hotreload-does-not-exist{}",
+            crate::platform::library_suffix()
+        ));
         let error = Generation::load_staged(missing).unwrap_err();
         assert!(matches!(error, LoadError::Stage(_)));
     }
@@ -616,6 +931,20 @@ mod tests {
         let message = LoadError::Warm(9).to_string();
         assert!(message.contains("status 9"), "{message}");
         assert!(message.contains("keeping the old generation"), "{message}");
+    }
+
+    #[test]
+    fn display_explains_a_still_mapped_old_generation() {
+        let message = LoadError::StillMapped {
+            path: PathBuf::from("old-generation.so"),
+        }
+        .to_string();
+        assert!(message.contains("still mapped"), "{message}");
+        assert!(message.contains("old-generation.so"), "{message}");
+        assert!(
+            message.contains("refusing to load the next generation"),
+            "{message}"
+        );
     }
 
     /// A worker whose warm hook refuses to initialise. It proves the loader
@@ -672,11 +1001,11 @@ EXPORT int32_t hot_reload_warm(void) { return 9; }
         fs::create_dir_all(&root).unwrap();
         let source = root.join("warm_worker.c");
         fs::write(&source, WARM_WORKER).unwrap();
-        let library = root.join(format!("warm_worker{}", std::env::consts::DLL_SUFFIX));
+        let library = root.join(format!("warm_worker{}", crate::platform::library_suffix()));
         let mut command = std::process::Command::new(compiler);
         command.arg("-shared");
-        if !cfg!(windows) {
-            command.arg("-fPIC");
+        if let Some(flag) = crate::platform::c_shared_library_flag() {
+            command.arg(flag);
         }
         let status = command
             .arg("-O1")

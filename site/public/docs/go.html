@@ -6,12 +6,12 @@
   <title>Go port (legacy) — iron</title>
   <meta name="description" content="The legacy go/ copy of the Devise-shaped Go auth port. The current package lives at github.com/Bindles/ironauth.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/go">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/go">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Go port (legacy) — iron">
   <meta property="og:description" content="The legacy go/ copy of the Devise-shaped Go auth port. The current package lives at github.com/Bindles/ironauth.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/go">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/go">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -304,11 +376,14 @@ when the client sends <code>Accept: application/json</code>, or sends a JSON bod
 <p>The handler:</p>
 <ul>
 <li>loads the session and the current user on every request;</li>
-<li>resumes a remembered browser from its hashed remember token;</li>
 <li>verifies CSRF on every state-changing route;</li>
+<li>resumes a remembered browser from its hashed remember token after CSRF
+validation;</li>
 <li>can also apply Go 1.25&#39;s fetch-metadata check with
 <code>Config.CrossOriginProtection</code>; it is off by default;</li>
-<li>commits the session and remember cookie after the action;</li>
+<li>commits the session and remember cookie after the action; a sign-in,
+registration, reset, magic link or Google callback replaces or clears the
+cookie, and logout clears it;</li>
 <li>sets <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
 <code>X-Frame-Options: DENY</code> and a restrictive CSP.</li>
 </ul>
@@ -320,7 +395,7 @@ external assets.</p>
 <pre><code class="language-go">a.Register(ctx, email, password, confirmation) (PublicUser, error)
 a.SignIn(ctx, email, password, remember, ip, sess) (*SignIn, error)
 a.CurrentUser(ctx, sess) (*PublicUser, error)
-a.Resume(ctx, rememberToken, sess) (*PublicUser, error)
+a.Resume(ctx, rememberToken, sess) (*Resumed, error)
 a.SignOut(ctx, user, sess) error
 a.RequestPasswordReset(ctx, email) error
 a.ResetPassword(ctx, token, password, confirmation, sess) (PublicUser, error)
@@ -334,9 +409,16 @@ a.GoogleStart(sess) (string, error)          // only when Google is configured
 a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 </code></pre>
 <p><code>SignIn</code> returns the user and, when <code>remember</code> is true, a raw remember token
-exactly once. Only its SHA-256 digest is stored. <code>SignOut</code> destroys the session
-and revokes every remember token for the account. <code>RevokeRemember</code> disposes of
-one token without ending the session.</p>
+exactly once. Only its SHA-256 digest is stored. <code>Resume</code> consumes the
+presented remember token, rotates it to a single replacement token, starts the
+session, and returns <code>*Resumed</code> with the user and the new raw token exactly
+once; the old token can no longer resume. The HTTP handler sends the rotated
+cookie on the response that resumed. A sign-in, registration, reset, magic
+link or Google callback revokes the rotated token before it replaces or clears
+the cookie, and a failed resume leaves the presented cookie untouched so it
+cannot clear a concurrent winner&#39;s fresh cookie. <code>SignOut</code> destroys the session and revokes
+every remember token for the account. <code>RevokeRemember</code> disposes of one token
+without ending the session.</p>
 <p>Errors are <code>*auth.Error</code> values with an HTTP <code>Status</code>, a user-facing <code>Message</code>
 and optional field errors:</p>
 <pre><code class="language-go">var authErr *auth.Error
@@ -701,9 +783,10 @@ Regeneration retires the old store entry.</li>
 <li>CSRF on every state-changing route, in the form body or <code>X-CSRF-Token</code>.
 Comparison is constant-time.</li>
 <li>One-time tokens are random, expiring, single-use and stored as SHA-256
-digests. Remember tokens are hashed, reusable until expiry, and revoked by
-sign-out, password reset and lockout. Issuing a new remember token revokes
-the account&#39;s previous one, so only the most recent device stays remembered.</li>
+digests. Remember tokens are hashed, single-use and rotated on resume, and
+revoked by sign-out, password reset and lockout. Issuing a new remember token
+revokes the account&#39;s previous one, so only the most recent device stays
+remembered.</li>
 <li>Generic credential errors, dummy-hash verification for unknown emails, and
 generic reset/confirmation/unlock/magic responses. Google&#39;s stable subject is
 the identity; an anonymous Google callback never adopts a password account
@@ -781,7 +864,7 @@ runner loads the same files as the iron runner and computes the same
 keeps auth users in sync with its <code>users</code> table. It does not implement mail,
 jobs or trace.</p>
 <p>Build commands, runner flags, fixture routes, current results and limits are in
-<a href="https://github.com/Bindles/iron/blob/main/conformance/README.md" target="_blank" rel="noreferrer"><code>conformance/README.md</code></a>.</p>
+<a href="/docs/conformance-kit"><code>conformance/README.md</code></a>.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/go-tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
@@ -823,7 +906,7 @@ system.</p>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

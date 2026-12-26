@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+use crate::envelope::Failure;
 use iron_trace::Trace;
 use serde_json::Value;
 
@@ -24,38 +25,83 @@ const NAME_WIDTH: usize = 25;
 ///
 /// Exit codes follow `TRACE.md` section 5: `0` when a trace is printed, `1`
 /// when none exists (or the endpoint cannot be reached), and `2` when the
-/// response is not a valid trace. Error details go to stderr.
+/// response is not a valid trace. Without `--json` error details go to stderr;
+/// with `--json` the failure is printed to stdout as the CLI error envelope.
 pub fn run(base_url: &str, request_id: Option<&str>, json: bool) -> u8 {
-    let body = match fetch_trace(base_url, request_id) {
-        Ok(body) => body,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return 1;
+    match execute(base_url, request_id, json) {
+        Ok(output) => {
+            print!("{output}");
+            let _ = io::stdout().flush();
+            0
         }
-    };
+        Err(failure) => failure.report(json),
+    }
+}
 
-    let trace = match decode_trace(&body) {
-        Ok(trace) => trace,
-        Err(message) => {
-            eprintln!("error: malformed trace: {message}");
-            return 2;
-        }
-    };
-
-    let output = if json {
-        match trace.to_json_pretty() {
-            Ok(text) => format!("{text}\n"),
-            Err(error) => {
-                eprintln!("error: malformed trace: {error}");
-                return 2;
-            }
-        }
+/// Produce the output for `iron trace`, or the failure to report.
+pub(crate) fn execute(
+    base_url: &str,
+    request_id: Option<&str>,
+    json: bool,
+) -> Result<String, Failure> {
+    let body = fetch_trace(base_url, request_id).map_err(trace_fetch_failure)?;
+    let trace = decode_trace(&body).map_err(trace_malformed_failure)?;
+    if json {
+        trace
+            .to_json_pretty()
+            .map(|text| format!("{text}\n"))
+            .map_err(|error| trace_malformed_failure(error.to_string()))
     } else {
-        format_text(&trace)
-    };
-    print!("{output}");
-    let _ = io::stdout().flush();
-    0
+        Ok(format_text(&trace))
+    }
+}
+
+/// Map a fetch error to the envelope: a missing trace is `not_found`;
+/// an invalid `--url` is `usage` (exit 2); an unreachable endpoint or other
+/// HTTP status is `unavailable` (exit 1).
+fn trace_fetch_failure(message: String) -> Failure {
+    if message.starts_with("no trace found") {
+        Failure::trace(
+            1,
+            "not_found",
+            message,
+            vec![
+                "Run a request against the app in development, then run `iron trace` again."
+                    .to_string(),
+            ],
+        )
+    } else if message.starts_with("--url")
+        || message.starts_with("unsupported URL")
+        || message.starts_with("https is not supported")
+        || message.starts_with("the base URL")
+    {
+        Failure::trace(
+            2,
+            "usage",
+            message,
+            vec!["Pass an http:// dev URL, e.g. --url http://127.0.0.1:3000.".to_string()],
+        )
+    } else {
+        Failure::trace(
+            1,
+            "unavailable",
+            message,
+            vec!["Check that `iron dev` is running and that --url points at the app.".to_string()],
+        )
+    }
+}
+
+/// Map a malformed response to the envelope: exit code 2.
+fn trace_malformed_failure(message: String) -> Failure {
+    Failure::trace(
+        2,
+        "malformed_trace",
+        format!("malformed trace: {message}"),
+        vec![
+            "Run a request and then `iron trace` again; if it repeats, keep the trace document for a bug report."
+                .to_string(),
+        ],
+    )
 }
 
 /// The dev endpoint URL for a base URL and an optional request id.
@@ -558,7 +604,7 @@ fn decode_chunked(raw: &[u8]) -> Result<Option<Vec<u8>>, String> {
 mod tests {
     use super::*;
     use iron_trace::{Event, Phase};
-    use serde_json::json;
+    use serde_json::{json, Value};
     use std::net::TcpListener;
     use std::thread;
 
@@ -852,5 +898,62 @@ mod tests {
         drop(listener);
         let base = format!("http://{address}");
         assert_eq!(run(&base, None, false), 1);
+    }
+
+    #[test]
+    fn a_missing_trace_route_prints_the_not_found_envelope() {
+        let (base, server) = serve_once(404, "{\"error\":\"not found\"}", "");
+        let failure = execute(&base, None, true).unwrap_err();
+        assert_eq!(failure.exit_code, 1);
+        assert_eq!(failure.code, "not_found");
+        assert_eq!(failure.where_, "iron trace");
+        let document: Value = serde_json::from_str(&failure.envelope()).unwrap();
+        assert_eq!(document["schemaVersion"], 1);
+        assert_eq!(document["ok"], false);
+        assert_eq!(document["exitCode"], 1);
+        assert_eq!(document["error"]["code"], "not_found");
+        assert!(document["error"]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("no trace found"));
+        assert!(!document["error"]["nextActions"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        server.join().unwrap();
+
+        // The full command still exits 1 in JSON mode.
+        let (base, server) = serve_once(404, "{\"error\":\"not found\"}", "");
+        assert_eq!(run(&base, None, true), 1);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_server_error_in_json_mode_is_unavailable() {
+        let (base, server) = serve_once(500, "boom", "");
+        let failure = execute(&base, None, true).unwrap_err();
+        assert_eq!(failure.exit_code, 1);
+        assert_eq!(failure.code, "unavailable");
+        assert!(failure.summary.contains("HTTP 500"), "{}", failure.summary);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn an_invalid_url_is_a_usage_error() {
+        let failure = execute("ftp://127.0.0.1:3000", None, true).unwrap_err();
+        assert_eq!(failure.exit_code, 2);
+        assert_eq!(failure.code, "usage");
+        assert_eq!(failure.where_, "iron trace");
+        assert_eq!(run("https://127.0.0.1:3000", None, true), 2);
+    }
+
+    #[test]
+    fn a_malformed_trace_in_json_mode_is_exit_code_2() {
+        let (base, server) = serve_once(200, "not json", "");
+        let failure = execute(&base, None, true).unwrap_err();
+        assert_eq!(failure.exit_code, 2);
+        assert_eq!(failure.code, "malformed_trace");
+        assert!(failure.summary.starts_with("malformed trace:"));
+        server.join().unwrap();
     }
 }

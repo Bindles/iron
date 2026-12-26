@@ -1,0 +1,46 @@
+Iron release CLI binary size, Windows 11 x86_64, rustc/cargo 1.100.1
+Command for both builds: cargo build --release -p iron-cli --locked
+Binary path: target/release/iron.exe
+
+Baseline (77481805, before the binary-size pass)
+size: 10420736 bytes
+sha256: 06d9b0b0ccc5c3086b609971436ac12460cb56a54af58db5036b298c573e79d4
+sections (objdump -h):
+.text   0x007f8990  8358288
+.data   0x00009320    37664
+.rdata  0x00153648  1389128
+.pdata  0x0001c3d4   115668
+.xdata  0x000721c4   467396
+.reloc  0x00009184    37252
+
+Final (2026-12-26 binary-size pass)
+size: 6849536 bytes
+sha256: 28a60d6c2eb07cda584a06e5f5e7ca0c50445e86032e45611d9bb372f3cf8111
+sections (objdump -h):
+.text   0x004c4840  4999232
+.data   0x00004ea0    20128
+.rdata  0x00136628  1271336
+.eh_fram 0x00000004       4
+.pdata  0x00019ce0   105696
+.xdata  0x00062a5c   404060
+.bss    0x000002c0      704
+.idata  0x000020b4     8372
+.tls    0x00000010       16
+.rsrc   0x000002b0      688
+.reloc  0x00008888    34952
+
+Difference: 3571200 bytes smaller (34.27%).
+Target: at most 7815552 bytes (75% of the 10420736-byte baseline); met.
+Stripped: no .debug_* section in the final executable.
+
+Normal dependency tree check: cargo tree -p iron-cli -e normal --prefix none
+No rusqlite, libsqlite3-sys, mysql_async, tokio-postgres, deadpool-postgres,
+argon2 or iron-auth-core in the normal tree.
+
+Notes:
+- Baseline sections are the recorded values at 77481805; the final sections
+  are from the fresh objdump run on 2026-12-26.
+- `cargo bloat` is not installed on this host, so the section table and the
+  dependency tree are the size evidence.
+- `crates/iron/src/orm` still duplicates `crates/iron-orm`; it was not merged
+  in this pass and is recorded as a follow-up candidate, not a size claim.

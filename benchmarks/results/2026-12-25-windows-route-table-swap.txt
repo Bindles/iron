@@ -1,0 +1,23 @@
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+   Compiling iron-throttle v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-throttle)
+warning: unused `axum::Router` that must be used
+   --> crates\iron\benches\request.rs:383:9
+    |
+383 |         black_box(next_app.build_router());
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+383 |         let _ = black_box(next_app.build_router());
+    |         +++++++
+
+warning: `iron-framework` (bench "request") generated 1 warning
+    Finished `bench` profile [optimized + debuginfo] target(s) in 2m 51s
+     Running benches\request.rs (target\release\build\iron-framework/d320312c6ae6fe6c\out\request-d320312c6ae6fe6c.exe)
+iron request benchmarks — median ns/op, lower is better
+note: machine-dependent numbers; run with `--smoke` for a fast CI check
+
+route helper post_path                286.2 ns/op   (200000 iterations, median of 5)
+route table swap                     1302.1 ns/op   (20000 iterations, median of 5)
+router rebuild                       7217.6 ns/op   (2000 iterations, median of 5)

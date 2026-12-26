@@ -4,6 +4,10 @@
 //! [`HostServices`] value travels through [`crate::AppServices`], so a reload
 //! keeps every flag, tenant setting, delivery, upload and indexed document.
 
+#[cfg(feature = "auth")]
+use std::collections::BTreeMap;
+#[cfg(feature = "auth")]
+use std::sync::Mutex;
 use std::sync::{Arc, RwLock};
 
 use iron_flags::MemoryFlags;
@@ -15,6 +19,8 @@ use iron_webhooks::InMemoryDeliveryLog;
 
 use crate::host_guard::GuardState;
 use crate::host_state::StateStore;
+#[cfg(feature = "auth")]
+use crate::session::SessionStore;
 
 /// The delivery log capacity used when the host does not choose one.
 ///
@@ -58,9 +64,41 @@ pub struct HostServices {
     pub media: Arc<MemoryMediaStore>,
     /// The in-memory search index.
     pub search: Arc<MemorySearch>,
+    /// Per-scope auth session stores, keyed by scope name. They travel with
+    /// the host like the default session store, so a generation swap keeps
+    /// every named scope signed in.
+    #[cfg(feature = "auth")]
+    pub(crate) auth_sessions: Arc<Mutex<BTreeMap<String, Arc<SessionStore>>>>,
 }
 
 impl HostServices {
+    /// The session store for one named auth scope, reused across generations.
+    ///
+    /// The default `user` scope uses the application's own store. A named
+    /// scope owns its cookie and its own store; keeping it here lets a hot
+    /// reload keep that scope's sessions. A cookie-name change replaces the
+    /// store, so a config change cannot revive stale sessions.
+    #[cfg(feature = "auth")]
+    pub(crate) fn auth_session_store(
+        &self,
+        scope: &str,
+        cookie_name: &str,
+        secure: bool,
+    ) -> Arc<SessionStore> {
+        let mut stores = self
+            .auth_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = stores.get(scope) {
+            if existing.cookie_name() == cookie_name {
+                return existing.clone();
+            }
+        }
+        let store = Arc::new(SessionStore::new(cookie_name, 30 * 24 * 60 * 60).secure(secure));
+        stores.insert(scope.to_string(), store.clone());
+        store
+    }
+
     /// Empty stores ready for a new application.
     ///
     /// ```
@@ -87,6 +125,8 @@ impl Default for HostServices {
             ),
             media: Arc::new(MemoryMediaStore::new()),
             search: Arc::new(MemorySearch::new()),
+            #[cfg(feature = "auth")]
+            auth_sessions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 }

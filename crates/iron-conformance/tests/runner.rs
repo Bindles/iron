@@ -1134,14 +1134,14 @@ fn setup_failures_are_setup_errors_not_case_failures() {
     assert!(error.to_string().contains("handshake"), "{error}");
 
     let mut host = FakeHost::new();
-    host.spec_override = Some(4);
+    host.spec_override = Some(7);
     let error = run_cases_at(&mut host, &cases, &RunOptions::default(), STARTED)
         .expect_err("spec mismatch is a setup error");
     assert_eq!(
         error,
         SetupError::FixtureSpec {
-            expected: 3,
-            actual: 4
+            expected: 11,
+            actual: 7
         }
     );
     assert!(
@@ -1374,7 +1374,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(result.report.schema, 1);
     assert_eq!(result.report.host, "fake");
     assert_eq!(result.report.host_version, "9.9.9");
-    assert_eq!(result.report.fixture_spec, 3);
+    assert_eq!(result.report.fixture_spec, 11);
     assert!(
         result.report.runner.starts_with("iron-conformance "),
         "{}",
@@ -1388,7 +1388,7 @@ fn report_has_stable_fields_summary_hash_and_written_json() {
     assert_eq!(value["schema"], 1);
     assert_eq!(value["host"], "fake");
     assert_eq!(value["host_version"], "9.9.9");
-    assert_eq!(value["fixture_spec"], 3);
+    assert_eq!(value["fixture_spec"], 11);
     assert_eq!(value["started"], STARTED);
     assert_eq!(value["cases_hash"], hash_cases(&cases));
     assert_eq!(value["summary"]["total"], 3);

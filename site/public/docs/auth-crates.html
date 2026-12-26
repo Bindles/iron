@@ -6,12 +6,12 @@
   <title>Auth crates: core, Axum and iron — iron</title>
   <meta name="description" content="The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-crates">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/auth-crates">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Auth crates: core, Axum and iron — iron">
   <meta property="og:description" content="The core, Axum and iron crate design: the store and session contracts, the shared HTTP state machine, migration ownership and the parity test matrix.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-crates">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/auth-crates">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -166,6 +238,8 @@
               <li><a href="#iron-auth-core">iron-auth-core</a></li>
               <li><a href="#iron-auth-axum">iron-auth-axum</a></li>
               <li><a href="#iron-auth-actix">iron-auth-actix</a></li>
+              <li><a href="#iron-auth-poem">iron-auth-poem</a></li>
+              <li><a href="#iron-auth-rocket">iron-auth-rocket</a></li>
               <li><a href="#iron-auth-sqlx">iron-auth-sqlx</a></li>
               <li><a href="#iron-adapter">iron adapter</a></li>
               <li><a href="#migration-ownership">Migration ownership</a></li>
@@ -180,20 +254,23 @@
 
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Auth · Crates</p>
-<h1 id="auth-crates-core-http-axum-and-iron">Auth crates: core, HTTP, Axum and iron</h1>
-<p>Status: <strong>Phase 1 core, typed decisions, passkey ceremonies and two native
+<h1 id="auth-crates-core-http-axum-actix-poem-rocket-sqlx-and-iron">Auth crates: core, HTTP, Axum, Actix, Poem, Rocket, SQLx and iron</h1>
+<p>Status: <strong>Phase 1 core, typed decisions, passkey ceremonies and four native
 adapters are in the tree; the passkey UI is not wired into the main router.</strong>
 The core <code>Auth</code> service, the typed <code>Principal</code>/<code>Decision</code> API, the neutral
 <code>iron-auth-http</code> seam, the <code>iron-auth-passkey</code> ceremony crate, the
-<code>iron-auth-axum</code> adapter, the <code>iron-auth-actix</code> bearer extractor, the runnable
-<code>auth-axum</code> demo and the core-backed
-<code>iron::auth</code> service are in the tree. The surface covers registration, password and Google
-sign-in/out, server-side sessions, remember-me, CSRF, reset, confirmation,
-unlock, magic links, TOTP, account editing, scoped API tokens, durable audit
-events and the JSON session endpoint. The
-Axum adapter and the iron adapter pass one HTTP parity suite, and
-<code>crates/iron-auth-api-fixture</code> type-checks the external service surface. SQLx
-stores are next. This page is the core/Axum/iron slice of
+<code>iron-auth-axum</code> adapter, the full <code>iron-auth-actix</code>, <code>iron-auth-poem</code> and
+<code>iron-auth-rocket</code> browser-route adapters with their bearer seams, the runnable
+<code>auth-axum</code>, <code>auth-actix</code>, <code>auth-poem</code> and <code>auth-rocket</code> demos and the
+core-backed <code>iron::auth</code> service are in the tree. The surface covers
+registration, password and Google sign-in/out, server-side sessions,
+remember-me, CSRF, reset, confirmation, unlock, magic links, TOTP, account
+editing, scoped API tokens, durable audit events and the JSON session endpoint.
+The Axum, Actix, Poem, Rocket and iron adapters pass the HTTP parity checks, and
+<code>crates/iron-auth-api-fixture</code> type-checks the external service surface.
+<code>iron-auth-sqlx</code> adds SQLite, PostgreSQL and MySQL stores with SQL migrations,
+store contract tests and schema parity checks (SQLx 0.9.1, Rust 1.94). This
+page is the core/Axum/Actix/Poem/Rocket/SQLx/iron slice of
 <a href="/docs/auth-multi-framework">the multi-framework product</a>. Read
 <a href="/docs/auth">the auth manual</a> for the current behaviour.</p>
 <p>The hosts and the shared HTTP seam are:</p>
@@ -228,7 +305,17 @@ stores are next. This page is the core/Axum/iron slice of
 <tr>
 <td>Actix Web</td>
 <td><code>iron-auth-actix</code></td>
-<td>Native bearer extractor, <code>FromRequest</code> principal, <code>Next</code> middleware and challenge response</td>
+<td><code>scope(auth)</code>, <code>actix-session</code> bridge, <code>CurrentUser</code>, <code>current_user</code>; native bearer extractor, <code>FromRequest</code> principal, <code>Next</code> middleware and challenge response</td>
+</tr>
+<tr>
+<td>Poem</td>
+<td><code>iron-auth-poem</code></td>
+<td><code>route(auth)</code>, <code>poem::session</code> bridge, <code>CurrentUser</code>, <code>current_user</code>; native bearer extractor and challenge response</td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td><code>iron-auth-rocket</code></td>
+<td><code>routes(auth)</code>, <code>Fairing</code>/<code>RocketSessions</code> bridge over a private cookie, <code>CurrentUser</code> request guard, <code>current_user</code>; native bearer guard and challenge response</td>
 </tr>
 <tr>
 <td>iron</td>
@@ -236,9 +323,9 @@ stores are next. This page is the core/Axum/iron slice of
 <td>Core-backed adapter over iron&#39;s <code>Database</code> and <code>SessionStore</code></td>
 </tr>
 </tbody></table></div>
-<p><code>iron-auth-sqlx</code> is a fourth, optional crate. It gives the Axum path a real SQL
-store. Without it, an Axum app only has the core&#39;s in-memory store, which is for
-tests and demos.</p>
+<p><code>iron-auth-sqlx</code> is the optional store crate. It gives the Axum path a real SQL
+store on SQLite, PostgreSQL or MySQL. Without it, an Axum app only has the
+core&#39;s in-memory store, which is for tests and demos.</p>
 <pre><code class="language-text">                         iron-auth-core
                         /              \
                 iron-auth-http     iron-auth-sqlx
@@ -275,6 +362,12 @@ let auth = Auth::new(db, sessions, config)?;
 let router = auth.router();
 </code></pre>
 <ul>
+<li>The mail bridge forwards both bodies of <code>Email</code>: the plain-text <code>body</code> and the
+optional HTML <code>html</code>. <code>AuthConfig::locale</code> flows to the core&#39;s built-in
+<code>iron-i18n</code> auth mail catalogs, and <code>Auth::with_mail_translations</code> merges an
+application catalog over the built-ins (a missing key falls back to the
+built-in catalog for that locale, then English), so iron, Axum, Actix, Poem
+and Rocket send the same translated text and HTML.</li>
 <li><code>IronStore</code> implements the core <code>AuthStore</code> over <code>orm::Database</code>. The rare
 all-or-nothing writes run in one database transaction: insert, email change,
 password change, token replace/consume and TOTP upsert. Sign-in, lockout and
@@ -329,8 +422,8 @@ kind, a realm, a safe message and the required scope. <code>Authenticator</code>
 session or bearer credential into a <code>Decision</code>; <code>Authorizer</code> checks a principal
 after extraction. An adapter maps a challenge to its own rejection type.
 <code>iron-auth-http</code> maps the kinds to HTTP statuses and RFC 6750 challenge headers.
-This is why the Axum and Actix adapters share policy without sharing a body
-type.</p>
+This is why the Axum, Actix, Poem and Rocket adapters share policy without
+sharing a body type.</p>
 <h2 id="iron-auth-core"><code>iron-auth-core</code></h2>
 <p>The core has no axum, no tower, no SQL and no iron types. It has one job: apply
 the auth rules to a store and a session.</p>
@@ -530,6 +623,8 @@ impl Auth {
     pub fn config(&amp;self) -&gt; &amp;AuthConfig;
     pub fn cookies(&amp;self) -&gt; &amp;CookieConfig;
     pub fn remember_cookie_name(&amp;self) -&gt; &amp;str;
+    pub fn with_clock&lt;F&gt;(self, clock: F) -&gt; Auth
+    where F: Fn() -&gt; i64 + Send + Sync + &#39;static;
 
     // The Phase 1 public service surface.
     pub async fn register(&amp;self, email: &amp;str, password: &amp;str,
@@ -752,42 +847,167 @@ Google injects <code>new_with_mailer</code> or <code>new_with_google</code>.</p>
 session-version and CSRF rules. A later feature can add an optional
 <code>axum-login</code> bridge.</p>
 <h2 id="iron-auth-actix"><code>iron-auth-actix</code></h2>
-<p>The Actix adapter is the second native seam. It does not reuse Axum&#39;s body or
-rejection types. It reads the native <code>Authorization</code> header, calls
-<code>Auth::authenticate</code> with a <code>Credential::Bearer</code>, inserts a typed <code>Principal</code>
-into the request extensions, and renders a <code>Challenge</code> as an Actix
-<code>ResponseError</code> with a <code>WWW-Authenticate</code> header.</p>
-<pre><code class="language-rust">use actix_web::{web, App};
-use iron_auth_actix::{ActixAuth, Authenticated};
+<p>The Actix adapter is the second full host. It does not reuse Axum&#39;s body or
+rejection types. <code>scope(auth)</code> mounts every core route below
+<code>AuthConfig::path_prefix</code>; the handler maps the Actix request to <code>RequestData</code>,
+bridges the host <code>actix-session</code> session to the core <code>Session</code> trait, calls
+<code>Auth::handle</code> and renders the neutral <code>Reply</code> through <code>iron-auth-http</code>.</p>
+<pre><code class="language-rust">use actix_session::{storage::MemorySessionStore, SessionMiddleware};
+use actix_web::cookie::Key;
+use actix_web::{web, App};
+use iron_auth_actix::{scope, ActixAuth, CurrentUser};
+
+let sessions = SessionMiddleware::builder(MemorySessionStore::new(), Key::generate())
+    .cookie_name(&quot;_app_session&quot;.to_string())
+    .cookie_secure(false)
+    .build();
 
 let app = App::new()
-    .app_data(web::Data::new(ActixAuth::new(auth)))
-    .route(&quot;/api/me&quot;, web::get().to(|user: Authenticated| async move {
-        user.principal().subject.to_string()
+    .app_data(web::Data::new(ActixAuth::new(auth.clone())))
+    .wrap(sessions)
+    .service(scope(auth))
+    .route(&quot;/dashboard&quot;, web::get().to(|user: CurrentUser| async move {
+        user.user().map(|user| user.email.clone()).unwrap_or_default()
     }));
 </code></pre>
-<p><code>Authenticated</code> works as a <code>FromRequest</code> guard. <code>principal_middleware</code> can
-insert the principal earlier for several routes, and
-<code>ActixAuth::authorize(&amp;principal, scope)</code> is the separate scope check. A
-missing or invalid token is a native <code>401</code>; a missing scope is the challenge&#39;s
-<code>403</code>; an unavailable store is <code>503</code>.</p>
-<p>This adapter covers bearer API tokens and principals inserted by host
-middleware. The full browser flow (cookie session, CSRF form, reset and TOTP
-pages) remains in <code>iron-auth-axum</code> and <code>iron::auth</code>; porting those routes to
-Actix is tracked in <code>RESEARCH_2027.md</code>.</p>
+<p>Rules:</p>
+<ul>
+<li><code>CookieConfig::session_name</code> and the <code>actix-session</code> cookie name must match.
+The host owns the store, key and cookie flags.</li>
+<li>The adapter snapshots <code>actix-session</code> entries into a <code>Send + Sync</code> session
+bridge and commits only changed keys, so non-auth application data survives.</li>
+<li>A missing session middleware is never a silent sign-in: no cookie is written
+and state-changing POSTs fail CSRF.</li>
+<li>Statuses, redirects, HTML, JSON, cookies, CSRF, security headers, <code>HEAD</code> and
+the 64 KiB <code>413</code> cap match the Axum adapter in parity tests.</li>
+<li>The native bearer seam stays: <code>ActixAuth</code>, <code>Authenticated</code> (<code>FromRequest</code>),
+<code>principal_middleware</code> (<code>Next</code>) and <code>AuthFailure</code> (<code>ResponseError</code> with
+<code>WWW-Authenticate</code>). <code>ActixAuth::authorize(&amp;principal, scope)</code> is the separate
+scope check. A missing or invalid token is a native <code>401</code>; a missing scope is
+the challenge&#39;s <code>403</code>; an unavailable store is <code>503</code>.</li>
+<li><code>CurrentUser</code> and <code>current_user(&amp;auth, &amp;session)</code> read the current user for
+application routes. <code>examples/auth-actix</code> is the runnable demo.</li>
+</ul>
+<h2 id="iron-auth-poem"><code>iron-auth-poem</code></h2>
+<p>The Poem adapter is the third full host. <code>route(auth)</code> returns a <code>poem::Route</code>
+that already carries every core route below <code>AuthConfig::path_prefix</code>. The
+handler maps the Poem request to core <code>RequestData</code>, bridges Poem&#39;s
+<code>poem::session::ServerSession</code> to the core <code>Session</code> trait, calls
+<code>Auth::handle</code> and renders the neutral <code>Reply</code> through <code>iron-auth-http</code>.</p>
+<pre><code class="language-rust">use iron_auth_poem::{route, CurrentUser};
+use poem::session::{CookieConfig as SessionCookie, MemoryStorage, ServerSession};
+use poem::web::cookie::SameSite;
+use poem::{get, handler, EndpointExt};
+
+#[handler]
+async fn dashboard(user: CurrentUser) -&gt; String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let cookie = SessionCookie::new()
+    .name(&quot;_app_session&quot;)
+    .secure(false)
+    .same_site(Some(SameSite::Lax));
+
+let app = route(auth.clone())
+    .at(&quot;/dashboard&quot;, get(dashboard))
+    .data(auth)
+    .with(ServerSession::new(cookie, MemoryStorage::new()));
+</code></pre>
+<p>Rules:</p>
+<ul>
+<li>Add host routes directly to the <code>Route</code> returned by <code>route(auth)</code>. Do not
+wrap it together with a <code>/</code> route in <code>.nest(&quot;/&quot;, ...)</code>: Poem&#39;s root nest
+catch-all shadows the root route.</li>
+<li><code>CookieConfig::session_name</code> and the <code>ServerSession</code> cookie name must match.
+The host owns the storage and cookie flags. Poem 3.1.12 includes its session
+layer behind the <code>session</code> feature; there is no separate <code>poem-session</code>
+crate.</li>
+<li>The adapter snapshots <code>session.entries()</code> into a <code>BTreeMap</code> and commits only
+changed or removed keys (<code>set</code>/<code>remove</code>), calls <code>session.renew()</code> on sign-in
+and <code>session.purge()</code> on sign-out, so non-auth application data survives.</li>
+<li>A missing <code>ServerSession</code> middleware is never a silent sign-in: no cookie is
+written and state-changing POSTs fail CSRF.</li>
+<li>Statuses, redirects, HTML, JSON, cookies, CSRF, security headers, <code>HEAD</code> and
+the 64 KiB <code>413</code> cap match the Axum adapter in parity tests.</li>
+<li>The bearer seam is native: <code>Authenticated</code> (<code>FromRequest</code>), <code>AuthFailure</code>
+(<code>ResponseError</code> with <code>WWW-Authenticate</code>), and the separate
+<code>Auth::authenticate</code> / <code>Auth::authorize</code> scope check. A missing or invalid
+token is <code>401</code>; a missing scope is the challenge&#39;s <code>403</code>; an unavailable store
+is <code>503</code>.</li>
+<li><code>CurrentUser</code> and <code>current_user(&amp;auth, &amp;session)</code> read the current user for
+application routes. <code>examples/auth-poem</code> is the runnable demo.</li>
+</ul>
+<h2 id="iron-auth-rocket"><code>iron-auth-rocket</code></h2>
+<p>The Rocket adapter is the fourth full host. <code>routes(auth)</code> (with a <code>route(auth)</code>
+alias) returns <code>Vec&lt;rocket::Route&gt;</code> carrying every core route below
+<code>AuthConfig::path_prefix</code>; mount it at <code>/</code>. Host routes mount separately with
+<code>rocket::routes![...]</code>. A handler maps the Rocket request to core <code>RequestData</code>,
+bridges the adapter session to the core <code>Session</code> trait, calls <code>Auth::handle</code>
+and renders the neutral <code>Reply</code> through <code>iron-auth-http</code>.</p>
+<pre><code class="language-rust">use iron_auth_rocket::{routes, CurrentUser, Fairing};
+use rocket::{get, routes as rocket_routes, Build, Rocket};
+
+#[get(&quot;/dashboard&quot;)]
+fn dashboard(user: CurrentUser) -&gt; String {
+    user.user().map(|user| user.email.clone()).unwrap_or_default()
+}
+
+let app = rocket::build()
+    .manage(auth.clone())
+    .attach(Fairing)
+    .mount(&quot;/&quot;, routes(auth))
+    .mount(&quot;/&quot;, rocket_routes![dashboard]);
+</code></pre>
+<p>Rules:</p>
+<ul>
+<li>Rocket 0.5 has no official server-side session crate. The adapter ships the
+<code>SessionStore</code> trait, <code>MemorySessionStore</code>, managed <code>RocketSessions</code> and a
+<code>Fairing</code>; the session id lives in a Rocket private cookie named
+<code>CookieConfig::session_name</code> (enable Rocket&#39;s <code>secrets</code> feature), and the
+session data lives in the store. The cookie is <code>HttpOnly</code>, <code>SameSite=Lax</code>,
+<code>Path=/</code>, and Rocket adds <code>Secure</code> when TLS is configured. A host can share
+sessions by implementing <code>SessionStore</code> and using
+<code>RocketSessions::new</code>/<code>from_arc</code>; <code>session_get</code> and <code>session_set</code> read
+and write application keys.</li>
+<li>The bridge snapshots session entries into a <code>BTreeMap</code> and commits only
+changed or removed keys, so non-auth application data survives. Sign-in
+regenerates the session id and CSRF token; sign-out destroys the entry.</li>
+<li>A missing <code>Fairing</code> is never a silent sign-in: no cookie is written and
+state-changing POSTs fail CSRF.</li>
+<li>The body is read from <code>rocket::data::Data</code> with <code>open(MAX_REQUEST_BODY)</code> and
+the same 64 KiB <code>413</code> cap as the other adapters.</li>
+<li>Statuses, redirects, HTML, JSON, cookies, CSRF, security headers and <code>HEAD</code>
+(Rocket strips the body after routing; the adapter sets the same
+<code>Content-Length</code> and <code>Content-Type</code>) match the Axum adapter in parity tests.</li>
+<li>The bearer seam is native: <code>Authenticated</code> (<code>FromRequest</code>),
+<code>AuthFailure</code> (<code>Responder</code> with <code>WWW-Authenticate</code>), and the separate
+<code>Auth::authenticate</code> / <code>Auth::authorize</code> scope check. A missing or invalid
+token is <code>401</code>; a missing scope is the challenge&#39;s <code>403</code>; an unavailable
+store is <code>503</code>.</li>
+<li><code>CurrentUser</code> (a <code>FromRequest</code> guard) and
+<code>current_user(&amp;auth, &amp;jar, sessions)</code> read the current user for application
+routes. <code>examples/auth-rocket</code> is the runnable demo. Tests use Rocket&#39;s
+async local <code>Client</code>: 10 browser tests, 2 Axum/Rocket parity tests, 4 unit
+tests and 2 doc tests pass.</li>
+</ul>
 <h2 id="iron-auth-sqlx"><code>iron-auth-sqlx</code></h2>
-<p>Status: planned for Phase 2; this crate is not in the Phase 1 preview.</p>
-<p>The SQLx crate gives the Axum path a real store:</p>
+<p>Status: in the tree (<code>f4fc0724</code>, 2026-12-25); SQLx 0.9.1, Rust 1.94.</p>
+<p>The SQLx crate gives the Axum path a real SQL store:</p>
 <pre><code class="language-rust">pub struct SqliteStore { /* sqlx::SqlitePool */ }
 pub struct PostgresStore { /* sqlx::PgPool */ }
 pub struct MySqlStore { /* sqlx::MySqlPool */ }
 
 impl SqliteStore {
     pub fn new(pool: sqlx::SqlitePool) -&gt; Self;
+    pub fn pool(&amp;self) -&gt; &amp;sqlx::SqlitePool;
 }
 </code></pre>
-<p>Each type implements <code>AuthStore</code>. Each backend ships its own SQL because
-placeholders, upserts and <code>RETURNING</code> differ:</p>
+<p>The <code>sqlite</code> (default), <code>postgres</code> and <code>mysql</code> features select the compiled
+backends; <code>sqlite</code>, <code>postgres</code> and <code>mysql</code> modules hold each store and its
+<code>MIGRATOR</code>, and the crate root re-exports <code>SqliteStore</code>, <code>PostgresStore</code> and
+<code>MySqlStore</code>. Each type implements <code>AuthStore</code>. Each backend ships its own SQL
+because placeholders, upserts and <code>RETURNING</code> differ:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -815,18 +1035,29 @@ placeholders, upserts and <code>RETURNING</code> differ:</p>
 <p>The follow-up adds <code>claim_totp_step</code> to each backend. It uses a conditional
 <code>UPDATE ... WHERE last_used_step IS NULL OR last_used_step &lt; ?</code> and returns the
 number of changed rows. One winner, no read-then-write window.</p>
-<p>Migrations are SQL files:</p>
+<p>Migrations are SQL files per backend:</p>
 <pre><code class="language-text">migrations/sqlite/0001_auth.sql
+migrations/sqlite/0002_totp_step.sql
 migrations/postgres/0001_auth.sql
+migrations/postgres/0002_totp_step.sql
 migrations/mysql/0001_auth.sql
+migrations/mysql/0002_totp_step.sql
 </code></pre>
-<p>The follow-up adds <code>0002_totp_step.sql</code> to each backend.</p>
 <p>The app runs them, not the library:</p>
 <pre><code class="language-rust">iron_auth_sqlx::sqlite::MIGRATOR.run(&amp;pool).await?;
 </code></pre>
 <p><code>MIGRATOR</code> is a <code>sqlx::migrate::Migrator</code> built with <code>sqlx::migrate!</code> at compile
 time. The app can also copy the SQL into its own migrator. The crate never runs
-a migration on construction.</p>
+a migration on construction. The <code>mysql</code> feature also enables <code>sqlx/mysql-rsa</code>
+so MySQL 8 accounts authenticate without TLS. The workspace patches
+<code>sqlx-sqlite</code> 0.9.1 locally (<code>crates/iron-auth-sqlx/vendor/sqlx-sqlite</code>) only to
+accept <code>libsqlite3-sys</code> 0.41.0, the version <code>rusqlite</code> 0.44 requires for the
+RustSec fix; Cargo allows one <code>links = &quot;sqlite3&quot;</code> package. Tests on Windows
+2026-12-25: SQLite store 14 (12 contract + 2 rollback-trigger tests), schema
+parity 2 (three SQL sets and the live SQLite catalogue), time helper 1, doc test
+ignored; PostgreSQL and MySQL contract suites compile and skip without
+<code>IRON_AUTH_SQLX_POSTGRES_URL</code> / <code>IRON_AUTH_SQLX_MYSQL_URL</code>; the <code>auth-sqlx</code> CI
+job runs them against PostgreSQL 16 and MySQL 8.0 services.</p>
 <h2 id="iron-adapter"><code>iron</code> adapter</h2>
 <p>The current public surface stays. The 45 tests and the demo are the behaviour
 gate; <code>crates/iron-auth-api-fixture</code> is the signature gate and is in the tree.
@@ -1168,8 +1399,10 @@ are required. An app with a different user table implements <code>AuthStore</cod
 it; the built-in stores do not guess.</li>
 <li><strong>The schema is one contract.</strong> <code>crates/iron/tests/auth_schema_parity.rs</code>
 compares the core schema with the iron migrations today: table, column,
-type, nullability, primary key and index names. The SQLx SQL comparison lands
-with the SQLx store. Drift fails the build.</li>
+type, nullability, primary key and index names. The SQLx migrations are
+compared in <code>crates/iron-auth-sqlx/tests/schema_parity.rs</code> against <code>SCHEMA</code>
+(all three SQL sets, plus the live SQLite catalogue after <code>MIGRATOR.run</code>).
+Drift fails the build.</li>
 <li><strong>Pick one migration owner per database.</strong> The iron migrations and the SQLx
 migrations create the same tables. Run one set, not both. Moving an existing
 iron database to the SQLx store means keeping the tables and recording the
@@ -1388,7 +1621,8 @@ cargo tree -p iron-auth-core   # no axum, iron, sqlx or tower-sessions
 <li><code>cargo fmt --all -- --check</code></li>
 <li><code>cargo clippy --workspace --all-targets -- -D warnings</code></li>
 <li><code>cargo doc --workspace --no-deps</code> with <code>RUSTDOCFLAGS=&quot;-D warnings&quot;</code></li>
-<li>the MSRV check at <code>1.89</code></li>
+<li>the MSRV check at <code>1.89</code> for the core/adapter crates (<code>iron-auth-sqlx</code>
+requires Rust 1.94 for SQLx 0.9.1)</li>
 <li><code>examples/auth-demo</code> unchanged</li>
 <li>the 45 auth cases unchanged; a few helpers may read through the store</li>
 <li><code>cargo test -p iron-auth-api-fixture</code></li>
@@ -1402,6 +1636,9 @@ security headers.</li>
 the session keys.</li>
 <li>Keep <code>Auth::new(db, sessions, config)</code> and <code>auth.router()</code>.</li>
 <li>Keep <code>Application::install_auth</code> and <code>ctx.current_user()</code>.</li>
+<li>Keep auth routes in the live <code>RouteTable</code>: a route-table or full-plugin
+generation swap replaces the table in the built router without rebuilding
+axum, and the old table drops when its last request ends (<code>591f998b</code>).</li>
 <li>Keep the two existing migrations in the refactor. The TOTP step migration is
 a separate follow-up.</li>
 <li>Keep the Go contract untouched. This split is Rust-only.</li>
@@ -1427,8 +1664,8 @@ unchanged. This proves the interface before any crate moves.</li>
 OAuth. Add <code>MemoryStore</code> and <code>MemorySession</code>. Port the service tests.</li>
 <li><strong>Axum (1.5 weeks).</strong> Add <code>router</code>, the <code>tower-sessions</code> adapter and
 <code>CurrentUser</code>. Build the HTTP parity harness.</li>
-<li><strong>SQLx (2–2.5 weeks).</strong> Add the three stores, the SQL migrations and the
-store contract tests.</li>
+<li><strong>SQLx (done, <code>f4fc0724</code>).</strong> Added the three stores, the SQL migrations and
+the store contract tests.</li>
 <li><strong>Iron adapter (1–1.5 weeks).</strong> Swap <code>Auth</code> onto the core, add the error and
 mail adapters and the router glue, and keep the 45 tests green.</li>
 <li><strong>Follow-up: TOTP step (0.5 week, after the refactor).</strong> Add the column, the
@@ -1470,7 +1707,7 @@ core tests; both run.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

@@ -1,0 +1,15 @@
+[package]
+name = "core-catalog"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license.workspace = true
+description = "Iron core integration example: relations, filters, sorts, validation depth, SQLite and HTML views."
+
+[dependencies]
+iron = { package = "iron-framework", path = "../../crates/iron" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+iron-up = { path = "../../crates/up" }

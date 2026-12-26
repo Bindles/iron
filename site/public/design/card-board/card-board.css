@@ -198,8 +198,17 @@
   width: 3px;
   background: var(--cb-accent);
 }
-.cb-northstar[data-stream="devise"]::before {
+.cb-northstar[data-stream="devise"]::before,
+.cb-northstar[data-stream="contract"]::before,
+.cb-northstar[data-stream="auth"]::before {
   background: var(--cb-ok);
+}
+.cb-northstar[data-stream="runtime"]::before,
+.cb-northstar[data-stream="agent"]::before {
+  background: var(--cb-accent-2);
+}
+.cb-northstar[data-stream="life"]::before {
+  background: var(--cb-later);
 }
 .cb-northstar h2 {
   margin: 0 0 8px;
@@ -214,8 +223,17 @@
   letter-spacing: 0.13em;
   text-transform: uppercase;
 }
-.cb-northstar[data-stream="devise"] .cb-tag {
+.cb-northstar[data-stream="devise"] .cb-tag,
+.cb-northstar[data-stream="contract"] .cb-tag,
+.cb-northstar[data-stream="auth"] .cb-tag {
   color: var(--cb-ok);
+}
+.cb-northstar[data-stream="runtime"] .cb-tag,
+.cb-northstar[data-stream="agent"] .cb-tag {
+  color: var(--cb-accent-2);
+}
+.cb-northstar[data-stream="life"] .cb-tag {
+  color: var(--cb-later);
 }
 .cb-northstar p {
   margin: 0;
@@ -316,7 +334,7 @@
 /* Lanes */
 .cb-lanes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 13px;
   align-items: start;
   padding: 16px 0 60px;
@@ -355,6 +373,10 @@
 }
 .cb-lane[data-status="later"] .cb-lane-dot {
   background: var(--cb-later);
+}
+.cb-lane[data-status="blocked"] .cb-lane-dot {
+  background: var(--cb-blocked);
+  box-shadow: 0 0 0 4px var(--cb-ring-blocked);
 }
 .cb-lane[data-status="shipped"] .cb-lane-dot {
   background: var(--cb-ok);
@@ -416,6 +438,9 @@
 .cb-lane[data-status="now"] .cb-card {
   border-color: var(--cb-now-border);
 }
+.cb-lane[data-status="blocked"] .cb-card {
+  border-color: var(--cb-blocked-border);
+}
 
 .cb-card-top {
   display: flex;
@@ -444,10 +469,23 @@
   background: var(--cb-tint-accent);
   color: var(--cb-accent-2);
 }
-.cb-stream[data-stream="devise"] {
+.cb-stream[data-stream="devise"],
+.cb-stream[data-stream="contract"],
+.cb-stream[data-stream="auth"] {
   border-color: var(--cb-border-ok);
   background: var(--cb-tint-ok);
   color: var(--cb-ok);
+}
+.cb-stream[data-stream="runtime"],
+.cb-stream[data-stream="agent"] {
+  border-color: var(--cb-border-accent-2);
+  background: var(--cb-tint-accent);
+  color: var(--cb-accent-2);
+}
+.cb-stream[data-stream="life"] {
+  border-color: var(--cb-line);
+  background: var(--cb-tint-white);
+  color: var(--cb-text);
 }
 
 .cb-effort {

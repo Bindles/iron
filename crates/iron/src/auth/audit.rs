@@ -10,7 +10,6 @@ use iron_auth_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::orm::Model as _;
 use crate::orm::{Database, QueryBuilder};
 use crate::Model;
 

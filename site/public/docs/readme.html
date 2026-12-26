@@ -6,12 +6,12 @@
   <title>The iron manual — iron</title>
   <meta name="description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/readme">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/readme">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The iron manual — iron">
   <meta property="og:description" content="The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/readme">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/readme">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -125,6 +189,14 @@
             <span>Upgrading</span>
             <small>API breaks</small>
           </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
           <a href="/docs/blog">
             <span>Demo</span>
             <small>The blog</small>
@@ -161,6 +233,10 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#try-hot-reload">Try hot reload</a></li>
+              <li><a href="#trace-and-replay">Trace and replay</a></li>
+              <li><a href="#windows">Windows</a></li>
+              <li><a href="#docs-map">Docs map</a></li>
               <li><a href="#what-this-is">What this is</a></li>
               <li><a href="#what-this-is-not">What this is not</a></li>
               <li><a href="#batteries">Batteries</a></li>
@@ -187,6 +263,8 @@
               <li><a href="#static-files-and-the-server">Static files and the server</a></li>
               <li><a href="#logging-and-configuration">Logging and configuration</a></li>
               <li><a href="#the-cli">The CLI</a></li>
+              <li><a href="#iron-core-studio">Iron Core Studio</a></li>
+              <li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
               <li><a href="#the-demo-application">The demo application</a></li>
               <li><a href="#testing">Testing</a></li>
               <li><a href="#proving">Proving</a></li>
@@ -203,59 +281,43 @@
       </aside>
 
       <article class="doc-content">
-        <p class="doc-kicker">Documentation · README · v0.1.0</p>
+        <p class="doc-kicker">Documentation · README · v1.0.0</p>
 <h1 id="iron">iron</h1>
-<blockquote>
-<p><strong>Independent project.</strong> This project is independent of the original Iron
-framework (2014-2019). The <code>iron</code> name on crates.io belongs to that project,
-so the package name here is <code>iron-framework</code>. The library name stays <code>iron</code>:
-<code>use iron::...</code> and <code>#[iron::controller]</code> do not change.</p>
-</blockquote>
-<p><strong>Iron Core</strong> · <a href="https://bindles.github.io/iron-core/#showcase" target="_blank" rel="noreferrer">Live Ruby → UP → Rust</a> · <a href="https://bindles.github.io/iron-core/#up" target="_blank" rel="noreferrer">Learn UP</a> · <a href="https://github.com/Bindles/iron/tree/main/tools/iron-core" target="_blank" rel="noreferrer">Run locally</a> · <a href="https://bindles.github.io/iron-core/#journal" target="_blank" rel="noreferrer">Build notes</a></p>
-<p>Start with a function in any supported view. UP carries the checked operations into a new language. Play the trace, export a standalone Rust app, or try the Rails service migration. Run <code>node preview.mjs</code> from <code>tools/iron-core</code> for background native checks. The <a href="https://github.com/Bindles/iron/blob/main/tools/iron-core/AUDIT.md" target="_blank" rel="noreferrer">audit</a> describes the supported subset and runtime limits. This experiment is independent of the default framework runtime.</p>
-<p><a href="https://github.com/Bindles/iron/actions/workflows/ci.yml" target="_blank" rel="noreferrer"><img src="https://github.com/Bindles/iron/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
-<p><strong>Rails&#39; conventions, in Rust, on <a href="https://tokio.rs" target="_blank" rel="noreferrer">tokio</a> and <a href="https://github.com/tokio-rs/axum" target="_blank" rel="noreferrer">axum</a>.</strong></p>
-<p><code>iron</code> is a web framework built around the parts of Rails that make it
-productive — <code>resources</code> routing, controllers with filters, an
-ActiveRecord-shaped ORM, timestamped migrations, ERB templates, flash,
-sessions, CSRF and Devise-shaped authentication — expressed in Rust and sitting
-on axum&#39;s HTTP stack.</p>
-<pre><code class="language-rust">// src/routes.rs
-pub fn draw(app: &amp;mut Application) {
-    app.root::&lt;HomeController&gt;(&quot;index&quot;)
-        .resources::&lt;PostsController&gt;(&quot;posts&quot;)
-        .nested::&lt;CommentsController&gt;(&quot;posts&quot;, &quot;comments&quot;);
-}
+<p>iron is a Rails-shaped web framework for Rust on tokio and axum: routes, controllers, an ORM, migrations and ERB views, with live reload in development.</p>
+<p><strong>Live site:</strong> <a href="https://iron-docs-hom6sa.freebuff.site/" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/</a> — site &quot;Iron docs&quot; (site id <code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>). Read <a href="https://iron-docs-hom6sa.freebuff.site/build.json" target="_blank" rel="noreferrer">https://iron-docs-hom6sa.freebuff.site/build.json</a> for the deployed commit.</p>
+<p><strong>Where things stand:</strong> <a href="/docs/roadmap"><code>ROADMAP.md</code></a> is the source of truth for what iron is now, the finished rounds R11–R21, the next open card (R14) and the doc map. Every finished round updates it and <code>LOCAL_NOTES.md</code> in the same turn.</p>
+<h2 id="try-hot-reload">Try hot reload</h2>
+<p>Rust stable is the only prerequisite (on Windows, see <a href="#windows">Windows</a>). From the repository root, run:</p>
+<pre><code class="language-sh">bash examples/hello-hot-reload/run.sh
 </code></pre>
-<pre><code class="language-rust">// src/controllers/posts.rs
-pub struct PostsController { ctx: Context }
-
-#[iron::controller]
-impl PostsController {
-    fn filters(&amp;self) -&gt; Vec&lt;Filter&gt; {
-        vec![Filter::new(&quot;set_post&quot;).only(&amp;[&quot;show&quot;, &quot;edit&quot;, &quot;update&quot;, &quot;destroy&quot;])]
-    }
-
-    async fn index(&amp;mut self) -&gt; Result&lt;Response&gt; {
-        let posts = Post::query(self.ctx.db()).order_desc(&quot;created_at&quot;).all().await?;
-        self.ctx.assign_json(&quot;posts&quot;, &amp;posts)?;
-        self.ctx.render()            // renders views/posts/index.html.erb
-    }
-}
+<p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Edit <code>examples/hello-hot-reload/views/home/index.html.erb</code>, change <code>Hello from iron</code> to <code>Hello from hot reload</code>, and save. The browser updates the text in place without a full reload.</p>
+<p>The example page also shows a CSS style change, a keyed list insert and a form value that survives a full page reload. The exact edits are in <code>examples/hello-hot-reload/README.md</code>.</p>
+<h2 id="trace-and-replay">Trace and replay</h2>
+<p><code>iron dev --refresh</code> keeps a small trace ring of reload events at <code>/__hotreload/trace</code>. Replay a saved trace file or a live URL against the browser client state model:</p>
+<pre><code class="language-sh">node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
 </code></pre>
-<pre><code class="language-erb">&lt;% @posts.each do |post| %&gt;
-  &lt;a href=&quot;&lt;%= join_path(urls.posts, post.id) %&gt;&quot;&gt;&lt;%= post.title %&gt;&lt;/a&gt;
-&lt;% end %&gt;
+<pre><code class="language-text">trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -&gt; reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -&gt; reloading
+final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
 </code></pre>
-<ul>
-<li><strong>Status:</strong> 0.1.0, a working framework and a demo application, not a
-drop-in Rails replacement.</li>
-<li><strong>Tests:</strong> 3,971 passing tests and doc examples in 145 suites, 0 failures, from the full workspace run on 2026-12-14, across iron, the extracted hotreload crates, the cache, the auth core and adapters, derive, CLI, the demo app, the admin, the external auth API fixture and the prover. The optional <code>oauth</code> feature adds 18 more auth tests.</li>
-<li><strong>License:</strong> MIT.</li>
-</ul>
+<p>For a running example, click <strong>Save trace</strong> in the page, or replay the live ring with <code>node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace</code>. See <code>HOT_RELOAD.md</code> for the tag format, save flow and limits.</p>
+<h2 id="windows">Windows</h2>
+<p>The example, <code>iron dev --refresh</code>, the native file watcher, trace files and the Chromium gates work on Windows. Run the example from Git Bash (Git for Windows). In PowerShell, run <code>cargo build -p iron-cli</code>, then from <code>examples\hello-hot-reload</code> run <code>..\..\target\debug\iron.exe dev --refresh</code>.</p>
+<p>The <code>windows-hot-reload-tests</code> job in <code>.github/workflows/browser-gate.yml</code> runs the cargo set, the four Bun test files, the Chromium browser gate and the hello example gate on <code>windows-latest</code>.</p>
+<p>Install Rust stable and either Visual Studio Build Tools with <strong>Desktop development with C++</strong> (MSVC) or the GNU toolchain with WinLibs (see <a href="#quick-start">Quick start</a>). Playwright is needed only for the browser gates. The first build is slower than on Linux or macOS.</p>
+<p>In Git Bash, quote a path with backslashes (<code>--trace-file &#39;C:\work\trace.json&#39;</code>) or use forward slashes. The example gate accepts <code>--iron target/debug/iron</code> and finds <code>iron.exe</code>. The dev loop stages a hard link of the running <code>.exe</code> so a rebuild can replace it; the gates stop the process tree with <code>taskkill</code> and wait.</p>
+<p>Unix only: the replay snapshot private-file-mode test (<code>0600</code>), plus the Linux <code>/proc/self/maps</code> and macOS <code>dyld</code> unload probes.</p>
+<p><sub>iron is independent of the original Iron framework (2014-2019); the crates.io package is <code>iron-framework</code>, the library import is <code>iron</code>.</sub></p>
 <hr>
 <h2 id="contents">Contents</h2>
 <ul>
+<li><a href="#docs-map">Docs map</a></li>
+<li><a href="#try-hot-reload">Try hot reload</a></li>
+<li><a href="#trace-and-replay">Trace and replay</a></li>
+<li><a href="#windows">Windows</a></li>
 <li><a href="#what-this-is">What this is</a></li>
 <li><a href="#what-this-is-not">What this is not</a></li>
 <li><a href="#batteries">Batteries</a></li>
@@ -281,6 +343,8 @@ drop-in Rails replacement.</li>
 <li><a href="#static-files-and-the-server">Static files and the server</a></li>
 <li><a href="#logging-and-configuration">Logging and configuration</a></li>
 <li><a href="#the-cli">The CLI</a></li>
+<li><a href="#iron-core-studio">Iron Core Studio</a></li>
+<li><a href="#agent-and-production-lifecycle">Agent and production lifecycle</a></li>
 <li><a href="#the-demo-application">The demo application</a></li>
 <li><a href="#testing">Testing</a></li>
 <li><a href="#proving">Proving</a></li>
@@ -292,6 +356,21 @@ drop-in Rails replacement.</li>
 <li><a href="#roadmap">Roadmap</a></li>
 <li><a href="#contributing">Contributing</a></li>
 <li><a href="#license">License</a></li>
+</ul>
+<hr>
+<h2 id="docs-map">Docs map</h2>
+<ul>
+<li><a href="/docs/roadmap"><code>ROADMAP.md</code></a> — source of truth: what iron is now, finished rounds R11–R21, next open card R14 and the update rule.</li>
+<li><a href="/docs/readme"><code>README.md</code></a> — this manual: install, the ten-minute tour, API reference and limits.</li>
+<li><code>LOCAL_NOTES.md</code> — work log for the current branch and its push state.</li>
+<li><code>HOT_RELOAD.md</code> — hot reload design, trace ring and replay, browser client, safeguards and limits.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a> — adopt the generic <code>hotreload</code> host in another project.</li>
+<li><code>examples/hello-hot-reload/README.md</code> — the four edits to try in the runnable example.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/scripts/README.md" target="_blank" rel="noreferrer"><code>scripts/README.md</code></a> — browser gate, example gate, trace replay, agent scripts and checks.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/TESTING.md" target="_blank" rel="noreferrer"><code>TESTING.md</code></a> — deep checks (Miri, Kani, fuzz).</li>
+<li><a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/KANBAN.md" target="_blank" rel="noreferrer"><code>KANBAN.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> — the 2.0 plan, broader card board and completion record.</li>
+<li><a href="/docs/changelog"><code>CHANGELOG.md</code></a> — dated change log.</li>
+<li><a href="https://github.com/Bindles/iron/blob/main/site/DEPLOY.md" target="_blank" rel="noreferrer"><code>site/DEPLOY.md</code></a> — build, preview and deploy the static docs site.</li>
 </ul>
 <hr>
 <h2 id="what-this-is">What this is</h2>
@@ -478,7 +557,7 @@ rustup default stable-x86_64-pc-windows-gnu
 (<code>rusqlite</code> here) fail to link with <code>dlltool.exe: program not found</code>.</p>
 <h3 id="from-source">From source</h3>
 <pre><code class="language-bash">cargo build --workspace                       # framework, CLI, demo, prover
-cargo test  --workspace                       # full gate; 3,971 passing, 0 failures (2026-12-14)
+cargo test  --workspace                       # full gate (see Testing)
 cargo run   -p blog                           # http://127.0.0.1:3000
 cargo run   -p rust-anything -- prove .       # prove the workspace, stage by stage
 </code></pre>
@@ -528,7 +607,14 @@ cargo run -- migrate                       # apply migrations
 cargo run -- rollback 2                    # undo the last two
 cargo run -- status                        # every migration, up or down
 iron routes                           # what src/routes.rs declares
+iron describe --json                  # version, routes, models, tables, auth scopes, files
 </code></pre>
+<p>Every <code>iron</code> command accepts <code>--json</code>. On a failure it prints one JSON object
+to stdout (<code>schemaVersion</code>, <code>ok</code>, <code>exitCode</code>, <code>error: {code, summary, where, nextActions}</code>) instead of the <code>error:</code> line; human output stays the same
+without the flag. Usage errors and unknown commands exit 2; runtime failures
+exit 1. <code>iron trace --json</code> prints the trace document on success. Long-running
+<code>iron dev</code> startup output stays on stdout. See <a href="https://github.com/Bindles/iron/blob/main/TRACE.md" target="_blank" rel="noreferrer"><code>TRACE.md</code></a> for the
+trace contract.</p>
 <hr>
 <h2 id="a-ten-minute-tour">A ten-minute tour</h2>
 <p>This section follows a generated scaffold from the database to the browser.</p>
@@ -839,13 +925,15 @@ drive form submissions, flash and redirects.</p>
   rust-anything/        the prover: `prove`, `prove-fn`, `explain`
   abi-fingerprint/      compiler/feature ABI identity for iron&#39;s dynamic adapter
   hotreload/             `hotreload-cabi`: stable C ABI, loader, builder, watcher
-  hotreload-axum/        Axum fallback service, worker `export!` macro and `LiveReload`
+  hotreload-axum/        Axum fallback service, worker `export!` macro, swappable route table and `LiveReload`
   hotreload-cli/         generic `hotreload` server: build, watch and serve a worker
   iron-auth-core/        neutral auth rules, models, stores and pages
   iron-auth-http/        neutral status, headers, cookies and sanitised body bytes
   iron-auth-passkey/     WebAuthn ceremonies, credential store and factor guards
   iron-auth-axum/        Axum router, tower-sessions bridge and current user
-  iron-auth-actix/       native Actix bearer extractor, middleware and challenge
+  iron-auth-actix/       Actix scope, actix-session bridge, CurrentUser, bearer extractor
+  iron-auth-poem/        Poem route, poem::session bridge, CurrentUser, bearer extractor
+  iron-auth-rocket/      Rocket routes, fairing session store, CurrentUser, bearer extractor
 examples/
   axum-view/            a plain Axum page rendered by `iron-view`
   blog/                 the demo application and its end-to-end tests
@@ -898,6 +986,9 @@ let router = app.build_router();
 </code></pre>
 <p>The database, view engine, session store, configuration and host-owned
 migrations survive; routes, controllers and generation migrations are replaced.
+<code>Application::swap_route_table</code> publishes a new route table into an existing
+built router without rebuilding axum, so a route-table generation change keeps
+the router and host state.
 <code>Application::services</code> returns only the host-owned migrations: a migration
 registered by a generation holds function pointers into that generation&#39;s code,
 so it must not outlive it.</p>
@@ -938,29 +1029,87 @@ fn app() -&gt; axum::Router {
 }
 hotreload_axum::export!(app());
 </code></pre>
+<p>A route-table generation change can skip the router rebuild.
+<code>hotreload_axum::routes::{RouteTable, swappable}</code> builds one stable router
+around a live table; <code>guest::route_handlers</code> registers it and
+<code>guest::swap_route_table</code> replaces the table, dropping the old one when its
+last request ends. On the iron side, <code>Application::swap_route_table</code> does the
+same for a built router, and the thin dev host now swaps the table on
+full-plugin as well as hot-slice activations. Benches at <code>591f998b</code>: iron route
+table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap
+118.3 ns/op vs router rebuild 25,521.0 ns/op
+(<code>benchmarks/results/2026-12-25-windows-route-table-swap.txt</code>,
+<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>). Routes
+can also come from <code>routes.iron</code> text: <code>Application::apply_routes_data</code>
+parses and swaps it with no compile, and <code>iron dev</code> watches the file. At
+<code>3073d93d</code> route data apply measured 16,878.5 ns/op and a route data reload
+measured 5.5 ms total against 313.9 ms for the full-plugin fallback
+(<code>benchmarks/results/2026-12-26-windows-routes-data-reload.json</code>).</p>
 <p>The host is <code>hotreload_axum::HotReload</code>; <code>hotreload::CargoBuilder</code> and
 <code>hotreload::Watcher</code> provide the rebuild loop, and the <code>hotreload</code> CLI serves
 any worker without a bespoke host. The CLI also injects a live-refresh client
 into HTML, so Axum, iron, Laravel-Rust and any other worker get an automatic
-browser refresh after a successful swap or a <code>--refresh</code> change, and a failed
-build does not refresh. <code>iron dev --refresh</code> also swaps styles for a
-stylesheet-only change; the generic CLI currently reloads on a refresh path.
-The client uses a server-sent event stream and falls back to a status poll. A page
-with a Content-Security-Policy is included: one that already allows the client
-and both host connections is unchanged, and another gains only a hash for the
-exact client and narrow paths for the push stream and the fallback poll. The CLI shows the compiler
-error in a browser overlay and keeps the old page serving. <code>--refresh</code> watches
-templates and assets and refreshes the page without a rebuild. <code>--open</code> opens
-the page after binding, and <code>--poll</code> sets the watcher interval for slow
+browser refresh after a successful swap, a <code>--markup</code> template edit, a <code>--css</code>
+stylesheet edit or a <code>--refresh</code> asset change, and a failed build does not
+refresh. <code>--markup</code> edits patch changed text, attributes and <code>&lt;template&gt;</code>
+content in the live page in place, so page scripts keep their state; a public
+asset change or a changed script, head, shape or guarded inline style reloads
+with a reason code. <code>iron dev --refresh</code> also swaps styles, patches inline
+<code>&lt;style&gt;</code> text and scopes notices to the changed view routes. The client uses
+a server-sent event stream with a heartbeat and falls back to a status poll when
+the stream is silent. A page with a Content-Security-Policy is included: one
+that already allows the client, overlay style and host connections is
+unchanged, and another gains only hashes for the exact client and overlay style
+(never <code>&#39;unsafe-inline&#39;</code>) plus narrow paths for the push stream, status poll
+and report endpoint. The CLI shows the compiler error in a browser overlay and
+keeps the old page serving. <code>--refresh</code> watches asset paths and reloads the
+page without a rebuild; <code>--markup</code> watches template paths and <code>--css</code> watches
+stylesheet paths, and a path may belong to only one lane. <code>--open</code> opens the
+page after binding, and <code>--poll</code> sets the watcher interval for slow
 filesystems. The <code>hotreload</code> watcher hashes files in parallel with a fixed
 four-lane block mix and 128 KiB read blocks; a full scan-benchmark run measured
 7.7x on 2,000 small files and 18.5x on 32 MiB of large files. That bench uses a
 new tree, so it re-reads every file; the warm scan is the 1.2/5.0 ms figure. On
 <code>examples/reference</code> through <code>iron dev --refresh</code>, the clean seven-trial run at
-<code>0ed78dc</code> measured detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint
-27.0 ms (total 211.3 ms; inside the 270 ms total budget, with paint still over
-20 ms); raw trials are in <code>benchmarks/reload/results/0ed78dc.json</code> and the
-method is in <a href="https://github.com/Bindles/iron/blob/main/benchmarks/reload/README.md" target="_blank" rel="noreferrer"><code>benchmarks/reload/README.md</code></a>. A
+<code>109abf9</code> measured detect 4.0 ms, rebuild 2.1 ms, swap/warm 1.6 ms and paint
+10.0 ms (total 30.3 ms; all four stages and the total inside budget; paint is a
+0 ms timer after the first animation frame following the DOM change, after that
+frame&#39;s renderer paint, with the old two-frame probe as the diagnostic 25.0 ms;
+raw detect trials include shared-host outliers at 53 and 67 ms). Trial 1 was a
+length-changing controller edit on the controller worker (rebuild 180.3 ms);
+trials 2-7 were same-length string literal edits in a direct const initializer
+on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch 0.2-0.4 ms).
+General non-literal controller compiles run warm on the persistent worker at
+about 130-157 ms (soak unloaded compile median 149.8 ms at <code>8b7d1d1</code>, 131.8 ms
+at normal priority), down from the roughly 180-210 ms fresh-rustc floor. Pass 16
+(<code>8b7d1d1</code>) covers every simple controller listed in <code>src/controllers/mod.rs</code>
+with shared slots, compiles routes on
+the persistent route worker, accepts decoded same-length plain, escaped and raw
+string literals on the literal path, reports a failed controller compile
+without a full-plugin retry while keeping a prestarted replacement worker,
+stops idle workers after five minutes, and samples both workers in the soak
+(memory delta +3.62 / +2.49 MiB combined in the default run; worker idle stop
+and restart passed). Raw controller trials are in
+<code>benchmarks/reload/results/109abf9.json</code>. A clean route-edit run at <code>8b7d1d1</code>
+(<code>benchmarks/reload/routes.mjs</code>) measured total 147.5 ms (detect 3.0, rebuild
+139.1, compile 138.0, swap 1.4, request 4.0) against 545.9 ms for a full plugin
+fallback edit; the pass 15 run at <code>0511ae3</code> measured 148.0 ms against 531.8 ms.
+The ten-phase local soak <code>benchmarks/reload/soak.mjs</code> passed at <code>8b7d1d1</code>
+(default above-normal worker priority): 15 unloaded controller reloads median
+157 ms (rebuild 152.0 ms), 15 literal patches median 6 ms, 3,095 concurrent
+requests through 15 mixed reloads with 0 bad responses and 14 editions,
+failed controller edit 884 ms with no full-plugin retry and 241 ms recovery on
+the prestarted worker, route add/remove 161/147 ms, worker idle stop and
+restart at 10 s (8.8 s observed) with the page still served; raw results are in
+<code>benchmarks/reload/results/soak-8b7d1d1.json</code> with the normal-priority
+comparison in <code>benchmarks/reload/results/soak-normal-8b7d1d1.json</code>. These are
+local Windows reference-host runs; the live CI Reload gate passed on
+2026-12-20 in run <code>50629977150</code> (job <code>156226328109</code>, commit <code>f4d513c</code>) with 11
+gate tests, live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint
+10.0 / total 12.9 ms vs 270 ms, both safety checks and the <code>reload-live</code>
+artifact, closing A2-08. The method is in
+<a href="https://github.com/Bindles/iron/blob/main/benchmarks/reload/README.md" target="_blank" rel="noreferrer"><code>benchmarks/reload/README.md</code></a> and
+<a href="/docs/reload-routes"><code>benchmarks/reload/ROUTES.md</code></a>. A
 custom Axum host can use
 <code>hotreload_axum::LiveReload</code> for the same refresh routes, injection and
 build-error overlay without the CLI. The
@@ -1096,6 +1245,21 @@ segments, before any filter: <code>/posts/12</code> matches <code>Integer</code>
 <code>Slug</code>; arbitrary regexes are not supported. A route default is used only when
 the request did not supply the key, and a wildcard (<code>*path</code>) captures the rest
 of the path and must be the last segment. A wildcard helper needs the tail.</p>
+<h3 id="routes-as-data">Routes as data</h3>
+<p>A route table can also come from a text file, <code>routes.iron</code> at the
+application root. Register each controller type once, then load the text:</p>
+<pre><code class="language-rust">app.register_controller::&lt;HomeController&gt;();
+app.apply_routes_data(&quot;root HomeController index\nget /about HomeController index\n&quot;)?;
+</code></pre>
+<p>One command per line: <code>root &lt;Controller&gt; &lt;action&gt;</code>,
+<code>get|post|put|patch|delete|head|options &lt;path&gt; &lt;Controller&gt; &lt;action&gt; [as &lt;helper&gt;]</code>,
+<code>resources &lt;name&gt; &lt;Controller&gt;</code> and <code>redirect &lt;from&gt; &lt;to&gt;</code>. Blank lines and
+<code>#</code> comments are ignored. A controller is named by its route name (<code>home</code>) or
+its Rust type name (<code>HomeController</code>). The table is built and validated
+before it replaces the live one: a bad line, unknown controller, duplicate
+route or conflicting pattern returns an error and the old routes keep
+serving. Under <code>iron dev</code>, a <code>routes.iron</code> edit loads through the thin host
+without compiling <code>routes.rs</code>; the reference app uses this file.</p>
 <h3 id="namespaces-and-scopes">Namespaces and scopes</h3>
 <pre><code class="language-rust">app.routes().namespace(&quot;admin&quot;, |routes| {
     routes.resources::&lt;PostsController&gt;(&quot;posts&quot;);
@@ -2186,19 +2350,35 @@ remember-me, tracking, passwordless magic links, account editing and TOTP with
 recovery codes. It is one <code>install_auth</code> call, and the same router mounts in an
 axum service. The core rules, the neutral HTTP seam and the Axum adapter are extracted crates;
 iron&#39;s module is the core-backed adapter over iron&#39;s database and session
-store. Optional Google one-click auth is behind the non-default <code>oauth</code>
-feature, so the simple build pays nothing for it.</p>
-<p><strong>Build status, December 12, 2026.</strong> The core rules, the typed
+store. Optional Google, GitHub and Microsoft OAuth sign-in is behind the
+non-default <code>oauth</code> feature, so the simple build pays nothing for it.</p>
+<p><strong>Build status, December 25, 2026.</strong> The core rules, the typed
 <code>Principal</code>/<code>Decision</code> API, the neutral <code>iron-auth-http</code> seam, the Axum adapter
-and a native Actix bearer extractor are in the tree. <code>iron-auth-axum</code> owns the
-browser flow and the <code>tower-sessions</code> bridge; <code>iron-auth-actix</code> owns a native
-Actix extractor and challenge response for bearer principals. The full Actix
-browser-route adapter is still open. <code>iron-auth-http</code> owns status, headers,
-cookies, security headers and body bytes. API tokens now carry optional scopes
+and the full Actix, Poem and Rocket browser-route adapters are in the tree.
+<code>iron-auth-axum</code> owns the <code>tower-sessions</code> bridge and <code>current_user</code>;
+<code>iron-auth-actix</code> owns <code>scope(auth)</code>, the <code>actix-session</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code> and the native bearer extractor and challenge
+response; <code>iron-auth-poem</code> owns <code>route(auth)</code>, the <code>poem::session</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code> and its bearer extractor and challenge response;
+<code>iron-auth-rocket</code> owns <code>routes(auth)</code>, the <code>Fairing</code>/<code>RocketSessions</code> bridge,
+<code>CurrentUser</code>, <code>current_user</code> and its bearer guard and challenge response.
+<code>iron-auth-sqlx</code> owns the SQLite, PostgreSQL and MySQL stores, their SQL
+migrations and schema parity checks. <code>examples/auth-actix</code>, <code>examples/auth-poem</code>
+and <code>examples/auth-rocket</code> are the runnable demos. <code>iron-auth-http</code> owns status,
+headers, cookies, security headers and body bytes. API tokens now carry optional
+scopes
 and can rotate with an explicit overlap. <code>iron-auth-passkey</code> adds WebAuthn
-registration and authentication ceremonies, but its routes are not yet wired
-into the main auth router. The SQLx, SeaORM and Diesel stores are still open.
-Read
+registration and authentication ceremonies, wired into the main auth router
+behind the non-default <code>passkey</code> feature and <code>AuthConfig::passkey</code>
+(account-known enrollment, sign-in and step-up; no built-in browser script and
+no username-less sign-in). The reference app (<code>examples/reference</code>) enables
+passkeys on the <code>user</code> scope, and <code>scripts/passkey-ceremony.mjs</code> drives a
+Playwright 1.55.0 Chromium CDP virtual authenticator through enroll, sign-out
+and passkey sign-in. That ceremony passed locally on 2026-12-20 and in live CI
+(Passkey ceremony run <code>50629977190</code>, job <code>156226327986</code>, commit <code>f4d513c</code>;
+again run <code>50632354672</code>, job <code>156233818302</code>, commit <code>ef7e5fc</code>).
+<a href="/docs/auth"><code>AUTH.md</code></a> documents the passkey routes and ceremony. The SeaORM and
+Diesel stores are still open. Read
 <a href="/docs/auth-multi-framework">the product map</a>,
 <a href="/docs/auth-multi-framework-blog">the kickoff story</a> and
 <a href="/docs/auth-build-log">the build log</a>.</p>
@@ -2424,11 +2604,21 @@ lockout, throttling, remember-me, magic links, account editing, TOTP with
 recovery codes, and SMTP or queued mail; Google one-click is optional and off
 by default. A <code>Store</code>/<code>Mailer</code> seam replaces the ORM, so it drops into a normal
 <code>http.Handler</code> stack. The module has 39 tests and no framework dependency.</p>
-<p>The <a href="go/"><code>go/</code></a> directory in this repository is the original v0.1.0 core, kept
+<p>The <a href="/docs/go"><code>go/</code></a> directory in this repository is the original v0.1.0 core, kept
 for the porting record and existing users. It has no TOTP, API tokens or
 account editing; those are in the canonical module above. It now carries its
 own benchmarks: a session check is 571–589 ns (438–461 ns under parallel load)
-on the same reference machine.</p>
+on the same reference machine. The in-repo copy also carries the Go
+conformance runner and fixture (shared kit: 100/100 on both hosts, 99/99 core,
+fixture spec v11), the reusable <code>go/host</code> HTTP and trace layer, <code>go/trace</code>, the
+shared storage adapter, in-repo scoped auth (<code>GO-AUTH-01</code>) and a measured A2-19
+reload spike comparing restart with readiness-gated handoff. GO-04, GO-05 and
+GO-06 (Go HTTP/trace host parity) shipped in-repo on 2026-12-20; GO-RELOAD-01
+stays open. The spike is evidence only and adds no hot-reload implementation; see
+<a href="/docs/go-reload-spike"><code>GO_RELOAD_SPIKE.md</code></a>. The canonical <code>Bindles/ironauth</code>
+module is still the parity target: GSC-00..GSC-30, a <code>go/v1.0.0</code> tag and Go
+passkey parity remain open (<code>GO-PARITY.md</code>); the browser passkey ceremony in
+this tree covers the Rust reference app only.</p>
 <p>The two versions share a behaviour contract, not a database or source code:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -2514,9 +2704,13 @@ and the action future is dropped; it is not a per-byte idle timer because
 hyper exposes no header-read knob through this router.</p>
 <p>Unknown paths get an HTML 404 page or a JSON error object, depending on the
 request. In development the page names the error; in production it does not.</p>
-<p><code>Application::run(address)</code> serves until Ctrl-C (<code>shutdown_signal</code> handles
-SIGINT/CTRL_C). <code>run_default()</code> reads <code>PORT</code> (default 3000) and <code>HOST</code>
-(default <code>127.0.0.1</code>).</p>
+<p><code>Application::run(address)</code> serves until SIGINT on every platform and SIGTERM
+on Unix (<code>shutdown_signal</code>). <code>run_default()</code> reads <code>PORT</code> (default 3000) and
+<code>HOST</code> (default <code>127.0.0.1</code>). Shutdown is bounded by <code>Config::drain_timeout</code>
+(30 seconds by default, <code>IRON_DRAIN_TIMEOUT_SECONDS</code>); while draining, <code>/ready</code>
+answers 503 and <code>/health</code> stays up until in-flight requests finish or the
+budget expires. Generated apps call <code>mount_health()</code>; see <a href="/docs/metrics"><code>METRICS.md</code></a>
+for the health/drain sequence and the dependency-free HTTP metrics seam.</p>
 <hr>
 <h2 id="logging-and-configuration">Logging and configuration</h2>
 <p>Development logs one block per request:</p>
@@ -2622,6 +2816,11 @@ environment); <code>Logger::info</code> prints a message when logging is on.</p>
 <td>30 s</td>
 <td><code>IRON_REQUEST_TIMEOUT_SECONDS</code>, <code>Config::with_request_timeout</code></td>
 </tr>
+<tr>
+<td><code>drain_timeout</code></td>
+<td>30 s</td>
+<td><code>IRON_DRAIN_TIMEOUT_SECONDS</code>, <code>Config::with_drain_timeout</code></td>
+</tr>
 </tbody></table></div>
 <p><code>Config::from_env(name)</code> reads the variables at startup;
 <code>Config::new(name)</code> is what tests and the CLI use.</p>
@@ -2651,13 +2850,28 @@ destroy migration NAME [field:type ...]
 --pretend                            print the paths; write and delete nothing
 
 routes                               print the routes declared in src/routes.rs
+describe [--json]                    version, routes, models, tables, auth scopes and files
 console                              open the app console (`cargo run -- console`)
 dev [--refresh]                      rebuild and restart on Rust, config or manifest changes;
-                                     --refresh adds browser reload
+                                     --refresh adds browser reload; starts the loopback MCP bridge
+core sync [--from VIEW] [--check] [--dry-run]
+                                     print core/views, src/generated_core.rs and the routes block
+                                     from core/app.up or VIEW; --check writes nothing;
+                                     --dry-run lists the files a sync would change
+core verify --base URL               replay the core/app.up behavior script against a running app
+core openapi                         print the OpenAPI 3.1 document for core/app.up
+core script                          print the behavior script as JSON steps
+deploy:init [--force]                write Dockerfile, .dockerignore and deploy.json
+smoke                                build and boot the app; check /, /health, /ready and one route
+agents sync                          refresh the managed AGENTS.md block
+certify [--host HOST] [--cases DIR] [--fixture URL|COMMAND] ...
+                                     run the shared conformance suite; --json prints the report
+trace [--json] [--request-id ID] [--url URL]
+                                     print the latest development request trace
+doctor                               report database, port, migration, reload and battery state
 assets:clobber                       remove the compiled public/assets directory
-db:migrate                           run `cargo run -- migrate` here
-db:rollback [N]                      undo the last N applied migrations (default 1)
-db:status                            show every migration as up or down
+db:migrate / db:rollback [N] / db:status / db:seed
+                                     database commands (`db:seed` loads src/db/seeds.rs)
 </code></pre>
 <p><code>iron destroy ...</code> removes a file only when its first line says the CLI
 generated it. It never edits <code>src/routes.rs</code>; it prints the route lines to
@@ -2676,17 +2890,30 @@ change is a typed migration: <code>iron generate migration add_body_to_posts bod
 removes a column with a reversible restore. The table comes from the
 <code>_to_</code>/<code>_from_</code> name; a name with fields that does not match either shape is
 refused rather than guessed.</p>
-<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>public/</code>, <code>config/</code>,
-<code>.env</code> and <code>Cargo.toml</code>. It loads <code>.env</code> into the child process (an
+<p><code>iron dev</code> builds the app and watches <code>src/</code>, <code>views/</code>, <code>core/</code>, <code>public/</code>, <code>config/</code>,
+<code>.env</code> and <code>Cargo.toml</code>. It also starts the loopback-only read-only MCP bridge
+described in <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>. It loads <code>.env</code> into the child process (an
 existing environment variable wins) so a changed <code>IRON_DATABASE</code> reaches
 <code>Config::from_env</code>. Rust, config, <code>.env</code> and manifest changes restart the child;
 view and compiled-asset changes are hot-reloaded and do not restart it. Add
-<code>--refresh</code> to put a loopback proxy in front of the child: a template or asset
-edit, or a successful restart, reloads the page,
-and a failed build shows the compiler error in an overlay. Without the flag no
+<code>--refresh</code> to put a loopback proxy in front of the child: a template edit
+patches the live page in place (only the pages whose view changed fetch new
+HTML), a stylesheet-only edit swaps the stylesheet link, a template plus
+stylesheet edit swaps then patches, an asset edit or a successful restart
+reloads the page, and a failed build shows the compiler error in a styled
+overlay. A full reload saves and restores safe form values, focus, selection
+and scroll; password, file and hidden fields are skipped. Without the flag no
 proxy runs and the application response is unchanged; production never imports
 the refresh client. <code>iron assets:clobber</code> removes the compiled
 <code>public/assets</code> directory and never the sources.</p>
+<p>In an app with a <code>core/</code> folder, <code>iron dev</code> runs a startup core sync before the
+first build and watches <code>core/</code> beside the other inputs. An edit to <code>core/app.up</code>
+wins over a view edit in the same scan; one changed view becomes the input; two
+changed views, a removed view, unknown files and out-of-core source are refused
+while the last good tree and the serving app stay up. A sync that changes
+<code>src/generated_core.rs</code> or the <code>iron:core</code> block rebuilds and restarts the app;
+a comment-only edit changes the revision without a restart. The bridge reports
+the loop through <code>get_core_state</code>; see <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>.</p>
 <p><code>iron routes</code> is a static scan of <code>src/routes.rs</code>: it reports what it can
 see in the source, not a compiled route table.</p>
 <p><code>iron console</code> runs the generated app&#39;s <code>cargo run -- console</code>, because only
@@ -2696,6 +2923,232 @@ console loads the <code>Application</code> and accepts <code>routes</code>, <cod
 session. Rails&#39; console evaluates arbitrary Ruby; Rust has no interpreter here,
 so this is a typed command language — a documented divergence, not an
 equivalent.</p>
+<hr>
+<h2 id="iron-core-studio">Iron Core Studio</h2>
+<p>Iron Core Studio is the core vertical slice: an agent edits a small app in UP
+or Ruby, the translator prints Iron Rust, <code>iron dev</code> hot-reloads it, and the
+agent reads the live state, the request trace and errors over the read-only MCP
+bridge. Runtime truth is Rust. The manual is <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>,
+the story is <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>, the Phase 2 record is
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>, the Phase 3 closure record is
+<a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a> and the round-trip evidence is
+<code>crates/up/REPORT.md</code>.</p>
+<p>Two different things use the &quot;Iron Core&quot; name:</p>
+<ul>
+<li><strong>Iron Core Studio</strong> (this tree): the <code>iron-up</code> crate, <code>iron core sync</code>, the
+<code>core/</code> loop in <code>iron dev</code>, <code>get_core_state</code> over MCP and the proof app in
+<code>examples/core-studio/</code> (its guide is
+<a href="/docs/core-studio-demo"><code>examples/core-studio/README.md</code></a>).</li>
+<li><strong>Iron Core lab</strong> (standalone experiment): the older UP showcase in
+<code>tools/iron-core/</code>, published at <a href="https://bindles.github.io/iron-core/" target="_blank" rel="noreferrer">https://bindles.github.io/iron-core/</a>. It is
+independent of the framework runtime and of Core Studio.</li>
+</ul>
+<p>Three rules hold for every part of the slice:</p>
+<ul>
+<li><strong>Exact or refuse.</strong> Every refusal starts with <code>Rust-only: </code>, names the file
+and, when the parser knows it, the line. Nothing is approximated or guessed,
+and a refusal before the write step writes no file.</li>
+<li><strong>No AI in the translation path.</strong> Parsing, printing, emitting and checking
+are plain deterministic Rust. No metaprogramming is accepted.</li>
+<li><strong>Read-only MCP.</strong> The bridge has no write tool and no shell tool.</li>
+</ul>
+<p>What core v0 covers:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>v0 support</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Model</td>
+<td>One to three units, each one model: <code>id: integer</code> plus <code>integer</code>, <code>string</code> or <code>boolean</code> fields</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>Up to four rules per model, one per kind, in declared order with an optional message: <code>presence</code> and <code>length min N max M</code> on a string field, <code>range min N max M</code> on an integer field, <code>unique</code> on a string or integer field</td>
+</tr>
+<tr>
+<td>Relations</td>
+<td><code>belongs_to Parent &lt;fk&gt; delete cascade|restrict</code> and <code>has_many Child</code>, agreed in both directions, with nested routes <code>app.nested::&lt;ChildController&gt;(&quot;&lt;parent&gt;&quot;, &quot;&lt;child&gt;&quot;)</code></td>
+</tr>
+<tr>
+<td>Route</td>
+<td>One REST resource per unit: <code>GET</code> list (<code>?limit=&amp;offset=</code> plus declared <code>filter</code>/<code>sort</code> query parameters) and show, <code>POST</code>, <code>PATCH</code>/<code>PUT</code>, <code>DELETE</code>; HTML controllers add <code>GET new</code> and <code>GET &lt;id&gt;/edit</code></td>
+</tr>
+<tr>
+<td>Controller</td>
+<td>One controller per unit with <code>index</code>, <code>show</code>, <code>create</code>, <code>update</code>, <code>destroy</code> and optional <code>respond html</code> (Ruby/Python <code>RESPOND_HTML = true</code>, Rust <code>&lt;MODEL&gt;_RESPOND_HTML</code>)</td>
+</tr>
+<tr>
+<td>Guard</td>
+<td>A <code>destroy</code> guard always, and an optional <code>update</code> guard: <code>if field is literal</code>, reject with a 4xx-5xx status and message; the update guard runs before validation</td>
+</tr>
+<tr>
+<td>Views</td>
+<td><code>core/views/*.rb</code>, <code>.py</code>, <code>.rs</code>: editable printings of the one tree</td>
+</tr>
+<tr>
+<td>Store</td>
+<td>In memory by default; <code>IRON_CORE_DATA</code> set to a JSON path or folder keeps the Phase 2 JSON store (lock file, fresh reload on write, atomic temp-file rename; 500 on a bad file or failed save); <code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code> selects SQLite schema v1 with foreign keys, indexes, <code>BEGIN IMMEDIATE</code> transactions and bound parameters through <code>iron::rusqlite</code></td>
+</tr>
+<tr>
+<td>Header</td>
+<td>Every JSON answer, HTML answer and the <code>204</code> carries <code>x-iron-core-revision: &lt;canonical revision&gt;</code></td>
+</tr>
+<tr>
+<td>Output</td>
+<td><code>src/generated_core.rs</code> and the <code>iron:core</code> block in <code>src/routes.rs</code>, one <code>resources_only</code> line per unit (plus <code>nested</code> lines for children); <code>iron core graduate</code> hands both files to the app as hand-written Rust and writes <code>.iron/core-graduated.json</code></td>
+</tr>
+</tbody></table></div>
+<p>Try the example (<code>examples/core-studio</code>, the blog app with revision
+<code>13a449ecf83c</code>):</p>
+<pre><code class="language-sh">cargo build -p iron-cli
+cd examples/core-studio
+../../target/debug/iron core sync --check    # write nothing; fail when a file is out of date
+../../target/debug/iron core sync --dry-run  # list the files a sync would change
+../../target/debug/iron core sync           # regenerate views, src/generated_core.rs and the routes block
+../../target/debug/iron core sync --from core/views/blog.py   # accept one view as the input
+../../target/debug/iron core openapi        # print the OpenAPI 3.1 document
+../../target/debug/iron core script         # print the behavior script as JSON steps
+../../target/debug/iron core verify --base http://127.0.0.1:3000   # replay the script (fresh store)
+../../target/debug/iron dev                 # serve on 127.0.0.1:3000, MCP on 127.0.0.1:3001
+sh smoke.sh                                 # sync checks, crate tests, live HTTP run and verify
+</code></pre>
+<p>A new core app is <code>iron new NAME --core [DIR]</code>: it writes the starter files,
+<code>core/app.up</code> and <code>core/views/blog.rb</code> and runs the first sync.</p>
+<p>Phase 3 adds relations, query filters and sorts, <code>unique</code> and <code>range</code>
+validation, the SQLite store, opt-in HTML views, Ruby and Python behavior
+parity and whole-app graduation. <code>examples/core-catalog/</code> (revision
+<code>8e610928d3f4</code>) is the related-units example: Post has comments (cascade) and
+notes (restrict), four validation rules, filters and sorts, HTML responses and
+three checked-in views. <code>iron core graduate</code> requires the generated files to
+be in sync, rewrites the generated header and routes markers as hand-written
+and writes <code>.iron/core-graduated.json</code>; after that <code>sync</code>, <code>restore</code>, <code>preview</code>
+refuse and <code>iron dev</code> leaves the Rust files alone. The details, test matrix and
+limits are in <a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>.</p>
+<p>While <code>iron dev</code> runs, an edit to <code>core/app.up</code> wins over a view edit in the
+same scan (the losing views are named in <code>last_sync.superseded_views</code>); an edit
+to exactly one view becomes the input; two changed views, a removed view, an
+unknown file or out-of-core source are refused, and the last good tree and the
+serving app stay up. The revision is embedded in <code>src/generated_core.rs</code> as
+<code>CORE_REVISION</code>, so any canonical edit triggers the normal rebuild and restart;
+<code>serving.in_sync</code> is true only when the process that is actually serving was
+built from the current revision: a failed first build or a failed rebuild is
+never adopted.</p>
+<p>The MCP bridge reports the core loop through <code>get_core_state</code> (revision,
+serving generation and revision, <code>in_sync</code>, canonical path and SHA-256, views,
+generated outputs, concepts for every unit, last sync including
+<code>superseded_views</code>, and any standing refusal with a <code>hint</code>), and <code>get_errors</code>
+adds a <code>kind: &quot;core&quot;</code> entry while a refusal stands. <code>get_core_openapi</code> returns
+the OpenAPI 3.1 document and <code>preview_core_edit</code> validates a candidate edit in
+memory without writing. <code>list_routes</code> and <code>check_route</code> see every unit&#39;s six
+routes from the generated <code>resources_only</code> lines. Tool shapes, port selection
+and the transport are in <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>; edit rules, the runtime
+contract and the refusal list are in <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>.</p>
+<p>By default the generated stores are in memory. With <code>IRON_CORE_DATA</code> set to a
+a JSON path (a folder for several resources), each store loads <code>next_id</code> and
+the records at first use and saves after create, update and destroy. Every
+write locks <code>.&lt;name&gt;.lock</code> beside the store and reloads the file fresh under the
+lock; a save writes a temporary file renamed over the target. A missing file
+starts empty; a corrupt or unreadable file answers
+<code>500 {&quot;error&quot;:&quot;core store: &lt;detail&gt;&quot;}</code> and is left alone until fixed (the next
+request reloads it); a failed save restores the in-memory state; when <code>next_id</code>
+is already <code>i64::MAX</code>, <code>create</code> answers
+<code>500 {&quot;error&quot;:&quot;core store: record id space is exhausted&quot;}</code>. The folder must
+exist. Details and limits are in
+<a href="/docs/core-studio#durable-json-store"><code>CORE_STUDIO.md</code></a>.</p>
+<p><code>iron deploy:init</code> detects <code>core/app.up</code> and sets <code>IRON_CORE_DATA</code> to
+<code>/app/db/core.json</code> (single resource) or <code>/app/db/core</code> (several) in
+<code>deploy.json</code> and the Dockerfile; <code>iron smoke</code> gives a core app a temporary
+store, checks <code>GET /&lt;segment&gt;</code> (<code>200</code>, JSON array, <code>x-iron-core-revision</code>) for
+every resource beside <code>/health</code> and <code>/ready</code>, and replays the full
+<code>iron core verify</code> behavior script against the running app (5 checks on the
+example). <code>iron dev</code> keeps the last 5 synced revisions in
+<code>.iron/core-history/</code>, lists them in <code>get_core_state.history</code>, and
+<code>iron core restore &lt;revision&gt;</code> puts a kept tree back on disk (a running dev
+loop rebuilds and serves it).</p>
+<p>Checks on 2026-12-21: <code>cargo test -p iron-up --tests</code> (46 pass: 6 unit, 11
+behavior, 3 demo, 12 emitter, 6 refusals, 8 round-trip), <code>cargo test -p core-studio</code> (10 pass), <code>cargo test -p core-catalog</code> (5 pass: generated layout
+and views, interpreter parity over the full script, SQLite persistence and
+migrations, HTML forms, escaping, redirects, opt-in negotiation and nested
+routes), <code>cargo test -p iron-cli --test core_parity</code> (1 pass: printed Ruby and
+Python views each replay all 119 steps of the studio script). The full
+workspace and release checks are recorded in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and
+<a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>. The <code>iron-up</code> crate stays unpublished.
+Core v0 limits, Phase 2 (CS-01 to CS-08) and Phase 3 are in
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> and
+<a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>.</p>
+<hr>
+<h2 id="agent-and-production-lifecycle">Agent and production lifecycle</h2>
+<p>The Iron 2.0 slice gives generated apps and their agents one discoverable
+surface and a production shape by default. These pieces are in this working
+tree and covered by the checks in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>; items that need a
+live service or external review stay open there.</p>
+<ul>
+<li><strong>Agent pack.</strong> <code>iron new</code> writes a managed block in <code>AGENTS.md</code> with the
+commands, architecture and conformance rule; <code>iron agents sync</code> refreshes
+only that block, keeps edits outside the markers, is idempotent and refuses
+broken or duplicate markers. The site publishes <code>/llms.txt</code> from the same
+docs registry as its pages. <code>iron describe --json</code> returns the app&#39;s routes,
+models, tables, auth scopes and files as schema-1 JSON.</li>
+<li><strong>Read-only dev MCP bridge.</strong> <code>iron dev</code> starts a loopback-only MCP endpoint
+with <code>get_reload_status</code>, <code>get_errors</code>, <code>get_core_state</code>, <code>get_request_trace</code>,
+<code>list_routes</code>, <code>check_route</code>, <code>get_core_openapi</code> and <code>preview_core_edit</code>
+(eight tools). It is read-only, never binds a public interface and has no
+shell tool; <code>preview_core_edit</code> writes no file. Tool shapes, port selection
+and the JSON-RPC transport are in <a href="/docs/dev-mcp"><code>DEV_MCP.md</code></a>.</li>
+<li><strong>Iron Core Studio.</strong> <code>crates/up</code> (<code>iron-up</code>) holds Iron core v0 as one tree
+with exact UP, Ruby, Python and Rust printings; every refusal starts with
+<code>Rust-only: </code>. A tree holds one to three units, up to four validation rules
+per model (presence, length, range, unique), relations (<code>belongs_to</code>,
+<code>has_many</code>, cascade/restrict), filters and sorts, optional HTML views, an
+optional update guard and a destroy guard per unit. <code>iron core sync</code> prints
+canonical UP, the views, <code>src/generated_core.rs</code> and the <code>iron:core</code> block in
+<code>src/routes.rs</code>; <code>iron core openapi</code>, <code>iron core script</code>, <code>iron core verify --base URL</code> and <code>iron core graduate</code> expose, replay and graduate the
+contract; <code>iron dev</code> applies core edits, rebuilds on runtime changes and
+shares the state with <code>get_core_state</code>. <code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code>
+selects the SQLite store. <code>iron new --core</code> starts a core app. The proof apps
+are <code>examples/core-studio/</code> and <code>examples/core-catalog/</code>. See
+<a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, <a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a>,
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> and
+<a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>.</li>
+<li><strong><code>iron certify --json</code>.</strong> Runs the shared conformance suite against the
+workspace fixture through the <code>iron</code> host adapter (default core level; <code>--host go</code>
+is not supported yet) and returns the schema-1 report with a one-line verdict
+and next actions. A plain generated app needs <code>--cases</code> / <code>--fixture</code> supplied
+for now. See <a href="/docs/conformance-kit"><code>conformance/README.md</code></a> for the shared
+kit and <a href="https://github.com/Bindles/iron/blob/main/CONFORMANCE.md" target="_blank" rel="noreferrer"><code>CONFORMANCE.md</code></a> for the full contract.</li>
+<li><strong>Deploy and smoke.</strong> <code>iron deploy:init</code> writes <code>Dockerfile</code>,
+<code>.dockerignore</code> and <code>deploy.json</code> with a <code>/health</code> check; <code>iron smoke</code> boots
+the built app on a loopback port and checks <code>/</code>, <code>/health</code>, <code>/ready</code> and one
+application route, with no cloud credentials. Details are in
+<a href="/docs/deploy"><code>DEPLOY.md</code></a>.</li>
+<li><strong>Bounded shutdown and metrics.</strong> The server drains for a configurable
+budget (default 30 s, <code>IRON_DRAIN_TIMEOUT_SECONDS</code>), <code>/ready</code> answers 503
+while <code>/health</code> stays up, and the process exits when the budget expires. A
+dependency-free metrics seam records request method, route name, status and
+duration; the optional <code>metrics-otel</code> feature adds an OTel-shaped bridge
+without linking an OTel crate. See <a href="/docs/metrics"><code>METRICS.md</code></a>.</li>
+<li><strong>Go runtime evidence.</strong> Shared trace and storage cases run on both hosts,
+and the A2-19 spike measured restart versus readiness-gated handoff for Go
+(spike only; no hot-reload implementation claim). See
+<a href="/docs/go-reload-spike"><code>GO_RELOAD_SPIKE.md</code></a> and <a href="https://github.com/Bindles/iron/blob/main/GO-PARITY.md" target="_blank" rel="noreferrer"><code>GO-PARITY.md</code></a>.</li>
+<li><strong>Release provenance.</strong> <a href="/docs/provenance"><code>release/README.md</code></a> explains the
+unsigned in-repo records: <code>release/provenance.json</code> and
+<code>release/SHA256SUMS</code> cover the full source snapshot (excluding the generated
+release records), and <code>release/built-artifacts.json</code> with
+<code>release/BUILT_ARTIFACTS.sha256</code> records the sizes and SHA-256 checksums of
+the locally built <code>target/release/iron.exe</code> and its 474-component CycloneDX
+SBOM at <code>target/sbom.cdx.json</code>. Neither record is external attestation or a
+reproducible-build proof; crate tarballs are not covered. Both records are
+regenerated on a clean source commit (<code>dirty: false</code>) and committed as a
+records-only follow-up; <code>bun scripts/release-provenance.mjs --check</code> and
+<code>bun scripts/release-artifacts.mjs --check</code> pass on the branch HEAD and accept
+a recorded commit equal to <code>HEAD</code> or one records-only follow-up commit, and
+reject <code>dirty: true</code> records and uncommitted source changes outside generated
+records.</li>
+</ul>
 <hr>
 <h2 id="the-demo-application">The demo application</h2>
 <p><code>examples/blog</code> is a complete application used as the framework&#39;s integration
@@ -2771,7 +3224,36 @@ cargo test -p iron-pagination
 cargo test -p iron-cache
 cargo test -p iron-policy
 </code></pre>
-<p>The last full workspace run passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The tests include, among others:</p>
+<h3 id="hot-reload-gate-and-site-checks">Hot reload, gate and site checks</h3>
+<p>The hot reload checks run on Windows, Linux and macOS; Playwright 1.55.0 is installed outside the repository. From the repository root:</p>
+<pre><code class="language-sh"># Bun client, fuzzer, replay and gate-regression tests
+bun test crates/hotreload-axum/tests/live_client.test.mjs \
+  crates/hotreload-axum/tests/live_fuzz.test.mjs \
+  crates/hotreload-axum/tests/trace_replay.test.mjs \
+  scripts/browser-gate.test.mjs
+
+# the cargo set in the Windows CI job
+cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit -p iron-cli --no-fail-fast
+cargo clippy -p hotreload-cabi -p hotreload-axum -p hotreload-cli -p hotreload-testkit --all-targets -- -D warnings
+cargo clippy -p iron-cli --all-targets -- -D warnings
+cargo fmt --all -- --check
+
+# trace replay: saved fixture or live ring
+node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+
+# browser gate and the runnable example gate (see scripts/README.md for setup)
+cargo build -p iron-cli
+node scripts/hello-hot-reload-gate.mjs --iron target/debug/iron \
+  --playwright-dir /tmp/gate-tools --artifacts-dir /tmp/example-gate-artifacts \
+  --server-log /tmp/example-gate-artifacts/server.log --browser chromium --port 3101
+</code></pre>
+<p><a href="https://github.com/Bindles/iron/blob/main/scripts/README.md" target="_blank" rel="noreferrer"><code>scripts/README.md</code></a> has the browser gate setup, its 30 steps and the three browsers. The static site checks are:</p>
+<pre><code class="language-sh">cd site
+bun run test:docs
+bun run check:docs
+</code></pre>
+<p>The last recorded full workspace run for the 1.0 baseline passed 3,971 tests and doc examples in 145 suites, 0 failures, on 2026-12-14. The breakdown below is from that pass; later 2.0, Core Studio and hot-reload tests are listed with their commands in <a href="/docs/roadmap"><code>ROADMAP.md</code></a>, <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a> and <code>HOT_RELOAD.md</code> and are not folded into these 1.0 counts yet. The tests include, among others:</p>
 <ul>
 <li><strong>667 unit tests</strong> across params, routing (including shallow nesting,
 constraints, defaults and wildcards), controllers (around/skip filters,
@@ -2819,6 +3301,8 @@ cargo bench -p iron-framework --bench load -- --accept iron --smoke --rate 200 -
 node scripts/bench-harness.mjs --allow-unavailable  # allocator and accept-loop A/B
 cargo deny check                          # when cargo-deny is installed
 node scripts/sbom.mjs target/sbom.cdx.json
+bun scripts/release-provenance.mjs --check   # unsigned source checksums and provenance (release/README.md)
+bun scripts/release-artifacts.mjs --check    # unsigned checksum of the built CLI when it exists
 </code></pre>
 <p><code>PERFORMANCE_BUDGET.md</code> records the ceilings and the override policy;
 <a href="https://github.com/Bindles/iron/blob/main/benchmarks/README.md" target="_blank" rel="noreferrer"><code>benchmarks/README.md</code></a> records the baseline and the
@@ -3703,11 +4187,13 @@ indexed with the code that causes it and the prose that names it in
 <li><p><strong>A multi-provider social table and administrator UI.</strong> <code>iron::auth</code> covers
 the Devise core (password, sessions, recovery, confirmation, lockout,
 remember-me, tracking and magic links), account editing, TOTP with recovery
-codes and optional Google one-click auth. It deliberately does not mount
-WebAuthn/passkey routes or UI, and it does not ship a multi-provider OAuth
-table, SMS/push second factors or an administrator UI; <code>AUTH.md</code> records the
-seam, and the separate <code>iron-auth-passkey</code> crate holds the ceremony layer
-that is not wired in.</p>
+codes and optional Google, GitHub and Microsoft OAuth behind one provider
+seam. Passkey enrollment, account-known sign-in and step-up routes mount only
+with the non-default <code>passkey</code> feature and <code>AuthConfig::passkey</code>; there is no
+built-in WebAuthn browser script, no username-less sign-in and no browser
+ceremony test yet. It also does not ship a generic OpenID Connect provider
+beyond that seam, SMS/push second factors or an administrator UI; <code>AUTH.md</code>
+records the seam and the passkey routes.</p>
 </li>
 <li><p><strong>Database-level constraints, and MVCC.</strong> Foreign keys are application-level
 only, and there is no <code>CHECK</code> constraint. Uniqueness is enforced by a declared
@@ -3784,6 +4270,7 @@ comparison, no CI threshold and no &quot;fastest&quot; claim.</p>
 </ul>
 <hr>
 <h2 id="roadmap">Roadmap</h2>
+<p><strong>Current state:</strong> <a href="/docs/roadmap"><code>ROADMAP.md</code></a> is the living roadmap for this branch: what iron is now, the finished hot reload rounds R11–R21 (ending with artifact identity at <code>1f2bacfb</code>, roadmap card R13), the next open card R14 (adoption loop: <code>hotreload.toml</code>, scaffold and two external adopters), and the rule that each finished round updates it and <code>LOCAL_NOTES.md</code> in the same turn. The text below records the 1.0 and 2.0 horizon.</p>
 <p>The pagination and policy cards are landed; the ranking that chose them and
 the limits they keep are in <a href="/docs/porting#card--the-next-batteries-ranking-and-two-ports-done-853-tests-green"><code>PORTING.md</code></a>.
 No other porting card is open. The cache crate is the first post-1.0 battery:
@@ -3806,9 +4293,7 @@ checked by <a href="/docs/falsifiers"><code>FALSIFIERS.md</code></a>, <a href="/
 benchmark suite and <a href="/docs/upgrading"><code>UPGRADING.md</code></a>. The remaining feature gaps
 are the list above, not undecided cards. The extracted <code>hotreload</code> crates are
 outside this five-crate criterion; their one runnable example and seven
-<code>ignore</code>d examples bring the workspace to 1,257 doc examples.
-outside this five-crate criterion; their one runnable example is included in
-the workspace total above.</p>
+<code>ignore</code>d examples bring the workspace to 1,257 doc examples.</p>
 <p>Everything the earlier roadmap promised — helper blocks, nested attributes,
 conditioned associations and preloading, mail, jobs, cable, storage, i18n,
 assets, formats and streaming, compression, ranges, caps and deadlines,
@@ -3818,9 +4303,23 @@ promised by this version; the version is what the tests prove.</p>
 <p>The next-horizon research — performance, lightweight deployment, stability,
 hot reload, auth and the framework-agnostic seam — is in
 <a href="https://github.com/Bindles/iron/blob/main/RESEARCH_2027.md" target="_blank" rel="noreferrer"><code>RESEARCH_2027.md</code></a>. It is a proposal, not a promise; none
-of its targets are part of the 0.1.0 gate. The ranked card board for the next
+of its targets are part of the 1.0.0 gate. The ranked card board for the next
 layer is <a href="https://github.com/Bindles/iron/blob/main/SUPREMACY.md" target="_blank" rel="noreferrer"><code>SUPREMACY.md</code></a>;
-Wave 1 is done, and the later waves are not. The long-term port program for
+Wave 1 is done, and the later waves are not. The 1.0 close board is 36 of 38
+shipped (95%), with H17 and D10 open as external horizon items. The 2.0 plan —
+one executable contract, two certified runtimes, agent-native by default — is
+<a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a>, with its 19-card board in
+<a href="/design/card-board/roadmap-2.0.json"><code>site/public/design/card-board/roadmap-2.0.json</code></a>
+and the rendered board at <code>/roadmap-2.0</code>. The 19 cards are 16 shipped (A2-06 and
+A2-08 closed on live CI at commit <code>f4d513c</code>), 0 open in Now, 1 open in Later
+(A2-19 spike complete, GO-04..GO-06 shipped in-repo; canonical brief returned
+404) and 2 blocked (A2-05/A2-20 need owner writes in the canonical
+<code>Bindles/ironauth</code> repo, whose ADR-001 keeps passkeys out of scope for 1.x);
+A2-14 is merged into A2-11 and A2-18 is deferred out of 2.0.
+The 2.0 cards completed on <code>feat/iron-core-roundtrip</code>, the checks behind them
+and the items still open (the external Go repo, live S3, external security
+review and Go passkeys) are recorded in <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.
+The long-term port program for
 the batteries and host bridges is
 <a href="https://github.com/Bindles/iron/blob/main/LONGTERM_GOALS.md" target="_blank" rel="noreferrer"><code>LONGTERM_GOALS.md</code></a>.</p>
 <hr>
@@ -3852,7 +4351,7 @@ call site;</li>
 endorses it.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-next" href="/docs/auth"><span>Next</span>Auth manual →</a>
+<a class="doc-pager-next" href="/docs/roadmap"><span>Next</span>Roadmap →</a>
         </nav>
       </article>
     </div>
@@ -3867,7 +4366,7 @@ endorses it.</p>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

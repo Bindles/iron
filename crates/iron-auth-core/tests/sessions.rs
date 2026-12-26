@@ -220,8 +220,18 @@ async fn revoke_others_needs_a_recent_sign_in() {
     let mut session = signed_in(&auth, "current").await;
     directory.add(1, "current", "2026-12-14 10:05:00");
     directory.add(1, "other", "2026-12-14 09:00:00");
-    session
-        .set("auth.signed_in_at", "2000-01-01 00:00:00".to_string())
+    let envelope = iron_auth_core::read_session_envelope(&session)
+        .await
+        .unwrap();
+    let user = envelope.get("user").unwrap().clone();
+    let old = iron_auth_core::ScopeSession::new(
+        user.user_id,
+        user.session_version,
+        user.csrf,
+        946_684_800,
+    )
+    .unwrap();
+    iron_auth_core::set_scope_session(&mut session, "user", old)
         .await
         .unwrap();
 

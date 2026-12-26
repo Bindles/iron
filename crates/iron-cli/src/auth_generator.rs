@@ -1,8 +1,11 @@
 //! `iron generate auth`: install `iron::auth` in an existing application.
 //!
-//! The generator writes one small setup module and wires it into `src/main.rs`.
-//! Routes and migrations are not copied: `install_auth` adds both, so an
-//! upgrade to iron does not leave a stale copy behind.
+//! Without a scope argument the generator writes `src/auth.rs` for the default
+//! `user` scope. With `<Scope>` it writes `src/auth_<scope>.rs`, mounts
+//! `/<scope>/auth`, registers that scope's four-table migration and creates a
+//! view path for later overrides. Routes and migrations are not copied:
+//! `install_auth`/`install_auth_in` add them, so an upgrade does not leave a
+//! stale copy behind.
 
 use std::path::Path;
 
@@ -25,9 +28,34 @@ use iron::prelude::*;
 /// and replace the discarding mailer with `install_auth_with_mailer` so reset,
 /// confirmation and magic links are actually delivered.
 pub fn install(app: &mut Application) -> Result<()> {
-    app.install_auth(AuthConfig::default())
+    let config = AuthConfig {
+        app_name: %%APP_NAME%%.to_string(),
+        ..AuthConfig::default()
+    };
+    app.install_auth(config)
 }
 "#;
+
+fn app_name_from_main(main: &str) -> Option<String> {
+    main.lines().find_map(|line| {
+        let line = line.trim();
+        let value = line.strip_prefix("const APP_NAME: &str = \"")?;
+        let value = value.strip_suffix("\";")?;
+        (!value.is_empty() && !value.contains('\\') && !value.contains('"'))
+            .then(|| value.to_string())
+    })
+}
+
+fn app_name_for(root: &Path, main: &str) -> String {
+    app_name_from_main(main)
+        .or_else(|| {
+            root.file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "app".to_string())
+}
 
 const AUTH_SETUP_MD: &str = r#"# Authentication setup
 
@@ -38,7 +66,7 @@ from copied code.
 ## Run it
 
 1. `cargo run` — the app boots and applies the auth migrations.
-2. Open <http://localhost:3000/auth/register> and create an account.
+2. Open <http://127.0.0.1:3000/auth/register> and create an account.
 3. Open `/auth/account` to change the email or password and to turn on
    two-factor authentication.
 
@@ -51,11 +79,16 @@ from copied code.
   `iron_mail::AuthMailer`, or nobody receives a reset link.
 - Sessions and login throttles live in memory. A multi-process deployment
   needs a shared session store and an edge rate limit.
+- Run `iron generate auth:views` to write editable copies of the built-in auth
+  pages under `views/auth`; missing templates keep the built-in pages.
 "#;
 
 /// Write `src/auth.rs`, wire it into `src/main.rs` and write `AUTH_SETUP.md`.
-pub fn generate_auth(root: &Path, force: bool) -> Result<(), String> {
+pub fn generate_auth(root: &Path, scope: Option<&str>, force: bool) -> Result<(), String> {
     ensure_application(root)?;
+    if let Some(scope) = scope {
+        return generate_scoped_auth(root, scope, force);
+    }
     let main_path = root.join("src/main.rs");
     let main = std::fs::read_to_string(&main_path)
         .map_err(|error| format!("could not read src/main.rs: {error}"))?;
@@ -67,8 +100,10 @@ pub fn generate_auth(root: &Path, force: bool) -> Result<(), String> {
         }
     }
 
+    let app_name = format!("{:?}", app_name_for(root, &main));
+    let source = AUTH_RS.replace("%%APP_NAME%%", &app_name);
     let mut generator = Generator::new(root, force);
-    generator.write("src/auth.rs", AUTH_RS)?;
+    generator.write("src/auth.rs", &source)?;
     generator.insert_after("src/main.rs", "mod routes;", "mod auth;")?;
     generator.insert_after(
         "src/main.rs",
@@ -78,8 +113,98 @@ pub fn generate_auth(root: &Path, force: bool) -> Result<(), String> {
     generator.write("AUTH_SETUP.md", AUTH_SETUP_MD)?;
 
     println!();
-    println!("Mounted /auth. Start the app and open http://localhost:3000/auth/register.");
+    println!("Mounted /auth. Start the app and open http://127.0.0.1:3000/auth/register.");
     println!("Before you deploy, read AUTH_SETUP.md.");
+    Ok(())
+}
+
+pub(crate) fn validate_scope(scope: &str) -> Result<(), String> {
+    let valid = !scope.is_empty()
+        && scope.len() <= 32
+        && scope
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && scope != "auth"
+        && scope != "user"
+        && scope != "__conformance";
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid auth scope `{scope}`: use lowercase letters, digits and `_`, at most 32 characters, and not `auth`, `user` or `__conformance`; run `iron generate auth` for the default user scope"
+        ))
+    }
+}
+
+fn generate_scoped_auth(root: &Path, scope: &str, force: bool) -> Result<(), String> {
+    validate_scope(scope)?;
+    let main_path = root.join("src/main.rs");
+    let main = std::fs::read_to_string(&main_path)
+        .map_err(|error| format!("could not read src/main.rs: {error}"))?;
+    for marker in ["mod routes;", "routes::draw(&mut app);"] {
+        if !main.contains(marker) {
+            return Err(format!(
+                "could not find `{marker}` in src/main.rs; add it back and retry"
+            ));
+        }
+    }
+    let module = format!("auth_{scope}");
+    let app_name = format!("{:?}", app_name_for(root, &main));
+    let source = format!(
+        r#"//! Authentication scope `{scope}` for this application.
+//!
+//! Generated by `iron generate auth {scope}`. `install_auth_in` adds the
+//! scope's prefixed four-table migration, cookie pair, mailer and
+//! `/{scope}/auth` mount; call it before `app.migrate()`.
+
+use std::sync::Arc;
+
+use iron::auth::{{AuthConfig, Mailer, NoopMailer}};
+use iron::prelude::*;
+
+/// Install the `{scope}` auth scope on the application.
+pub fn install(app: &mut Application) -> Result<()> {{
+    let mailer: Arc<dyn Mailer> = Arc::new(NoopMailer);
+    let config = AuthConfig {{
+        app_name: {app_name}.to_string(),
+        ..AuthConfig::for_scope("{scope}")?
+    }};
+    app.install_auth_in("{scope}", config, mailer)
+}}
+"#
+    );
+    let setup = format!(
+        "# Authentication scope `{scope}`\n\n\
+`iron generate auth {scope}` wrote `src/{module}.rs` and called it from\n\
+`src/main.rs`. The `/{scope}/auth` routes, `{scope}_users` / `{scope}_auth_*`\n\
+tables and `_iron_auth_{scope}_session` cookie pair come from\n\
+`install_auth_in`, not from copied code.\n\n\
+The generator created `views/auth/{scope}` for scope view overrides.\n\n\
+## Before you deploy\n\n\
+- Set `base_url` in `src/{module}.rs` to the public origin.\n\
+- Replace `NoopMailer` with your real mailer so reset and confirmation links\n\
+  are delivered.\n\
+- The default `user` scope, if present, keeps `/auth` and its own tables and\n\
+  cookies; both scopes can be signed in at the same time.\n\
+- Run `iron generate auth:views {scope}` to write editable copies of the\n\
+  built-in auth pages under `views/auth/{scope}`.\n"
+    );
+    let mut generator = Generator::new(root, force);
+    generator.write(&format!("src/{module}.rs"), &source)?;
+    generator.insert_after("src/main.rs", "mod routes;", &format!("mod {module};"))?;
+    generator.insert_after(
+        "src/main.rs",
+        "routes::draw(&mut app);",
+        &format!("    {module}::install(&mut app)?;"),
+    )?;
+    generator.write(&format!("AUTH_SETUP_{scope}.md"), &setup)?;
+    generator.write(&format!("views/auth/{scope}/.keep"), "")?;
+
+    println!();
+    println!(
+        "Mounted /{scope}/auth. Start the app and open http://127.0.0.1:3000/{scope}/auth/register."
+    );
+    println!("Before you deploy, read AUTH_SETUP_{scope}.md.");
     Ok(())
 }
 
@@ -93,7 +218,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(
             root.join("src/main.rs"),
-            "mod routes;\n\nfn main() {\n    routes::draw(&mut app);\n}\n",
+            "const APP_NAME: &str = \"demo\";\nmod routes;\n\nfn main() {\n    routes::draw(&mut app);\n}\n",
         )
         .unwrap();
         root
@@ -102,11 +227,13 @@ mod tests {
     #[test]
     fn writes_the_setup_and_refuses_a_second_run() {
         let root = application();
-        generate_auth(&root, false).unwrap();
+        generate_auth(&root, None, false).unwrap();
 
         let auth = std::fs::read_to_string(root.join("src/auth.rs")).unwrap();
         assert!(auth.contains("pub fn install(app: &mut Application)"));
-        assert!(auth.contains("app.install_auth(AuthConfig::default())"));
+        assert!(auth.contains("app_name: \"demo\".to_string(),"));
+        assert!(auth.contains("..AuthConfig::default()"));
+        assert!(auth.contains("app.install_auth(config)"));
 
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert!(main.contains("mod routes;\nmod auth;"));
@@ -115,13 +242,13 @@ mod tests {
         let setup = std::fs::read_to_string(root.join("AUTH_SETUP.md")).unwrap();
         assert!(setup.contains("/auth/register"));
 
-        let error = generate_auth(&root, false).unwrap_err();
+        let error = generate_auth(&root, None, false).unwrap_err();
         assert!(
             error.contains("already exists"),
             "a second run must refuse: {error}"
         );
 
-        generate_auth(&root, true).unwrap();
+        generate_auth(&root, None, true).unwrap();
         let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
         assert_eq!(
             main.matches("mod auth;").count(),
@@ -132,9 +259,34 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_named_scope_with_its_mount_mailer_and_view_path() {
+        let root = application();
+        generate_auth(&root, Some("admin"), false).unwrap();
+        let source = std::fs::read_to_string(root.join("src/auth_admin.rs")).unwrap();
+        assert!(source.contains("app.install_auth_in(\"admin\""));
+        assert!(source.contains("app_name: \"demo\".to_string(),"));
+        assert!(source.contains("..AuthConfig::for_scope(\"admin\")?"));
+        assert!(source.contains("Arc<dyn Mailer>"));
+        let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+        assert!(main.contains("mod auth_admin;"));
+        assert!(main.contains("auth_admin::install(&mut app)?;"));
+        assert!(root.join("views/auth/admin/.keep").exists());
+        assert!(root.join("AUTH_SETUP_admin.md").exists());
+    }
+
+    #[test]
+    fn rejects_a_bad_scope_name() {
+        let root = application();
+        assert!(generate_auth(&root, Some("Bad-Name"), false).is_err());
+        assert!(generate_auth(&root, Some("auth"), false).is_err());
+        let default = generate_auth(&root, Some("user"), false).unwrap_err();
+        assert!(default.contains("iron generate auth"), "{default}");
+    }
+
+    #[test]
     fn refuses_a_directory_that_is_not_an_application() {
         let root = temp_dir("auth-empty");
-        let error = generate_auth(&root, false).unwrap_err();
+        let error = generate_auth(&root, None, false).unwrap_err();
         assert!(error.contains("no src/main.rs"), "{error}");
     }
 }

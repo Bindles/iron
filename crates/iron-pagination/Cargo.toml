@@ -8,7 +8,7 @@ authors.workspace = true
 description = "Kaminari-shaped pagination for iron"
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron" }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
 
 [dev-dependencies]
 serde = { workspace = true }

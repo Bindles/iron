@@ -21,7 +21,8 @@
 //!   indexes from `information_schema.statistics`. The adapter stores no side
 //!   table, so two processes that open the same database agree about its
 //!   shape. Only the connection's current database is used; a table in
-//!   another database is not visible to the adapter.
+//!   another database is not visible to the adapter. The result is cached per
+//!   adapter and cleared by every DDL path.
 //! - **Values are bound, never interpolated.** Every value in a `WHERE`,
 //!   every `INSERT` value and every `UPDATE` value is a `?` parameter;
 //!   identifiers are backtick-quoted because SQL has no placeholder for them.
@@ -35,6 +36,20 @@
 //!   without `BEGIN`/`COMMIT`; the cost and the isolation limits are
 //!   documented there. A real SQL transaction would need a connection held
 //!   for the closure, which is a different seam.
+//!
+//! Connections and statements:
+//!
+//! - **A bounded pool serves every operation.** Up to eight connections are
+//!   opened on demand; a checkout waits at most five seconds and then reports
+//!   the exhaustion as an error. A slow query no longer blocks every request.
+//! - **Statements are prepared once per connection.** `mysql_async` keeps a
+//!   128-statement LRU on each pooled connection. A schema generation in the
+//!   SQL comment makes DDL use fresh statements rather than a plan for the
+//!   old shape.
+//! - **The schema cache is per adapter.** After warm-up a point read sends
+//!   one data query, not a table-exists query and a schema query as well.
+//!   Use [`MysqlAdapter::refresh_schema`] if another process changed the
+//!   shape of a table.
 //!
 //! Divergences from the local adapters, stated rather than hidden:
 //!
@@ -50,10 +65,6 @@
 //!   column's type, as SQLite's column affinity does; the in-memory adapter
 //!   compares JSON types and says false. `LIKE` does not coerce: a null or a
 //!   non-text value never matches.
-//! - **One connection serves the adapter.** Every operation and every clone
-//!   of the owning `Database` shares one `Conn` behind a mutex; a connection
-//!   pool is a separate seam. A process that needs independent connections
-//!   creates independent `Database` handles.
 //! - **No TLS is negotiated.** `mysql_async` is compiled without a TLS
 //!   feature; put the server behind a tunnel or a TLS-terminating proxy when
 //!   the network is not trusted.
@@ -67,26 +78,36 @@
 //!   structure.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use mysql_async::prelude::Queryable;
-use mysql_async::Conn;
+use mysql_async::{Conn, Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use super::adapter::{Adapter, ColumnType, Index, Query, TableSchema};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 mod rows;
 mod schema;
 mod sql;
 
-use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables};
+use schema::{cached_schema, create_index, drop_index, ensure_table, indexes, tables, SchemaCache};
+
+/// How many pooled connections one adapter may open.
+const MAX_CONNECTIONS: usize = 8;
+/// How long a checkout waits before reporting pool exhaustion.
+const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Prepared statements remembered by each pooled connection.
+const STATEMENT_CACHE_SIZE: usize = 128;
 
 /// An [`Adapter`] backed by MySQL or MariaDB.
 ///
-/// One connection serves every operation and every clone of the [`Database`]
-/// that owns the adapter. The driver's connection is not `Sync`, so the
-/// adapter holds it behind a mutex.
+/// Every operation checks out one connection from a bounded pool. The public
+/// [`connection`](MysqlAdapter::connection) method still returns the direct
+/// connection kept for raw SQL that the adapter does not expose.
 ///
 /// ```no_run
 /// # use iron_orm::mysql::MysqlAdapter;
@@ -102,7 +123,15 @@ use schema::{create_index, drop_index, ensure_table, indexes, schema_of, tables}
 /// # }
 /// ```
 pub struct MysqlAdapter {
+    pool: Pool,
+    /// The direct connection behind `connection()`, outside the operation
+    /// path, so the escape hatch keeps its old contract.
     conn: tokio::sync::Mutex<Conn>,
+    schema_cache: Mutex<SchemaCache>,
+    /// Set when `connection()` hands out the direct connection. The next
+    /// adapter operation clears the schema cache, so DDL run there is visible
+    /// even if the caller does not call `refresh_schema()`.
+    direct_used: AtomicBool,
     description: String,
 }
 
@@ -116,7 +145,7 @@ impl fmt::Debug for MysqlAdapter {
 }
 
 impl MysqlAdapter {
-    /// Open a connection from a MySQL URL, such as
+    /// Open a pool from a MySQL URL, such as
     /// `mysql://user:password@127.0.0.1:3306/database`.
     ///
     /// The password, if there is one, is parsed by `mysql_async` and never
@@ -136,26 +165,42 @@ impl MysqlAdapter {
     /// # }
     /// ```
     pub async fn connect(url: &str) -> Result<MysqlAdapter> {
-        let options = mysql_async::Opts::from_url(url).map_err(|error| {
+        let options = Opts::from_url(url).map_err(|error| {
             Error::database(format!("mysql: invalid connection string: {error}"))
         })?;
         let description = format!("mysql:{}", options.db_name().unwrap_or("unknown"));
-        // `update_all` returns the rows a statement matched, as SQLite and
-        // PostgreSQL do. MySQL counts only rows whose values changed unless
-        // this capability is on, so a no-op update would answer 0 here and N
-        // on the other adapters.
-        let options: mysql_async::Opts = mysql_async::OptsBuilder::from_opts(options)
-            .client_found_rows(true)
+        let constraints = PoolConstraints::new(0, MAX_CONNECTIONS)
+            .expect("the MySQL pool bounds are ordered and non-zero");
+        let options: Opts = OptsBuilder::from_opts(options)
+            .stmt_cache_size(STATEMENT_CACHE_SIZE)
+            // Prepared statements must survive a return to the pool. The
+            // adapter does not use session state, so resetting every session
+            // would only throw the statements away.
+            .pool_opts(
+                PoolOpts::default()
+                    .with_constraints(constraints)
+                    .with_reset_connection(false),
+            )
             .into();
-        let conn = Conn::new(options).await.map_err(sql::mysql_error)?;
+        // Prove the URL works now. The pool itself is lazy.
+        let conn = Conn::new(options.clone()).await.map_err(sql::mysql_error)?;
+        let pool = Pool::new(options);
         Ok(MysqlAdapter {
+            pool,
             conn: tokio::sync::Mutex::new(conn),
+            schema_cache: Mutex::new(SchemaCache::default()),
+            direct_used: AtomicBool::new(false),
             description,
         })
     }
 
-    /// The connection this adapter uses, for an application that needs a
-    /// statement the adapter does not expose.
+    /// The direct connection this adapter keeps for an application that needs
+    /// a statement the adapter does not expose.
+    ///
+    /// This connection is outside the pool. Getting it marks the schema cache
+    /// stale, so the next adapter operation sees DDL run on it. Call
+    /// [`refresh_schema`](Self::refresh_schema) before an operation if a
+    /// long-lived raw connection changes a table later.
     ///
     /// ```no_run
     /// # use iron_orm::mysql::MysqlAdapter;
@@ -171,15 +216,59 @@ impl MysqlAdapter {
     /// # }
     /// ```
     pub async fn connection(&self) -> tokio::sync::MutexGuard<'_, Conn> {
-        self.conn.lock().await
+        let connection = self.conn.lock().await;
+        self.direct_used.store(true, Ordering::Release);
+        connection
+    }
+
+    /// Clear the schema cache.
+    ///
+    /// Call this after DDL from another process, or after DDL on a long-lived
+    /// [`connection`](Self::connection). The next data statement also carries
+    /// a new schema generation, so each pooled connection prepares it again
+    /// rather than reusing a statement for the old shape.
+    pub fn refresh_schema(&self) {
+        self.clear_caches();
+    }
+
+    fn clear_caches(&self) {
+        self.schema_cache
+            .lock()
+            .expect("the MySQL schema cache is not poisoned")
+            .clear();
+    }
+
+    fn invalidate_after_direct_use(&self) {
+        if self.direct_used.swap(false, Ordering::AcqRel) {
+            self.clear_caches();
+        }
+    }
+
+    async fn pooled_connection(&self) -> Result<Conn> {
+        self.invalidate_after_direct_use();
+        match tokio::time::timeout(ACQUIRE_TIMEOUT, self.pool.get_conn()).await {
+            Ok(Ok(conn)) => Ok(conn),
+            Ok(Err(error)) => Err(Error::database(format!(
+                "mysql: could not open a pooled connection: {error}"
+            ))),
+            Err(_) => Err(Error::database(format!(
+                "mysql: could not acquire a pooled connection within {}s",
+                ACQUIRE_TIMEOUT.as_secs()
+            ))),
+        }
     }
 }
 
 #[async_trait]
 impl Adapter for MysqlAdapter {
     async fn ensure_table(&self, schema: &TableSchema) -> Result<()> {
-        let mut conn = self.conn.lock().await;
-        ensure_table(&mut conn, schema).await
+        // Clear before the DDL too: a failure after one `ALTER TABLE` leaves
+        // a real column behind, and the old cached shape must not survive it.
+        self.refresh_schema();
+        let mut conn = self.pooled_connection().await?;
+        ensure_table(&mut conn, schema).await?;
+        self.refresh_schema();
+        Ok(())
     }
 
     async fn insert(
@@ -187,8 +276,8 @@ impl Adapter for MysqlAdapter {
         table: &str,
         row: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
-        let mut conn = self.conn.lock().await;
-        rows::insert(&mut conn, table, row).await
+        let mut conn = self.pooled_connection().await?;
+        rows::insert(&mut conn, &self.schema_cache, table, row).await
     }
 
     async fn update(
@@ -197,8 +286,8 @@ impl Adapter for MysqlAdapter {
         id: i64,
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
-        let mut conn = self.conn.lock().await;
-        rows::update(&mut conn, table, id, changes).await
+        let mut conn = self.pooled_connection().await?;
+        rows::update(&mut conn, &self.schema_cache, table, id, changes).await
     }
 
     async fn update_where(
@@ -207,77 +296,80 @@ impl Adapter for MysqlAdapter {
         query: &Query,
         changes: JsonMap<String, Json>,
     ) -> Result<u64> {
-        let mut conn = self.conn.lock().await;
-        rows::update_where(&mut conn, table, query, changes).await
+        let mut conn = self.pooled_connection().await?;
+        rows::update_where(&mut conn, &self.schema_cache, table, query, changes).await
     }
 
     async fn delete(&self, table: &str, id: i64) -> Result<bool> {
-        let mut conn = self.conn.lock().await;
-        let sql = format!(
-            "DELETE FROM {} WHERE {} = ?",
-            sql::quote_ident(table),
-            sql::quote_ident("id")
-        );
-        conn.exec_drop(&sql, (id,))
-            .await
-            .map_err(sql::mysql_error)?;
-        Ok(conn.affected_rows() > 0)
+        let mut conn = self.pooled_connection().await?;
+        rows::delete(&mut conn, &self.schema_cache, table, id).await
     }
 
     async fn find(&self, table: &str, id: i64) -> Result<Option<JsonMap<String, Json>>> {
-        let mut conn = self.conn.lock().await;
-        rows::find(&mut conn, table, id).await
+        let mut conn = self.pooled_connection().await?;
+        rows::find(&mut conn, &self.schema_cache, table, id).await
     }
 
     async fn select(&self, table: &str, query: &Query) -> Result<Vec<JsonMap<String, Json>>> {
-        let mut conn = self.conn.lock().await;
-        rows::select(&mut conn, table, query).await
+        let mut conn = self.pooled_connection().await?;
+        rows::select(&mut conn, &self.schema_cache, table, query).await
     }
 
     async fn count(&self, table: &str, query: &Query) -> Result<u64> {
-        let mut conn = self.conn.lock().await;
-        rows::count(&mut conn, table, query).await
+        let mut conn = self.pooled_connection().await?;
+        rows::count(&mut conn, &self.schema_cache, table, query).await
     }
 
     async fn delete_where(&self, table: &str, query: &Query) -> Result<u64> {
-        let mut conn = self.conn.lock().await;
-        rows::delete_where(&mut conn, table, query).await
+        let mut conn = self.pooled_connection().await?;
+        rows::delete_where(&mut conn, &self.schema_cache, table, query).await
     }
 
     async fn restore_rows(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<()> {
-        let mut conn = self.conn.lock().await;
-        rows::restore_rows(&mut conn, table, rows).await
+        let mut conn = self.pooled_connection().await?;
+        rows::restore_rows(&mut conn, &self.schema_cache, table, rows).await
     }
 
     async fn drop_table(&self, table: &str) -> Result<()> {
-        let mut conn = self.conn.lock().await;
+        self.refresh_schema();
+        let mut conn = self.pooled_connection().await?;
         conn.query_drop(format!("DROP TABLE IF EXISTS {}", sql::quote_ident(table)))
             .await
-            .map_err(sql::mysql_error)
+            .map_err(sql::mysql_error)?;
+        self.refresh_schema();
+        Ok(())
     }
 
     async fn tables(&self) -> Result<Vec<String>> {
-        let mut conn = self.conn.lock().await;
+        let mut conn = self.pooled_connection().await?;
         tables(&mut conn).await
     }
 
     async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
-        let mut conn = self.conn.lock().await;
-        schema_of(&mut conn, table).await
+        let mut conn = self.pooled_connection().await?;
+        cached_schema(&mut conn, &self.schema_cache, table)
+            .await
+            .map(|schema| schema.as_deref().cloned())
     }
 
     async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
-        let mut conn = self.conn.lock().await;
-        create_index(&mut conn, table, index).await
+        self.refresh_schema();
+        let mut conn = self.pooled_connection().await?;
+        create_index(&mut conn, table, index).await?;
+        self.refresh_schema();
+        Ok(())
     }
 
     async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
-        let mut conn = self.conn.lock().await;
-        drop_index(&mut conn, table, name).await
+        self.refresh_schema();
+        let mut conn = self.pooled_connection().await?;
+        drop_index(&mut conn, table, name).await?;
+        self.refresh_schema();
+        Ok(())
     }
 
     async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
-        let mut conn = self.conn.lock().await;
+        let mut conn = self.pooled_connection().await?;
         indexes(&mut conn, table).await
     }
 

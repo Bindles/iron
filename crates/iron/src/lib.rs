@@ -225,6 +225,21 @@ pub mod inflect;
 /// let _ = logger;
 /// ```
 pub mod logging;
+/// Dependency-free HTTP metrics seam: request count, duration, status and route.
+///
+/// ```
+/// # use iron::metrics::{HttpMetrics, RequestMetric};
+/// # use iron::http::Method;
+/// # use std::time::Duration;
+/// let metrics = HttpMetrics::disabled();
+/// metrics.record(RequestMetric {
+///     method: Method::Get,
+///     route: "/posts".to_string(),
+///     status: 200,
+///     duration: Duration::from_millis(1),
+/// });
+/// ```
+pub mod metrics;
 /// Request tracing, the trace ring buffer and shared request middleware.
 ///
 /// ```
@@ -278,6 +293,7 @@ pub mod prelude;
 /// assert_eq!(problem.to_json()["status"], 404);
 /// ```
 pub mod problem;
+mod route_data;
 /// The Rails-style routing DSL and its compiled route table.
 ///
 /// ```
@@ -333,7 +349,14 @@ pub use controller::{Context, Controller};
 pub use cors::Cors;
 pub use error::{Error, Result};
 pub use http::{escape_html, HeaderMap, Method, Request, Response, Status};
-pub use orm::Validation;
+#[cfg(feature = "sqlite")]
+pub use iron_orm::rusqlite;
+pub use iron_orm::{active_record, ColumnType, FieldMeta};
+/// ActiveRecord-style calls on `iron::active_record::with_database`.
+pub use iron_orm::{
+    all, ar, count, create, destroy, find, find_by, find_or_create_by, first, save, update, where_,
+};
+pub use orm::{Model, Validation};
 pub use params::{ParamValue, Params};
 pub use problem::Problem;
 pub use sse::SseEvent;
@@ -355,6 +378,3 @@ pub use async_trait::async_trait;
 /// }
 /// ```
 pub use iron_derive::controller;
-
-/// Derive macro that implements [`orm::Model`].
-pub use iron_derive::Model;

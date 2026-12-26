@@ -1,0 +1,64 @@
+{
+  "app": {
+    "name": "reference",
+    "version": "1.0.0"
+  },
+  "auth": {
+    "scopes": [
+      {
+        "cookie": "_iron_auth_admin_session",
+        "file": "src/lib.rs",
+        "prefix": "/admin/auth",
+        "scope": "admin"
+      },
+      {
+        "cookie": "_iron_session",
+        "file": "src/lib.rs",
+        "prefix": "/auth",
+        "scope": "user"
+      }
+    ]
+  },
+  "capabilities": {
+    "auth": true,
+    "features": [
+      "auth",
+      "passkey",
+      "sqlite"
+    ],
+    "migrations": true,
+    "models": true
+  },
+  "files": [
+    "src/controllers/home.rs",
+    "src/controllers/mod.rs",
+    "src/lib.rs",
+    "src/main.rs",
+    "src/migrations.rs",
+    "src/models/mod.rs",
+    "src/routes.rs"
+  ],
+  "models": [
+    {
+      "file": "src/models/mod.rs",
+      "name": "Note",
+      "table": "notes"
+    }
+  ],
+  "routes": [
+    {
+      "controller": "HomeController",
+      "helper": "",
+      "method": "GET",
+      "path": "/"
+    }
+  ],
+  "schemaVersion": 1,
+  "tables": [
+    {
+      "migration": "create_notes",
+      "name": "notes"
+    }
+  ],
+  "version": "1.0.0"
+}

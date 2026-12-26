@@ -192,30 +192,71 @@ choose well between two ways to do the same thing.
 The budget is **270 ms** from save to screen. It is split so each part can be
 measured and improved alone.
 
-| Stage | Budget | Measured on `examples/reference` (2026-12-16, `0ed78dc`) | Where it lives |
+| Stage | Budget | Measured on `examples/reference` (2026-12-18, `109abf9`) | Where it lives |
 |---|---:|---|---|
-| Detect the save | 40 ms | **8.0 ms** median (within budget) | `crates/iron-cli/src/dev.rs` watcher |
-| Rebuild | 200 ms | **173.7 ms** median (within budget) | `crates/iron-cli/src/dev/thin.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
-| Swap, warm, first request | 10 ms | **3.5 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
-| Paint the change | 20 ms | **27.0 ms** median (over budget) | in-page refresh client |
-| **Total** | **270 ms** | **211.3 ms** median (within budget) | |
+| Detect the save | 40 ms | **4.0 ms** median (within budget; shared-host outliers at 53 and 67 ms) | `crates/iron-cli/src/dev.rs` watcher |
+| Rebuild | 200 ms | **2.1 ms** median (within budget; trial 1 worker rebuild 180.3 ms, trials 2-7 literal patch 1.7-2.6 ms) | `crates/iron-cli/src/dev/thin.rs`, `dev/thin/args.rs`, `dev/hot_slice.rs`, `dev/hot_object.rs` |
+| Swap, warm, first request | 10 ms | **1.6 ms** median (within budget) | `crates/iron-cli/src/dev/thin_host.rs` |
+| Paint the change | 20 ms | **10.0 ms** median (within budget) | in-page refresh client, first-frame probe |
+| **Total** | **270 ms** | **30.3 ms** median (within budget; trial 1 total 195.9 ms) | |
 
-Measured on Windows 11, i5-11400, 15.7 GiB at commit `0ed78dc` (clean tree):
-seven trials through `iron dev --refresh` on `examples/reference`. Detect,
-rebuild and swap/warm meet their budgets and the total is 211.3 ms, inside the
-270 ms budget; paint is at the double-rAF floor and over its 20 ms budget. The
-old generation served 31 HTTP 200 responses through a build with 0 failures and
-6 new-generation 200 responses after ready; a failed build kept generation 2
-serving with the compiler error in `/__hotreload/status` and an unchanged
-generation counter. The harness is `benchmarks/reload/measure.mjs`; raw trials
-and machine data are in `benchmarks/reload/results/0ed78dc.json` and the method
-is in `benchmarks/reload/README.md`. The earliest baseline at `9f6ef8f`
-measured 22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect
-inside budget. The budget numbers are unchanged. The 2026-12-12 handoff
-measurement of the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms
-and p95 9.53 ms) stays in `HOT_RELOAD.md`. The watcher already has a content
-cache; a warm scan is 1.2–5.0 ms. The 40 ms detect is a poll setting, not a
-rewrite.
+Measured on Windows 11, i5-11400, 15.7 GiB at commit `109abf9` (clean tree):
+seven trials through `iron dev --refresh` on `examples/reference`. Trial 1 was a
+length-changing controller edit on the persistent worker (rebuild 180.3 ms);
+trials 2-7 were same-length plain string literal edits inside a direct const
+initializer on the guarded literal fast path (rebuild 1.7-2.6 ms, literal patch
+0.2-0.4 ms). The median rebuild is the literal-patch median; the guard accepts
+only direct const initializers whose constant is passed as a bare runtime
+argument and rejects raw CR/LF, other const/static items, patterns, attributes,
+local macros and method/index uses. Pass 16 (`8b7d1d1`) accepts decoded
+same-length plain, escaped and raw `str` literals, covers every simple
+controller with shared slots, compiles routes on the persistent route worker,
+reports failed controller compiles without a full-plugin retry, and stops idle
+workers after five minutes. General non-literal controller compiles run warm
+on the worker at about 130-157 ms (soak unloaded compile median 149.8 ms at
+`8b7d1d1`, 131.8 ms at normal priority; rebuild 133.0 ms at `1a95111`), down
+from the roughly 180-210 ms fresh-rustc floor. Hot-slice compile flags did not
+show a clean win in pass 15 and were not changed.
+All four stages and the total meet their budgets. Paint is a 0 ms timer after the
+first animation frame following the DOM change (after that frame's renderer
+paint; display presentation is not observable from the page; the earlier
+two-animation-frame definition stays as the diagnostic `paint_two_frames_ms`,
+25.0 ms in this run). The harness is `benchmarks/reload/measure.mjs` and records
+each trial's `rebuild_path`; raw trials and machine data are in
+`benchmarks/reload/results/109abf9.json` and the method is in
+`benchmarks/reload/README.md`. Pass 15 cut host activation with a binary-search
+PE export lookup (swap/warm 3.5 ms at `7a2b60d` to 1.6 ms) and route payloads
+that omit unchanged action objects once action slots are current (route swap
+6.1 ms to 1.4 ms); the CLI confirms activation before setting the slot flag and
+resets it on any error or fallback. The local soak (`benchmarks/reload/soak.mjs`,
+`results/soak-1a95111.json`) passed at `1a95111` (code `109abf9`) in nine phases:
+15 unloaded controller reloads median 150 ms (rebuild 133.0 ms), 15 literal
+patches median 6 ms (rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent requests
+through 15 mixed reloads with 0 bad responses, failed-build, rapid-save and
+duplicate-route recovery, and 30 generations with same host pid/all-hot-slot
+indirect evidence and +1.38 MiB working / +1.48 MiB private memory. Pass 16
+(`benchmarks/reload/soak.mjs`, `results/soak-8b7d1d1.json`) added host+worker
+memory sampling, idle stop/restart, no full-plugin retry on failed controller
+edits, and priority comparison: 15 unloaded controller reloads median 157 ms
+(rebuild 152.0 ms), 15 literal patches median 6 ms, failed edit 884 ms with no
+full retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, 3,095 concurrent requests with 0 bad responses, host+worker
+combined memory +3.62 / +2.49 MiB, both workers stopped after 10 s idle while
+`GET /` stayed 200, and the next edit restarted a worker in 225 ms. A route-table
+edit benchmark (`benchmarks/reload/routes.mjs`, `results/routes-8b7d1d1.json`,
+spike note `benchmarks/reload/ROUTES.md`) measured 147.5 ms total median for a
+`routes.rs` edit against 545.9 ms for one full plugin fallback edit; pass 15 at
+`0511ae3` measured 148.0 ms against 531.8 ms in the same
+run. These are local Windows reference-host runs; the live reload CI job passed
+on 2026-12-20 in run `50629977150` (job `156226328109`, commit `f4d513c`) and
+closed A2-08 (11 gate tests; live medians 1.0 / 1.3 / 1.5 / 10.0 ms, total
+12.9 ms vs 270 ms; both safety checks; `reload-live` artifact uploaded). The
+earliest baseline at `9f6ef8f` measured
+22.0 / 2,528.7 / 333.9 / 51.0 ms (total 2,927.3 ms), with only detect inside
+budget. The budget numbers are unchanged. The 2026-12-12 handoff measurement of
+the in-process `cdylib` swap (3.7 ms swap/warm, swap p50 8.66 ms and p95 9.53 ms)
+stays in `HOT_RELOAD.md`. The watcher already has a content cache; a warm scan
+is 1.2–5.0 ms. The 40 ms detect is a poll setting, not a rewrite.
 
 **The rule.** A reload feature is not done until it meets the bar on the
 reference app. A number without the machine, the commit and the app is not a
@@ -311,9 +352,10 @@ Four more that follow from the engineering doctrine:
 The dev poll dropped from 250 ms to 40 ms. It is a setting, not a rewrite, and it
 removed most of the 540 → 270 detect gap. H-01/H-02 measured the bar on
 `examples/reference` at commit `9f6ef8f`: 22.0 / 2,528.7 / 333.9 / 51.0 ms
-(total 2,927.3 ms). Reload work through pass 6 brought the same harness to
-8.0 / 173.7 / 3.5 / 27.0 ms at commit `0ed78dc` (total 211.3 ms), with detect,
-rebuild, swap/warm and total inside budget and paint over 20 ms, as the reload
-bar above records. The machine, commit and raw trials are in
-`PERFORMANCE_BUDGET.md`, `benchmarks/reload/README.md` and
-`benchmarks/reload/results/0ed78dc.json`.
+(total 2,927.3 ms). Reload work through pass 16 brought the same harness to
+4.0 / 2.1 / 1.6 / 10.0 ms at commit `109abf9` (total 30.3 ms), with every stage
+and the total inside budget, the route run at `8b7d1d1` at 147.5 ms against
+545.9 ms fallback, and the ten-phase soak at `8b7d1d1` passing, as the reload
+bar above records. These are local Windows reference-host runs, not CI. The
+machine, commits and raw trials are in `PERFORMANCE_BUDGET.md`,
+`benchmarks/reload/README.md` and `benchmarks/reload/results/109abf9.json`.

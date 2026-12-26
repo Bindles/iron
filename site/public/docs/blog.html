@@ -6,12 +6,12 @@
   <title>The demo blog — iron</title>
   <meta name="description" content="The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/blog">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/blog">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The demo blog — iron">
   <meta property="og:description" content="The complete demo application: routes, controllers, models, migrations, views and the end-to-end tests that drive the real pipeline.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/blog">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/blog">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog" aria-current="page" class="is-active">
             <span>Demo</span>
@@ -164,6 +236,7 @@
               <li><a href="#run-it">Run it</a></li>
               <li><a href="#what-it-exercises">What it exercises</a></li>
               <li><a href="#locales">Locales</a></li>
+              <li><a href="#mail">Mail</a></li>
               <li><a href="#tests">Tests</a></li>
               <li><a href="#layout">Layout</a></li>
               <li><a href="#configuration">Configuration</a></li>
@@ -185,11 +258,12 @@ CSRF → filters → controller → ORM → template → session. Nothing is moc
 </code></pre>
 <p>Open <a href="http://127.0.0.1:3000" target="_blank" rel="noreferrer">http://127.0.0.1:3000</a>. Startup runs the migrations and seeds two
 published posts and a comment; the seed is idempotent.</p>
-<p>The demo also has an admin at <a href="http://127.0.0.1:3000/admin/posts" target="_blank" rel="noreferrer">http://127.0.0.1:3000/admin/posts</a>. It is behind
-a shared password (<code>IRON_ADMIN_PASSWORD</code>, default <code>demo</code>) entered at
-<code>/admin/sign_in</code>. That is a demo gate, not authentication: replace it with the
-application&#39;s own sign-in before deploying, because the <code>iron-admin</code> crate has
-exactly none.</p>
+<p>The demo also has an admin at <a href="http://127.0.0.1:3000/admin/posts" target="_blank" rel="noreferrer">http://127.0.0.1:3000/admin/posts</a>. It is guarded
+by the application&#39;s auth layer: <code>prepare</code> seeds the account named
+<code>IRON_ADMIN_EMAIL</code> with <code>IRON_ADMIN_PASSWORD</code>; sign in at <code>/auth/login</code>, then
+open <code>/admin/posts</code>. The <code>iron-admin</code> crate has no sign-in of its own; the
+blog&#39;s guard returns 403 before the admin runs when the signed-in user is not
+that administrator.</p>
 <p>The default database is the checked-in JSON file,
 <code>examples/blog/db/development.json</code>. Migrate it explicitly, as a deployment
 task would, with:</p>
@@ -230,7 +304,6 @@ end-to-end suite rather than only by a unit test.</li>
 PNG, JPEG, GIF and WebP are accepted; the stored type is served with
 <code>nosniff</code>, and a refused upload re-renders the form without losing the typed
 post.</li>
-<li>A layout with <code>content_for</code>, flash and path helpers.</li>
 <li>The post form&#39;s <code>date_field</code> writes a publish date, checked as a real
 calendar date on the server, and the show page formats the body with
 <code>simple_format</code>; one end-to-end test drives create, a bad date, prefill and
@@ -244,21 +317,23 @@ alt text, width and height. <code>/feed.xml</code> serves the public posts as At
 and preview token, iron-storage&#39;s <code>attachments</code> table and <code>iron::auth</code>&#39;s
 user/token tables.</li>
 <li>Registration, sign-in, sign-out and the account pages from <code>iron::auth</code>.</li>
-<li>A guarded <code>/admin/posts</code> CRUD screen from <code>iron-admin</code>: an anonymous request
-and a signed-in reader both get a 403; <code>IRON_ADMIN_EMAIL</code> decides who is an
-administrator. <code>prepare</code> seeds that account with <code>IRON_ADMIN_PASSWORD</code>, so a
-visitor cannot register the address first.</li>
+<li>Password reset mail from <code>iron::auth</code>: the forgot page sends a single-use
+link as text and HTML through <code>iron_mail::AuthMailer</code>, the reset page saves
+the new password and sends a security notice, and <code>tests/mail.rs</code> captures
+both messages with <code>iron_mail::TestTransport</code>.</li>
+<li>A guarded <code>/admin/posts</code> CRUD screen from <code>iron-admin</code>: search, sort,
+pagination, show, forms, validation and delete, all server-rendered. An
+anonymous request and a signed-in reader both get a 403; <code>IRON_ADMIN_EMAIL</code>
+decides who is an administrator. <code>prepare</code> seeds that account with
+<code>IRON_ADMIN_PASSWORD</code>, so a visitor cannot register the address first. The
+same create request is exercised on memory, JSON and SQLite in
+<code>tests/admin.rs</code>.</li>
 <li>A layout with <code>content_for</code>, flash, path helpers and a locale switch.</li>
 <li>Two locale files loaded at boot: English is the default, and the header
 switch or <code>?locale=pl</code> puts the visit in Polish for the rest of the
 session. Numbers use Polish&#39;s one/few/many forms.</li>
 <li>Flash messages translated outside a render, through the engine&#39;s
 translations.</li>
-<li>Migrations for posts, comments and iron-storage&#39;s <code>attachments</code> table.</li>
-<li>A CRUD admin from <code>iron-admin</code> at <code>/admin/posts</code>: search, sort, pagination,
-show, forms, validation and delete, all server-rendered. A demo session
-filter guards it; the same create request is exercised on memory, JSON and
-SQLite in <code>tests/admin.rs</code>.</li>
 </ul>
 <h2 id="locales">Locales</h2>
 <p><code>config/locales/en.json</code> and <code>config/locales/pl.json</code> are read at boot into
@@ -271,32 +346,39 @@ cannot blank a page. A key that Polish does not have falls back to English.</p>
 counts with Polish plural forms, relative timestamps, forms, buttons and
 flash messages. Model validation messages, the cover-type refusal and the
 framework&#39;s error pages stay English; they are not view strings.</p>
+<h2 id="mail">Mail</h2>
+<p><code>build()</code> and <code>build_with</code> install auth from <code>auth_config()</code> with the
+discarding default mailer. The integration suite instead calls
+<code>build_in_memory_with_mailer</code> with <code>iron_mail::AuthMailer</code> over
+<code>TestTransport</code>; it runs the forgot and reset pages and checks the text and HTML
+parts, the security notice and sign-in with the new password.</p>
+<p>A deployment that enables recovery calls
+<code>build_with_mailer(config, auth, mailer)</code> with an <code>AuthConfig</code> (start from
+<code>auth_config()</code> and change fields such as <code>locale</code>) and an SMTP-backed
+<code>iron_mail::AuthMailer</code> from the workspace&#39;s <code>iron-mail</code> crate; add that
+dependency when building the mailer. The built-in auth mail catalogs cover
+English and Polish; <code>AuthConfig::locale</code> selects them. <code>iron-mail</code> is a
+dev-dependency here because the demo binary uses the discarding default mailer.</p>
 <h2 id="tests">Tests</h2>
 <pre><code class="language-bash">cargo test -p blog
 </code></pre>
-<p>The 38 blog integration tests and 8 admin end-to-end tests drive
-<code>Application::call</code>; the SQLite variant runs the whole application on a real
-SQL engine. To run only one end-to-end file:</p>
+<p>The blog, admin and mail integration suites drive <code>Application::call</code>; the
+SQLite variant runs the whole application on a real SQL engine. To run one
+suite:</p>
 <pre><code class="language-bash">cargo test -p blog --test blog
-The integration tests drive `Application::call`; the SQLite variant runs the whole
-application on a real SQL engine. To run only the end-to-end file:
-
-```bash
-cargo test -p blog --test blog
-# the admin&#39;s own end-to-end suite:
 cargo test -p blog --test admin
+cargo test -p blog --test mail
 </code></pre>
 <h2 id="layout">Layout</h2>
 <pre><code class="language-text">examples/blog/
   src/            models, controllers, admin, routes, migrations, seed
-  src/            models, controllers, routes, admin, migrations, seed
   views/          layouts, posts, comments, home
   config/locales/ English and Polish messages, loaded at boot
   db/             the checked-in JSON database
   public/         the stylesheet and static assets
   tests/blog.rs   the end-to-end suite
   tests/admin.rs  the guarded admin on memory, JSON and SQLite
-  tests/admin.rs  the admin&#39;s pipeline and three-adapter suite
+  tests/mail.rs   auth mail through iron-mail&#39;s TestTransport
 </code></pre>
 <h2 id="configuration">Configuration</h2>
 <div class="table-wrap"><table>
@@ -319,10 +401,6 @@ cargo test -p blog --test admin
 <td><code>development</code>, <code>test</code> or <code>production</code></td>
 </tr>
 <tr>
-<td><code>IRON_ADMIN_PASSWORD</code></td>
-<td>the demo admin&#39;s shared password; <code>demo</code> when unset</td>
-</tr>
-<tr>
 <td><code>IRON_MAX_BODY_BYTES</code></td>
 <td>the request-body cap (8 MiB by default)</td>
 </tr>
@@ -341,7 +419,7 @@ cargo test -p blog --test admin
 <a href="/docs/porting"><code>PORTING.md</code></a> for the backlog.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/upgrading"><span>Previous</span>Upgrading</a>
+<a class="doc-pager-previous" href="/docs/changelog"><span>Previous</span>Changelog</a>
 <a class="doc-pager-next" href="/docs/go"><span>Next</span>Go port →</a>
         </nav>
       </article>
@@ -357,7 +435,7 @@ cargo test -p blog --test admin
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

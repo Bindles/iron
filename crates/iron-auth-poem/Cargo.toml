@@ -1,0 +1,26 @@
+[package]
+name = "iron-auth-poem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Native Poem adapter for the framework-neutral iron auth core."
+repository.workspace = true
+
+[dependencies]
+iron-auth-core = { version = "1.0.0", path = "../iron-auth-core" }
+iron-auth-http = { version = "1.0.0", path = "../iron-auth-http" }
+poem = { version = "3", default-features = false, features = ["session"] }
+async-trait.workspace = true
+http = "1"
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+poem = { version = "3", features = ["session", "test"] }
+tokio = { workspace = true, features = ["full"] }
+axum = { version = "0.8", features = ["http1", "tokio", "query", "macros"] }
+iron-auth-axum = { version = "1.0.0", path = "../iron-auth-axum" }
+tower = { version = "0.5", features = ["util"] }
+tower-sessions = "0.15"

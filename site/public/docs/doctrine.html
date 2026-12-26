@@ -6,12 +6,12 @@
   <title>The iron doctrine — iron</title>
   <meta name="description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/doctrine">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/doctrine">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="The iron doctrine — iron">
   <meta property="og:description" content="The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/doctrine">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/doctrine">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine" aria-current="page" class="is-active">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -190,7 +262,7 @@
       </aside>
 
       <article class="doc-content">
-        <p class="doc-kicker">Documentation · Doctrine · v0.1.0</p>
+        <p class="doc-kicker">Documentation · Doctrine · v1.0.0</p>
 <h1 id="the-iron-doctrine">The iron doctrine</h1>
 <p>This is the document we argue with. It says what the project optimises for,
 what it refuses to do, and how to decide when a Rails feature has no obvious
@@ -203,7 +275,7 @@ can be labelled as such.</p>
 <p>The batteries half of this doctrine is <a href="/docs/batteries"><code>BATTERIES.md</code></a>: what a
 battery is, the current map and the done test. The product half is
 <a href="https://github.com/Bindles/iron/blob/main/SUBDOCTRINE.md" target="_blank" rel="noreferrer"><code>SUBDOCTRINE.md</code></a>.</p>
-<p><strong>Status:</strong> pre-1.0, version 0.1.0. The document is part of the project&#39;s
+<p><strong>Status:</strong> 1.0.0 (2026-12-18). The document is part of the project&#39;s
 public surface: changing a promise is a breaking change even when no Rust type
 changes. Clarifying a sentence is not. Section <a href="#how-this-document-changes">How this document
 changes</a> is the procedure.</p>
@@ -1759,10 +1831,12 @@ needs, not by the size of the Rails source tree.</li>
 <li><strong>A second mechanism for the same thing.</strong> No second router, ORM, session
 store, template engine or error type. A replacement is allowed; a
 coexistence without a seam is not.</li>
-<li><strong>Hot code reloading for Rust without a rebuild.</strong> <code>iron dev</code> rebuilds and
-restarts on Rust changes; templates reload in place. Live Rust state is not
-preserved across a restart, and pretending otherwise would be a lie about
-the language.</li>
+<li><strong>Hot code reloading for Rust beyond the hot slices.</strong> <code>iron dev</code> swaps
+supported source-only controller and <code>routes.rs</code> edits into the persistent
+host without restarting the child on Windows GNU; manifest, config,
+dependency, native and other Rust edits rebuild and restart, and templates
+and assets reload in place. Live Rust state is not preserved across a
+restart, and no release binary promises hot code replacement.</li>
 <li><strong>Performance claims without measurement.</strong> The suite is small and
 machine-dependent and makes no cross-framework ranking, so the README makes
 no &quot;fastest&quot; claim. The model is not a result.</li>
@@ -1846,7 +1920,7 @@ and the claims that are not.</li>
 </ul>
 
         <nav class="doc-pager" aria-label="Documentation pages">
-<a class="doc-pager-previous" href="/docs/hot-reload"><span>Previous</span>Hot reload</a>
+<a class="doc-pager-previous" href="/docs/reload-routes"><span>Previous</span>Routes spike</a>
 <a class="doc-pager-next" href="/docs/batteries"><span>Next</span>Batteries →</a>
         </nav>
       </article>
@@ -1862,7 +1936,7 @@ and the claims that are not.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

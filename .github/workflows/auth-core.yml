@@ -18,14 +18,26 @@ jobs:
           workspaces: ". -> target"
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy the neutral core and Axum adapter
-        run: cargo clippy -p iron-auth-core -p iron-auth-axum --all-targets -- -D warnings
+      - name: Clippy the neutral core and adapters
+        run: cargo clippy -p iron-auth-core -p iron-auth-http -p iron-auth-axum -p iron-auth-actix -p iron-auth-poem -p iron-auth-rocket --all-targets -- -D warnings
       - name: Test the neutral core
         run: cargo test -p iron-auth-core
       - name: Test the Axum adapter
         run: cargo test -p iron-auth-axum
+      - name: Test the Actix adapter
+        run: cargo test -p iron-auth-actix
+      - name: Test the Poem adapter
+        run: cargo test -p iron-auth-poem
+      - name: Test the Rocket adapter
+        run: cargo test -p iron-auth-rocket
       - name: Check the Axum demo
         run: cargo check -p auth-axum
+      - name: Check the Actix demo
+        run: cargo check -p auth-actix
+      - name: Check the Poem demo
+        run: cargo check -p auth-poem
+      - name: Check the Rocket demo
+        run: cargo check -p auth-rocket
       - name: Test the iron auth surface
         run: "cargo test -p iron-framework --features auth,oauth auth::"
       - name: Test schema parity
@@ -39,3 +51,54 @@ jobs:
       - name: Check generated docs
         run: bun run check:docs
         working-directory: site
+
+  auth-sqlx:
+    name: Auth SQLx stores
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: iron
+          POSTGRES_PASSWORD: iron
+          POSTGRES_DB: iron_auth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: iron
+          MYSQL_DATABASE: iron_auth
+          MYSQL_USER: iron
+          MYSQL_PASSWORD: iron
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uiron -piron --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      IRON_AUTH_SQLX_POSTGRES_URL: postgres://iron:iron@127.0.0.1:5432/iron_auth
+      IRON_AUTH_SQLX_MYSQL_URL: mysql://iron:iron@127.0.0.1:3306/iron_auth
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - name: Clippy the SQLx stores
+        run: cargo clippy -p iron-auth-sqlx --features sqlite,postgres,mysql --all-targets -- -D warnings
+      - name: Test the SQLite store
+        run: cargo test -p iron-auth-sqlx --features sqlite
+      - name: Test the PostgreSQL store
+        run: cargo test -p iron-auth-sqlx --features postgres
+      - name: Test the MySQL store
+        run: cargo test -p iron-auth-sqlx --features mysql

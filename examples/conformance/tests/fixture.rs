@@ -801,6 +801,43 @@ async fn auth_router_is_mounted_at_auth_and_seed_users_sign_in() {
         "Can't verify CSRF token authenticity."
     );
 
+    // AUTH-01: the admin scope is exposed on its own mount with its own
+    // session cookie and the same seeded account.
+    let admin_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    assert_eq!(
+        admin_page.status,
+        Status::OK,
+        "admin login body: {}",
+        admin_page.body_string()
+    );
+    let admin_body = admin_page.body_string();
+    assert!(admin_body.contains("Welcome back"), "{admin_body}");
+    let admin_cookie = "_iron_auth_admin_session";
+    let admin_anon = admin_page
+        .cookie(admin_cookie)
+        .expect("admin anonymous cookie");
+    assert!(admin_page.cookie("conformance_session").is_none());
+    let admin_csrf = csrf_from_html(&admin_body);
+    let admin_login = app
+        .call(
+            Request::post("/admin/auth/login")
+                .header("cookie", format!("{admin_cookie}={admin_anon}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        admin_login.status,
+        Status::OK,
+        "admin login body: {}",
+        admin_login.body_string()
+    );
+    assert!(admin_login.body_string().contains("ada@example.com"));
+
     let root = app.call(Request::get("/auth/")).await;
     assert_eq!(
         root.status,
@@ -950,6 +987,199 @@ async fn auth_seed_bearer_given_users_and_fk_given_follow_the_spec() {
 }
 
 #[tokio::test]
+async fn auth_confirmable_toggle_validates_and_resets() {
+    let app = build_app(true).unwrap();
+
+    let (status, body) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(body, json!({ "ok": true, "confirmable": true }));
+
+    for value in [
+        json!({}),
+        json!({ "confirmable": true, "extra": 1 }),
+        json!({ "confirmable": "yes" }),
+        json!([]),
+    ] {
+        let (status, _) = json_call(
+            &app,
+            json_request("POST", "/__conformance/auth/confirmable", value),
+        )
+        .await;
+        assert_eq!(status, Status::BAD_REQUEST);
+    }
+    let malformed = app
+        .call(
+            Request::post("/__conformance/auth/confirmable")
+                .header("content-type", "application/json")
+                .body("{"),
+        )
+        .await;
+    assert_eq!(malformed.status, Status::BAD_REQUEST);
+
+    let (status, body) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": false }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    assert_eq!(body["confirmable"], false);
+
+    // Enable confirmation, then reset: the spec default is off, so a new
+    // registration is immediately confirmed and signed in.
+    let (status, _) = json_call(
+        &app,
+        json_request(
+            "POST",
+            "/__conformance/auth/confirmable",
+            json!({ "confirmable": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+    let (mail_status, mails) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(mail_status, Status::OK);
+    assert_eq!(mails, json!([]));
+    let seeded_page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    let seeded_body = seeded_page.body_string();
+    let seeded_cookie = seeded_page
+        .cookie("conformance_session")
+        .expect("anonymous session");
+    let seeded_csrf = csrf_from_html(&seeded_body);
+    let seeded_login = app
+        .call(
+            Request::post("/auth/login")
+                .header("cookie", format!("conformance_session={seeded_cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &seeded_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        seeded_login.status,
+        Status::OK,
+        "seeded login body: {}",
+        seeded_login.body_string()
+    );
+
+    // The admin scope follows the same confirmation mode and keeps seeded
+    // accounts confirmed.
+    let admin_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    let admin_body = admin_page.body_string();
+    let admin_cookie = admin_page
+        .cookie("_iron_auth_admin_session")
+        .expect("admin anonymous session");
+    let admin_csrf = csrf_from_html(&admin_body);
+    let admin_login = app
+        .call(
+            Request::post("/admin/auth/login")
+                .header("cookie", format!("_iron_auth_admin_session={admin_cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_csrf)
+                .body(r#"{"email":"ada@example.com","password":"correct horse battery staple"}"#),
+        )
+        .await;
+    assert_eq!(
+        admin_login.status,
+        Status::OK,
+        "admin seeded login body: {}",
+        admin_login.body_string()
+    );
+    let admin_register_page = app
+        .call(Request::get("/admin/auth/login").header("accept", "text/html"))
+        .await;
+    let admin_register_body = admin_register_page.body_string();
+    let admin_register_cookie = admin_register_page
+        .cookie("_iron_auth_admin_session")
+        .expect("admin anonymous session");
+    let admin_register_csrf = csrf_from_html(&admin_register_body);
+    let admin_register = app
+        .call(
+            Request::post("/admin/auth/register")
+                .header(
+                    "cookie",
+                    format!("_iron_auth_admin_session={admin_register_cookie}"),
+                )
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &admin_register_csrf)
+                .body(
+                    r#"{"email":"admin-confirm-me@example.com","password":"correct horse battery staple","password_confirmation":"correct horse battery staple"}"#,
+                ),
+        )
+        .await;
+    assert_eq!(
+        admin_register.status,
+        Status::CREATED,
+        "admin register body: {}",
+        admin_register.body_string()
+    );
+    let admin_register_json: Value = serde_json::from_str(&admin_register.body_string()).unwrap();
+    assert_eq!(admin_register_json["user"]["confirmed"], false);
+    assert_eq!(admin_register_json["confirmation_required"], true);
+    let (mail_status, mails) = json_call(&app, Request::get("/__conformance/mail")).await;
+    assert_eq!(mail_status, Status::OK);
+    let mails = mails.as_array().expect("mail array");
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0]["to_address"], "admin-confirm-me@example.com");
+    assert_eq!(mails[0]["subject"], "Confirm your email");
+
+    let (status, _) = json_call(
+        &app,
+        json_request("POST", "/__conformance/reset", json!({})),
+    )
+    .await;
+    assert_eq!(status, Status::OK);
+
+    let page = app
+        .call(Request::get("/auth/login").header("accept", "text/html"))
+        .await;
+    let body = page.body_string();
+    let cookie = page
+        .cookie("conformance_session")
+        .expect("anonymous session");
+    let csrf = csrf_from_html(&body);
+    let register = app
+        .call(
+            Request::post("/auth/register")
+                .header("cookie", format!("conformance_session={cookie}"))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(
+                    r#"{"email":"reset-check@example.com","password":"correct horse battery staple","password_confirmation":"correct horse battery staple"}"#,
+                ),
+        )
+        .await;
+    assert_eq!(
+        register.status,
+        Status::CREATED,
+        "register body: {}",
+        register.body_string()
+    );
+    let register_body: Value = serde_json::from_str(&register.body_string()).unwrap();
+    assert_eq!(register_body["user"]["confirmed"], true);
+    assert!(register_body.get("confirmation_required").is_none());
+}
+
+#[tokio::test]
 async fn auth_mail_uses_the_fixture_base_url_and_test_clock() {
     let app = build_app_with_base_url(true, "http://127.0.0.1:4567").unwrap();
     let (status, _) = json_call(
@@ -1033,4 +1263,260 @@ async fn auth_routes_match_the_shared_route_table() {
         checked += 1;
     }
     assert_eq!(checked, 17);
+}
+
+#[tokio::test]
+async fn auth_roots_redirect_and_bare_trailing_slash_returns_404() {
+    use tower::ServiceExt;
+
+    let app = build_app(true).unwrap();
+    let router = app.build_router();
+    for (path, location) in [
+        ("/auth", "/auth/login"),
+        ("/admin/auth", "/admin/auth/login"),
+    ] {
+        let request = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SEE_OTHER,
+            "{path}"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok()),
+            Some(location),
+            "{path}"
+        );
+    }
+    for path in ["/auth/", "/admin/auth/"] {
+        let request = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::NOT_FOUND,
+            "{path}"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json; charset=utf-8"),
+            "{path}"
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), br#"{"error":"not found"}"#, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn host_http_semantics_and_trace_failures_are_recorded() {
+    let app = build_app(true).unwrap();
+    let reset = app
+        .call(json_request("POST", "/__conformance/reset", json!({})))
+        .await;
+    assert_eq!(reset.status, Status::OK);
+
+    let get = app
+        .call(
+            Request::get("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-1"),
+        )
+        .await;
+    assert_eq!(get.status, Status::OK);
+    assert_eq!(
+        get.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(get.headers.get("x-request-id"), Some("host-test-1"));
+    let get_length = get.body_string().len() as u64;
+    let get_json: Value = serde_json::from_str(&get.body_string()).unwrap();
+    assert_eq!(get_json["posts"].as_array().unwrap().len(), 3);
+
+    let head = app
+        .call(
+            Request::head("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-2"),
+        )
+        .await;
+    assert_eq!(head.status, Status::OK);
+    assert_eq!(head.headers.get("x-request-id"), Some("host-test-2"));
+    assert_eq!(
+        head.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+
+    let put = app
+        .call(
+            Request::put("/posts")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-3"),
+        )
+        .await;
+    assert_eq!(put.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(put.headers.get("allow"), Some("GET,HEAD,POST"));
+    assert_eq!(put.headers.get("x-request-id"), Some("host-test-3"));
+    assert_eq!(
+        put.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&put.body_string()).unwrap(),
+        json!({ "error": "method not allowed" })
+    );
+
+    let missing_post = app
+        .call(
+            Request::get("/posts/999999")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-4"),
+        )
+        .await;
+    assert_eq!(missing_post.status, Status::NOT_FOUND);
+    assert_eq!(
+        serde_json::from_str::<Value>(&missing_post.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
+
+    let missing = app
+        .call(
+            Request::get("/missing")
+                .header("accept", "application/json")
+                .header("x-request-id", "host-test-5"),
+        )
+        .await;
+    assert_eq!(missing.status, Status::NOT_FOUND);
+    assert_eq!(missing.headers.get("x-request-id"), Some("host-test-5"));
+    assert_eq!(
+        missing.headers.get("content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&missing.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
+
+    let generated = app
+        .call(Request::get("/posts").header("accept", "application/json"))
+        .await;
+    assert_eq!(generated.status, Status::OK);
+    assert_eq!(generated.headers.get("x-request-id"), Some("req-6"));
+
+    let trace_response = app
+        .call(Request::get("/__conformance/trace").header("x-request-id", "conformance-ignored"))
+        .await;
+    assert_eq!(trace_response.status, Status::OK);
+    assert!(
+        trace_response.headers.get("x-request-id").is_none(),
+        "conformance paths skip the trace middleware"
+    );
+    let trace_json: Value = serde_json::from_str(&trace_response.body_string()).unwrap();
+    let traces = trace_json.as_array().expect("trace array");
+    assert_eq!(traces.len(), 6, "six feature requests, one trace each");
+    let mut saw_put = false;
+    let mut saw_missing_post = false;
+    let mut saw_missing = false;
+    let mut saw_head = false;
+    for value in traces {
+        let trace = Trace::from_json(&value.to_string()).expect("schema 1 trace");
+        trace.validate().expect("valid trace");
+        let has_error = trace
+            .events
+            .iter()
+            .any(|event| event.phase.as_str() == "controller" && event.name == "error");
+        match (trace.request_id.as_str(), trace.path.as_str()) {
+            ("host-test-2", "/posts") => {
+                saw_head = true;
+                assert_eq!(trace.method, "HEAD");
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(trace.events.iter().any(|event| {
+                    event.phase.as_str() == "controller" && event.name == "PostsController#index"
+                }));
+                let response = trace
+                    .events
+                    .iter()
+                    .find(|event| event.phase.as_str() == "response")
+                    .expect("response event");
+                assert_eq!(response.data["bytes"].as_u64(), Some(get_length));
+                assert!(!has_error);
+            }
+            ("host-test-3", "/posts") => {
+                saw_put = true;
+                assert_eq!(trace.status, 405);
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(has_error);
+            }
+            ("host-test-4", "/posts/999999") => {
+                saw_missing_post = true;
+                assert_eq!(trace.status, 404);
+                assert_eq!(trace.route.as_deref(), Some("/posts/:id"));
+                assert!(has_error);
+            }
+            ("host-test-5", "/missing") => {
+                saw_missing = true;
+                assert_eq!(trace.status, 404);
+                assert_eq!(trace.route, None);
+                assert!(has_error);
+            }
+            ("req-6", "/posts") => {
+                assert_eq!(trace.status, 200);
+                assert_eq!(trace.route.as_deref(), Some("/posts"));
+                assert!(!has_error);
+            }
+            ("host-test-1", "/posts") => {
+                assert_eq!(trace.status, 200);
+                assert!(!has_error);
+            }
+            other => panic!("unexpected trace {other:?}: {trace:?}"),
+        }
+    }
+    assert!(saw_head && saw_put && saw_missing_post && saw_missing);
+
+    let reset = app
+        .call(json_request("POST", "/__conformance/reset", json!({})))
+        .await;
+    assert_eq!(reset.status, Status::OK);
+    let after_reset = app.call(Request::get("/flags")).await;
+    assert_eq!(after_reset.headers.get("x-request-id"), Some("req-1"));
+    let trace_response = app.call(Request::get("/__conformance/trace")).await;
+    let trace_json: Value = serde_json::from_str(&trace_response.body_string()).unwrap();
+    let traces = trace_json.as_array().expect("trace array");
+    assert_eq!(traces.len(), 1);
+    assert_eq!(traces[0]["request_id"], "req-1");
+}
+
+#[tokio::test]
+async fn allow_order_and_wildcard_segments_follow_the_shared_route_contract() {
+    let app = build_app(true).unwrap();
+    let put = app.call(Request::put("/posts/13")).await;
+    assert_eq!(put.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(put.headers.get("allow"), Some("GET,HEAD,PATCH,DELETE"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&put.body_string()).unwrap(),
+        json!({ "error": "method not allowed" })
+    );
+
+    let patch = app.call(Request::patch("/storage/blobs/k")).await;
+    assert_eq!(patch.status, Status::METHOD_NOT_ALLOWED);
+    assert_eq!(patch.headers.get("allow"), Some("PUT,GET,HEAD,DELETE"));
+
+    let bare = app.call(Request::post("/storage/blobs")).await;
+    assert_eq!(bare.status, Status::NOT_FOUND);
+    assert_eq!(
+        serde_json::from_str::<Value>(&bare.body_string()).unwrap(),
+        json!({ "error": "not found" })
+    );
 }

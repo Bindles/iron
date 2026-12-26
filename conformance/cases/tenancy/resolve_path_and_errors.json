@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "tenancy.resolve.path_and_errors",
+  "feature": "tenancy.resolve",
+  "level": "core",
+  "notes": "Path resolution works when the host is the base domain or outside the base domain. An invalid host label fails closed without falling back to a valid path, and an unknown path tenant returns 404.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/tenants",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "acme", "name": "Acme" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "items": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "example.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "items": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "outside.test" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "items": [] } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/acme/tenancy/items",
+        "headers": { "Accept": "application/json", "Host": "bad_label.example.test" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "a tenant id cannot contain '_'; use lowercase letters, digits or a single hyphen"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/bad_label/tenancy/items",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "a tenant id cannot contain '_'; use lowercase letters, digits or a single hyphen"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/t/ghost/tenancy/items",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "tenant `ghost` does not exist" } }
+      }
+    }
+  ]
+}

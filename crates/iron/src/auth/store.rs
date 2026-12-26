@@ -39,6 +39,13 @@ impl IronStore {
         IronStore { db }
     }
 
+    /// Wrap a database handle and map its four auth tables under `prefix`.
+    pub fn with_table_prefix(db: Database, prefix: &str) -> IronStore {
+        IronStore {
+            db: db.with_table_prefix(prefix),
+        }
+    }
+
     /// The database this store writes to.
     pub fn database(&self) -> &Database {
         &self.db
@@ -132,6 +139,32 @@ impl AuthStore for IronStore {
             ] {
                 delete_tokens_in(&db, id, purpose).await?;
             }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn delete_user(&self, id: i64) -> StoreResult<()> {
+        self.transaction(move |db| async move {
+            let Some(mut user) = IronUser::find_optional(&db, id).await.map_err(backend)? else {
+                return Ok(());
+            };
+            user.destroy(&db).await.map_err(backend)?;
+            IronToken::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
+            IronApiToken::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
+            IronTotp::query(&db)
+                .where_eq("user_id", id)
+                .delete_all()
+                .await
+                .map_err(backend)?;
             Ok(())
         })
         .await

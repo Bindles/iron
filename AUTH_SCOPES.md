@@ -2,9 +2,21 @@
 
 **AUTH-01 · multiple auth models and separate mounts**
 
-Status: design for review, 2026-12-14; reconciled with the 2026-12-15 chat
-recovery. No code. This is the contract AUTH-01 implements; the card is on
-[`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
+Status: implemented in iron and the in-repo `go/` copy; contract updated
+2026-12-20. Design for review 2026-12-14, reconciled with the 2026-12-15 chat
+recovery. `AUTH-01/C-01` and `AUTH-01/C-02` landed in `iron-auth-core` on
+2026-12-17 (commit `6a541d2`). `AUTH-01/C-03..C-06` landed on 2026-12-17:
+scoped session handling in core, the Axum bridge and iron facade, per-scope
+prefixed tables and migrations, the `iron generate auth <Scope>` generator,
+isolation tests, shared `auth.scopes` vectors and the reference app's `admin`
+scope. Go parity in the in-repo `go/` copy landed on 2026-12-18 under
+`GO-AUTH-01` (both scopes, the `auth.v2` envelope, the legacy `auth.scopes`
+vector and the shared `auth.scopes` case). On 2026-12-20 the shared
+`devise_for :admins` case (A2-15) landed for two scopes on `/auth` and
+`/admin/auth` (register, sign in, isolated sign-out and cross-scope CSRF
+refusal) and passes on iron and the in-repo Go host with the same `cases_hash`
+(shared kit 100/100, 99 core, at fixture spec v11). The canonical `Bindles/ironauth` scoped port is in review on PR #1 (branch `feat/scopes` at `63afe8a`, five commits from base `main` `d58f4f5`; open, not merged, `go/v1.0.0` not tagged): scoped auth, `auth.scopes` vectors/drift sync, default `MinPasswordLength` 15, one-use TOTP replay, scoped throttle tests (Go plus Rust per-mount test `t12_scoped_throttle_budgets_are_per_mount`) and scoped benchmarks (`f06bc1b`) pass local Go checks and the PR `test` check; `da15527` records benchmark medians and SQLite/Postgres migration/rollback notes. GSC-24 and GSC-27 are done on the branch; GSC-25 is an explicit non-goal, GSC-28 has SQL notes but no SQL adapter test, and GSC-29/30 stay open. Go passkey parity (A2-20) stays blocked on A2-05 and an ADR-001 owner decision. This is the contract
+AUTH-01 implements; the card is on [`KANBAN.md`](KANBAN.md). The session value format (versioned envelope, field
 rules, migration and U1–U17/T1–T10 test IDs) is normative in
 [`auth-v2-session-envelope.md`](auth-v2-session-envelope.md); the Go plan is
 [`GO-PARITY.md`](GO-PARITY.md). The auth baseline is in
@@ -323,28 +335,38 @@ in the claim.
 | Extractor change breaks users | medium | Keep `Authenticated` as the default; add the scoped form |
 | Migration drift between SQLite and Postgres | medium | One migration per scope, tested on both |
 | Index name collision | medium | Prefix index names with the scope |
-| Duplicate throttle budget per scope | low | Document it; a shared limiter is a production concern |
-| Go port lacks scopes | high for doctrine | `auth.scopes` stays reference until Go passes; open GO-AUTH-01; GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md) |
-| Devise test port ignores scopes | medium | AUTH-14 includes `devise_for :admins` cases |
+| Duplicate throttle budget per scope | low | Both ports keep a throttle map per `Auth`/mount: each scope has its own account and IP counters, with tests on canonical PR #1; a shared IP limiter across mounts is a deployment concern |
+| Canonical Go port lacks scopes | high for doctrine | The in-repo Go copy passes `auth.scopes` and the admin-scope case. Canonical `Bindles/ironauth` main `d58f4f5` still has no scopes code, but PR [#1](https://github.com/Bindles/ironauth/pull/1) on branch `feat/scopes` (`da15527`) adds scopes, the shared vectors, drift sync and one-use TOTP replay; local Go checks and CI `test` pass. Pending merge/tag, canonical stays `go: absent`; remaining gaps are in [`GO-PARITY.md`](GO-PARITY.md) (GSC-24 and GSC-27 done on the branch; GSC-25 explicit non-goal; GSC-28 docs notes only, no SQL adapter test; GSC-29/30 open) |
+| Devise test port ignores scopes | low | Addressed 2026-12-20: the shared `auth.devise.admin_scopes` case covers `/auth` and `/admin/auth` end to end (A2-15) |
 
 ## 11. Go parity
 
 The Go auth port must implement the same scope model, or `auth.scopes` cannot
 be a doctrine feature. The Go gate already says: same cases, 100% core, trace
 parity. Add `GO-AUTH-01` for scoped tables, cookies and mounts in Go; its card
-plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). Until it passes, the
-feature table says `iron: pass, go: absent`.
+plan is GSC-00..GSC-30 in [`GO-PARITY.md`](GO-PARITY.md). The in-repo `go/`
+copy passes both scopes on the legacy `auth.scopes` vector and the shared
+`auth.scopes` case on 2026-12-18, and derives a named scope's prefix from
+`Scope` the same way as Rust `resolve_scope_fields`. Canonical `Bindles/ironauth`
+main `d58f4f5` still lacks scopes, but **PR [#1](https://github.com/Bindles/ironauth/pull/1)** (branch `feat/scopes`, head `63afe8a`, five commits from base `d58f4f5`) implements the port: scoped `auth.v2` envelope, registry collision checks, legacy migration, per-scope CSRF/cookies/sign-out/mail links/OAuth state/TOTP challenge keys, scoped API-token and remember-token isolation, `MinPasswordLength` 15, one-use TOTP replay (`Store.ConsumeTOTPStep`, `User.TOTPLastUsedStep`, atomic `MemoryStore` compare-and-set), scoped throttle-isolation tests and scoped benchmarks in `PERFORMANCE.md` (`f06bc1b`, `da15527`). Default cookies remain `_iron_session` and `_iron_session_remember` (named scope `_iron_auth_<scope>_session`), documented against Rust `_iron_auth_session` in canonical `PARITY.md`. Local Go 1.27.5 checks pass (`go vet ./...`, `go test ./...`, `go test -race ./...`, `go test ./conformance` and the drift test against this workspace's vectors), and PR check `test` is green; the PR is open and mergeable, not merged, and `go/v1.0.0` is not tagged. Canonical feature table therefore stays `iron: pass, go: absent` until merge/tag (GSC-30).
 
-Checked 2026-12-15 against canonical `Bindles/ironauth` main `00e0ee1`: Go has
-no scopes, `SignOut` destroys the whole session and revokes remember tokens,
-`MinPasswordLength` defaults to 12 vs Rust 15, the shared session store seam is
-not shipped, and the TOTP one-use replay gap in
+Checked 2026-12-15 against canonical `Bindles/ironauth` main `00e0ee1` and
+rechecked 2026-12-20 against public main `d58f4f5` (commit `d58f4f59`): baseline
+`go test ./...` and `go vet ./...` pass there (63 pass, 0 fail, 1 skip), but
+main still has no scopes, `SignOut` destroys the whole session and revokes
+remember tokens, `MinPasswordLength` defaults to 12 vs Rust 15, the shared
+session store seam is not shipped, and the TOTP one-use replay gap in
 [`Bindles/ironauth/PARITY.md`](https://github.com/Bindles/ironauth/blob/main/PARITY.md)
-remains open. The legacy in-repo `go/` v0.1 copy has an unpublished
+was open; PR #1 addresses the scopes, defaults and TOTP gaps pending merge.
+GSC-25 records the shared session store as an explicit non-goal for this release
+(in-memory only). Its `DECISIONS.md` ADR-001 keeps passkeys/WebAuthn out of
+scope for 1.x. The legacy in-repo `go/` v0.1 copy has an unpublished
 `SessionBackend` seam and Postgres adapter and already defaults to 15, but
-predates TOTP and API-token parity; GSC-25 and GSC-29 reconcile it. Auth cases
-are HTTP-only; `auth.scopes` vectors go into both copies of
-`conformance/vectors.json` first (see [`CONFORMANCE.md`](CONFORMANCE.md) §2.3).
+predates TOTP and API-token parity; GSC-29 still decides its fate. Auth cases
+are HTTP-only; `auth.scopes` vectors are in both copies of
+`conformance/vectors.json` on PR #1 and pass the drift test there (see
+[`CONFORMANCE.md`](CONFORMANCE.md) §2.3); canonical `main` still has the four
+legacy cases until the PR merges.
 
 ## 12. Test plan
 
@@ -389,13 +411,51 @@ A fresh app can add an admin scope with one command. Both scopes sign in, sign
 out and reload independently. No existing route, cookie, table or session
 changes for the default scope. Every `U1–U17` and `T1–T10` case and the
 additional scope checks pass on iron. Shared `auth.scopes` vectors are added to
-both copies of `conformance/vectors.json` first and fail in both ports until
-Rust AUTH-01 and Go GSC-20 pass. The feature table says `iron: pass, go: absent`
-until `GO-AUTH-01` lands.
+both copies of `conformance/vectors.json` first and failed in both ports until
+Rust AUTH-01 and the in-repo Go port (`GO-AUTH-01`, 2026-12-18) passed. The
+canonical `Bindles/ironauth` feature table says `iron: pass, go: absent` until
+GSC-20 is merged and tagged; PR #1 (`feat/scopes` at `63afe8a`) passes the
+scope port and drift test locally and in CI, but is open, not merged, and
+`go/v1.0.0` is not tagged.
 
-**Next:** the split is `AUTH-01/C-01` scope config and registry,
-`AUTH-01/C-02` session envelope core, `AUTH-01/C-03` adapter bridge,
-`AUTH-01/C-04` schema and generator, `AUTH-01/C-05` tests and shared vectors,
-`AUTH-01/C-06` docs and reference app. These are AUTH-01 subcards, distinct from
-the standalone board document cards C-00..C-07. `AUTH-01/C-02` must land before
-any adapter work; see [`KANBAN.md`](KANBAN.md) and [`GO-PARITY.md`](GO-PARITY.md).
+**Progress (2026-12-17):** `AUTH-01/C-01..C-05` landed on 2026-12-17.
+`iron-auth-core` wraps every request session in `ScopedSession`, reads and
+writes the `auth.v2` envelope, scopes metadata and TOTP keys, keeps CSRF per
+mount, and carries `Principal.scope`. `iron-auth-axum` uses per-scope
+anonymous CSRF and rotation that preserves other scopes. The iron facade adds
+`install_auth_in(scope, config, mailer)`, `auth_in(scope)`, `auth_scopes()`,
+`AuthConfig::for_scope`, a prefixed ORM adapter and `scoped_migrations` that
+add four prefixed tables with prefixed indexes per named scope; rollback drops
+only those four tables. `iron generate auth <Scope>` writes `src/auth_<scope>.rs`,
+`views/auth/<scope>/.keep` and `AUTH_SETUP_<scope>.md`. T1–T10 pass in
+`crates/iron-auth-core/tests/scopes.rs`; facade schema, rollback, duplicate and
+isolation tests pass in `crates/iron/tests/auth_scopes.rs` (SQLite); the fixture and
+reference app expose `admin` at `/admin/auth`. Both open AUTH-01 checks are now
+closed. `both_scopes_stay_signed_in_across_a_generation_swap` in
+`crates/iron/tests/auth_scopes.rs` signs in to both mounts, swaps the app
+generation with `Application::from_services`, reinstalls both scopes and
+checks that both sessions survive; named-scope session stores now live in
+`HostServices` so a generation swap keeps them. `scoped_auth_migrations_work_on_postgres`
+in `crates/iron/tests/auth_scopes_postgres.rs` is ignored by default and ran
+against PostgreSQL 19 on 2026-12-17: nine prefixed tables and their indexes,
+idempotent re-run, both scopes' register/sign-in and admin rollback all pass.
+`auth.scopes` is the fifth case in both copies of `conformance/vectors.json`
+and passes in the Rust runner.
+
+| Feature | Iron | Go (in-repo) | Canonical `ironauth` |
+|---|---|---|---|
+| `auth.scopes` | pass | pass (GO-AUTH-01) | PR #1 open (`feat/scopes` at `63afe8a`): vectors, drift test and local/conformance Go checks pass; not merged or tagged, so still `go: absent` on main |
+| `devise_for :admins` shared case | pass | pass (in-repo fixture) | not claimed |
+| Passkey ceremonies | pass (browser ceremony test; live CI runs 50629977190 and 50632354672) | absent | absent; `DECISIONS.md` ADR-001 keeps passkeys out of scope for 1.x (A2-20 blocked on A2-05 and an owner decision) |
+
+**Next:** The in-repo Go fixture includes `/admin/auth` and the shared `auth.scopes`
+and `devise_for :admins` cases pass on both hosts. Canonical Go scope parity
+is in review on [PR #1](https://github.com/Bindles/ironauth/pull/1) (branch
+`feat/scopes` at `63afe8a`): review and merge are needed before the
+`go/v1.0.0` tag and GSC-30 closeout. GSC-24 (Go and Rust scoped throttle tests)
+and GSC-27 (scoped benchmarks recorded in canonical `PERFORMANCE.md`) are done on the
+branch; GSC-25 is an explicit non-goal, GSC-28 has SQL notes but no SQL adapter
+test, and GSC-29/30 stay open (see [`GO-PARITY.md`](GO-PARITY.md)). Go passkey
+parity stays blocked (A2-20) on A2-05 and an ADR-001 owner decision. Scoped extractors and
+`iron-admin` integration remain follow-up work; service calls and
+`app.auth_in(scope)` cover scoped access now.

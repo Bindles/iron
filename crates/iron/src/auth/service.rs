@@ -1,25 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use iron_auth_core::{
-    ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
-    AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
-    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
-    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
-    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
-};
-#[cfg(feature = "oauth")]
-use iron_auth_core::{
-    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
-    GoogleProfile as CoreGoogleProfile,
-};
-#[cfg(test)]
-use iron_auth_core::{
-    AuthStore as CoreAuthStore, AuthToken as CoreToken, AuthUser as CoreUser,
-    TokenPurpose as CoreTokenPurpose,
-};
-
 use crate::auth::audit::IronAuditSink;
 use crate::auth::config::{AuthConfig, TotpConfig};
 use crate::auth::error::AuthError;
@@ -39,6 +20,27 @@ use crate::session::{Session, SessionStore};
 #[cfg(test)]
 use crate::time;
 use crate::Result;
+use async_trait::async_trait;
+#[cfg(feature = "passkey")]
+use iron_auth_core::PasskeyBackend;
+use iron_auth_core::{
+    ApiToken as CoreApiToken, AuditSink as CoreAuditSink, Auth as CoreAuth,
+    AuthConfig as CoreAuthConfig, CookieConfig as CoreCookies, Email as CoreEmail,
+    IssuedApiToken as CoreIssuedApiToken, Mailer as CoreMailer, MailerError as CoreMailerError,
+    PublicUser as CorePublicUser, Session as CoreSession, SessionError as CoreSessionError,
+    SignIn as CoreSignIn, TotpConfig as CoreTotpConfig,
+};
+#[cfg(feature = "oauth")]
+use iron_auth_core::{
+    AuthError as CoreAuthError, GoogleApi as CoreGoogleApi, GoogleOAuth as CoreGoogleOAuth,
+    GoogleProfile as CoreGoogleProfile, OAuthApi as CoreOAuthApi, OAuthClient as CoreOAuthClient,
+    OAuthProvider,
+};
+#[cfg(test)]
+use iron_auth_core::{
+    AuthStore as CoreAuthStore, AuthToken as CoreToken, AuthUser as CoreUser,
+    TokenPurpose as CoreTokenPurpose,
+};
 
 /// The result type shared by the auth service and its provider seams.
 pub type AuthResult<T> = std::result::Result<T, AuthError>;
@@ -223,7 +225,10 @@ impl Auth {
         let google = match google {
             GoogleSource::Config => None,
         };
-        let store = Arc::new(IronStore::new(db.clone()));
+        let store = Arc::new(IronStore::with_table_prefix(
+            db.clone(),
+            &config.table_prefix,
+        ));
         let cookies = CoreCookies {
             session_name: sessions.cookie_name().to_string(),
         };
@@ -236,8 +241,29 @@ impl Auth {
             audit,
         )
         .map_err(|error| crate::Error::internal(error.message().to_string()))?;
+        #[cfg(feature = "oauth")]
+        {
+            for (provider, client) in [
+                (OAuthProvider::GitHub, config.github.clone()),
+                (OAuthProvider::Microsoft, config.microsoft.clone()),
+            ] {
+                if let Some(client) = client {
+                    let api: Arc<dyn CoreOAuthApi> =
+                        Arc::new(super::oauth::OAuthHttp::new(provider, client));
+                    core.register_oauth_provider(provider.as_str(), api);
+                }
+            }
+        }
+        #[cfg(feature = "passkey")]
+        if let Some(settings) = config.passkey.as_ref() {
+            let backend = Arc::new(super::passkey::IronPasskeyBackend::from_settings(
+                &config.scope,
+                settings,
+            )?);
+            core.register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        }
         let core = core.with_session_directory(Arc::new(
-            crate::session::StoreSessionDirectory::new(sessions.clone()),
+            crate::session::StoreSessionDirectory::for_scope(sessions.clone(), &config.scope),
         ));
         Ok(Auth {
             inner: Arc::new(Inner {
@@ -264,6 +290,115 @@ impl Auth {
         &self.inner.sessions
     }
 
+    /// Use a host clock in Unix seconds for auth expiry, throttle, lock and
+    /// session checks.
+    ///
+    /// The default is the system clock. A host with a test clock passes a
+    /// function that reads it, so session timeout, token expiry, throttle,
+    /// lock and decision checks all follow that clock. The core clone shares
+    /// its inner state, so this updates the installed service.
+    pub fn with_clock<F>(&self, clock: F) -> &Self
+    where
+        F: Fn() -> i64 + Send + Sync + 'static,
+    {
+        let _ = self.inner.core.clone().with_clock(clock);
+        self
+    }
+
+    /// Use application translations for auth mail, merged over the built-in
+    /// catalogs.
+    ///
+    /// Load a catalog with [`Translations::load_file`](crate::view::i18n::Translations::load_file)
+    /// or [`Translations::load_str`](crate::view::i18n::Translations::load_str), put
+    /// auth mail keys under `auth.mail.*`, and set [`AuthConfig::locale`]. The
+    /// service reads only that subtree; other messages stay out of the mail
+    /// catalog, and a locale without auth mail messages adds no language.
+    /// Locales merge by language subtag (`fr-CA` under `fr`), so a view catalog
+    /// can be passed unchanged. A key the catalog lacks falls back to the
+    /// built-in catalog for that locale, then English. This replaces any
+    /// catalog supplied earlier, and the service keeps a snapshot of it.
+    ///
+    /// ```
+    /// use iron::{auth::AuthConfig, view::i18n::Translations, Application};
+    ///
+    /// # fn main() -> iron::Result<()> {
+    /// let mut app = Application::new("notes");
+    /// app.install_auth(AuthConfig {
+    ///     locale: "fr".to_string(),
+    ///     ..AuthConfig::default()
+    /// })?;
+    /// let mut catalogs = Translations::new("en");
+    /// catalogs.load_str(
+    ///     "fr",
+    ///     r#"{"auth":{"mail":{"reset_password":{"subject":"Réinitialisez votre mot de passe"}}}}"#,
+    /// )?;
+    /// app.auth()
+    ///     .expect("auth is installed")
+    ///     .with_mail_translations(catalogs);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_mail_translations(&self, translations: crate::view::i18n::Translations) -> &Self {
+        // The core clone shares its inner state, so this updates the installed service.
+        let _ = self
+            .inner
+            .core
+            .clone()
+            .with_mail_translations(translations.shared());
+        self
+    }
+
+    /// Replace the passkey store while keeping the configured relying party.
+    ///
+    /// Requires [`AuthConfig::passkey`] to be set. The default build uses an
+    /// in-memory store; a deployment with several processes should supply a
+    /// shared [`PasskeyStore`](iron_auth_passkey::PasskeyStore).
+    #[cfg(feature = "passkey")]
+    pub fn with_passkey_store(
+        &self,
+        store: Arc<dyn iron_auth_passkey::PasskeyStore>,
+    ) -> Result<&Self> {
+        let Some(settings) = self.inner.config.passkey.as_ref() else {
+            return Err(crate::Error::internal(
+                "auth passkey settings are not configured",
+            ));
+        };
+        let backend = Arc::new(super::passkey::IronPasskeyBackend::with_store(
+            &self.inner.config.scope,
+            settings,
+            store,
+        )?);
+        self.inner
+            .core
+            .register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        Ok(self)
+    }
+
+    /// Replace the passkey backend with a caller-built
+    /// [`PasskeyService`](iron_auth_passkey::PasskeyService).
+    ///
+    /// Requires [`AuthConfig::passkey`] to be set so the built-in pages show
+    /// their passkey links.
+    #[cfg(feature = "passkey")]
+    pub fn with_passkey_service(
+        &self,
+        service: iron_auth_passkey::PasskeyService,
+    ) -> Result<&Self> {
+        if self.inner.config.passkey.is_none() {
+            return Err(crate::Error::internal(
+                "auth passkey settings are not configured",
+            ));
+        }
+        let backend = Arc::new(super::passkey::IronPasskeyBackend::with_service(
+            &self.inner.config.scope,
+            service,
+        )?);
+        self.inner
+            .core
+            .register_passkey_backend(backend as Arc<dyn PasskeyBackend>);
+        Ok(self)
+    }
+
     /// The cookie name a remembered browser sends.
     pub fn remember_cookie_name(&self) -> &str {
         self.inner.core.remember_cookie_name()
@@ -279,6 +414,16 @@ impl Auth {
     /// an existing table.
     pub fn migrations(&self) -> [crate::orm::Migration; 5] {
         super::migrations()
+    }
+
+    /// Every migration this service's scope needs. The default scope returns
+    /// the five default migrations; a named scope returns its one prefixed
+    /// four-table migration.
+    pub fn scoped_migrations(&self) -> Vec<crate::orm::Migration> {
+        super::migration::scoped_migrations(
+            &self.inner.config.scope,
+            &self.inner.config.table_prefix,
+        )
     }
 
     /// Register an account and return it.
@@ -645,6 +790,23 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Delete the signed-in account after checking its password.
+    pub async fn delete_account(
+        &self,
+        user_id: i64,
+        password: &str,
+        session: &mut Session,
+    ) -> AuthResult<()> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .delete_account(user_id, password, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
+    }
+
     /// Remove the Google link from an account.
     pub async fn disconnect_google(&self, user_id: i64) -> AuthResult<()> {
         self.inner
@@ -654,13 +816,73 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Register a custom code-exchange implementation for one OAuth provider.
+    #[cfg(feature = "oauth")]
+    pub fn with_oauth_provider(
+        &self,
+        provider: &str,
+        api: Arc<dyn super::oauth::OAuthApi>,
+    ) -> &Self {
+        self.inner.core.register_oauth_provider(provider, api);
+        self
+    }
+
+    /// Start any configured provider's consent page.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_authorize_url(
+        &self,
+        provider: &str,
+        session: &mut Session,
+    ) -> AuthResult<String> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .oauth_authorize_url(provider, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map_err(AuthError::from_core)
+    }
+
+    /// Finish any configured provider's sign-in.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_sign_in(
+        &self,
+        provider: &str,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<SignIn> {
+        let mut bridge = IronSession::new(session.clone());
+        let result = self
+            .inner
+            .core
+            .oauth_sign_in(provider, code, state, ip, &mut bridge)
+            .await;
+        *session = bridge.into_inner();
+        result.map(sign_in).map_err(AuthError::from_core)
+    }
+
+    /// Finish any configured provider's callback and return the account.
+    #[cfg(feature = "oauth")]
+    pub async fn oauth_callback(
+        &self,
+        provider: &str,
+        code: &str,
+        state: &str,
+        ip: Option<&str>,
+        session: &mut Session,
+    ) -> AuthResult<PublicUser> {
+        self.oauth_sign_in(provider, code, state, ip, session)
+            .await
+            .map(|sign_in| sign_in.user)
+    }
+
     /// Start Google's consent page.
     #[cfg(feature = "oauth")]
     pub async fn google_authorize_url(&self, session: &mut Session) -> AuthResult<String> {
-        let mut bridge = IronSession::new(session.clone());
-        let result = self.inner.core.google_authorize_url(&mut bridge).await;
-        *session = bridge.into_inner();
-        result.map_err(AuthError::from_core)
+        self.oauth_authorize_url("google", session).await
     }
 
     /// Finish a Google sign-in.
@@ -672,14 +894,7 @@ impl Auth {
         ip: Option<&str>,
         session: &mut Session,
     ) -> AuthResult<SignIn> {
-        let mut bridge = IronSession::new(session.clone());
-        let result = self
-            .inner
-            .core
-            .google_sign_in(code, state, ip, &mut bridge)
-            .await;
-        *session = bridge.into_inner();
-        result.map(sign_in).map_err(AuthError::from_core)
+        self.oauth_sign_in("google", code, state, ip, session).await
     }
 
     /// The account view returned to callers.
@@ -798,8 +1013,9 @@ impl CoreSession for IronSession {
     }
 
     async fn regenerate(&mut self) -> std::result::Result<(), CoreSessionError> {
+        // Keep other auth scopes and non-auth application data. The core
+        // rewrites the complete auth.v2 envelope after this rotation.
         self.inner.regenerate();
-        self.inner.clear();
         Ok(())
     }
 
@@ -827,6 +1043,7 @@ impl CoreMailer for IronMailer {
                 to: email.to,
                 subject: email.subject,
                 body: email.body,
+                html: email.html,
                 purpose: email.purpose,
             })
             .await
@@ -863,6 +1080,7 @@ fn public_user(user: CorePublicUser) -> PublicUser {
         email: user.email,
         confirmed: user.confirmed,
         google_connected: user.google_connected,
+        oauth_provider: user.oauth_provider,
         password_set: user.password_set,
         totp_enabled: user.totp_enabled,
         totp_recovery_codes: user.totp_recovery_codes,
@@ -882,6 +1100,7 @@ fn core_public_user(user: &PublicUser) -> CorePublicUser {
         email: user.email.clone(),
         confirmed: user.confirmed,
         google_connected: user.google_connected,
+        oauth_provider: user.oauth_provider.clone(),
         password_set: user.password_set,
         totp_enabled: user.totp_enabled,
         totp_recovery_codes: user.totp_recovery_codes,
@@ -928,9 +1147,15 @@ fn core_user(user: &AuthUser) -> CoreUser {
 
 fn core_config(config: &AuthConfig) -> CoreAuthConfig {
     CoreAuthConfig {
+        scope: config.scope.clone(),
+        table_prefix: config.table_prefix.clone(),
         app_name: config.app_name.clone(),
+        locale: config.locale.clone(),
         base_url: config.base_url.clone(),
         path_prefix: config.path_prefix.clone(),
+        views_dir: config.views_dir.clone(),
+        modules: config.modules,
+        email_rules: config.email_rules.clone(),
         confirmable: config.confirmable,
         allow_unconfirmed_access_for: config.allow_unconfirmed_access_for,
         reset_within: config.reset_within,
@@ -959,6 +1184,24 @@ fn core_config(config: &AuthConfig) -> CoreAuthConfig {
         }),
         #[cfg(not(feature = "oauth"))]
         google: None,
+        #[cfg(feature = "oauth")]
+        github: config.github.as_ref().map(|client| CoreOAuthClient {
+            client_id: client.client_id.clone(),
+            client_secret: client.client_secret.clone(),
+            redirect_url: client.redirect_url.clone(),
+        }),
+        #[cfg(feature = "oauth")]
+        microsoft: config.microsoft.as_ref().map(|client| CoreOAuthClient {
+            client_id: client.client_id.clone(),
+            client_secret: client.client_secret.clone(),
+            redirect_url: client.redirect_url.clone(),
+        }),
+        #[cfg(not(feature = "oauth"))]
+        github: None,
+        #[cfg(not(feature = "oauth"))]
+        microsoft: None,
+        passkey_enabled: config.passkeys_enabled(),
+        passkey_step_up_within: config.passkey_step_up_within(),
     }
 }
 

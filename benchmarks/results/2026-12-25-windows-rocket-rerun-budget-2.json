@@ -1,0 +1,76 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26300",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz"
+  },
+  "smoke": false,
+  "enforcing": true,
+  "override": null,
+  "baseline": null,
+  "max_regression_percent": null,
+  "budgets": {
+    "routedNs": 5000,
+    "overheadNs": 3500,
+    "allocations": 24,
+    "allocBytes": 16000,
+    "authCurrentUserUs": 10,
+    "authApiTokenUs": 20,
+    "loadP50Us": 500,
+    "loadP99Us": 2000,
+    "loadWorkingMib": 64
+  },
+  "measured": {
+    "request": {
+      "routed_ns": 6609.7,
+      "axum_ns": 3068.6,
+      "overhead_ns": 3541.1
+    },
+    "alloc": {
+      "allocations": 19,
+      "bytes": 4869
+    },
+    "auth": null,
+    "load": null
+  },
+  "checks": [
+    {
+      "name": "routed GET /",
+      "measured": 6609.7,
+      "unit": "ns/op",
+      "absolute_budget": 5000,
+      "baseline": null,
+      "budget": 5000,
+      "passed": false
+    },
+    {
+      "name": "overhead over axum",
+      "measured": 3541.1,
+      "unit": "ns/op",
+      "absolute_budget": 3500,
+      "baseline": null,
+      "budget": 3500,
+      "passed": false
+    },
+    {
+      "name": "routed allocations",
+      "measured": 19,
+      "unit": "allocs/op",
+      "absolute_budget": 24,
+      "baseline": null,
+      "budget": 24,
+      "passed": true
+    },
+    {
+      "name": "routed allocation bytes",
+      "measured": 4869,
+      "unit": "bytes/op",
+      "absolute_budget": 16000,
+      "baseline": null,
+      "budget": 16000,
+      "passed": true
+    }
+  ],
+  "passed": false
+}

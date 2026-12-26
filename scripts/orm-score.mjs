@@ -57,7 +57,7 @@ function ormSource() {
       else if (entry.name.endsWith(".rs")) text.push(fs.readFileSync(full, "utf8"));
     }
   };
-  walk(path.join(root, "crates/iron/src/orm"));
+  walk(path.join(root, "crates/iron-orm/src"));
   const joined = text.join("\n");
   sourceCache.set("all", joined);
   return joined;

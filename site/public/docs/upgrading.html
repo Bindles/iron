@@ -6,12 +6,12 @@
   <title>Upgrading iron — iron</title>
   <meta name="description" content="Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/upgrading">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/upgrading">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Upgrading iron — iron">
   <meta property="og:description" content="Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/upgrading">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/upgrading">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -125,6 +189,14 @@
             <span>Upgrading</span>
             <small>API breaks</small>
           </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
           <a href="/docs/blog">
             <span>Demo</span>
             <small>The blog</small>
@@ -161,6 +233,8 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#package-requirements">Package requirements</a></li>
+              <li><a href="#additive-in-100">Additive in 1.0.0</a></li>
               <li><a href="#toolchain">Toolchain</a></li>
               <li><a href="#services">Services</a></li>
               <li><a href="#routes-and-controllers">Routes and controllers</a></li>
@@ -184,12 +258,31 @@
       <article class="doc-content">
         <p class="doc-kicker">Documentation · Upgrading</p>
 <h1 id="upgrading">Upgrading</h1>
-<p>This guide covers source-compatibility changes in the unreleased tree after
-0.1.0. There is no newer release yet and no dates are implied: the sections
-are the actions a 0.1 application must take when it moves to this tree.</p>
+<p>This guide covers source-compatibility changes since 0.1.0, up to the 1.0.0
+release on 2026-12-18. The sections are the actions a 0.1 application must
+take when it moves to 1.0.0. The versioning rules are in
+<a href="/docs/versioning"><code>VERSIONING.md</code></a> and the full change list is in
+<a href="/docs/changelog"><code>CHANGELOG.md</code></a>.</p>
 <p>Adding a defaulted trait method or a new item is marked <strong>additive</strong>. A change
 that stops existing code compiling, or changes an observable default, is
 marked <strong>breaking</strong> or <strong>behaviour</strong>. Every entry names the action.</p>
+<h2 id="package-requirements">Package requirements</h2>
+<h3 id="crate-versions-are-now-100--breaking-for-pinned-01-requirements">Crate versions are now 1.0.0 — breaking for pinned 0.1 requirements</h3>
+<p>The workspace version and every workspace crate moved from <code>0.1.0</code> to
+<code>1.0.0</code>. A dependency that says <code>iron = &quot;0.1&quot;</code> (or <code>version = &quot;0.1.0&quot;</code> in a
+path dependency) no longer matches the new release.</p>
+<p><strong>Action:</strong> change the requirement to <code>&quot;1&quot;</code> or <code>&quot;1.0.0&quot;</code> for every iron crate
+you depend on.</p>
+<h2 id="additive-in-100">Additive in 1.0.0</h2>
+<p>The following are new and do not change existing signatures; no action is
+needed unless you use them. Auth scopes: <code>AuthConfig::scope</code> and
+<code>table_prefix</code>, <code>AuthRegistry</code>, the <code>auth.v2</code> session envelope, per-scope
+cookie helpers and the auth generator scope argument. Auth mail, TOTP,
+API-token management, passkey routes (optional <code>passkey</code> feature), account
+deletion and OAuth behind the <code>OAuthApi</code> seam. The Go port adds
+<code>Scope</code>, <code>DefaultConfigForScope</code>, <code>Registry</code>, <code>NewRegistry</code> and <code>auth.v2</code>
+session handling in <code>go/auth</code>. Details are under 1.0.0 in
+<a href="/docs/changelog"><code>CHANGELOG.md</code></a>.</p>
 <h2 id="toolchain">Toolchain</h2>
 <h3 id="rust-version-is-now-189--breaking"><code>rust-version</code> is now 1.89 — breaking</h3>
 <p>The workspace claimed 1.75, but the resolved dependency tree already required
@@ -569,7 +662,7 @@ No existing call site changes: plain SMTP remains the default.</p>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/audit"><span>Previous</span>Audit</a>
-<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Demo →</a>
+<a class="doc-pager-next" href="/docs/versioning"><span>Next</span>Versioning →</a>
         </nav>
       </article>
     </div>
@@ -584,7 +677,7 @@ No existing call site changes: plain SMTP remains the default.</p>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

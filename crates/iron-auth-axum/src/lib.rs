@@ -23,7 +23,11 @@ use iron_auth_http::ResponseParts;
 use tower_sessions::Session as TowerSession;
 use uuid::Uuid;
 
-const CSRF_KEY: &str = "auth.csrf";
+const ANON_CSRF_PREFIX: &str = "auth.csrf_token.";
+
+fn anon_csrf_key(scope: &str) -> String {
+    format!("{ANON_CSRF_PREFIX}{scope}")
+}
 
 /// Build the auth router.
 ///
@@ -49,7 +53,9 @@ pub async fn current_user(
     auth: &Auth,
     session: &TowerSession,
 ) -> Result<Option<PublicUser>, AuthError> {
-    let bridge = Bridge::read(session).await.map_err(|_| session_error())?;
+    let bridge = Bridge::read_for(session, &auth.config().scope)
+        .await
+        .map_err(|_| session_error())?;
     auth.current_user(&bridge).await
 }
 
@@ -77,7 +83,7 @@ async fn dispatch(State(auth): State<Auth>, session: TowerSession, request: Requ
         }
     };
 
-    let mut bridge = match Bridge::load(&session).await {
+    let mut bridge = match Bridge::load_for(&session, &auth.config().scope).await {
         Ok(bridge) => bridge,
         Err(_) => {
             return text_response(StatusCode::INTERNAL_SERVER_ERROR, "Session is unavailable.")
@@ -207,7 +213,7 @@ where
         let session = TowerSession::from_request_parts(parts, state)
             .await
             .map_err(|_| AuthFailure::new(Challenge::missing()))?;
-        let bridge = Bridge::read(&session)
+        let bridge = Bridge::read_for(&session, &auth.config().scope)
             .await
             .map_err(|_| AuthFailure::new(Challenge::backend_unavailable()))?;
         match auth
@@ -244,9 +250,9 @@ struct Bridge {
 }
 
 impl Bridge {
-    async fn read(session: &TowerSession) -> Result<Self, SessionError> {
+    async fn read_for(session: &TowerSession, scope: &str) -> Result<Self, SessionError> {
         let csrf = session
-            .get::<String>(CSRF_KEY)
+            .get::<String>(&anon_csrf_key(scope))
             .await
             .map_err(backend)?
             .unwrap_or_default();
@@ -256,14 +262,15 @@ impl Bridge {
         })
     }
 
-    async fn load(session: &TowerSession) -> Result<Self, SessionError> {
+    async fn load_for(session: &TowerSession, scope: &str) -> Result<Self, SessionError> {
+        let key = anon_csrf_key(scope);
         let csrf = session
-            .get::<String>(CSRF_KEY)
+            .get::<String>(&key)
             .await
             .map_err(backend)?
             .filter(|token| !token.is_empty())
             .unwrap_or_else(new_csrf);
-        session.insert(CSRF_KEY, &csrf).await.map_err(backend)?;
+        session.insert(&key, &csrf).await.map_err(backend)?;
         Ok(Bridge {
             inner: session.clone(),
             csrf,
@@ -286,13 +293,11 @@ impl Session for Bridge {
     }
 
     async fn regenerate(&mut self) -> Result<(), SessionError> {
+        // Rotate the id only. The core snapshots and rewrites the full auth
+        // envelope, so other scopes and non-auth application data survive.
         self.inner.cycle_id().await.map_err(backend)?;
-        self.inner.clear().await;
         self.csrf = new_csrf();
-        self.inner
-            .insert(CSRF_KEY, &self.csrf)
-            .await
-            .map_err(backend)
+        Ok(())
     }
 
     async fn destroy(&mut self) -> Result<(), SessionError> {

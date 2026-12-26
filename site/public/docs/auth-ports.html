@@ -6,12 +6,12 @@
   <title>Rust and Go: one auth contract — iron</title>
   <meta name="description" content="A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-ports">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/auth-ports">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Rust and Go: one auth contract — iron">
   <meta property="og:description" content="A detailed comparison of the Rust and Go auth implementations: shared behavior, install paths, data models, recovery-code atomicity, sessions, mail, OAuth, tests and how to choose.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-ports">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/auth-ports">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -242,18 +314,18 @@ expiring, single-use, stored only as SHA-256 digests.</li>
 <li>Remember-me cookies are separate from the session cookie, hashed at rest and
 revoked by sign-out, password change, lockout and TOTP enrollment.</li>
 <li>Trackable sign-in count, current and last time, and current and last IP.</li>
-<li>Account editing: email, password and the optional Google link, with the
-current password required where the account has one.</li>
+<li>Account editing: email, password, account deletion and optional OAuth links,
+with the current password required where the account has one.</li>
 <li>TOTP: RFC 6238, 30-second periods, one period of skew, 6 digits by default,
-recovery codes, and a challenge after password, magic-link or Google sign-in.
+recovery codes, and a challenge after password, magic-link or OAuth sign-in.
 A remember cookie never skips the second factor.</li>
-<li>Optional Google one-click with a verified email, PKCE, state bound to the
-session, the provider subject as identity, and no silent adoption of an
-existing password account.</li>
+<li>Optional OAuth sign-in (Google, GitHub and Microsoft share one seam) with a
+verified email, PKCE, state bound to the session, the provider subject as
+identity, and no silent adoption of an existing password account.</li>
 <li>The same route names: <code>/auth/login</code>, <code>/auth/register</code>, <code>/auth/account</code>,
 <code>/auth/totp</code>, <code>/auth/password/forgot</code>, <code>/auth/password/reset</code>,
 <code>/auth/confirmation</code>, <code>/auth/unlock</code>, <code>/auth/magic</code>, <code>/auth/session</code> and the
-optional <code>/auth/oauth/google/*</code> routes.</li>
+optional <code>/auth/oauth/{provider}/*</code> routes (Google, GitHub, Microsoft).</li>
 <li>The same JSON session shape (<code>user</code> plus <code>csrf_token</code>) and the same error
 shape (<code>error.message</code> plus <code>error.fields</code>).</li>
 <li>Auth responses set <code>Cache-Control: no-store</code>, <code>X-Content-Type-Options: nosniff</code> and <code>X-Frame-Options: DENY</code>. Rust adapters set <code>Referrer-Policy: same-origin</code>; Go sets <code>no-referrer</code> and a restrictive CSP. The header split is
@@ -278,8 +350,10 @@ the 17 routes both ports mount. A Rust test and a Go test read the same file and
 fail if a listed route stops answering. Routes outside the list are covered by
 each port&#39;s own tests. The
 request and response contract is <a href="https://github.com/Bindles/iron/blob/main/conformance/vectors.json" target="_blank" rel="noreferrer"><code>conformance/vectors.json</code></a>:
-four cases, run by Rust and the <code>ironauth</code> main branch; the in-repo v0.1 Go
-copy skips the token case. The canonical Go README has the
+five cases, run by Rust (<code>iron: pass</code>), the in-repo v0.1 Go copy (four
+runnable cases, including <code>auth.scopes</code>; it skips the token case) and the
+<code>ironauth</code> main branch (four core cases; <code>auth.scopes</code> is <code>go: absent</code> until
+GSC-20). The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: <a href="/docs/auth">Rust</a> and the
@@ -485,7 +559,7 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Mail</td>
-<td><code>Mailer</code> trait; <code>iron-mail</code> supplies SMTP; <code>iron-jobs</code> supplies <code>deliver_later</code></td>
+<td><code>Mailer</code> trait; <code>iron-mail</code> supplies SMTP and <code>QueuedAuthMailer</code>; <code>iron-jobs</code> supplies <code>deliver_later</code></td>
 <td><code>Mailer</code> plus built-in <code>SMTPMailer</code> and bounded <code>QueueMailer</code></td>
 <td>Rust already has a job crate; Go keeps the queue in the package.</td>
 </tr>
@@ -497,13 +571,13 @@ sign in also stops at the challenge.</p>
 </tr>
 <tr>
 <td>Providers</td>
-<td>Google only in 1.x (<code>AUTH_OIDC.md</code>)</td>
+<td>Google, GitHub and Microsoft behind one optional seam; no generic OIDC</td>
 <td>Google only</td>
 <td>Neither port has a generic OIDC verifier, issuer or audience check.</td>
 </tr>
 <tr>
 <td>Tests</td>
-<td>Rust auth suite with <code>oauth</code>; 18 cover Google</td>
+<td>Rust auth suite with <code>oauth</code> covers Google and the shared GitHub/Microsoft flow</td>
 <td>Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests</td>
 <td>The same risks, not the same test code.</td>
 </tr>
@@ -691,7 +765,7 @@ ports.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

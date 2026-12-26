@@ -6,12 +6,14 @@
 //! turns them into an `axum::Router`. This is the piece that plays the role of
 //! `Rails.application`.
 
+#[cfg(feature = "auth")]
+use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use axum::body::Body;
-use axum::extract::Path;
 use tower::ServiceExt;
 
 use crate::config::Config;
@@ -57,23 +59,37 @@ pub struct Application {
     /// This is the seam batteries such as auth use: the router keeps axum's
     /// matching and middleware while iron continues to own its own routes.
     mounted: Vec<axum::Router>,
+    /// Optional axum router called for requests that match no iron route or
+    /// mounted route. Set by [`Application::mount_with_fallback`].
+    fallback_router: Option<axum::Router>,
     /// The opt-in cross-origin policy, applied at the router edge.
     cors: Option<Cors>,
     /// Liveness and readiness checks exposed by [`Application::mount_health`].
     health: iron_health::Health,
+    /// Shared with the server so `/ready` reports 503 during drain.
+    drain: server::DrainState,
+    /// HTTP metrics seam; disabled until the host installs a recorder.
+    metrics: crate::metrics::HttpMetrics,
     /// Audit events recorded by requests and read by the host.
     audit: iron_audit::MemoryAuditStore,
     /// Host-adapter stores shared by every generation.
     host: crate::host_services::HostServices,
-    /// The installed authentication service, when one is present.
+    /// Installed authentication services by scope. The default `user` scope
+    /// keeps the application's session store; named scopes own their own
+    /// session cookies and prefixed tables.
     #[cfg(feature = "auth")]
-    auth: Option<Arc<crate::auth::Auth>>,
+    auths: BTreeMap<String, Arc<crate::auth::Auth>>,
     /// The development request-trace ring buffer.
     trace: TraceBuffer,
     /// The router built for the in-process test client. Every builder
     /// mutation clears it; `Application::run` still builds its own router
     /// once, so this cache only removes repeated setup from tests.
     test_router: Mutex<Option<axum::Router>>,
+    /// The route table built routers dispatch through. A route change writes
+    /// a new table here instead of replacing the axum router.
+    live_routes: Arc<RwLock<Arc<RouteTable>>>,
+    /// Set when a builder change makes `live_routes` stale.
+    routes_dirty: AtomicBool,
 }
 
 impl std::fmt::Debug for Application {
@@ -153,23 +169,39 @@ impl Application {
             migrations,
             host_migrations,
             mounted: Vec::new(),
+            fallback_router: None,
             cors: None,
             health: iron_health::Health::new(),
+            drain: server::DrainState::new(),
+            metrics: crate::metrics::HttpMetrics::disabled(),
             audit: services.audit,
             host: services.host,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
             trace: TraceBuffer::default(),
             test_router: Mutex::new(None),
+            live_routes: Arc::new(RwLock::new(Arc::new(RouteTable::new()))),
+            routes_dirty: AtomicBool::new(true),
         }
     }
 
     /// Drop the cached test-client router after a builder change.
-    fn invalidate_call_router(&mut self) {
+    fn invalidate_test_router(&mut self) {
         *self
             .test_router
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
+    /// Builder changes that do not change the route table keep the live table
+    /// (including routes loaded from data) and only drop the test router.
+    fn invalidate_builder(&mut self) {
+        self.invalidate_test_router();
+    }
+
+    fn invalidate_call_router(&mut self) {
+        self.invalidate_test_router();
+        self.routes_dirty.store(true, Ordering::Release);
     }
 
     /// The host-owned services this application was built over.
@@ -227,8 +259,30 @@ impl Application {
     /// app.mount(axum::Router::new().route("/health", axum::routing::get(|| async { "ok" })));
     /// ```
     pub fn mount(&mut self, router: axum::Router) -> &mut Self {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self.mounted.push(router);
+        self
+    }
+
+    /// Mount an axum router and also use it as the application fallback.
+    ///
+    /// The router's routes are merged like [`Application::mount`]. When no
+    /// iron route or mounted route matches, the router handles the request on
+    /// its own, so its fallback, method-not-allowed fallback and middleware
+    /// replace iron's static-file/404 fallback. This is the seam for hosts
+    /// that own their unmatched-route response and request tracing.
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// let mut app = Application::new("blog");
+    /// let router = axum::Router::new()
+    ///     .fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "missing") });
+    /// app.mount_with_fallback(router);
+    /// ```
+    pub fn mount_with_fallback(&mut self, router: axum::Router) -> &mut Self {
+        self.invalidate_builder();
+        self.mounted.push(router.clone());
+        self.fallback_router = Some(router);
         self
     }
 
@@ -251,12 +305,55 @@ impl Application {
         &self.health
     }
 
+    /// The drain flag shared with the server.
+    ///
+    /// [`Application::run`] passes this state to the server. A custom host
+    /// that calls [`server::serve_with_shutdown_and_drain`] with
+    /// [`Application::build_router`] passes this clone too so `GET /ready`
+    /// answers 503 while in-flight requests finish.
+    pub fn drain_state(&self) -> server::DrainState {
+        self.drain.clone()
+    }
+
+    /// The HTTP metrics handle installed on this application.
+    ///
+    /// The default handle is disabled. Use [`Application::set_metrics_recorder`]
+    /// to install a recorder.
+    pub fn metrics(&self) -> &crate::metrics::HttpMetrics {
+        &self.metrics
+    }
+
+    /// Install one HTTP metrics recorder for controller routes and fallback
+    /// responses. The next built router uses it; the in-process test router is
+    /// invalidated. See [`crate::metrics`] and `METRICS.md`.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use iron::Application;
+    /// # use iron::metrics::MemoryRecorder;
+    /// let recorder = Arc::new(MemoryRecorder::new());
+    /// let mut app = Application::new("blog");
+    /// app.set_metrics_recorder(recorder.clone());
+    /// assert!(app.metrics().enabled());
+    /// ```
+    pub fn set_metrics_recorder(
+        &mut self,
+        recorder: Arc<dyn crate::metrics::MetricsRecorder>,
+    ) -> &mut Self {
+        self.metrics = crate::metrics::HttpMetrics::new(recorder);
+        self.invalidate_builder();
+        self
+    }
+
     /// Mount `GET /health` for liveness and `GET /ready` for readiness.
     ///
     /// The responses are JSON and use `200` when every check is healthy and
     /// `503` otherwise. This mounts an axum router through
     /// [`Application::mount`], so the endpoints work through the in-process
     /// client and the real server. Call it once.
+    ///
+    /// While the server is draining, `/ready` adds a `draining` degraded check
+    /// and answers 503; `/health` (liveness) keeps answering 200.
     ///
     /// The checks run on the request task and this adapter adds no timeout: a
     /// slow check blocks `/health` or `/ready`. Keep checks fast; give a slow
@@ -270,6 +367,7 @@ impl Application {
     pub fn mount_health(&mut self) -> &mut Self {
         let liveness = self.health.clone();
         let readiness = self.health.clone();
+        let draining = self.drain.clone();
         let router = axum::Router::new()
             .route(
                 "/health",
@@ -281,7 +379,13 @@ impl Application {
             .route(
                 "/ready",
                 axum::routing::get(move || {
-                    let report = readiness.readiness();
+                    let mut report = readiness.readiness();
+                    if draining.is_draining() {
+                        report = report.with_check(
+                            "draining",
+                            iron_health::CheckResult::degraded("server is draining"),
+                        );
+                    }
                     async move { health_response(report) }
                 }),
             );
@@ -358,7 +462,7 @@ impl Application {
     /// ```
     pub fn set_tenancy(&mut self, resolver: iron_tenancy::TenantResolver) -> &mut Self {
         self.host.tenancy = resolver;
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self
     }
 
@@ -437,7 +541,7 @@ impl Application {
     /// ```
     pub fn set_guard(&mut self, guard: crate::host_guard::GuardState) -> &mut Self {
         self.host.guard = std::sync::Arc::new(guard);
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self
     }
 
@@ -457,7 +561,7 @@ impl Application {
     /// # Ok::<(), iron::Error>(())
     /// ```
     pub fn cors(&mut self, cors: Cors) -> Result<&mut Self> {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         cors.validate()?;
         self.cors = Some(cors);
         Ok(self)
@@ -482,8 +586,27 @@ impl Application {
     /// ```
     #[cfg(feature = "auth")]
     pub fn install_auth(&mut self, config: crate::auth::AuthConfig) -> Result<()> {
+        let mut config = config.normalized()?;
+        if config.scope != iron_auth_core::DEFAULT_SCOPE {
+            return Err(Error::internal(
+                "install_auth only installs the default user scope; use install_auth_in for a named scope",
+            ));
+        }
+        self.fill_views_dir(&mut config);
         let auth = crate::auth::Auth::new(self.db.clone(), self.sessions.clone(), config)?;
         self.install_auth_service(auth)
+    }
+
+    #[cfg(feature = "auth")]
+    fn fill_views_dir(&self, config: &mut crate::auth::AuthConfig) {
+        if config.views_dir.is_none() {
+            let base = self.config.views_path.join("auth");
+            config.views_dir = Some(if config.scope == iron_auth_core::DEFAULT_SCOPE {
+                base
+            } else {
+                base.join(&config.scope)
+            });
+        }
     }
 
     /// Add authentication with a real [`Mailer`](crate::auth::Mailer).
@@ -497,6 +620,13 @@ impl Application {
         config: crate::auth::AuthConfig,
         mailer: Arc<dyn crate::auth::Mailer>,
     ) -> Result<()> {
+        let mut config = config.normalized()?;
+        if config.scope != iron_auth_core::DEFAULT_SCOPE {
+            return Err(Error::internal(
+                "install_auth_with_mailer only installs the default user scope; use install_auth_in for a named scope",
+            ));
+        }
+        self.fill_views_dir(&mut config);
         let auth = crate::auth::Auth::new_with_mailer(
             self.db.clone(),
             self.sessions.clone(),
@@ -506,21 +636,102 @@ impl Application {
         self.install_auth_service(auth)
     }
 
+    /// Add a named authentication scope with its own tables, cookie pair,
+    /// route prefix and mailer.
+    ///
+    /// The scope name must match the normalized config. A duplicate scope,
+    /// path prefix, table prefix or cookie name fails at startup.
+    #[cfg(feature = "auth")]
+    pub fn install_auth_in(
+        &mut self,
+        scope: &str,
+        config: crate::auth::AuthConfig,
+        mailer: Arc<dyn crate::auth::Mailer>,
+    ) -> Result<()> {
+        if scope == iron_auth_core::DEFAULT_SCOPE {
+            return self.install_auth_with_mailer(config, mailer);
+        }
+        let mut config = config.normalized()?;
+        if config.scope != scope {
+            return Err(Error::internal(format!(
+                "auth config scope `{}` does not match install scope `{scope}`",
+                config.scope
+            )));
+        }
+        self.fill_views_dir(&mut config);
+        let cookie_name = format!("_iron_auth_{scope}_session");
+        // Keep the named scope's session store in the host services so a
+        // generation swap does not sign that scope out.
+        let session_store =
+            self.host
+                .auth_session_store(scope, &cookie_name, config.secure_cookies);
+        let auth =
+            crate::auth::Auth::new_with_mailer(self.db.clone(), session_store, config, mailer)?;
+        self.install_auth_service(auth)
+    }
+
     #[cfg(feature = "auth")]
     fn install_auth_service(&mut self, auth: crate::auth::Auth) -> Result<()> {
-        if self.auth.is_some() {
-            return Err(Error::internal("authentication is already installed"));
+        let scope = auth.config().scope.clone();
+        if self.auths.contains_key(&scope) {
+            return Err(Error::internal(format!(
+                "authentication scope `{scope}` is already installed"
+            )));
         }
-        self.add_migrations(auth.migrations());
+        let path_prefix = auth.config().path_prefix.clone();
+        let table_prefix = auth.config().table_prefix.clone();
+        let cookie = auth.sessions().cookie_name().to_string();
+        let remember = auth.remember_cookie_name().to_string();
+        for (existing, other) in &self.auths {
+            let other_cookie = other.sessions().cookie_name();
+            let other_remember = other.remember_cookie_name();
+            if other.config().path_prefix == path_prefix {
+                return Err(Error::internal(format!(
+                    "auth path_prefix `{path_prefix}` is already used by scope `{existing}`"
+                )));
+            }
+            if other.config().table_prefix == table_prefix {
+                return Err(Error::internal(format!(
+                    "auth table_prefix `{table_prefix}` is already used by scope `{existing}`"
+                )));
+            }
+            if other_cookie == cookie
+                || other_cookie == remember
+                || other_remember == cookie
+                || other_remember == remember
+            {
+                return Err(Error::internal(format!(
+                    "auth cookie `{cookie}` or `{remember}` is already used by scope `{existing}`"
+                )));
+            }
+        }
+        self.add_migrations(auth.scoped_migrations());
         self.mount(auth.router());
-        self.auth = Some(Arc::new(auth));
+        self.auths.insert(scope, Arc::new(auth));
         Ok(())
     }
 
-    /// The installed auth service, if any.
+    /// The installed default (`user`) auth service, if any.
     #[cfg(feature = "auth")]
     pub fn auth(&self) -> Option<&crate::auth::Auth> {
-        self.auth.as_deref()
+        self.auths
+            .get(iron_auth_core::DEFAULT_SCOPE)
+            .map(Arc::as_ref)
+    }
+
+    /// Look up one installed auth scope. An unknown scope is an error.
+    #[cfg(feature = "auth")]
+    pub fn auth_in(&self, scope: &str) -> Result<&crate::auth::Auth> {
+        self.auths
+            .get(scope)
+            .map(Arc::as_ref)
+            .ok_or_else(|| Error::internal(format!("unknown auth scope `{scope}`")))
+    }
+
+    /// Installed auth scope names in stable order.
+    #[cfg(feature = "auth")]
+    pub fn auth_scopes(&self) -> impl Iterator<Item = &str> {
+        self.auths.keys().map(String::as_str)
     }
 
     /// Build from environment variables (`IRON_ENV`, `PORT`,
@@ -563,7 +774,7 @@ impl Application {
     /// assert_eq!(app.name(), "journal");
     /// ```
     pub fn config_mut(&mut self) -> &mut Config {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         &mut self.config
     }
 
@@ -604,6 +815,61 @@ impl Application {
     pub fn routes(&mut self) -> &mut Router {
         self.invalidate_call_router();
         &mut self.router
+    }
+
+    /// Register a controller type for a route data file.
+    ///
+    /// A route data file names controllers, paths and actions as text. The
+    /// controller type must be registered before the data is loaded so the
+    /// table can bind each controller name to its handler. Registering a
+    /// controller adds no routes by itself.
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::prelude::*;
+    /// # use iron::Application;
+    /// # struct Home { ctx: Context }
+    /// # #[iron::async_trait]
+    /// # impl Controller for Home {
+    /// #     iron::controller_context!();
+    /// #     async fn index(&mut self) -> Result<Response> { Ok(Response::text("ok")) }
+    /// # }
+    /// let mut app = Application::new("blog");
+    /// app.register_controller::<Home>();
+    /// ```
+    pub fn register_controller<C: Controller>(&mut self) -> &mut Self {
+        self.invalidate_builder();
+        self.router.register_controller::<C>();
+        self
+    }
+
+    /// Load a route table from route data text and swap it into the live table.
+    ///
+    /// The source is one route command per line: `root`, `get`, `post`, `put`,
+    /// `patch`, `delete`, `head`, `options`, `resources` or `redirect`. A
+    /// controller name is its route name (`home`) or Rust type name
+    /// (`HomeController`) already registered with
+    /// [`Application::register_controller`].
+    ///
+    /// The new table is built and validated before the live table changes. A
+    /// parse error, unknown controller, duplicate route or conflicting pattern
+    /// returns an error and leaves the current routes serving. On success the
+    /// already built axum router dispatches through the new table without a
+    /// rebuild, and the old table drops when its last request finishes.
+    /// # Examples
+    ///
+    /// ```rust
+    /// # use iron::Application;
+    /// let app = Application::new("blog");
+    /// let table = app
+    ///     .apply_routes_data("redirect /old /new\n")
+    ///     .expect("valid route data");
+    /// assert_eq!(table.len(), 1);
+    /// ```
+    pub fn apply_routes_data(&self, source: &str) -> Result<RouteTable> {
+        let table = self.router.route_table_from_data(source)?;
+        self.swap_route_table(table.clone());
+        Ok(table)
     }
 
     /// `root to: "home#index"`, without the `.routes()` hop.
@@ -737,7 +1003,48 @@ impl Application {
     /// assert_eq!(app.route_table().len(), 1);
     /// ```
     pub fn route_table(&self) -> RouteTable {
-        self.router.table()
+        if self.routes_dirty.load(Ordering::Acquire) {
+            return self.router.table();
+        }
+        let live = self
+            .live_routes
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        live.as_ref().clone()
+    }
+
+    /// Swap the route table a built router dispatches through.
+    ///
+    /// The axum router is not rebuilt: the next request reads the new table.
+    /// Routes added, removed or changed in the new table take effect
+    /// immediately, including 404s and 405s. A request already executing keeps
+    /// the table it started with, so the old handlers and routes stay alive
+    /// until it finishes. Builder changes made on this application after a
+    /// swap publish a fresh table the next time a router is built.
+    /// # Examples
+    ///
+    /// ```
+    /// # use iron::Application;
+    /// # use iron::prelude::*;
+    /// # fn routes(app: &mut Application) {
+    /// # let _ = app;
+    /// # }
+    /// let mut first = Application::new("blog");
+    /// let mut second = Application::new("blog");
+    /// first.redirect("/old", "/new");
+    /// second.redirect("/newer", "/new");
+    /// first.swap_route_table(second.route_table());
+    /// assert!(first.route_table().routes()[0].pattern == "/newer");
+    /// ```
+    pub fn swap_route_table(&self, table: RouteTable) {
+        {
+            let mut live = self
+                .live_routes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *live = Arc::new(table);
+        }
+        self.routes_dirty.store(false, Ordering::Release);
     }
 
     /// `rails routes` output.
@@ -791,7 +1098,7 @@ impl Application {
     /// assert_eq!(app.database().adapter().describe(), "memory");
     /// ```
     pub fn set_database(&mut self, db: Database) -> &mut Self {
-        self.invalidate_call_router();
+        self.invalidate_builder();
         self.db = db;
         self
     }
@@ -931,9 +1238,11 @@ impl Application {
 
     /// Compile the route table into an `axum::Router`.
     ///
-    /// Every iron route becomes an axum route, so matching, 405s and
-    /// static-vs-dynamic priority are axum's. The controller pipeline runs
-    /// inside each handler.
+    /// Mounted axum routers and the development trace endpoint are regular
+    /// axum routes. Iron routes are dispatched through the swappable route
+    /// table in the router's fallback, using the same matcher and priority
+    /// rules axum uses. Swapping the table changes routes without rebuilding
+    /// this router.
     /// # Examples
     ///
     /// ```
@@ -942,7 +1251,15 @@ impl Application {
     /// let _router = app.build_router();
     /// ```
     pub fn build_router(&self) -> axum::Router {
-        let table = Arc::new(self.route_table());
+        if self.routes_dirty.swap(false, Ordering::AcqRel) {
+            let table = Arc::new(self.router.table());
+            let mut live = self
+                .live_routes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *live = table;
+        }
+        let live_routes = Arc::clone(&self.live_routes);
         let state: SharedState = Arc::new(AppState {
             config: self.config.clone(),
             db: self.db.clone(),
@@ -952,10 +1269,13 @@ impl Application {
             audit: self.audit.clone(),
             host: self.host.clone(),
             #[cfg(feature = "auth")]
-            auth: self.auth.clone(),
+            auth: self.auths.get(iron_auth_core::DEFAULT_SCOPE).cloned(),
         });
 
         let trace_buffer = self.trace.clone();
+        let trace_enabled = trace::enabled(&self.config);
+        let metrics = self.metrics.clone();
+        let record_label = metrics.enabled();
         let layers: Arc<Vec<&'static str>> = Arc::new(if self.cors.is_some() {
             vec!["cors"]
         } else {
@@ -963,53 +1283,6 @@ impl Application {
         });
 
         let mut router = axum::Router::new();
-
-        for route in table.routes().iter() {
-            let Some(handler) = self.router.handler(&route.controller) else {
-                continue;
-            };
-            let state = state.clone();
-            let endpoint_state = Endpoint {
-                handler,
-                table: table.clone(),
-                // A request clone is now one refcount bump instead of a copy
-                // of every route string, default and constraint.
-                route: Arc::new(route.clone()),
-                target: Action::new(route.controller.clone(), route.action.clone()),
-            };
-
-            let buffer = trace_buffer.clone();
-            let layers = layers.clone();
-            let endpoint = move |Path(path_params): Path<HashMap<String, String>>,
-                                 request: axum::extract::Request| {
-                let state = state.clone();
-                let endpoint_state = endpoint_state.clone();
-                let buffer = buffer.clone();
-                let layers = layers.clone();
-                async move {
-                    handle_request(state, endpoint_state, path_params, request, buffer, layers)
-                        .await
-                }
-            };
-
-            let method_router = match route.method {
-                Method::Get => axum::routing::get(endpoint),
-                Method::Post => axum::routing::post(endpoint),
-                Method::Put => axum::routing::put(endpoint),
-                Method::Patch => axum::routing::patch(endpoint),
-                Method::Delete => axum::routing::delete(endpoint),
-                Method::Head => axum::routing::on(axum::routing::MethodFilter::HEAD, endpoint),
-                Method::Options => {
-                    axum::routing::on(axum::routing::MethodFilter::OPTIONS, endpoint)
-                }
-                Method::Trace => axum::routing::on(axum::routing::MethodFilter::TRACE, endpoint),
-                Method::Connect => {
-                    axum::routing::on(axum::routing::MethodFilter::CONNECT, endpoint)
-                }
-            };
-
-            router = router.route(&route.axum_pattern, method_router);
-        }
 
         // Mounted routers are merged before the fallback so their static
         // routes win over the static-file/404 fallback, exactly like an
@@ -1031,17 +1304,152 @@ impl Application {
         let fallback_state = state.clone();
         let fallback_buffer = trace_buffer.clone();
         let fallback_layers = layers.clone();
+        let custom_fallback = self.fallback_router.clone();
         let router = router.fallback(move |request: axum::extract::Request| {
             let state = fallback_state.clone();
             let buffer = fallback_buffer.clone();
             let layers = fallback_layers.clone();
-            async move { handle_fallback(state, request, buffer, layers).await }
+            let custom_fallback = custom_fallback.clone();
+            let live_routes = Arc::clone(&live_routes);
+            async move {
+                let table = {
+                    let live = live_routes
+                        .read()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    Arc::clone(&live)
+                };
+                enum Matched {
+                    Dispatch {
+                        endpoint: Endpoint,
+                        path_params: HashMap<String, String>,
+                        label: String,
+                    },
+                    MethodNotAllowed {
+                        allow: String,
+                        label: String,
+                    },
+                    Fallthrough,
+                }
+                let matched = match table.lookup(
+                    Method::parse(request.method().as_str()).ok(),
+                    request.uri().path(),
+                ) {
+                    crate::router::RouteMatch::Found { entry, params } => {
+                        let path_params = match params {
+                            Some(params) => match path_params_map(params) {
+                                Ok(map) => map,
+                                Err(()) => {
+                                    return axum::response::Response::builder()
+                                        .status(axum::http::StatusCode::BAD_REQUEST)
+                                        .body(Body::from(
+                                            "Invalid URL: path parameter is not valid UTF-8",
+                                        ))
+                                        .expect("valid 400 response");
+                                }
+                            },
+                            None => HashMap::new(),
+                        };
+                        let label = if record_label {
+                            entry.route.pattern.clone()
+                        } else {
+                            String::new()
+                        };
+                        Matched::Dispatch {
+                            endpoint: Endpoint {
+                                handler: entry.handler.clone(),
+                                table: Arc::clone(&table),
+                                route: Arc::clone(&entry.route),
+                                target: entry.target.clone(),
+                            },
+                            path_params,
+                            label,
+                        }
+                    }
+                    crate::router::RouteMatch::MethodNotAllowed { allow, pattern } => {
+                        Matched::MethodNotAllowed {
+                            allow: allow.to_owned(),
+                            label: if record_label {
+                                pattern.to_owned()
+                            } else {
+                                String::new()
+                            },
+                        }
+                    }
+                    crate::router::RouteMatch::NotFound => Matched::Fallthrough,
+                };
+                match matched {
+                    Matched::Dispatch {
+                        endpoint,
+                        path_params,
+                        label,
+                    } => {
+                        let mut response = if trace_enabled {
+                            // The traced branch is boxed so its state is not part
+                            // of every future in the request path: tracing is off
+                            // in production and in the benchmarks.
+                            Box::pin(handle_traced(
+                                state,
+                                endpoint,
+                                path_params,
+                                request,
+                                buffer,
+                                layers,
+                            ))
+                            .await
+                        } else {
+                            dispatch_request(state, endpoint, path_params, request).await
+                        };
+                        if record_label {
+                            response.extensions_mut().insert(RouteLabel(label));
+                        }
+                        response
+                    }
+                    Matched::MethodNotAllowed { allow, label } => {
+                        let mut response = axum::response::Response::builder()
+                            .status(axum::http::StatusCode::METHOD_NOT_ALLOWED)
+                            .header(axum::http::header::ALLOW, allow)
+                            .body(Body::empty())
+                            .expect("valid 405 response");
+                        if record_label {
+                            response.extensions_mut().insert(RouteLabel(label));
+                        }
+                        response
+                    }
+                    Matched::Fallthrough => {
+                        // Boxed so the uncommon fallback path's state is not
+                        // part of every matched request's future.
+                        Box::pin(dispatch_fallthrough(
+                            custom_fallback,
+                            state,
+                            request,
+                            buffer,
+                            layers,
+                        ))
+                        .await
+                    }
+                }
+            }
         });
 
-        if let Some(cors) = &self.cors {
+        let router = if let Some(cors) = &self.cors {
             router.layer(axum::middleware::from_fn_with_state(
                 cors.clone(),
                 crate::cors::middleware,
+            ))
+        } else {
+            router
+        };
+
+        // One outer layer measures every completed response exactly once:
+        // controller routes, mounted routers, method mismatches and the
+        // fallback. MatchedPath is absent for the fallback, which is recorded
+        // as `unmatched`. See `metrics.rs` and `METRICS.md`. Without a
+        // recorder the layer is omitted, so the default path pays no
+        // middleware or allocation cost.
+        if metrics.enabled() {
+            router.layer(axum::middleware::from_fn_with_state(
+                metrics,
+                observe_http_metrics,
             ))
         } else {
             router
@@ -1188,7 +1596,14 @@ impl Application {
         println!("  listening http://{local}");
         println!("  time      {}", time::now().to_iso8601());
 
-        server::serve(router, listener, &self.config).await
+        server::serve_with_shutdown_and_drain(
+            router,
+            listener,
+            &self.config,
+            server::shutdown_signal(),
+            self.drain.clone(),
+        )
+        .await
     }
 
     /// Serve on the configured host and port.
@@ -1221,6 +1636,24 @@ struct Endpoint {
     route: Arc<Route>,
     // Built once, so a request clones two Arcs instead of two strings.
     target: Action,
+}
+
+/// Serve a request that matched no iron route: the optional custom fallback,
+/// then the static-file/404 fallback.
+async fn dispatch_fallthrough(
+    custom_fallback: Option<axum::Router>,
+    state: SharedState,
+    request: axum::extract::Request,
+    buffer: TraceBuffer,
+    layers: Arc<Vec<&'static str>>,
+) -> axum::response::Response {
+    if let Some(custom_fallback) = custom_fallback {
+        match custom_fallback.oneshot(request).await {
+            Ok(response) => return response,
+            Err(never) => match never {},
+        }
+    }
+    handle_fallback(state, request, buffer, layers).await
 }
 
 /// Serve a request that matched no route: a static file, then a 404.
@@ -1335,7 +1768,96 @@ async fn dispatch_fallback(
     }
 }
 
-async fn handle_request(
+/// Measure one completed response at the router edge.
+///
+/// The layer wraps the whole built router, so every response is counted once:
+/// controller routes, mounted routers, method mismatches and the public/404
+/// fallback. Axum's `MatchedPath` supplies the low-cardinality pattern; it is
+/// converted from axum's `{id}` syntax back to iron's `:id` syntax. A request
+/// that reached the fallback has no matched path and is recorded as
+/// [`crate::metrics::UNMATCHED_ROUTE`].
+async fn observe_http_metrics(
+    axum::extract::State(metrics): axum::extract::State<crate::metrics::HttpMetrics>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !metrics.enabled() {
+        return next.run(request).await;
+    }
+    let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
+    let matched_route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| iron_route_label(matched.as_str()))
+        .unwrap_or_else(|| crate::metrics::UNMATCHED_ROUTE.to_string());
+    let started = Instant::now();
+    let mut response = next.run(request).await;
+    let route = response
+        .extensions_mut()
+        .remove::<RouteLabel>()
+        .map(|label| label.0)
+        .unwrap_or(matched_route);
+    metrics.record(crate::metrics::RequestMetric {
+        method,
+        route,
+        status: response.status().as_u16(),
+        duration: started.elapsed(),
+    });
+    response
+}
+
+/// Route label attached to a response by the table dispatcher so the metrics
+/// layer records the matched iron pattern; axum does not set `MatchedPath`
+/// inside the fallback.
+#[derive(Clone)]
+struct RouteLabel(String);
+
+/// The route's captured parameters as owned strings, decoded like axum's path
+/// extractor. A static route builds the empty map without allocating.
+fn path_params_map(
+    params: matchit::Params<'_, '_>,
+) -> std::result::Result<HashMap<String, String>, ()> {
+    let count = params.iter().count();
+    if count == 0 {
+        return Ok(HashMap::new());
+    }
+    let mut map = HashMap::with_capacity(count);
+    for (key, value) in params.iter() {
+        let decoded = percent_encoding::percent_decode_str(value)
+            .decode_utf8()
+            .map_err(|_| ())?;
+        map.insert(key.to_owned(), decoded.into_owned());
+    }
+    Ok(map)
+}
+
+/// Convert an axum matched pattern (`/posts/{id}`, `/files/{*path}`) to the
+/// iron spelling (`/posts/:id`, `/files/*path`) used in request metrics.
+fn iron_route_label(matched: &str) -> String {
+    let mut label = String::with_capacity(matched.len());
+    for (index, segment) in matched.split('/').enumerate() {
+        if index > 0 {
+            label.push('/');
+        }
+        match segment
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+        {
+            Some(wildcard) if wildcard.starts_with('*') => {
+                label.push('*');
+                label.push_str(&wildcard[1..]);
+            }
+            Some(name) => {
+                label.push(':');
+                label.push_str(name);
+            }
+            None => label.push_str(segment),
+        }
+    }
+    label
+}
+
+async fn handle_traced(
     state: SharedState,
     endpoint: Endpoint,
     path_params: HashMap<String, String>,
@@ -1343,9 +1865,6 @@ async fn handle_request(
     buffer: TraceBuffer,
     layers: Arc<Vec<&'static str>>,
 ) -> axum::response::Response {
-    if !trace::enabled(&state.config) {
-        return dispatch_request(state, endpoint, path_params, request).await;
-    }
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
     let path = crate::http::normalize_path(request.uri().path());
     let request_id = trace::request_id(
@@ -1401,43 +1920,28 @@ async fn dispatch_request(
         .unwrap_or(state.config.request_timeout);
     let mut log = RequestLog::new(&state.logger);
 
-    // A zero timeout means no deadline. Skipping the wrapper also skips the
-    // timer that the runtime would otherwise insert for every request.
+    // One inner future for both paths: building it once keeps a single copy
+    // of the request state in this future. A zero timeout means no deadline;
+    // skipping the wrapper also skips the timer the runtime would otherwise
+    // insert for every request.
+    let inner = handle_request_inner(
+        state.clone(),
+        endpoint,
+        path_params,
+        request,
+        RequestFacts {
+            method,
+            path: &path,
+            format,
+            started,
+        },
+        &mut log,
+    );
     if timeout.is_zero() {
-        return handle_request_inner(
-            state,
-            endpoint,
-            path_params,
-            request,
-            RequestFacts {
-                method,
-                path: &path,
-                format,
-                started,
-            },
-            &mut log,
-        )
-        .await;
+        return Box::pin(inner).await;
     }
 
-    match tokio::time::timeout(
-        timeout,
-        handle_request_inner(
-            state.clone(),
-            endpoint,
-            path_params,
-            request,
-            RequestFacts {
-                method,
-                path: &path,
-                format,
-                started,
-            },
-            &mut log,
-        ),
-    )
-    .await
-    {
+    match tokio::time::timeout(timeout, inner).await {
         Ok(response) => response,
         Err(_) => {
             let error = Error::request_timeout(format!(
@@ -1457,11 +1961,17 @@ async fn dispatch_request(
 /// header into a probe `Request`. A body read error still answers in the
 /// format the client asked for.
 fn format_of(headers: &axum::http::HeaderMap) -> Format {
+    // No headers means no content type and no `Accept`: the default format.
+    if headers.is_empty() {
+        return Format::Html;
+    }
     let content_type = headers
-        .get("content-type")
+        .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(|value| value.split(';').next().unwrap_or(value).trim());
-    let accept = headers.get("accept").and_then(|value| value.to_str().ok());
+    let accept = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|value| value.to_str().ok());
     Format::detect_parts(content_type, accept)
 }
 
@@ -1508,7 +2018,7 @@ async fn handle_request_inner(
 
     let (mut request, body_stream) = if route.stream_request_body {
         match server::to_request_streaming_preparsed(request, body_limit, method, path) {
-            Ok((request, body_stream)) => (request, Some(body_stream)),
+            Ok((request, body_stream)) => (request, Some(Box::new(body_stream) as Box<_>)),
             Err(error) => {
                 log.completed(method, path, error.status(), started.elapsed());
                 return server::to_response(server::error_response(
@@ -1519,7 +2029,11 @@ async fn handle_request_inner(
             }
         }
     } else {
-        match server::to_request_with_limit_preparsed(request, body_limit, method, path).await {
+        let converted = match server::convert_preparsed(request, body_limit, method, path) {
+            server::Converted::Ready(result) => result,
+            server::Converted::Pending(future) => future.await,
+        };
+        match converted {
             Ok(request) => (request, None),
             Err(error) => {
                 // A body that never became a request is still one completed
@@ -1606,28 +2120,23 @@ async fn handle_request_inner(
     // signed in. Without one there is nothing to resume, so a public request
     // that never asks for the user pays no auth read at all.
     #[cfg(feature = "auth")]
-    let mut resumed_user = None;
+    let mut resumed_user: Option<Option<Box<crate::auth::PublicUser>>> = None;
     #[cfg(feature = "auth")]
-    let mut renewed_remember = None;
+    let mut renewed_remember: Option<Box<str>> = None;
     #[cfg(feature = "auth")]
     if let Some(auth) = state.auth.as_deref() {
         if let Some(raw) = request.cookie(auth.remember_cookie_name()) {
             if !raw.is_empty() {
-                match auth.current_user(&session).await {
-                    Ok(Some(user)) => resumed_user = Some(Some(user)),
-                    _ => match auth.resume(&raw, &mut session).await {
-                        Ok(Some(resumed)) => {
-                            renewed_remember = Some(resumed.remember_token);
-                            resumed_user = Some(Some(resumed.user));
-                        }
-                        Ok(None) => resumed_user = Some(None),
-                        Err(_) => {}
-                    },
-                }
+                // The resume path is cold: a public request carries no
+                // remember cookie. Boxing it keeps its future out of the
+                // common request state.
+                let (user, remember) = Box::pin(resume_remember(auth, &raw, &mut session)).await;
+                resumed_user = user;
+                renewed_remember = remember;
             }
         }
     }
-    let controller_name = format!("{}#{}", target.controller, target.action);
+    let controller_span = trace::begin_controller_parts(&target.controller, &target.action);
     let mut context = Context::new_with_format(
         request,
         params,
@@ -1639,9 +2148,11 @@ async fn handle_request_inner(
     );
     #[cfg(feature = "auth")]
     if let Some(user) = resumed_user {
-        context.preload_current_user(user);
+        context.preload_current_user_boxed(user);
     }
-    context.attach_request_log(log.handle());
+    if log.is_enabled() {
+        context.attach_request_log(log.handle());
+    }
     if let Some(body_stream) = body_stream {
         context.attach_body_stream(body_stream);
     }
@@ -1652,7 +2163,6 @@ async fn handle_request_inner(
     // A controller action and its filters can use the Rails-style model calls
     // without passing the database: the task-local scope lives for exactly
     // this dispatch.
-    let controller_span = trace::begin_controller(controller_name);
     let response =
         match crate::orm::active_record::with_database(state.db.clone(), handler(context)).await {
             Ok(response) => {
@@ -1688,8 +2198,34 @@ async fn handle_request_inner(
         }
     }
 
-    log.completed(method, path, response.status, started.elapsed());
+    if log.is_enabled() {
+        log.completed(method, path, response.status, started.elapsed());
+    }
     server::to_response(response)
+}
+
+/// Check the remember cookie and resume its account, returning the user to
+/// preload and the replacement remember token to set.
+#[cfg(feature = "auth")]
+async fn resume_remember(
+    auth: &crate::auth::Auth,
+    raw: &str,
+    session: &mut crate::session::Session,
+) -> (
+    Option<Option<Box<crate::auth::PublicUser>>>,
+    Option<Box<str>>,
+) {
+    match auth.current_user(session).await {
+        Ok(Some(user)) => (Some(Some(Box::new(user))), None),
+        _ => match auth.resume(raw, session).await {
+            Ok(Some(resumed)) => (
+                Some(Some(Box::new(resumed.user))),
+                Some(resumed.remember_token.into_boxed_str()),
+            ),
+            Ok(None) => (Some(None), None),
+            Err(_) => (None, None),
+        },
+    }
 }
 
 async fn into_iron_response(response: axum::response::Response) -> Response {
@@ -3035,6 +3571,159 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn swapping_the_route_table_changes_routes_in_a_built_router() {
+        let mut first = Application::new("test");
+        first.routes().get::<Quick>("/keep", "show");
+        first.routes().get::<Quick>("/gone", "show");
+        let keep = first.call(Request::get("/keep")).await;
+        assert_eq!(keep.status, Status::OK);
+        assert_eq!(keep.body_string(), "quick");
+
+        let mut next = Application::new("test");
+        next.routes().get::<Fixed>("/keep", "show");
+        next.routes().get::<Quick>("/added", "show");
+
+        // The first app has already cached its axum router. Swapping the table
+        // changes what that same router dispatches without a rebuild.
+        first.swap_route_table(next.route_table());
+
+        let changed = first.call(Request::get("/keep")).await;
+        assert_eq!(changed.status, Status::OK);
+        assert_eq!(changed.body_string(), "static");
+
+        let added = first.call(Request::get("/added")).await;
+        assert_eq!(added.status, Status::OK);
+        assert_eq!(added.body_string(), "quick");
+
+        let gone = first.call(Request::get("/gone")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+
+        let wrong_method = first.call(Request::post("/added")).await;
+        assert_eq!(wrong_method.status, Status::METHOD_NOT_ALLOWED);
+        assert_eq!(wrong_method.headers.get("allow"), Some("GET,HEAD"));
+    }
+
+    #[tokio::test]
+    async fn swapping_the_route_table_drops_the_old_table_and_serves_the_new_one() {
+        let first = Application::new("test");
+        let old_alive = {
+            let mut router = Router::new();
+            router.redirect("/old", "/gone");
+            let handler = router.handler("__redirect:/old").expect("redirect handler");
+            let old_alive = Arc::downgrade(&handler);
+            drop(handler);
+            first.swap_route_table(router.table());
+            old_alive
+        };
+        // The first call builds and caches the axum router on the old table.
+        let old = first.call(Request::get("/old")).await;
+        assert_eq!(old.status, Status::FOUND);
+        assert!(old_alive.upgrade().is_some(), "the old table is live");
+
+        let mut next = Application::new("test");
+        next.redirect("/newer", "/new");
+        first.swap_route_table(next.route_table());
+        assert!(
+            old_alive.upgrade().is_none(),
+            "the old route table must drop after the swap"
+        );
+
+        let added = first.call(Request::get("/newer")).await;
+        assert_eq!(added.status, Status::FOUND);
+        let gone = first.call(Request::get("/old")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn route_data_serves_new_routes_drops_old_ones_and_rejects_bad_data() {
+        let mut app = Application::new("route-data");
+        app.register_controller::<Quick>();
+        app.apply_routes_data("get /old Quick show\n")
+            .expect("initial route data");
+
+        // The first call builds and caches the axum router on the old table.
+        let old = app.call(Request::get("/old")).await;
+        assert_eq!(old.status, Status::OK);
+        assert_eq!(old.body_string(), "quick");
+
+        let table = app
+            .apply_routes_data("get /new Quick show\n")
+            .expect("new route data");
+        assert_eq!(table.len(), 1);
+        assert!(
+            app.route_table()
+                .routes()
+                .iter()
+                .all(|route| route.pattern != "/old"),
+            "the old route must drop from the live table"
+        );
+        let added = app.call(Request::get("/new")).await;
+        assert_eq!(added.status, Status::OK);
+        assert_eq!(added.body_string(), "quick");
+        let gone = app.call(Request::get("/old")).await;
+        assert_eq!(gone.status, Status::NOT_FOUND);
+
+        // A bad route file is rejected and the serving table stays unchanged.
+        let unknown = app
+            .apply_routes_data("get /broken MissingController show\n")
+            .expect_err("unknown controller must be rejected");
+        assert!(
+            unknown.to_string().contains("unknown controller"),
+            "{unknown}"
+        );
+        let duplicate = app
+            .apply_routes_data("get /x Quick show\nget /x Quick show\n")
+            .expect_err("duplicate route must be rejected");
+        assert!(
+            duplicate.to_string().contains("duplicate route"),
+            "{duplicate}"
+        );
+        let malformed = app
+            .apply_routes_data("get /x Quick\n")
+            .expect_err("malformed line must be rejected");
+        assert!(malformed.to_string().contains("line 1"), "{malformed}");
+
+        let still_serving = app.call(Request::get("/new")).await;
+        assert_eq!(still_serving.status, Status::OK);
+        assert_eq!(still_serving.body_string(), "quick");
+        assert_eq!(
+            app.call(Request::get("/broken")).await.status,
+            Status::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn route_data_resources_match_the_router_dsl() {
+        let mut app = Application::new("route-data-resources");
+        app.register_controller::<Quick>();
+        let table = app
+            .apply_routes_data("resources notes Quick\nredirect /old /new\n")
+            .expect("resource data");
+        assert_eq!(table.len(), 10);
+        assert_eq!(table.pattern("notes"), Some("/notes"));
+        assert_eq!(table.pattern("new_note"), Some("/notes/new"));
+        assert_eq!(table.pattern("note"), Some("/notes/:id"));
+        assert_eq!(table.pattern("edit_note"), Some("/notes/:id/edit"));
+        let redirected = app.call(Request::get("/old")).await;
+        assert_eq!(redirected.status, Status::FOUND);
+    }
+
+    #[tokio::test]
+    async fn route_data_survives_later_mounts_and_config_changes() {
+        let mut app = Application::new("route-data-mount");
+        app.apply_routes_data("redirect /old /new\n")
+            .expect("route data");
+        // Mounted routers, config and other builder changes must not replace
+        // the data table with the router's compiled (empty) route list.
+        app.mount(axum::Router::new().route("/health", axum::routing::get(|| async { "ok" })));
+        app.config_mut().log_requests = false;
+        let redirected = app.call(Request::get("/old")).await;
+        assert_eq!(redirected.status, Status::FOUND);
+        let health = app.call(Request::get("/health")).await;
+        assert_eq!(health.status, Status::OK);
+    }
+
+    #[tokio::test]
     async fn production_404s_do_not_name_the_missing_path() {
         let config = Config::new("test")
             .with_environment(Environment::Production)
@@ -3292,5 +3981,50 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn mount_with_fallback_router_handles_unmatched_and_405_requests() {
+        let mut app = Application::new("test");
+        let router = axum::Router::new()
+            .route("/mounted", axum::routing::get(|| async { "mounted ok" }))
+            .fallback(|| async {
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    "{\"error\":\"not found\"}",
+                )
+            })
+            .method_not_allowed_fallback(|| async {
+                (
+                    axum::http::StatusCode::METHOD_NOT_ALLOWED,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    "{\"error\":\"method not allowed\"}",
+                )
+            });
+        app.mount_with_fallback(router);
+
+        let mounted = app.call(Request::get("/mounted")).await;
+        assert_eq!(mounted.status, Status::OK);
+        assert_eq!(mounted.body_string(), "mounted ok");
+
+        let missing = app.call(Request::get("/missing")).await;
+        assert_eq!(missing.status, Status::NOT_FOUND);
+        assert_eq!(
+            missing.headers.get("content-type"),
+            Some("application/json")
+        );
+        assert_eq!(missing.body_string(), "{\"error\":\"not found\"}");
+
+        let wrong_method = app.call(Request::put("/mounted")).await;
+        assert_eq!(wrong_method.status, Status::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            wrong_method.headers.get("content-type"),
+            Some("application/json")
+        );
+        assert_eq!(
+            wrong_method.body_string(),
+            "{\"error\":\"method not allowed\"}"
+        );
     }
 }

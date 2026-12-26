@@ -1,5 +1,5 @@
 {
-  "fixture_spec": 3,
+  "fixture_spec": 11,
   "protocol_version": 1,
   "seed": 1,
   "name": "iron-conformance-fixture",
@@ -14,11 +14,11 @@
       "capabilities",
       "seed"
     ],
-    "fixture_spec": 3,
+    "fixture_spec": 11,
     "protocol_version": 1,
     "seed": 1,
-    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags"],
-    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v3 fixture implements all capabilities listed here."
+    "capabilities": ["http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"],
+    "notes": "host and host_version are chosen by the host. Extra keys are allowed. capabilities lists the fixture features implemented for this spec version; the v11 fixture implements all capabilities listed here, including the jobs queue and scheduler adapter routes, the local disk storage adapter, the static route-check endpoint, the model validation-context/transaction callback contract and the auth confirmation control route."
   },
   "clock": {
     "starts_at": "2026-01-01T00:00:00Z",
@@ -29,9 +29,11 @@
     "notes": "The fixture uses a test clock. No case path reads the real clock. POST /__conformance/reset restores the clock to starts_at; cases that set clock.at or advance move it from there."
   },
   "auth": {
+    "maximum_attempts": 2,
     "throttle_attempts": 2,
     "trust_proxy_headers": true,
-    "notes": "The auth router uses the conformance/vectors.json config throttle_attempts and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. With throttle_attempts 2 the account budget is 2 and the per-IP budget is 8 (2 * 4)."
+    "confirmable": false,
+    "notes": "The auth router sets maximum_attempts 2, uses the conformance/vectors.json config throttle_attempts 2, and trusts X-Forwarded-For/X-Real-IP for the client address, so HTTP cases can set the client IP for login throttling with a header. The account budget is 2 and the per-IP budget is 8 (2 * 4). With maximum_attempts 2, two bad passwords lock the account and send an unlock mail; unlocking clears the account's login throttle so the next sign-in can succeed. Email confirmation is off by default. Seeded users are always confirmed. POST /__conformance/auth/confirmable with {\"confirmable\": true} turns confirmation on for the user and admin scopes for the current case; POST /__conformance/reset restores the default (off). With confirmation on, registration returns 201 with {\"user\": {..., \"confirmed\": false}, \"confirmation_required\": true} and sends one confirmation mail whose body carries /auth/confirmation?token=...; sign-in is refused with 401 {\"error\": {\"message\": \"Please confirm your email address before signing in.\"}} until GET /auth/confirmation?token=... confirms the account and sign-in succeeds."
   },
   "audit": {
     "store": "The host-owned in-memory audit store (iron: Application::audit, an iron_audit::MemoryAuditStore). POST /__conformance/reset clears every event and restarts ids at 1.",
@@ -62,6 +64,123 @@
       "bucket": "Stable rollout bucket from 0 to 99 when the percentage path runs; null otherwise. iron_flags::rollout_bucket is FNV-1a over the flag name, a 0xff separator and the subject, modulo 100."
     },
     "notes": "PUT replaces the whole definition and uses defaults for omitted fields. Evaluation order is kill switch, disabled flag, deny list, allow list, then percentage; deny wins over allow and both lists win over percentage. A missing flag evaluates as enabled false, reason not_found, bucket null. Evaluation returns the same values as iron_flags::Flag::evaluate."
+  },
+  "tenancy": {
+    "store": "The host-owned in-memory tenant registry and per-tenant item store (iron: iron_tenancy::MemoryTenantStore). POST /__conformance/reset clears every tenant and item; removing a tenant removes its items.",
+    "resolver": {
+      "base_domain": "example.test",
+      "path_prefix": "t",
+      "notes": "A host yields one subdomain label before example.test (case-insensitive, optional numeric port). A path yields the first segment after /t. The host header wins over the path when both resolve. An invalid subdomain label or path label is an error, not a fallback."
+    },
+    "tenant": {
+      "id": "Normalized via iron_tenancy::TenantId::new: trim, ASCII lowercase, 1 to 63 bytes, lowercase letters, digits and single hyphens, no boundary hyphen and no double hyphen.",
+      "name": "Trimmed display name, 1 to 200 bytes.",
+      "active": "Boolean, default true. A disabled tenant resolves to HTTP 403."
+    },
+    "item": {
+      "tenant": "The resolved tenant id.",
+      "key": "Path segment after /tenancy/items/, 1 to 128 bytes.",
+      "value": "String supplied in PUT /tenancy/items/:key as {value}. Missing or wrong-type value is 400."
+    },
+    "errors": {
+      "400": "Missing tenant (`a tenant is required`), invalid id/name/body or invalid resolver label.",
+      "403": "Disabled tenant: `tenant `<id>` is disabled`.",
+      "404": "Unknown tenant or item: `tenant `<id>` does not exist` or `item `<key>` not found`.",
+      "409": "Duplicate tenant: `tenant `<id>` already exists`."
+    },
+    "notes": "GET /tenants lists tenants by id ascending. POST /tenants requires id and name and accepts optional active. GET /tenants/:id reads one tenant and DELETE /tenants/:id returns {removed: bool}. Tenant item routes resolve the tenant from Host or path before reading or writing that tenant's private item map, so another tenant's items are never visible. iron_tenancy defines tenant ids, names, the registry and resolver; the fixture owns item storage and the HTTP mapping."
+  },
+  "webhooks": {
+    "store": "The host-owned in-memory endpoint and event maps, replay guard, delivery log and per-delivery retry policies (iron: iron_webhooks::{Endpoint, Event, ReplayGuard, InMemoryDeliveryLog, RetryPolicy}). POST /__conformance/reset clears every endpoint, event, delivery and policy, restores the default delivery capacity 10000 and restores the default replay guard (window 300000 ms, capacity 10000).",
+    "time": "Every operation that needs a timestamp uses the test clock in Unix milliseconds (clock seconds * 1000). A clock before 1970-01-01T00:00:00Z or whose milliseconds overflow u64 returns 500 {\"error\": \"test clock is out of webhook timestamp range\"}. Event created_at_ms defaults to the current clock; attempts always record the current clock.",
+    "endpoint": {
+      "fields": "POST /webhooks/endpoints accepts exactly {id, url, secret}. id and url are strings and id must not contain `/`; url must be an absolute http or https URL with a non-empty host and no whitespace; secret is a non-empty string. Unknown fields, wrong types or missing fields return 400 with the fixture validation message (`<name>` is required, `<name>` must be a string or unknown field `<name>`), or the iron_webhooks error text: empty id `a webhook id or topic is empty`, empty secret `a webhook secret is empty`, bad url `a webhook endpoint must be an absolute http or https URL`.",
+      "public": "{id, url}. The secret is never returned. POST returns 201 {endpoint: ...}; GET /webhooks/endpoints returns {endpoints: [Endpoint, ...]} sorted by id; GET /webhooks/endpoints/:id returns {endpoint: ...} or 404 {error: `endpoint `<id>` does not exist`}. A duplicate id returns 409 {error: `endpoint `<id>` already exists`}."
+    },
+    "event": {
+      "fields": "POST /webhooks/events accepts exactly {id, topic, payload, created_at_ms?}. id, topic and payload are strings; id and topic must be non-empty and id must not contain `/`; payload is the UTF-8 payload bytes (may be empty); created_at_ms is an optional non-negative integer defaulting to the test clock in milliseconds.",
+      "public": "{id, topic, payload, created_at_ms}. POST returns 201 {event: ...}; GET /webhooks/events returns {events: [Event, ...]} sorted by id; GET /webhooks/events/:id returns {event: ...} or 404 {error: `event `<id>` does not exist`}. A duplicate id returns 409 {error: `event `<id>` already exists`}. Empty id or topic returns 400 `a webhook id or topic is empty`."
+    },
+    "signature": {
+      "header": "t=<created_at_ms>,v1=<lowercase hex HMAC-SHA256(secret, \"<created_at_ms>.<payload>\")>",
+      "sign": "POST /webhooks/sign accepts exactly {endpoint_id, event_id} and returns 200 {header, timestamp_ms: event.created_at_ms}. A missing endpoint or event returns 404 {error: `endpoint `<id>` does not exist`} or {error: `event `<id>` does not exist`}.",
+      "verify": "POST /webhooks/verify accepts exactly {endpoint_id, header, body, window_ms?}. header and body are strings; body is the UTF-8 message body bytes; window_ms is an optional non-negative integer defaulting to 300000. It verifies with iron_webhooks::verify_header against the current test clock: the timestamp must be within window_ms of now in either direction, then the signature must match the header timestamp and body.",
+      "verify_response": "200 {verified: true, timestamp_ms}. Malformed header returns 400 `the webhook signature header is malformed`; outside window returns 400 `the webhook timestamp <timestamp_ms> is outside the window around <now_ms> (allowed distance <window_ms> ms)`; wrong signature returns 400 `the webhook signature is invalid`; missing endpoint returns 404."
+    },
+    "guard": {
+      "state": "The fixture owns one ReplayGuard. GET /webhooks/guard returns {guard: {window_ms, capacity, len}}. PUT /webhooks/guard accepts exactly {window_ms, capacity} (both non-negative integers; capacity > 0), replaces the guard with a fresh empty guard and returns {guard: {window_ms, capacity, len: 0}}. Capacity 0 returns 400 `the webhook replay guard is full`.",
+      "check": "POST /webhooks/guard/check accepts exactly {key} with a non-empty string key. Before the check, keys whose age now_ms - first_seen_ms is greater than window_ms are removed. A seen key returns 409 `the webhook key was already seen`; a full guard returns 409 `the webhook replay guard is full`; an empty key returns 400 `the webhook replay key is empty`. On success the key is recorded at the current test clock and the route returns 200 {accepted: true, len}."
+    },
+    "retry_policy": {
+      "fields": "max_attempts is a positive integer from 1 to 4294967295; base_delay_ms is a positive integer; max_delay_ms is an integer at least base_delay_ms. Invalid values return 400 `the webhook retry policy is invalid`. delay_after(failed_attempt) is null for failed_attempt 0 or failed_attempt >= max_attempts, otherwise min(max_delay_ms, base_delay_ms * 2^(failed_attempt - 1)) with saturating arithmetic. next_attempt_at(failed_attempt, now_ms) is null when delay_after is null, otherwise now_ms + delay with saturating addition.",
+      "schedule": "POST /webhooks/retry accepts exactly {max_attempts, base_delay_ms, max_delay_ms, failed_attempts} where failed_attempts is an array of non-negative integers from 0 to 4294967295. It returns 200 {delays: [delay_or_null, ...], next_attempt_at_ms: [number_or_null, ...]} using the current test clock for now_ms."
+    },
+    "delivery": {
+      "create": "POST /webhooks/deliveries accepts exactly {event_id, endpoint_id, policy?}. policy, when present, is an object with exactly {max_attempts, base_delay_ms, max_delay_ms}; omitted policy uses {max_attempts: 5, base_delay_ms: 1000, max_delay_ms: 300000}. Missing event or endpoint returns 404. A delivery id is `<len(event_id)>:<event_id>:<endpoint_id>` (event_id length in bytes). The delivery starts queued with created_at_ms and next_attempt_at_ms at the current clock, attempts [], replayed false. Duplicate id returns 409 `the webhook delivery already exists`; a full log returns 409 `the webhook delivery log is full`. POST returns 201 {delivery}.",
+      "shape": "{id, event_id, endpoint_id, state, attempts: [{number, at_ms, status, error}], next_attempt_at_ms, created_at_ms, replayed}. state is queued, in_flight, delivered, failed or dead_letter; status is an integer 0..65535 or null; error is a string or null.",
+      "read": "GET /webhooks/deliveries returns {deliveries: [Delivery, ...]} sorted by id; GET /webhooks/deliveries/:id returns {delivery} or 404 `the webhook delivery does not exist`.",
+      "transitions": "POST /webhooks/deliveries/:id/in-flight marks a queued or failed delivery in_flight and sets next_attempt_at_ms to null; a terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`. POST /webhooks/deliveries/:id/attempts accepts exactly {number, status?, error?}: number is a 1-based u32 integer; status is an optional integer 0..65535 or null; error is an optional string or null. It records the attempt at the current clock and requires number to be exactly recorded attempts + 1 (otherwise 409 `the webhook delivery attempt is out of order`). status 2xx (200..299) marks delivered with next null; any other result applies the delivery policy: a scheduled retry marks failed with next_attempt_at_ms, exhaustion marks dead_letter with next null. An attempt on a terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`; unknown id returns 404. Replay: POST /webhooks/deliveries/:id/replay accepts no required body; a delivered or dead_letter delivery becomes queued with next_attempt_at_ms at the current clock and replayed true, keeping attempts; a non-terminal delivery returns 409 `only a delivered or dead-letter webhook can be replayed`; unknown id returns 404. Attempts and in-flight return 200 {delivery}; replay returns 200 {delivery}.",
+      "log": "GET /webhooks/log returns {log: {capacity, len}}. PUT /webhooks/log accepts exactly {capacity} with a positive integer; it replaces the log with an empty InMemoryDeliveryLog of that capacity, clears all deliveries and per-delivery policies, and returns 200 {log: {capacity, len: 0}}. Capacity 0 returns 400 `the webhook delivery log is full`."
+    },
+    "errors": "Malformed JSON returns 400 `invalid JSON`; a non-object body returns 400 `body must be a JSON object`; unknown fields return 400 `unknown field `<name>``; wrong types and missing required fields return 400. Iron error texts follow iron_webhooks::Error Display: a webhook id or topic is empty; a webhook secret is empty; a webhook endpoint must be an absolute http or https URL; the webhook signature is invalid; the webhook signature header is malformed; the webhook key was already seen; the webhook replay key is empty; the webhook replay guard is full; the webhook retry policy is invalid; the webhook delivery already exists; the webhook delivery does not exist; the webhook delivery attempt is out of order; only a delivered or dead-letter webhook can be replayed; the webhook delivery log is full.",
+    "notes": "No network delivery is performed: routes only expose signing, verification, guard, retry schedule and delivery log semantics. The existing POST /webhooks/test sink remains unchanged and returns {received: true}."
+  },
+  "media": {
+    "store": "The host-owned in-memory media store (iron: iron_media::MemoryMediaStore) plus per-asset variant sets and an UploadPolicy. POST /__conformance/reset clears every asset and variant and restores the default policy (max_bytes 20971520; allowed application/pdf, image/avif, image/gif, image/jpeg, image/png, image/webp, text/csv, text/plain).",
+    "policy": {
+      "fields": "GET /media/policy returns {policy: {max_bytes, allowed}}. PUT /media/policy accepts exactly {max_bytes, allowed}. max_bytes is a non-negative integer; 0 returns 400 with error `the upload limit must be positive`. allowed is an array of strings; each is parsed by ContentType::parse (case-insensitive, parameters after `;` ignored) and an invalid value returns 400 with error `<value>` is not a valid content type. Duplicates collapse and output is sorted by normalized content type.",
+      "default": "max_bytes 20971520; allowed application/pdf, image/avif, image/gif, image/jpeg, image/png, image/webp, text/csv, text/plain."
+    },
+    "upload": {
+      "fields": "POST /media/assets accepts exactly {file_name, content_type, size, data, checksum?}. file_name, content_type and data are strings; size is a non-negative integer; checksum, when present and non-null, is a string normalized by trimming and lowercasing; an invalid checksum returns 400 with error `<trimmed>` is not a 1 to 128 character hex checksum. data is UTF-8 string bytes; size may differ from data byte length (the store reports SizeMismatch after metadata validation).",
+      "metadata": "Media::new/new_with_checksum validates content type, policy limit, file name and builds a stable key media/<kind>/<16-hex-fnv1a>-<stem>.<extension>. FNV-1a 64-bit hashes `<file_name>\\0<content_type>\\0<size>` plus `\\0<checksum>` when present; file_name is the trimmed base after the last / or \\; kind is image, video, audio or document; extension is the known type extension, else the lowercase original extension (1..10 ASCII alphanumerics), else bin; stem is lowercase ASCII alphanumerics with other runs collapsed to single hyphens, trimmed and truncated to 48 bytes, or file when empty. Validations return iron_media Display text with 400: empty file (the upload is empty); too large (the upload is <size> bytes; the limit is <max>); disallowed type (the content type `<type>` is not allowed); invalid type (`<value>` is not a valid content type); bad file name (the file name is empty or unsafe); size mismatch (the media says <expected> bytes; got <actual>).",
+      "response": "201 {asset: Media} when stored and 200 {asset: Media} when the exact same metadata and bytes are stored again (idempotent, existing variants preserved). Same key with different metadata or bytes returns 409 with error a different object already uses `<key>`. Media JSON is iron_media::Media: {key, file_name, content_type, size, kind, checksum? (omitted when absent), variants: [Variant, ...]}. Variant JSON is {name, width, height, mode} with mode fit, fill or crop. List returns {assets: [Media, ...]} sorted by key; GET /media/assets/:key returns {asset: Media} or 404 with error asset `<key>` does not exist; DELETE returns {removed: true} or 404. A path key that is not a safe StorageKey returns 400 with error `<key>` is not a safe relative storage key."
+    },
+    "variant": {
+      "fields": "POST /media/variants accepts exactly {key, name, width, height, mode}. key, name and mode are strings; width and height are non-negative integers; mode is fit, fill or crop (other values return 400 with error `mode` must be fit, fill or crop). The asset must exist or the route returns 404 with error asset `<key>` does not exist. Variant::new validates name (1..=40 lowercase ASCII letters, digits or single hyphens, no boundary hyphen or `--`) and edges (1..=8192): invalid name returns 400 with error `<name>` is not a valid variant name; out of bounds returns 400 with error the variant size <width>x<height> is outside 1..=8192.",
+      "response": "201 {asset: Media} with the named variant appended in insertion order. Duplicate names return 409 with error the variant `<name>` is already present; more than 16 variants returns 409 with error a media record may have at most 16 variants."
+    },
+    "signed_url": {
+      "create": "POST /media/signed-urls accepts exactly {key, expires_at, variant?}. key is a string, expires_at is a non-negative integer Unix expiry in seconds, variant is an optional string or null. The asset must exist or 404 `asset `<key>` does not exist`. When variant is present, it must be a valid variant name and must be declared on the asset, otherwise 400 invalid variant name or 404 `variant `<name>` does not exist`. The fixture builds iron_media::SignedUrlPayload {key, expires_at, variant} (variant null when absent), encodes `v1.<lowercase hex of JSON {key, expires_at, variant}>`, signs the payload string with HMAC-SHA256 using the fixed UTF-8 secret `iron-media-conformance-secret`, and returns 200 {signed_url: {url, payload, signature, key, expires_at, variant}} where url is `https://media.conformance.test/<payload>?signature=<signature>` and variant is string or null.",
+      "verify": "POST /media/signed-urls/verify accepts exactly {payload, signature}. It decodes payload with SignedUrlPayload::decode, verifies the lowercase hex HMAC-SHA256 signature over payload.signing_input() first, then checks payload.validate_at with the test clock in seconds. Returns 200 {verified: true, key, expires_at, variant}. A bad prefix returns 400 with error bad media payload: the payload must start with `v1.`; bad hex returns 400 with error bad media payload: invalid hex; wrong signature returns 400 with error the media signature is invalid; expiry returns 400 with error the payload expired at <expires_at>; now is <now>; a test clock before 1970 returns 500 with error test clock is out of media time range."
+    },
+    "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; unknown fields return 400 unknown field `<name>`; wrong types and missing required fields return 400. Missing assets return 404 only after a valid key is parsed; invalid keys return 400. iron_media error Display texts are listed above.",
+    "notes": "No image processing or network access is performed: routes expose iron_media metadata, key derivation, the memory media store, named variants and signed-URL payload/signature semantics. The existing /files routes remain unchanged."
+  },
+  "storage": {
+    "store": "The host-owned local disk adapter. The iron fixture uses iron_storage::DiskService rooted in a temporary directory; the Go fixture uses a matching local disk root. POST /__conformance/reset removes every stored blob and metadata entry and recreates the root. No network access is performed.",
+    "info": "GET /storage/info returns 200 {adapter: disk}.",
+    "blob": {
+      "key": "A key is one or more slash-separated non-empty segments. A segment may not be `.` or `..` and may not contain a backslash, colon or NUL. An invalid key returns 400 {error: invalid ActiveStorage key `<key>`}.",
+      "put": "PUT /storage/blobs/* accepts raw request body bytes and stores them under the path key. Content-Type is stored with the blob and defaults to application/octet-stream when missing or empty. filename is the last key segment; byte_size is the body length; checksum is the 16-character lowercase hex FNV-1a 64-bit digest of the bytes. PUT replaces an existing key. Returns 200 {blob: {key, filename, content_type, byte_size, checksum}, adapter: disk}.",
+      "get": "GET /storage/blobs/* returns 200 with the raw stored bytes and stored Content-Type, or 404 {error: ActiveStorage::FileNotFoundError: no blob is stored under `<key>`} when missing; an invalid key returns 400. GET is the direct adapter read; signed URLs are verified through POST /storage/signed-urls/verify.",
+      "delete": "DELETE /storage/blobs/* returns 200 {removed: true, key}; a missing key returns 404 with the same error text as GET; an invalid key returns 400."
+    },
+    "signed_url": {
+      "create": "POST /storage/signed-urls accepts exactly {key, expires_at}. key is a string and expires_at is a non-negative integer Unix second. The key is validated as a blob key. The signature is lowercase hex HMAC-SHA256 using the fixed UTF-8 secret `iron-storage-conformance-secret` over three LF-separated lines: key, decimal expires_at and GET. Returns 200 {signed_url: {url, key, method: GET, expires_at, signature}} where url is `/storage/blobs/<encoded key>?expires=<expires_at>&signature=<signature>`. Each key path segment keeps ASCII alphanumerics and - _ . ~ and percent-encodes every other byte as uppercase %XX. Creating a signed URL does not require the blob to exist.",
+      "verify": "POST /storage/signed-urls/verify accepts exactly {key, expires_at, signature, method?}. key and signature are strings, expires_at is a non-negative integer and method is an optional string defaulting to GET. It checks method first (case-insensitive, expected token method GET), then expiry (inclusive: now equal to expires_at passes; now greater fails), then the HMAC signature. Returns 200 {verified: true, key, method, expires_at} with method uppercased. Errors: missing or wrong-type fields 400; missing required part 400 `the signed request is missing `<part>``; malformed key 400 `the signed request's `key` is malformed`; wrong method 403 `the signed request is for GET, not <method>`; expired 403 `the signed request expired at <expires_at> (now <now>)`; bad signature 403 `the signed request's signature does not match`; a test clock before 1970 returns 500 `test clock is out of storage time range`."
+    },
+    "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; an unknown field returns 400 unknown field `<name>`; a missing field returns 400 `<name>` is required; a wrong type returns 400 `<name>` must be a string or `<name>` must be a non-negative integer. Tests and verification use the test clock in Unix seconds.",
+    "notes": "Signed URL semantics mirror iron_storage::{Blob, SignedUrl, Signer}: FNV-1a checksum for bytes and application-supplied HMAC signing, with only the test clock and fixed conformance secret here. The existing /files routes remain unchanged."
+  },
+  "jobs": {
+    "store": "The host-owned job queue uses iron_jobs::FileAdapter in a temporary directory beside scheduler state and leader lease files; POST /__conformance/reset deletes queue.json, schedule.json, leader.json, all job definitions and all cursors. No real background worker, network call or clock read is used. The existing table jobs routes POST /jobs/run and GET /__conformance/jobs are unchanged.",
+    "queue": {
+      "record": "{id, queue, kind, payload, attempts}. ids start at 1 and increase on every enqueue; queue is always default; attempts starts at 0. Pending jobs are listed in id order from the iron_jobs::FileAdapter version 1 file.",
+      "fields": "POST /jobs/queue/enqueue accepts exactly {kind, payload?}. kind is 1 to 64 lowercase ASCII letters, digits, `.`, `_` or `-`; payload defaults to {} and must be a JSON object. Unknown kinds are accepted and fail when run. kind work accepts payload fields fail_times (integer 0..1000, default 0), max_attempts (integer 1..1000, default 1), discard (boolean, default false) and message (non-empty string of at most 200 bytes, default job failed); the stored work payload is normalized to all four fields. Other kinds store payload unchanged. Errors return 400 with the fixture validation texts: missing or wrong-type fields, unknown field `<name>`, unknown payload field `<name>`, invalid identifier message, `payload` must be a JSON object, `discard` must be a boolean, `message` must be a non-empty string of at most 200 bytes, integer range messages.",
+      "run": "A work job fails the first fail_times perform calls of one perform_one run with message, then succeeds; max_attempts limits total calls; discard true reports discarded after the first failed attempt. echo and scheduled jobs succeed in one attempt. An unknown kind is removed and fails with attempts 0 and error no decoder is registered for job kind `<kind>`; register it before the worker starts. POST /jobs/queue/run accepts exactly {limit?} with optional limit 1..1000 and runs pending jobs in id order until the limit or the empty queue; it returns 200 {outcomes: [{status, queue, attempts, error}], remaining}. status is succeeded, failed or discarded; queue is default; error is null for succeeded and the iron error text otherwise; remaining is the number of pending jobs left.",
+      "reopen": "POST /jobs/queue/reopen reopens queue.json and schedule.json from disk, re-registers the echo, work and scheduled decoders and rebuilds the scheduler with its stored definitions, leader configuration and hooks; queued records, attempt counts, cursors and definitions survive. It returns 200 {reopened: true}.",
+      "read": "GET /jobs/queue returns 200 {jobs: [record, ...]} in id order; an absent file is an empty list."
+    },
+    "scheduler": {
+      "timezone": "timezone is an optional object, default {name: UTC, standard_offset_seconds: 0}. Allowed fields are name (non-empty string up to 100 bytes, default UTC), standard_offset_seconds (integer -64800..64800, default 0), daylight_offset_seconds (integer -64800..64800), dst_start and dst_end. A fixed zone has no daylight_offset_seconds and no rules; a DST zone has all three. Each rule is exactly {month 1..12, week first|second|third|fourth|last, weekday 0..6 where 0 is Sunday, hour 0..23, minute 0..59}. Rules follow iron_schedule::TimeZone: the start rule is read in standard offset, the end rule in daylight offset, a spring-forward gap shifts forward once and a fall-back fold fires at both instants. Any invalid zone returns 400 {error: the time zone is invalid}.",
+      "definitions": "POST /scheduler/jobs accepts exactly {name, cron, missed_run?, timezone?, hook?}. name is 1 to 64 lowercase ASCII letters, digits, `.`, `_` or `-`; cron is an iron_schedule::Schedule five-field expression or supported macro; missed_run is skip, run_once or run_all (default run_once); timezone follows scheduler.timezone; hook is queue (default) or fail_once. A queue hook enqueues a scheduled record through iron_jobs::ScheduledJobHook; a fail_once hook fails its first call with scheduler hook failed and queues later calls. A duplicate name returns 409 {error: job `<name>` is already registered}; invalid cron returns 400 {error: the cron expression is invalid}; invalid missed_run returns 400 {error: `missed_run` must be skip, run_once or run_all}; invalid hook returns 400 {error: `hook` must be queue or fail_once}. Success returns 201 {job: JobDef} where JobDef is {name, cron, missed_run, timezone, hook, state}. GET /scheduler/jobs returns 200 {jobs: [JobDef, ...]} sorted by name; state is null before the first tick and otherwise {next_run, last_run, runs, failures, skipped, coalesced} from iron_schedule::JobState.",
+      "next": "POST /scheduler/next accepts exactly {cron, after, count, timezone?}. after is a non-negative integer epoch second; count is an integer 1..20. It returns 200 {occurrences: [epoch, ...]} from Schedule::next_n strictly after after, unique and ascending; gap times fire once at the shifted instant and fold wall times fire twice. Invalid cron returns 400 {error: the cron expression is invalid}; invalid count returns 400 {error: `count` must be an integer from 1 to 20}; invalid after returns 400 {error: `after` must be a non-negative integer}.",
+      "tick": "POST /scheduler/tick accepts exactly {now} with a non-negative integer epoch second. It calls Scheduler::tick(now) and returns 200 {now, leadership, jobs}. leadership is null without leader gating, {leader: {owner, fencing_token, expires_at}} when this scheduler is leader, or {not_leader: {holder, expires_at}} when another owner holds the lease (holder and expires_at may be null). jobs has one entry in sorted job-name order for every job with due work or a first seed: {job, policy, due, runs: [{scheduled_for, ran_at, outcome, error}], skipped, coalesced, next_run}. policy is skip, run_once or run_all; outcome is succeeded or failed and error is null or the hook message. The first tick seeds a cursor at the next occurrence at or after now without backfilling history; a failed hook occurrence stays due for the next tick; RunAll stops at the first failure; a non-leader tick runs no hook and saves no state; persisted state reloads after a new leader is acquired and after reopen.",
+      "leader": "PUT /scheduler/leader accepts exactly {owner, ttl_seconds} with non-empty owner up to 64 bytes and ttl_seconds 1..86400, configures leader gating on the scheduler and rebuilds it from stored definitions while preserving state, and returns 200 {leader: {owner, ttl_seconds}}. DELETE /scheduler/leader removes leader gating, rebuilds the scheduler and returns 200 {leader: null}. POST /scheduler/lease/acquire accepts exactly {owner, ttl_seconds} and tries to acquire the same leader.json lease named scheduler at the current test clock in seconds using LeaderLease::try_acquire; 200 {acquired: true, owner, fencing_token, expires_at} on success, 409 {error: the lease is already held} when an unexpired lease exists or the fixture already holds a competing lease. DELETE /scheduler/lease releases the fixture-held competing lease and returns 200 {released: true}, or 409 {error: no fixture lease is held}. Fencing tokens start at 1 and increase on every acquisition; renewal keeps the token; expired and released leases can be acquired.",
+      "errors": "Malformed JSON returns 400 invalid JSON; a non-object body returns 400 body must be a JSON object; unknown fields return 400 unknown field `<name>`; missing or wrong-type fields return 400. Tick errors return 400 with the iron_schedule display text."
+    },
+    "notes": "Routes expose iron_jobs queue records, retries, discard, unknown-kind failures and file reopen, plus iron_schedule cron, fixed and DST zones, missed-run policies, persisted cursors, hook failure retry, leader lease fencing and the ScheduledJobHook queue bridge. Scheduled records have kind scheduled and payload {job, schedule, timezone, scheduled_for, ran_at, coalesced}; running them through POST /jobs/queue/run succeeds."
   },
   "sql_types": {
     "integer": {
@@ -465,7 +584,11 @@
     "Post": [
       { "field": "title", "rule": "required", "message": "can't be blank" },
       { "field": "user_id", "rule": "required", "message": "can't be blank" },
-      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" }
+      { "field": "user_id", "rule": "exists", "table": "users", "message": "must exist" },
+      { "field": "body", "rule": "required", "on": ["create"], "message": "can't be blank" },
+      { "field": "body", "rule": "required", "on": ["update"], "message": "must not be blank on update" },
+      { "field": "body", "rule": "required", "on": ["publish"], "message": "must be present to publish" },
+      { "field": "title", "rule": "unique", "scope": ["user_id"], "on": ["scoped"], "message": "has already been taken" }
     ],
     "Comment": [
       { "field": "body", "rule": "required", "message": "can't be blank" },
@@ -489,7 +612,7 @@
       { "field": "kind", "rule": "required", "message": "can't be blank" }
     ]
   },
-  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique compares other rows (on update, excludes the row being updated). Errors are returned as {field: [message, ...]} and the row is null when any error exists. Model save and update and HTTP POST/PATCH /posts use these rules and messages. A successful save or update returns errors {}; a failed model save/update or an HTTP validation failure returns errors {field: [message, ...]} and changes no rows. Mail has no validation beyond NOT NULL columns.",
+  "validation_notes": "A required rule treats null, a missing attribute and a whitespace-only string as blank. Rules run in list order; messages for one field keep that order. exists runs only for a present non-blank value. unique skips null values, compares other rows (on update, excludes the row being updated) and, when scope is present, also requires every listed scope column to equal the candidate row's value for a conflict. A rule with on applies only when save/update carries a matching context string; a rule without on always applies. HTTP POST/PATCH /posts uses no context, so context-gated rules do not run there. Errors are returned as {field: [message, ...]} and the row is null when any error exists. A successful save or update returns errors {}; a failed model save/update or an HTTP validation failure returns errors {field: [message, ...]} and changes no rows. Mail has no validation beyond NOT NULL columns.",
   "model_endpoint": {
     "method": "POST",
     "path": "/__conformance/model",
@@ -501,8 +624,9 @@
       "all": "Requires model. Optional where, order, limit and offset. Returns {\"rows\": [row, ...]}.",
       "count": "Requires model. Optional where. Returns {\"count\": integer}.",
       "association": "Requires model, id and name. Optional where and order. The source row must exist or the endpoint returns {\"rows\": []}. Returns {\"rows\": [row, ...]}.",
-      "save": "Requires model and attributes. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged. On success errors is {}.",
-      "update": "Requires model, id and attributes. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged. On success errors is {}.",
+      "save": "Requires model and attributes. Optional context is a non-empty string; when present, rules whose on list contains that context run in addition to rules without on. Returns {\"row\": row-or-null, \"errors\": {field: [message, ...]}}. Missing attributes with defaults use the default; omitted created_at/updated_at use the current test clock. An optional id attribute inserts with that id; a duplicate id gives errors {\"id\": [\"has already been taken\"]}. Validation failure returns row null and leaves the table unchanged. On success errors is {}.",
+      "update": "Requires model, id and attributes. Optional context is a non-empty string with the same rule selection as save. Merges attributes into the existing row, sets updated_at to the current test clock and keeps created_at. Returns {\"row\": row-or-null, \"errors\": {...}}. A missing row gives {\"row\": null, \"errors\": {\"id\": [\"not found\"]}}. An id attribute different from the target gives errors {\"id\": [\"cannot be changed\"]}. Validation failure leaves the table unchanged. On success errors is {}.",
+      "transaction": "Requires model, outcome (commit or rollback) and attributes. Validates and inserts a new row inside a real transaction (SQLite on iron, staged row set on Go). Callbacks are queued, not run, while the transaction is open: callbacks_before_outcome is captured before COMMIT/ROLLBACK and must be []. On commit the row is kept and after_commit runs after COMMIT; on rollback the row is removed and after_rollback runs after ROLLBACK. Returns {\"outcome\": \"commit\"|\"rollback\", \"committed\": bool, \"row\": row-or-null, \"errors\": {}, \"callbacks_before_outcome\": [], \"callbacks\": [\"after_commit\"] or [\"after_rollback\"]}. A validation failure returns outcome rollback, committed false, row null, the validation errors and callbacks [] without running hooks.",
       "destroy": "Requires model and id. Deletes the row and rows that reference it through on_delete cascade. Returns {\"count\": 1} when deleted, {\"count\": 0} when the row did not exist.",
       "sql": "Extended cases only. Fields statement and optional binds (array). Uses positional ? placeholders; the fixture translates them to the driver's placeholder style. Returns {\"rows\": [{...}, ...]} for a SELECT; write statements return {\"rows\": []}. Column names are the JSON keys of each row."
     },
@@ -513,12 +637,43 @@
     "limit_offset": "limit and offset are non-negative integers. offset defaults to 0. They apply after where and order for op=all.",
     "auto_ids": "After reset or given, the next automatic id for a table is the largest existing id + 1, or 1 when the table has no rows. Seed next ids are listed in default_seed.next_ids."
   },
+  "route_check": {
+    "method": "GET",
+    "path": "/__conformance/route-check",
+    "query": "method and path are required query parameters. method is trimmed and upper-cased and must contain only ASCII uppercase letters or hyphens after normalization. path must start with /. A query string or fragment inside path is ignored and trailing slashes are removed. Missing or invalid values return 400 {\"error\": \"message\"}.",
+    "matching": "Routes are checked in list order. A :name segment matches one non-empty path segment and captures it under name; a *name or * segment matches the remaining one or more non-empty segments under name (or wildcard for a bare *). A route method matches the request method case-insensitively, or * matches any method. The first method-and-path match wins. Params is an object of captured names to string values.",
+    "response": "200 application/json {matched, method, path, route, params, reason}. On a match: matched true, method and path are the normalized values, route is the matched pattern string, params holds the captures, and reason is null. On no match: matched false, method and normalized path are echoed, route null, params {}, and reason is \"no route matches <METHOD> <path>\".",
+    "routes": [
+      { "method": "GET", "path": "/posts" },
+      { "method": "POST", "path": "/posts" },
+      { "method": "GET", "path": "/posts/:id" },
+      { "method": "PATCH", "path": "/posts/:id" },
+      { "method": "DELETE", "path": "/posts/:id" },
+      { "method": "POST", "path": "/files" },
+      { "method": "GET", "path": "/files/:id" },
+      { "method": "GET", "path": "/storage/blobs/*" },
+      { "method": "PUT", "path": "/storage/blobs/*" },
+      { "method": "DELETE", "path": "/storage/blobs/*" },
+      { "method": "GET", "path": "/flags" },
+      { "method": "PUT", "path": "/flags/:name" },
+      { "method": "GET", "path": "/flags/:name/evaluate" },
+      { "method": "GET", "path": "/webhooks/endpoints" },
+      { "method": "*", "path": "/auth/*" },
+      { "method": "*", "path": "/admin/auth/*" }
+    ]
+  },
   "routes": [
     {
       "method": "GET",
       "path": "/posts",
       "purpose": "List every post.",
       "response": "200 application/json {\"posts\": [Post, ...]} ordered by id ascending; every Post is a full row in row_format."
+    },
+    {
+      "method": "HEAD",
+      "path": "/posts",
+      "purpose": "Read the GET /posts response headers without a body.",
+      "response": "200 with the same content-type, X-Request-Id and content-length headers as GET /posts and an empty body. HEAD is handled by the GET route on both hosts."
     },
     {
       "method": "POST",
@@ -553,6 +708,12 @@
       "response": "Implements the public auth routes and allowed statuses in conformance/routes.json and the HTTP flows in conformance/vectors.json for this host (login, register, logout, session, password reset, confirmation, unlock, magic link, API tokens and CSRF). Seed users sign in with the seed password from default_seed.password."
     },
     {
+      "method": "*",
+      "path": "/admin/auth/*",
+      "purpose": "The full admin-scope auth router mounted at /admin/auth (Devise-style devise_for :admins).",
+      "response": "Implements the same public auth routes and allowed statuses in conformance/routes.json and the HTTP flows in conformance/vectors.json as /auth/*, with the admin scope's own tables, cookie pair, CSRF token and sign-in state. Seed users sign in with the seed password from default_seed.password."
+    },
+    {
       "method": "POST",
       "path": "/files",
       "purpose": "Storage upload.",
@@ -572,10 +733,293 @@
       "response": "200 application/json {\"received\": true}. The body and headers are accepted and discarded; no network call is made."
     },
     {
+      "method": "GET",
+      "path": "/webhooks/endpoints",
+      "purpose": "List webhook endpoints.",
+      "response": "200 {endpoints: [Endpoint, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/endpoints",
+      "purpose": "Create a webhook endpoint.",
+      "response": "201 {endpoint: Endpoint}; see webhooks.endpoint."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/endpoints/:id",
+      "purpose": "Read one webhook endpoint.",
+      "response": "200 {endpoint: Endpoint} or 404."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/events",
+      "purpose": "List webhook events.",
+      "response": "200 {events: [Event, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/events",
+      "purpose": "Create a webhook event.",
+      "response": "201 {event: Event}; see webhooks.event."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/events/:id",
+      "purpose": "Read one webhook event.",
+      "response": "200 {event: Event} or 404."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/sign",
+      "purpose": "Build the signed header for an event and endpoint.",
+      "response": "200 {header, timestamp_ms}; see webhooks.signature."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/verify",
+      "purpose": "Verify a signature header at the test clock.",
+      "response": "200 {verified: true, timestamp_ms} or 400/404; see webhooks.signature."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/guard",
+      "purpose": "Read the replay guard.",
+      "response": "200 {guard: {window_ms, capacity, len}}."
+    },
+    {
+      "method": "PUT",
+      "path": "/webhooks/guard",
+      "purpose": "Replace the replay guard.",
+      "response": "200 {guard: {window_ms, capacity, len: 0}}; see webhooks.guard."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/guard/check",
+      "purpose": "Check and record a replay key.",
+      "response": "200 {accepted: true, len} or 400/409; see webhooks.guard."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/log",
+      "purpose": "Read the delivery log capacity and size.",
+      "response": "200 {log: {capacity, len}}."
+    },
+    {
+      "method": "PUT",
+      "path": "/webhooks/log",
+      "purpose": "Replace the delivery log capacity.",
+      "response": "200 {log: {capacity, len: 0}}; see webhooks.delivery.log."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/retry",
+      "purpose": "Compute retry delays and next attempt times.",
+      "response": "200 {delays, next_attempt_at_ms}; see webhooks.retry_policy."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/deliveries",
+      "purpose": "List deliveries.",
+      "response": "200 {deliveries: [Delivery, ...]} sorted by id."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries",
+      "purpose": "Enqueue a delivery.",
+      "response": "201 {delivery}; see webhooks.delivery."
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/deliveries/:id",
+      "purpose": "Read one delivery.",
+      "response": "200 {delivery} or 404."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/in-flight",
+      "purpose": "Mark a delivery in flight.",
+      "response": "200 {delivery} or 404/409."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/attempts",
+      "purpose": "Record a delivery attempt and apply the retry policy.",
+      "response": "200 {delivery} or 400/404/409."
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/deliveries/:id/replay",
+      "purpose": "Replay a terminal delivery.",
+      "response": "200 {delivery} or 404/409."
+    },
+    {
+      "method": "GET",
+      "path": "/media/policy",
+      "purpose": "Read the media upload policy.",
+      "response": "200 application/json {\"policy\": {max_bytes, allowed}}; see media.policy."
+    },
+    {
+      "method": "PUT",
+      "path": "/media/policy",
+      "purpose": "Replace the media upload policy.",
+      "response": "200 application/json {\"policy\": {max_bytes, allowed}} or 400; see media.policy."
+    },
+    {
+      "method": "GET",
+      "path": "/media/assets",
+      "purpose": "List stored media assets.",
+      "response": "200 application/json {\"assets\": [Media, ...]} sorted by key ascending; empty store is {\"assets\": []}."
+    },
+    {
+      "method": "POST",
+      "path": "/media/assets",
+      "purpose": "Upload one media asset through iron_media.",
+      "response": "201 or 200 application/json {\"asset\": Media}; see media.upload."
+    },
+    {
+      "method": "GET",
+      "path": "/media/assets/*",
+      "purpose": "Read one media asset metadata.",
+      "response": "200 application/json {\"asset\": Media} or 404; :key is a slash-separated storage key such as media/image/<digest>-cat.png."
+    },
+    {
+      "method": "DELETE",
+      "path": "/media/assets/*",
+      "purpose": "Delete one media asset and its variants.",
+      "response": "200 application/json {\"removed\": true} or 404; see media.upload."
+    },
+    {
+      "method": "POST",
+      "path": "/media/variants",
+      "purpose": "Add one named variant to a media asset.",
+      "response": "201 application/json {\"asset\": Media} or 400/404/409; see media.variant."
+    },
+    {
+      "method": "POST",
+      "path": "/media/signed-urls",
+      "purpose": "Build and sign a media URL payload.",
+      "response": "200 application/json {\"signed_url\": {url, payload, signature, key, expires_at, variant}} or 400/404; see media.signed_url."
+    },
+    {
+      "method": "POST",
+      "path": "/media/signed-urls/verify",
+      "purpose": "Verify a signed media URL payload at the test clock.",
+      "response": "200 application/json {\"verified\": true, key, expires_at, variant} or 400; see media.signed_url."
+    },
+    {
+      "method": "GET",
+      "path": "/storage/info",
+      "purpose": "Report the local storage adapter.",
+      "response": "200 application/json {adapter: disk}; see storage."
+    },
+    {
+      "method": "PUT",
+      "path": "/storage/blobs/*",
+      "purpose": "Store or replace a blob on the local disk adapter.",
+      "request": "Raw request body bytes; Content-Type is stored with the blob (default application/octet-stream). :key is a slash-separated safe storage key.",
+      "response": "200 application/json {blob: {key, filename, content_type, byte_size, checksum}, adapter: disk} or 400; see storage.blob."
+    },
+    {
+      "method": "GET",
+      "path": "/storage/blobs/*",
+      "purpose": "Read a stored blob from the local disk adapter.",
+      "response": "200 raw bytes with the stored Content-Type, or 404/400 {error: message}; see storage.blob."
+    },
+    {
+      "method": "DELETE",
+      "path": "/storage/blobs/*",
+      "purpose": "Delete a stored blob.",
+      "response": "200 application/json {removed: true, key}, or 404/400 {error: message}; see storage.blob."
+    },
+    {
+      "method": "POST",
+      "path": "/storage/signed-urls",
+      "purpose": "Build and sign a storage GET URL.",
+      "response": "200 application/json {signed_url: {url, key, method, expires_at, signature}} or 400; see storage.signed_url."
+    },
+    {
+      "method": "POST",
+      "path": "/storage/signed-urls/verify",
+      "purpose": "Verify a signed storage GET URL at the test clock.",
+      "response": "200 application/json {verified: true, key, method, expires_at}, or 400/403/500 {error: message}; see storage.signed_url."
+    },
+    {
       "method": "POST",
       "path": "/jobs/run",
       "purpose": "Run the queue once.",
       "response": "Processes every jobs row with status=queued in id ascending order: sets status=performed, attempts=attempts+1 and updated_at to the test clock. Returns 200 application/json {\"performed\": count}."
+    },
+    {
+      "method": "GET",
+      "path": "/jobs/queue",
+      "purpose": "List pending jobs in the FileAdapter queue.",
+      "response": "200 {jobs: [record, ...]} in id order; see jobs.queue."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/enqueue",
+      "purpose": "Enqueue a serialised job on the default queue.",
+      "response": "201 {job: record} or 400; see jobs.queue.fields."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/run",
+      "purpose": "Perform pending jobs in order with retries and discard.",
+      "response": "200 {outcomes: [{status, queue, attempts, error}], remaining} or 400; see jobs.queue.run."
+    },
+    {
+      "method": "POST",
+      "path": "/jobs/queue/reopen",
+      "purpose": "Reopen the queue and scheduler files as after a restart.",
+      "response": "200 {reopened: true}; see jobs.queue.reopen."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/next",
+      "purpose": "Compute the next cron occurrences in a fixed or DST zone.",
+      "response": "200 {occurrences: [epoch, ...]} or 400; see jobs.scheduler.next."
+    },
+    {
+      "method": "GET",
+      "path": "/scheduler/jobs",
+      "purpose": "List scheduler definitions and persisted cursors.",
+      "response": "200 {jobs: [JobDef, ...]} sorted by name; see jobs.scheduler.definitions."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/jobs",
+      "purpose": "Register one scheduled job and hook.",
+      "response": "201 {job: JobDef} or 400/409; see jobs.scheduler.definitions."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/tick",
+      "purpose": "Run one scheduler tick at an epoch second.",
+      "response": "200 {now, leadership, jobs} or 400; see jobs.scheduler.tick."
+    },
+    {
+      "method": "PUT",
+      "path": "/scheduler/leader",
+      "purpose": "Enable leader gating for the scheduler.",
+      "response": "200 {leader: {owner, ttl_seconds}} or 400; see jobs.scheduler.leader."
+    },
+    {
+      "method": "DELETE",
+      "path": "/scheduler/leader",
+      "purpose": "Disable leader gating for the scheduler.",
+      "response": "200 {leader: null}; see jobs.scheduler.leader."
+    },
+    {
+      "method": "POST",
+      "path": "/scheduler/lease/acquire",
+      "purpose": "Acquire the shared leader lease as a competing fixture owner.",
+      "response": "200 {acquired: true, owner, fencing_token, expires_at} or 409; see jobs.scheduler.leader."
+    },
+    {
+      "method": "DELETE",
+      "path": "/scheduler/lease",
+      "purpose": "Release the fixture-held competing leader lease.",
+      "response": "200 {released: true} or 409; see jobs.scheduler.leader."
     },
     {
       "method": "GET",
@@ -624,6 +1068,69 @@
       "purpose": "Evaluate one flag for one subject through iron_flags::MemoryFlags::evaluate.",
       "request": "Required query parameter subject (any string, including empty). Missing subject or unknown query parameters return 400 {\"error\": \"message\"}.",
       "response": "200 application/json {\"evaluation\": {\"enabled\": bool, \"reason\": string, \"bucket\": integer-or-null}}. A missing flag returns enabled false, reason not_found, bucket null; it is not an HTTP error."
+    },
+    {
+      "method": "GET",
+      "path": "/tenants",
+      "purpose": "List the tenant registry.",
+      "response": "200 application/json {\"tenants\": [Tenant, ...]} sorted by id ascending; each Tenant is {id, name, active}. Empty registry is {\"tenants\": []}."
+    },
+    {
+      "method": "POST",
+      "path": "/tenants",
+      "purpose": "Create one tenant through iron_tenancy::Tenant and TenantStore::insert.",
+      "request": "application/json object with required string id and name and optional boolean active (default true). Unknown fields, invalid JSON, non-object bodies or wrong types return 400 {\"error\": \"message\"}. Invalid or duplicate ids return 400 or 409 with the iron_tenancy error message.",
+      "response": "201 application/json {\"tenant\": Tenant} with the normalized id, trimmed name and active flag."
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/:id",
+      "purpose": "Read one tenant.",
+      "response": "200 application/json {\"tenant\": Tenant}; an unknown id returns 404 {\"error\": \"tenant `<id>` does not exist\"} and an invalid id returns 400."
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/:id",
+      "purpose": "Remove one tenant and its private items.",
+      "response": "200 application/json {\"removed\": bool}. Removing an absent valid id returns {\"removed\": false}; an invalid id returns 400."
+    },
+    {
+      "method": "GET",
+      "path": "/tenancy/items",
+      "purpose": "List the resolved tenant's items (host subdomain resolution).",
+      "request": "Resolves the tenant from the Host header as one label before example.test, or from the /t/:tenant path prefix on /t/:tenant/tenancy/items. Host wins over path. Missing, disabled or unknown tenant fails closed.",
+      "response": "200 application/json {\"items\": [Item, ...]} sorted by key ascending; each Item is {tenant, key, value}. Missing tenant returns 400, disabled 403 and unknown 404."
+    },
+    {
+      "method": "PUT",
+      "path": "/tenancy/items/:key",
+      "purpose": "Upsert one item in the resolved tenant's private item map.",
+      "request": "Same tenant resolution as GET /tenancy/items. application/json object with required string value; unknown fields, invalid JSON, non-object bodies or wrong types return 400. Key is 1 to 128 bytes.",
+      "response": "200 application/json {\"item\": {tenant, key, value}}."
+    },
+    {
+      "method": "GET",
+      "path": "/tenancy/items/:key",
+      "purpose": "Read one item from the resolved tenant's private item map.",
+      "response": "200 application/json {\"item\": {tenant, key, value}}; a missing key returns 404 {\"error\": \"item `<key>` not found\"}. Another tenant's item is never visible."
+    },
+    {
+      "method": "GET",
+      "path": "/t/:tenant/tenancy/items",
+      "purpose": "List the resolved tenant's items (path prefix resolution).",
+      "response": "Same as GET /tenancy/items; Host subdomain wins over the path tenant when both are present."
+    },
+    {
+      "method": "PUT",
+      "path": "/t/:tenant/tenancy/items/:key",
+      "purpose": "Upsert one item using path prefix resolution.",
+      "response": "Same as PUT /tenancy/items/:key; Host subdomain wins over the path tenant when both are present."
+    },
+    {
+      "method": "GET",
+      "path": "/t/:tenant/tenancy/items/:key",
+      "purpose": "Read one item using path prefix resolution.",
+      "response": "Same as GET /tenancy/items/:key; Host subdomain wins over the path tenant when both are present."
     }
   ],
   "test_routes": [
@@ -637,7 +1144,7 @@
       "method": "POST",
       "path": "/__conformance/reset",
       "purpose": "Clear all state and reapply the default seed.",
-      "response": "Clears every table, mailbox, jobs, trace, audit store, flag store, storage and clock; inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
+      "response": "Clears every table, mailbox, table jobs, trace, audit store, flag store, tenancy registry, tenant items, webhook endpoints, events, deliveries, policies, replay guard, media assets, variants and policy, storage blobs and metadata, the job queue file, scheduler definitions and scheduler state and lease files, files, clock and auth confirmation mode (off); inserts default_seed.rows; sets each table's next auto id to default_seed.next_ids. Returns 200 application/json {\"ok\": true, \"seed\": 1, \"clock\": \"2026-01-01T00:00:00Z\"}."
     },
     {
       "method": "POST",
@@ -645,6 +1152,13 @@
       "purpose": "Set or advance the test clock.",
       "request": "application/json with exactly one of at (ISO 8601 UTC string) or advance (non-negative integer seconds).",
       "response": "200 application/json {\"now\": \"YYYY-MM-DDTHH:MM:SSZ\"}. Existing rows keep their stored timestamps. Invalid bodies return 400 {\"error\": \"message\"}."
+    },
+    {
+      "method": "POST",
+      "path": "/__conformance/auth/confirmable",
+      "purpose": "Set email confirmation mode for the user and admin auth scopes and rebuild their auth state; seeded users stay confirmed and no mail is sent.",
+      "request": "application/json {\"confirmable\": true|false}. Missing key, unknown key or non-boolean value returns 400 {\"error\": \"message\"}.",
+      "response": "200 application/json {\"ok\": true, \"confirmable\": true|false}. POST /__conformance/reset restores the default (off)."
     },
     {
       "method": "POST",
@@ -658,6 +1172,12 @@
       "path": "/__conformance/model",
       "purpose": "Model operation endpoint for when.kind=model; see model_endpoint.",
       "response": "See model_endpoint.response."
+    },
+    {
+      "method": "GET",
+      "path": "/__conformance/route-check",
+      "purpose": "Static route-table check used by the shared HTTP route-check case; see route_check.",
+      "response": "See route_check.response."
     },
     {
       "method": "GET",
@@ -722,15 +1242,20 @@
     "Without order, all and association return rows by primary key ascending. With order, requested fields apply with primary key ascending as the final tie-breaker.",
     "where is equality only, with and/or/not; no SQL is accepted in shared core cases. sql steps are extended only and use ? positional binds.",
     "save sets created_at and updated_at from the test clock. update keeps created_at and sets updated_at from the test clock.",
-    "Mail goes to the mails table in memory and never to SMTP. Storage uses a temporary directory deleted by reset. Jobs run only through POST /jobs/run.",
+    "Mail goes to the mails table in memory and never to SMTP. Storage blobs and metadata use a temporary directory deleted by reset; signed URLs use the fixed conformance HMAC secret and the test clock in seconds. Table jobs rows run only through POST /jobs/run; queue and scheduler work runs only through the /jobs/queue/* and /scheduler/* adapter routes.",
     "Audit events live in the host-owned memory store, take timestamp_ms from the test clock in milliseconds, and are cleared by reset; ids restart at 1.",
     "Flags live in the host-owned memory store, are listed by name ascending, use the fixed FNV-1a rollout bucket, and are cleared by reset.",
+    "Tenants and tenant items live in the host-owned memory store, are cleared by reset, and are isolated per tenant id; the resolver uses base domain example.test and path prefix t with the host header winning.",
+    "Webhook endpoints, events, the replay guard and delivery log live in the host-owned memory store, use the test clock in milliseconds, and are cleared by reset; no network delivery is made.",
+    "Media assets, variant sets and the upload policy live in the host-owned memory store, use the test clock in seconds for signed-URL expiry, and are cleared by reset; signed URLs use the fixed conformance HMAC secret and no image processing or network access is performed.",
+    "Context-gated validation rules run only when save/update supplies the matching context; scoped uniqueness requires the unique field plus every scope column to match another row. Model transactions run callbacks only after the commit or rollback outcome; callbacks_before_outcome is [] while the transaction is open.",
+    "Queue and scheduler job files live in a temporary directory deleted by reset; scheduler ticks use the explicit now argument, leader leases and lease acquires use the test clock in seconds, and scheduled runs enqueue durable scheduled records on the same FileAdapter queue.",
     "Every test-only route returns 404 when CONFORMANCE is not set; the fixture refuses to start unless CONFORMANCE=1 and binds 127.0.0.1 only."
   ],
   "safety": [
     "The fixture refuses to start unless CONFORMANCE=1.",
     "The fixture binds 127.0.0.1 only and never reads production credentials.",
     "Test-only routes under /__conformance return 404 when conformance mode is not active.",
-    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=3."
+    "Startup prints exactly one line: conformance-fixture listening on http://127.0.0.1:<port> fixture_spec=11."
   ]
 }

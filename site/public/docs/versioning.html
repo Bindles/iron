@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Versioning and compatibility — iron</title>
+  <meta name="description" content="The iron versioning contract: SemVer 2.0 for the public surface, the declared MSRV, additive changes, deprecation windows and what counts as a breaking change.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/versioning">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Versioning and compatibility — iron">
+  <meta property="og:description" content="The iron versioning contract: SemVer 2.0 for the public surface, the declared MSRV, additive changes, deprecation windows and what counts as a breaking change.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/versioning">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning" aria-current="page" class="is-active">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#current-version">Current version</a></li>
+              <li><a href="#what-the-version-covers">What the version covers</a></li>
+              <li><a href="#rules">Rules</a></li>
+              <li><a href="#msrv">MSRV</a></li>
+              <li><a href="#deprecation">Deprecation</a></li>
+              <li><a href="#release-provenance">Release provenance</a></li>
+              <li><a href="#tagging-and-publishing">Tagging and publishing</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Versioning · v1.0.0</p>
+<h1 id="versioning">Versioning</h1>
+<p>Iron follows <a href="https://semver.org/" target="_blank" rel="noreferrer">Semantic Versioning 2.0.0</a> for the Rust
+workspace and the Go module in <code>go/</code>.</p>
+<h2 id="current-version">Current version</h2>
+<p>The 1.0.0 release is dated 2026-12-18. The Rust workspace version is <code>1.0.0</code>
+(<code>Cargo.toml</code> <code>[workspace.package]</code>), and every workspace crate inherits it or
+names it in its path dependency requirement. The in-repo Iron 2.0 work is
+unreleased and additive in this working tree; it does not change the workspace
+version or cut a tag. The Go module keeps its own tag sequence with the Go
+module prefix, <code>go/vX.Y.Z</code>; the in-repo <code>go/</code> copy stays at <code>go/v0.1.0</code> until a
+new Go tag is cut.</p>
+<h2 id="what-the-version-covers">What the version covers</h2>
+<ul>
+<li>The public API of every crate published from this workspace: <code>iron-framework</code>
+(package <code>iron</code>), the <code>iron-*</code> crates, <code>hotreload*</code> crates, <code>abi-fingerprint</code>,
+<code>iron-derive</code>, <code>iron-cli</code> and <code>rust-anything</code>.</li>
+<li>The documented behaviour of that API, including the framework&#39;s promise
+ledger in <a href="/docs/doctrine"><code>DOCTRINE.md</code></a>.</li>
+<li>The shared HTTP conformance contract in <code>conformance/</code> for the behaviours it
+covers.</li>
+<li>The Go auth module surface under <code>go/auth</code> when tagged as <code>go/vX.Y.Z</code>.</li>
+</ul>
+<p>Private items, <code>#[doc(hidden)]</code> items, the fixture application in
+<code>examples/conformance</code>, examples, benchmarks, fuzz targets and test helpers are
+not part of the stable surface. Changing them is not a breaking change.</p>
+<h2 id="rules">Rules</h2>
+<ul>
+<li><strong>MAJOR</strong> (<code>X</code>) changes for any breaking change to the public API or to a
+documented default: removing or renaming an item, changing a signature,
+adding a required struct field, changing an observable default, raising the
+MSRV, or changing a documented guarantee.</li>
+<li><strong>MINOR</strong> (<code>Y</code>) changes for additive public API, new features and
+deprecations. Existing code must keep compiling and behaving the same.</li>
+<li><strong>PATCH</strong> (<code>Z</code>) changes for backwards-compatible bug fixes, documentation
+fixes and internal improvements. No new public API.</li>
+<li>Before 1.0.0, minor releases could contain breaking changes. From 1.0.0 on,
+the rules above apply.</li>
+<li>One version number spans the workspace. Crates release together so the
+dependency graph stays consistent.</li>
+<li>Each release has a dated section in <a href="/docs/changelog"><code>CHANGELOG.md</code></a> and any
+source-compatibility actions in <a href="/docs/upgrading"><code>UPGRADING.md</code></a>.</li>
+</ul>
+<h2 id="msrv">MSRV</h2>
+<p>The minimum supported Rust version is <strong>1.89</strong>, declared as
+<code>rust-version = &quot;1.89&quot;</code> in the workspace and inherited by every crate. The
+MSRV follows the same rules as the rest of the public surface: raising it is a
+breaking change and needs at least a minor release. The CI workflows currently
+use the stable Rust toolchain, so 1.89 is declared and checked by hand, not
+CI-verified by a dedicated MSRV job. A patch release never raises it.</p>
+<h2 id="deprecation">Deprecation</h2>
+<ol>
+<li>Mark the item with <code>#[deprecated(since = &quot;X.Y.Z&quot;, note = &quot;...&quot;)]</code>, naming
+its replacement.</li>
+<li>Keep it working for at least one minor release after the release that
+introduced the deprecation.</li>
+<li>Add an entry to <a href="/docs/upgrading"><code>UPGRADING.md</code></a> with the action to take.</li>
+<li>Remove it only in a major release, or in a later minor release after the
+advertised window has passed.</li>
+</ol>
+<p>Documentation-only promises can be deprecated the same way: mark the section
+deprecated, name the replacement, and record the action in <code>UPGRADING.md</code>.</p>
+<h2 id="release-provenance">Release provenance</h2>
+<p><a href="/docs/provenance"><code>release/provenance.json</code></a> and <code>release/SHA256SUMS</code> record
+SHA-256 checksums of the release source inputs plus the commit, branch, dirty
+state, timestamp and toolchain versions that produced them. The record is
+unsigned in-repo provenance: it uses no Sigstore, GPG, key-based or external
+attestation, and makes no such claim. Reproduce or verify it with:</p>
+<pre><code class="language-bash">bun scripts/release-provenance.mjs
+bun scripts/release-provenance.mjs --check
+</code></pre>
+<p>Regenerate the provenance on the clean release commit before tagging. The
+checked-in snapshot may honestly say <code>dirty: true</code> while work is uncommitted.</p>
+<h2 id="tagging-and-publishing">Tagging and publishing</h2>
+<p>Release tags are annotated <code>vX.Y.Z</code> (for example <code>v1.0.0</code>) and point at the
+release commit on <code>main</code>. Go module tags use <code>go/vX.Y.Z</code> and point at the
+commit that contains that module state. Tags and crates are pushed and
+published by the owner; see <a href="https://github.com/Bindles/iron/blob/main/RELEASE.md" target="_blank" rel="noreferrer"><code>RELEASE.md</code></a>.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/upgrading"><span>Previous</span>Upgrading</a>
+<a class="doc-pager-next" href="/docs/changelog"><span>Next</span>Changelog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

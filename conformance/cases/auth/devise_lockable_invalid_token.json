@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "auth.lockable.invalid_token",
+  "feature": "auth.lockable",
+  "level": "core",
+  "source": "devise:test/integration/lockable_test.rb#user with invalid unlock token should not be able to unlock an account",
+  "notes": "Ported from the Devise lockable invalid-token test. An unknown unlock token answers 422 with the token field error.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/unlock?token=invalid_unlock",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "That link is invalid or has expired.",
+              "fields": { "token": "is invalid or has expired" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

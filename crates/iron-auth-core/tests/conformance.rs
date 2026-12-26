@@ -33,6 +33,10 @@ async fn shared_conformance_vectors() {
 }
 
 async fn run_case(name: &str, case: &Value, throttle_attempts: u32) {
+    if let Some(scopes) = case["scopes"].as_array() {
+        run_scoped_case(name, case, scopes, throttle_attempts).await;
+        return;
+    }
     let store = Arc::new(MemoryStore::new());
     let config = AuthConfig {
         throttle_attempts,
@@ -48,9 +52,74 @@ async fn run_case(name: &str, case: &Value, throttle_attempts: u32) {
     }
 }
 
+async fn run_scoped_case(name: &str, case: &Value, scopes: &[Value], throttle_attempts: u32) {
+    let mut services: Vec<(String, Auth, String)> = Vec::new();
+    for scope in scopes {
+        let scope = scope.as_str().expect("scope name");
+        let config = AuthConfig {
+            scope: scope.to_string(),
+            throttle_attempts,
+            ..AuthConfig::default()
+        };
+        let cookies = CookieConfig::for_scope(scope).expect("scope cookies");
+        let auth = Auth::new(Arc::new(MemoryStore::new()), config, cookies)
+            .expect("build scoped auth service");
+        let prefix = auth.config().path_prefix.clone();
+        assert!(
+            services
+                .iter()
+                .all(|(_, other, _)| other.config().path_prefix != prefix),
+            "{name}: duplicate path prefix {prefix}"
+        );
+        services.push((scope.to_string(), auth, prefix));
+    }
+    // One browser session simulates the shared host session that carries the
+    // auth.v2 envelope for every scope.
+    let mut session = MemorySession::new();
+    let mut vars = HashMap::new();
+    let steps = case["steps"].as_array().expect("steps array");
+    for (index, step) in steps.iter().enumerate() {
+        let full_path = render(step["path"].as_str().unwrap_or_default(), &vars);
+        let Some((auth, relative)) = services.iter().find_map(|(_, auth, prefix)| {
+            if full_path == *prefix || full_path.starts_with(&format!("{prefix}/")) {
+                let rest = full_path.strip_prefix(prefix).unwrap_or("");
+                Some((
+                    auth,
+                    if rest.is_empty() {
+                        "/".to_string()
+                    } else {
+                        rest.to_string()
+                    },
+                ))
+            } else {
+                None
+            }
+        }) else {
+            panic!(
+                "{name} step {}: no scope mount matches {full_path}",
+                index + 1
+            );
+        };
+        run_step_against(name, auth, &relative, &mut session, &mut vars, index, step).await;
+    }
+}
+
 async fn run_step(
     case: &str,
     auth: &Auth,
+    session: &mut MemorySession,
+    vars: &mut HashMap<String, String>,
+    index: usize,
+    step: &Value,
+) {
+    let path = render(step["path"].as_str().unwrap_or_default(), vars);
+    run_step_against(case, auth, &path, session, vars, index, step).await;
+}
+
+async fn run_step_against(
+    case: &str,
+    auth: &Auth,
+    path: &str,
     session: &mut MemorySession,
     vars: &mut HashMap<String, String>,
     index: usize,
@@ -61,8 +130,7 @@ async fn run_step(
         "POST" => Method::POST,
         other => panic!("{case} step {}: unsupported method {other}", index + 1),
     };
-    let path = render(step["path"].as_str().unwrap_or_default(), vars);
-    let mut request = RequestData::new(method, path.clone());
+    let mut request = RequestData::new(method, path.to_string());
     request.wants_json = step["accept"].as_str() == Some("json");
     request.client_ip = step["client_ip"].as_str().map(|ip| render(ip, vars));
 

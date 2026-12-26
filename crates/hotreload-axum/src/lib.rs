@@ -56,16 +56,30 @@
 //!
 //! A host that wants browser refresh and build feedback without the `hotreload`
 //! CLI can wrap its router with [`LiveReload::wrap`], call `begin`, `success`
-//! and `failure` around a rebuild, and call [`LiveReload::bump`] after a
-//! template refresh or [`LiveReload::styles`] after a stylesheet change. The
-//! client opens a server-sent event stream, and the helper applies the same
-//! conservative HTML guards as the CLI: HEAD, compressed, empty,
-//! unknown-length and oversized responses are left alone. A page with a
-//! Content-Security-Policy is refreshed too: a policy that already allows the
-//! client and both host connections is unchanged, and otherwise the layer adds
-//! one SHA-256 hash for exactly the client and narrow `connect-src` paths for
-//! the push stream and its fallback poll, never `'unsafe-inline'` or a wildcard.
-//! A host with its own middleware can call [`inject`] directly.
+//! and `failure` around a rebuild, call [`LiveReload::markup`] or
+//! [`LiveReload::markup_paths`] after a template refresh,
+//! [`LiveReload::markup_styles`] for a template and stylesheet edit together,
+//! [`LiveReload::bump`] after a generic or asset refresh, or
+//! [`LiveReload::styles`] after a stylesheet change. The client opens a
+//! server-sent event stream (heartbeat every 10 s; a silent stream falls back to
+//! polling), patches changed markup and `<template>` content in place, patches
+//! inline `<style>` text when the element count and attributes match, leaves
+//! identical markup on a clean baseline alone, and skips the HTML fetch on
+//! pages outside the changed routes. It reloads on an asset change, a changed
+//! script, head or shape, and restores safe form values, focus, selection and
+//! scroll after a full reload. Every fallback reload reports its reason to
+//! `POST /__hotreload/report`; the last one is in `last_reload` in the status
+//! JSON. The helper applies the same conservative HTML guards as the CLI: HEAD,
+//! compressed and empty responses are left alone, and chunked HTML is buffered
+//! up to a cap (8 MiB by default, set with
+//! [`LiveReload::with_max_html_bytes`]). A page with a Content-Security-Policy
+//! is refreshed too: a policy that already allows the client and host
+//! connections is unchanged, and otherwise the layer adds one SHA-256 hash for
+//! exactly the client, one for the overlay stylesheet `<style>` element (only
+//! when inline styles are not already allowed), and narrow `connect-src` paths
+//! for the push stream, status poll and report endpoint, never
+//! `'unsafe-inline'` or a wildcard. A host with its own middleware can call
+//! [`inject`] directly.
 //!
 //! # State
 //!
@@ -77,7 +91,9 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod decisions;
 pub mod guest;
+pub mod routes;
 pub use hotreload;
 
 #[cfg(feature = "host")]
@@ -85,9 +101,16 @@ mod host;
 #[cfg(feature = "host")]
 mod live;
 #[cfg(feature = "host")]
+pub mod trace;
+#[cfg(feature = "host")]
 pub use host::{HotReload, HotReloadService};
 #[cfg(feature = "host")]
 pub use live::{inject, LiveReload};
+#[cfg(feature = "host")]
+pub use trace::{
+    format_trace_tag, trace_file_with_reload_id, TraceEvent, TraceRing, TRACE_FILE_CAP_BYTES,
+    TRACE_RING_CAP,
+};
 
 /// Export an Axum router from a worker `cdylib`.
 ///
@@ -105,6 +128,10 @@ pub use live::{inject, LiveReload};
 /// request through the router, so the first real request is already warm.
 #[macro_export]
 macro_rules! export {
+    ($router:expr, manifest = $manifest:expr) => {
+        $crate::export!($router);
+        $crate::hotreload::export_manifest!($manifest);
+    };
     ($router:expr) => {
         fn __hotreload_handlers() -> &'static $crate::guest::Handlers {
             static HANDLERS: ::std::sync::OnceLock<$crate::guest::Handlers> =

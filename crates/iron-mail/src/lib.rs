@@ -37,6 +37,7 @@
 //! | `mail(from:, to:, subject:)` | [`Mailer::from`], [`Mailer::to`], [`Mailer::subject`] |
 //! | `deliver_now` | [`Mailer::deliver`] |
 //! | `deliver_later` | [`Mailer::deliver_later`] with an `iron_jobs::Queue` |
+//! | queued auth mail | [`QueuedAuthMailer`] and [`AuthMailJob`] with an inline fallback |
 //! | `delivery_method = :smtp` | [`SmtpTransport`] |
 //! | `enable_starttls_auto` | [`SmtpTransport::starttls`] |
 //! | `delivery_method = :test` | [`TestTransport`] |
@@ -77,12 +78,14 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod auth_mail_job;
 mod auth_mailer;
 mod later;
 mod mail;
 mod mailer;
 mod transport;
 
+pub use auth_mail_job::{AuthMailJob, QueuedAuthMailer, AUTH_MAIL_QUEUE};
 pub use auth_mailer::AuthMailer;
 pub use later::{deliver_later, DeliverLater};
 pub use mail::Mail;

@@ -1,0 +1,432 @@
+{
+  "schema": 1,
+  "id": "jobs.retry.attempts_discard_and_unknown",
+  "feature": "jobs.retry",
+  "level": "core",
+  "notes": "A work job retries on the same value up to max_attempts and succeeds when fail_times is smaller; exhaustion reports failed with the attempt limit and last error; discard reports discarded after the first failed attempt; an unknown kind is removed with attempts 0 and the missing-decoder error. Invalid work payloads are rejected without consuming ids, and omitted work fields use defaults.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": 2,
+            "max_attempts": 3,
+            "message": "try again"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 1,
+              "queue": "default",
+              "kind": "work",
+              "payload": {
+                "fail_times": 2,
+                "max_attempts": 3,
+                "discard": false,
+                "message": "try again"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": 5,
+            "max_attempts": 2,
+            "message": "boom"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 2,
+              "queue": "default",
+              "kind": "work",
+              "payload": {
+                "fail_times": 5,
+                "max_attempts": 2,
+                "discard": false,
+                "message": "boom"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": 1,
+            "max_attempts": 5,
+            "discard": true,
+            "message": "bad input"
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 3,
+              "queue": "default",
+              "kind": "work",
+              "payload": {
+                "fail_times": 1,
+                "max_attempts": 5,
+                "discard": true,
+                "message": "bad input"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "ghost",
+          "payload": {
+            "x": 1
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 4,
+              "queue": "default",
+              "kind": "ghost",
+              "payload": {
+                "x": 1
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "work",
+                "payload": {
+                  "fail_times": 2,
+                  "max_attempts": 3,
+                  "discard": false,
+                  "message": "try again"
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "work",
+                "payload": {
+                  "fail_times": 5,
+                  "max_attempts": 2,
+                  "discard": false,
+                  "message": "boom"
+                },
+                "attempts": 0
+              },
+              {
+                "id": 3,
+                "queue": "default",
+                "kind": "work",
+                "payload": {
+                  "fail_times": 1,
+                  "max_attempts": 5,
+                  "discard": true,
+                  "message": "bad input"
+                },
+                "attempts": 0
+              },
+              {
+                "id": 4,
+                "queue": "default",
+                "kind": "ghost",
+                "payload": {
+                  "x": 1
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 3,
+                "error": null
+              },
+              {
+                "status": "failed",
+                "queue": "default",
+                "attempts": 2,
+                "error": "boom"
+              },
+              {
+                "status": "discarded",
+                "queue": "default",
+                "attempts": 1,
+                "error": "bad input"
+              },
+              {
+                "status": "failed",
+                "queue": "default",
+                "attempts": 0,
+                "error": "no decoder is registered for job kind `ghost`; register it before the worker starts"
+              }
+            ],
+            "remaining": 0
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": -1
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`fail_times` must be an integer from 0 to 1000"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": 1001
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`fail_times` must be an integer from 0 to 1000"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "message": ""
+          }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`message` must be a non-empty string of at most 200 bytes"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/enqueue",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "kind": "work",
+          "payload": {
+            "fail_times": 1
+          }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "id": 5,
+              "queue": "default",
+              "kind": "work",
+              "payload": {
+                "fail_times": 1,
+                "max_attempts": 1,
+                "discard": false,
+                "message": "job failed"
+              },
+              "attempts": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "failed",
+                "queue": "default",
+                "attempts": 1,
+                "error": "job failed"
+              }
+            ],
+            "remaining": 0
+          }
+        }
+      }
+    }
+  ]
+}

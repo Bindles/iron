@@ -1,0 +1,16 @@
+iron fixture budget (crud-auth-upload-v1) - five independent runs, 2026-12-26, Windows x64 (i5-11400)
+binary: C:\Project\ironruby\work\iron-auth-mail\benchmarks\frameworks\apps\iron\target\release\iron-fixture-server.exe (8922802 bytes)
+method: cold start = spawn to first 200 ok from GET /health, 20 ms polling, 5 trials per run, median; load = 400 req/s open loop, 100 requests, 3 trials per workload, median of trial p50/p99
+
+run  cold_start_med  cold_start_trials(ms)                      browse_p50  browse_p99  read_p50  read_p99  source
+1       85.43 ms   93.1 64.0 70.6 85.4 87.8                      1.00 ms      1.79 ms    0.87 ms    1.88 ms  2026-12-26-windows-fixture-budget.json
+2       62.51 ms   85.1 69.9 62.5 57.7 56.1                      0.90 ms      2.07 ms    0.70 ms    1.07 ms  2026-12-26-windows-fixture-budget-run2.json
+3       99.30 ms   887.8 582.2 93.6 95.1 99.3                    1.54 ms      2.92 ms    1.14 ms    3.22 ms  2026-12-26-windows-fixture-budget-run3.json
+4       89.50 ms   82.1 64.9 91.5 89.5 98.4                      1.22 ms      3.15 ms    0.87 ms    1.96 ms  2026-12-26-windows-fixture-budget-run4.json
+5      124.00 ms   78.2 90.0 134.9 136.0 124.0                   1.56 ms      4.15 ms    1.36 ms    4.70 ms  2026-12-26-windows-fixture-budget-run5.json
+
+median of run medians: cold start 89.50 ms (range 62.51-124.00), browse p50 1.22 ms (range 0.90-1.56), read p50 0.87 ms (range 0.70-1.36)
+range p99 across runs: browse 1.79-4.15 ms, read 1.07-4.70 ms
+budgets set from these runs (PERFORMANCE_BUDGET.md): cold start 250 ms, DB fixture browse p50 3 ms, DB fixture read p50 3 ms (about 2x the slowest observed cold-start median of 124.0 ms and about 1.9x the slowest observed p50 of 1.56 ms; the shared host stalls by up to 8x on single trials, so the ceiling absorbs noise while still catching regressions against the clean 2026-12-13 run at 46.7 ms / 0.62 ms / 0.59 ms)
+note: run 3 cold-start trials [887.8, 582.2, 93.6, 95.1, 99.3] ms include two host outliers (887.8 and 582.2 ms) from shared-host stalls; its median (99.3 ms) ignores both. Every other run has no cold-start outlier.
+reference: the clean 2026-12-13 frameworks run on the same fixture gave cold start 46.66 ms, browse p50 0.62 ms, read p50 0.59 ms (benchmarks/results/2026-12-13-windows-frameworks.json)

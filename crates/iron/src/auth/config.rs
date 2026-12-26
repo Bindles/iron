@@ -1,6 +1,65 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
+
+/// Relying-party settings for the optional passkey routes.
+///
+/// Build one with [`PasskeySettings::new`] and put it in
+/// [`AuthConfig::passkey`]. The relying-party id must match the origin's
+/// effective domain, and plain `http` is allowed only for loopback hosts such
+/// as `localhost`.
+#[cfg(feature = "passkey")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeySettings {
+    /// Relying-party id, usually the bare domain.
+    pub rp_id: String,
+    /// Exact browser origin, including scheme and port.
+    pub rp_origin: String,
+    /// Name a passkey manager shows.
+    pub rp_name: String,
+    /// How long a passkey ceremony stays valid.
+    pub challenge_ttl: Duration,
+    /// How recently an account must have signed in before enrolling or
+    /// removing a passkey.
+    pub step_up_within: Duration,
+}
+
+#[cfg(feature = "passkey")]
+impl PasskeySettings {
+    /// Build passkey settings with the default ceremony and step-up lifetimes.
+    pub fn new(
+        rp_id: impl Into<String>,
+        rp_origin: impl Into<String>,
+        rp_name: impl Into<String>,
+    ) -> Self {
+        PasskeySettings {
+            rp_id: rp_id.into(),
+            rp_origin: rp_origin.into(),
+            rp_name: rp_name.into(),
+            challenge_ttl: Duration::from_secs(5 * 60),
+            step_up_within: Duration::from_secs(5 * 60),
+        }
+    }
+
+    /// Override the ceremony lifetime.
+    pub fn with_challenge_ttl(mut self, ttl: Duration) -> Self {
+        self.challenge_ttl = ttl;
+        self
+    }
+
+    /// Override how recent the last authentication must be.
+    pub fn with_step_up_within(mut self, within: Duration) -> Self {
+        self.step_up_within = within;
+        self
+    }
+
+    pub(crate) fn to_config(&self) -> Result<iron_auth_passkey::PasskeyConfig> {
+        iron_auth_passkey::PasskeyConfig::new(&self.rp_id, &self.rp_origin, &self.rp_name)
+            .map(|config| config.with_challenge_ttl(self.challenge_ttl))
+            .map_err(|error| Error::internal(error.to_string()))
+    }
+}
 
 /// How authentication behaves.
 ///
@@ -11,12 +70,47 @@ use crate::error::{Error, Result};
 /// application can tighten a default without forking the module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
+    /// The auth scope name. Defaults to `user`.
+    ///
+    /// This field is mapped into the core config: a named scope derives the
+    /// `/<scope>/auth` path prefix and `<scope>_` table prefix. Install it with
+    /// [`Application::install_auth_in`](crate::Application::install_auth_in) to
+    /// get the scoped tables, cookie store and mount; the default `user` scope
+    /// keeps the unprefixed tables, the supplied session store and `/auth`.
+    pub scope: String,
+    /// The table prefix for this scope. Empty for the default `user` scope;
+    /// a named scope derives `<scope>_` when this is empty. The iron facade
+    /// applies it to the four auth tables and their migrations.
+    pub table_prefix: String,
     /// The name shown in pages and mail.
     pub app_name: String,
+    /// The language for auth mail: a language subtag such as `en` or `pl`.
+    ///
+    /// The built-in catalogs cover English and Polish; another locale falls
+    /// back to English unless the application supplies a catalog for it with
+    /// [`Auth::with_mail_translations`](crate::auth::Auth::with_mail_translations).
+    /// Empty means `en`.
+    pub locale: String,
     /// The absolute URL used to build links in mail, without a trailing slash.
     pub base_url: String,
     /// Where the auth routes live, with a leading slash and no trailing slash.
     pub path_prefix: String,
+    /// Optional directory of HTML overrides for the built-in auth pages.
+    ///
+    /// When `None`, `Application::install_auth` and `install_auth_in` derive
+    /// it from `Config::views_path`: `views/auth` for the `user` scope and
+    /// `views/auth/<scope>` for a named scope. Set it explicitly to point
+    /// elsewhere.
+    pub views_dir: Option<PathBuf>,
+    /// Which auth modules this scope enables. Defaults to all modules.
+    ///
+    /// A scope can turn modules off independently. Disabled modules answer
+    /// their routes as not found and remove their links from the built-in
+    /// pages. See [`iron_auth_core::AuthModules`].
+    pub modules: iron_auth_core::AuthModules,
+    /// Configurable email presence and format rules. Defaults to the
+    /// built-in address shape check.
+    pub email_rules: iron_auth_core::EmailRules,
     /// Require a new account to confirm its email before signing in.
     pub confirmable: bool,
     /// How long an unconfirmed account may sign in, or zero to forbid it.
@@ -71,14 +165,32 @@ pub struct AuthConfig {
     /// Optional Google one-click sign-in. `None` keeps auth email/password-only.
     #[cfg(feature = "oauth")]
     pub google: Option<super::oauth::GoogleOAuth>,
+    /// Optional GitHub one-click sign-in.
+    #[cfg(feature = "oauth")]
+    pub github: Option<super::oauth::OAuthClient>,
+    /// Optional Microsoft one-click sign-in.
+    #[cfg(feature = "oauth")]
+    pub microsoft: Option<super::oauth::OAuthClient>,
+    /// Optional WebAuthn passkey routes and pages.
+    ///
+    /// Only available with the `passkey` feature. `None` keeps auth
+    /// password/OAuth-only and hides passkey links.
+    #[cfg(feature = "passkey")]
+    pub passkey: Option<PasskeySettings>,
 }
 
 impl Default for AuthConfig {
     fn default() -> Self {
         AuthConfig {
+            scope: iron_auth_core::DEFAULT_SCOPE.to_string(),
+            table_prefix: String::new(),
             app_name: "iron".to_string(),
+            locale: "en".to_string(),
             base_url: "http://localhost:3000".to_string(),
             path_prefix: "/auth".to_string(),
+            views_dir: None,
+            modules: iron_auth_core::AuthModules::default(),
+            email_rules: iron_auth_core::EmailRules::default(),
             confirmable: false,
             allow_unconfirmed_access_for: Duration::ZERO,
             reset_within: Duration::from_secs(15 * 60),
@@ -101,6 +213,12 @@ impl Default for AuthConfig {
             totp: TotpConfig::default(),
             #[cfg(feature = "oauth")]
             google: None,
+            #[cfg(feature = "oauth")]
+            github: None,
+            #[cfg(feature = "oauth")]
+            microsoft: None,
+            #[cfg(feature = "passkey")]
+            passkey: None,
         }
     }
 }
@@ -141,6 +259,18 @@ impl Default for TotpConfig {
 }
 
 impl AuthConfig {
+    /// The default configuration for one scope.
+    ///
+    /// The named scope derives `/<scope>/auth` and `<scope>_` tables; the
+    /// default `user` scope keeps `/auth` and the unprefixed tables.
+    pub fn for_scope(scope: &str) -> Result<AuthConfig> {
+        AuthConfig {
+            scope: scope.to_string(),
+            ..AuthConfig::default()
+        }
+        .normalized()
+    }
+
     /// Check the URL and path fields and remove a trailing slash from
     /// [`AuthConfig::base_url`].
     ///
@@ -153,6 +283,21 @@ impl AuthConfig {
     /// assert_eq!(config.base_url, "http://localhost:3000");
     /// ```
     pub fn normalized(mut self) -> Result<AuthConfig> {
+        self.email_rules
+            .validate_config()
+            .map_err(|error| Error::internal(error.message().to_string()))?;
+        if !self.modules.confirmable {
+            self.confirmable = false;
+        }
+        let (path_prefix, table_prefix) = iron_auth_core::resolve_scope_fields(
+            &self.scope,
+            &self.path_prefix,
+            &self.table_prefix,
+        )
+        .map_err(|error| Error::internal(error.message().to_string()))?;
+        self.path_prefix = path_prefix;
+        self.table_prefix = table_prefix;
+        self.locale = iron_auth_core::normalize_locale(&self.locale);
         while self.base_url.ends_with('/') {
             self.base_url.pop();
         }
@@ -214,6 +359,20 @@ impl AuthConfig {
         if self.after_sign_out_path == "/auth/login" && self.path_prefix != "/auth" {
             self.after_sign_out_path = self.path("/login");
         }
+        #[cfg(feature = "passkey")]
+        if let Some(passkey) = &self.passkey {
+            passkey.to_config()?;
+            if passkey.step_up_within.is_zero() {
+                return Err(Error::internal(
+                    "auth passkey step_up_within must be greater than zero",
+                ));
+            }
+            if passkey.challenge_ttl.is_zero() {
+                return Err(Error::internal(
+                    "auth passkey challenge_ttl must be greater than zero",
+                ));
+            }
+        }
         #[cfg(feature = "oauth")]
         {
             let redirect = format!("{}{}", self.base_url, self.path("/oauth/google/callback"));
@@ -225,6 +384,23 @@ impl AuthConfig {
                     return Err(Error::internal(
                         "auth google client_id and client_secret are required",
                     ));
+                }
+            }
+            let oauth_callback_base = format!("{}{}/oauth/", self.base_url, self.path_prefix);
+            for (name, client) in [
+                ("github", self.github.as_mut()),
+                ("microsoft", self.microsoft.as_mut()),
+            ] {
+                if let Some(client) = client {
+                    if client.redirect_url.is_empty() {
+                        client.redirect_url = format!("{oauth_callback_base}{name}/callback");
+                    }
+                    if client.client_id.trim().is_empty() || client.client_secret.trim().is_empty()
+                    {
+                        return Err(Error::internal(format!(
+                            "auth {name} client_id and client_secret are required"
+                        )));
+                    }
                 }
             }
         }
@@ -256,11 +432,82 @@ impl AuthConfig {
     pub fn google_enabled(&self) -> bool {
         #[cfg(feature = "oauth")]
         {
-            self.google.is_some()
+            self.modules.omniauthable && self.google.is_some()
         }
         #[cfg(not(feature = "oauth"))]
         {
             false
         }
+    }
+
+    /// Whether GitHub one-click sign-in is configured and enabled.
+    pub fn github_enabled(&self) -> bool {
+        #[cfg(feature = "oauth")]
+        {
+            self.modules.omniauthable && self.github.is_some()
+        }
+        #[cfg(not(feature = "oauth"))]
+        {
+            false
+        }
+    }
+
+    /// Whether Microsoft one-click sign-in is configured and enabled.
+    pub fn microsoft_enabled(&self) -> bool {
+        #[cfg(feature = "oauth")]
+        {
+            self.modules.omniauthable && self.microsoft.is_some()
+        }
+        #[cfg(not(feature = "oauth"))]
+        {
+            false
+        }
+    }
+
+    /// Whether passkey routes and pages are configured and enabled.
+    pub fn passkeys_enabled(&self) -> bool {
+        self.modules.passkeys && self.passkey_enabled()
+    }
+
+    #[cfg(feature = "passkey")]
+    fn passkey_enabled(&self) -> bool {
+        self.passkey.is_some()
+    }
+
+    #[cfg(not(feature = "passkey"))]
+    fn passkey_enabled(&self) -> bool {
+        false
+    }
+
+    /// How recently the account must have authenticated before changing
+    /// passkeys. Without the `passkey` feature this is the default five
+    /// minutes because no passkey route is mounted.
+    pub(crate) fn passkey_step_up_within(&self) -> Duration {
+        #[cfg(feature = "passkey")]
+        {
+            self.passkey
+                .as_ref()
+                .map(|settings| settings.step_up_within)
+                .unwrap_or_else(|| Duration::from_secs(5 * 60))
+        }
+        #[cfg(not(feature = "passkey"))]
+        {
+            Duration::from_secs(5 * 60)
+        }
+    }
+
+    /// Configured OAuth providers in stable order.
+    pub fn enabled_oauth_providers(&self) -> Vec<iron_auth_core::OAuthProvider> {
+        let mut providers = Vec::new();
+        if self.google_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::Google);
+        }
+        if self.github_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::GitHub);
+        }
+        if self.microsoft_enabled() {
+            providers.push(iron_auth_core::OAuthProvider::Microsoft);
+        }
+        providers
     }
 }

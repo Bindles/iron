@@ -49,18 +49,18 @@ not TOTP or account editing. It and published v0.2.2 have no API tokens:
 - Remember-me cookies are separate from the session cookie, hashed at rest and
   revoked by sign-out, password change, lockout and TOTP enrollment.
 - Trackable sign-in count, current and last time, and current and last IP.
-- Account editing: email, password and the optional Google link, with the
-  current password required where the account has one.
+- Account editing: email, password, account deletion and optional OAuth links,
+  with the current password required where the account has one.
 - TOTP: RFC 6238, 30-second periods, one period of skew, 6 digits by default,
-  recovery codes, and a challenge after password, magic-link or Google sign-in.
+  recovery codes, and a challenge after password, magic-link or OAuth sign-in.
   A remember cookie never skips the second factor.
-- Optional Google one-click with a verified email, PKCE, state bound to the
-  session, the provider subject as identity, and no silent adoption of an
-  existing password account.
+- Optional OAuth sign-in (Google, GitHub and Microsoft share one seam) with a
+  verified email, PKCE, state bound to the session, the provider subject as
+  identity, and no silent adoption of an existing password account.
 - The same route names: `/auth/login`, `/auth/register`, `/auth/account`,
   `/auth/totp`, `/auth/password/forgot`, `/auth/password/reset`,
   `/auth/confirmation`, `/auth/unlock`, `/auth/magic`, `/auth/session` and the
-  optional `/auth/oauth/google/*` routes.
+  optional `/auth/oauth/{provider}/*` routes (Google, GitHub, Microsoft).
 - The same JSON session shape (`user` plus `csrf_token`) and the same error
   shape (`error.message` plus `error.fields`).
 - Auth responses set `Cache-Control: no-store`, `X-Content-Type-Options:
@@ -87,8 +87,10 @@ the 17 routes both ports mount. A Rust test and a Go test read the same file and
 fail if a listed route stops answering. Routes outside the list are covered by
 each port's own tests. The
 request and response contract is [`conformance/vectors.json`](conformance/vectors.json):
-four cases, run by Rust and the `ironauth` main branch; the in-repo v0.1 Go
-copy skips the token case. The canonical Go README has the
+five cases, run by Rust (`iron: pass`), the in-repo v0.1 Go copy (four
+runnable cases, including `auth.scopes`; it skips the token case) and the
+`ironauth` main branch (four core cases; `auth.scopes` is `go: absent` until
+GSC-20). The canonical Go README has the
 full Go route table. Measured numbers for this repository are in the
 performance and test sections below; the canonical Go v0.2.2 README publishes
 no benchmark table. The host manuals have the local setup: [Rust](AUTH.md) and the
@@ -226,10 +228,10 @@ sign in also stops at the challenge.
 | API tokens | Hashed bearer tokens, a request guard, expiry, revocation, last-used time and HTML/JSON management routes | In the `ironauth` main branch; not in v0.1 or v0.2.2 | Bearer tokens are in Rust and in the unreleased Go main; the published Go package does not have them yet. |
 | Session timeout | `Timeout` may be zero to disable it | `Timeout` always has a value; zero is filled with the default | A deliberate Go guard against an unbounded session. |
 | TOTP recovery storage | One `auth_tokens` row per recovery code; one atomic delete spends it | SHA-256 digests on the user row; atomic only when the optional `TOTPRecoveryConsumer` is implemented (canonical v0.2.2; in-repo v0.1 has no TOTP) | The Rust table makes atomicity the only path; Go keeps its schema small and documents the store requirement. |
-| Mail | `Mailer` trait; `iron-mail` supplies SMTP; `iron-jobs` supplies `deliver_later` | `Mailer` plus built-in `SMTPMailer` and bounded `QueueMailer` | Rust already has a job crate; Go keeps the queue in the package. |
+| Mail | `Mailer` trait; `iron-mail` supplies SMTP and `QueuedAuthMailer`; `iron-jobs` supplies `deliver_later` | `Mailer` plus built-in `SMTPMailer` and bounded `QueueMailer` | Rust already has a job crate; Go keeps the queue in the package. |
 | Google switch | Non-default `oauth` Cargo feature | `Config.Google` is nil or set | Feature flags are Rust's build-time tool; Go uses runtime configuration. |
-| Providers | Google only in 1.x (`AUTH_OIDC.md`) | Google only | Neither port has a generic OIDC verifier, issuer or audience check. |
-| Tests | Rust auth suite with `oauth`; 18 cover Google | Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests | The same risks, not the same test code. |
+| Providers | Google, GitHub and Microsoft behind one optional seam; no generic OIDC | Google only | Neither port has a generic OIDC verifier, issuer or audience check. |
+| Tests | Rust auth suite with `oauth` covers Google and the shared GitHub/Microsoft flow | Canonical Go suite including Google, a stalled SMTP session and TOTP; in-repo v0.1 has 38 core tests | The same risks, not the same test code. |
 
 ### The recovery-code difference is real
 

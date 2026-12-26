@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GPG_PRIVATE_KEY: ${{ secrets.IRON_RELEASE_GPG_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # release-records.mjs compares HEAD with its parent for records-only follow-ups.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Check the source provenance record
+        run: bun scripts/release-provenance.mjs --check
+      - name: Compare two deterministic CLI rebuilds
+        run: bun scripts/reproducible-build.mjs --compare
+      - name: Check the reproducible-build manifest
+        run: bun scripts/reproducible-build.mjs --check --require-proof
+      - name: Write and check the built-artifact record for the final CLI binary
+        run: |
+          bun scripts/release-artifacts.mjs
+          bun scripts/release-artifacts.mjs --check
+      - name: Build and check deterministic crate source tarballs
+        run: |
+          bun scripts/release-crates.mjs
+          bun scripts/release-crates.mjs --check
+      - name: Test the release hardening scripts
+        run: bun test scripts/release-hardening.test.mjs
+      - name: Sign release checksum records when an external key is configured
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "IRON_RELEASE_GPG_PRIVATE_KEY is not set; release records stay unsigned"
+            exit 0
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          FP=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+          test -n "$FP"
+          export IRON_RELEASE_GNUPGHOME="$GNUPGHOME"
+          export IRON_RELEASE_GPG_KEY="$FP"
+          bun scripts/release-sign.mjs --sign
+          bun scripts/release-sign.mjs --check
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            target/release/iron
+            target/sbom.cdx.json
+            target/crates
+            target/reproducible-build.json
+            release/provenance.json
+            release/SHA256SUMS
+            release/built-artifacts.json
+            release/BUILT_ARTIFACTS.sha256
+          if-no-files-found: error
+      - name: Upload detached signatures when present
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-signatures
+          path: |
+            release/SHA256SUMS.asc
+            release/BUILT_ARTIFACTS.sha256.asc
+          if-no-files-found: ignore
+
+  docker:
+    name: Docker core-studio image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build the CLI for deploy:init
+        run: cargo build -p iron-cli --locked
+      - name: Generate and inspect deploy files with iron deploy:init
+        working-directory: examples/core-studio
+        run: |
+          ../../target/debug/iron deploy:init
+          grep -q 'IRON_CORE_DATA=/app/db/core.json' Dockerfile
+          grep -q '"IRON_CORE_DATA": "/app/db/core.json"' deploy.json
+          test -f .dockerignore
+      - name: Build the core-studio container image
+        run: docker build -f docker/core-studio.Dockerfile -t iron-core-studio:ci .
+      - name: Run the container and check health and the core route
+        run: |
+          docker run -d --name iron-core-studio-ci \
+            -p 127.0.0.1:3000:3000 \
+            -e HOST=0.0.0.0 -e PORT=3000 -e IRON_ENV=production \
+            -e IRON_CORE_DATA=/app/db/core.json \
+            iron-core-studio:ci
+          trap 'docker rm -f iron-core-studio-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/health
+          headers=$(mktemp)
+          curl -fsS -D "$headers" -H 'Accept: application/json' http://127.0.0.1:3000/posts | grep -q '^\[\]$'
+          grep -qi '^x-iron-core-revision: [0-9a-f]\{12\}' "$headers"
+          docker logs iron-core-studio-ci

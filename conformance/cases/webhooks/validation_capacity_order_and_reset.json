@@ -1,0 +1,425 @@
+{
+  "schema": 1,
+  "id": "webhooks.validation.capacity_order_and_reset",
+  "feature": "webhooks.validation",
+  "level": "core",
+  "notes": "Delivery log capacity, duplicate checks, out-of-order attempt checks, unknown ids, invalid policy/guard/log payloads and reset clearing all webhook state are enforced identically across hosts.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a webhook id or topic is empty" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{}", "bogus": 1 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "unknown field `bogus`" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_2", "url": "https://example.test/other", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_2", "topic": "post.updated", "payload": "{}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "event_id": "evt_1",
+          "endpoint_id": "ep_1",
+          "policy": { "max_attempts": 3, "base_delay_ms": 2000, "max_delay_ms": 1000 }
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook retry policy is invalid" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "ghost", "endpoint_id": "ep_1" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "event `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_1", "endpoint_id": "ghost" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "endpoint `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/webhooks/log",
+        "headers": { "Accept": "application/json" },
+        "json": { "capacity": 2 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "log": { "capacity": 2, "len": 0 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_1", "endpoint_id": "ep_1" }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "state": "queued",
+              "next_attempt_at_ms": 1767225600000,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_1", "endpoint_id": "ep_1" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the webhook delivery already exists" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_2", "endpoint_id": "ep_1" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_2", "endpoint_id": "ep_2" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the webhook delivery log is full" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "deliveries": [
+              { "id": "5:evt_1:ep_1", "state": "queued" },
+              { "id": "5:evt_2:ep_1", "state": "queued" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/log",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "log": { "capacity": 2, "len": 2 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 2, "status": 200 }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "the webhook delivery attempt is out of order" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 0, "status": 200 }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "the webhook delivery attempt is out of order" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 1, "status": 200 }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "delivery": { "state": "delivered", "next_attempt_at_ms": null } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 2, "status": 200 }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "only a delivered or dead-letter webhook can be replayed" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/missing/in-flight",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "the webhook delivery does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/webhooks/guard",
+        "headers": { "Accept": "application/json" },
+        "json": { "window_ms": 1000, "capacity": 0 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook replay guard is full" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/webhooks/log",
+        "headers": { "Accept": "application/json" },
+        "json": { "capacity": 0 }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook delivery log is full" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/log",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "log": { "capacity": 2, "len": 2 } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "endpoints": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "events": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "deliveries": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/guard",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "guard": { "window_ms": 300000, "capacity": 10000, "len": 0 }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/log",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "log": { "capacity": 10000, "len": 0 } }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_1", "endpoint_id": "ep_1" }
+      },
+      "then": { "status": 201 }
+    }
+  ]
+}

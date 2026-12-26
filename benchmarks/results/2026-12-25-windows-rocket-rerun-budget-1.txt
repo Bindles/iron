@@ -1,0 +1,19 @@
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1.55s
+     Running benches\request.rs (target\release\build\iron-framework/d320312c6ae6fe6c\out\request-d320312c6ae6fe6c.exe)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1.13s
+     Running benches\alloc.rs (target\release\build\iron-framework/5660e018253e53c1\out\alloc-5660e018253e53c1.exe)
+iron performance budget
+full run on win32 x64; machine-dependent, compare runs on the same host
+baseline: none; using the absolute ceilings
+
+check                            measured       budget  result
+routed GET /                       7914.5         5000  OVER
+overhead over axum                   4265         3500  OVER
+routed allocations                     19           24  ok
+routed allocation bytes              4869        16000  ok
+
+load budget: skipped
+auth budget: skipped
+
+performance budget failed; fix the regression, or pass --override REASON
+EXIT=1

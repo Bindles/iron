@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "r11-late-socket",
+  "initial_state": "connecting",
+  "events": [
+    { "type": "drop", "mechanism": "error", "tag": "r1:g0:drop:1" },
+    { "type": "late-open", "tag": "r1:g0:open:2" },
+    { "type": "late-change", "generation": 1, "change": "markup", "tag": "r1:g0:change:3" }
+  ],
+  "expected_final": "dropping"
+}

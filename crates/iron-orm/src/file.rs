@@ -16,7 +16,7 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use super::adapter::{Adapter, Index, Query, TableSchema};
 use super::memory::{MemoryAdapter, Store, Table};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 /// An [`Adapter`] that persists to a JSON file.
 ///

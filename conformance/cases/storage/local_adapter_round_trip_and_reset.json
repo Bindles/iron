@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "id": "storage.local_adapter.round_trip_and_reset",
+  "feature": "storage.local_adapter",
+  "level": "core",
+  "notes": "The storage adapter reports itself as disk, round-trips bytes on PUT/GET, clears stored blobs and metadata on POST /__conformance/reset, and accepts fresh writes after reset.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/info",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "adapter": "disk" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/storage/blobs/local/adapter/note.txt",
+        "headers": { "Content-Type": "text/plain", "Accept": "application/json" },
+        "body": "local disk bytes"
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "adapter": "disk",
+            "blob": {
+              "key": "local/adapter/note.txt",
+              "filename": "note.txt",
+              "content_type": "text/plain",
+              "byte_size": 16,
+              "checksum": "d340a6b0ed1b4b3a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/local/adapter/note.txt"
+      },
+      "then": {
+        "status": 200,
+        "headers": { "content-type": "text/plain" },
+        "body": { "text": "local disk bytes" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": { "Accept": "application/json" },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "ok": true,
+            "seed": 1,
+            "clock": "2026-01-01T00:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/local/adapter/note.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": {
+            "error": "ActiveStorage::FileNotFoundError: no blob is stored under `local/adapter/note.txt`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/info",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "adapter": "disk" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/storage/blobs/local/adapter/note.txt",
+        "headers": { "Content-Type": "text/plain", "Accept": "application/json" },
+        "body": "after reset"
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "adapter": "disk",
+            "blob": {
+              "key": "local/adapter/note.txt",
+              "filename": "note.txt",
+              "content_type": "text/plain",
+              "byte_size": 11,
+              "checksum": "085beafab9a05bda"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/local/adapter/note.txt"
+      },
+      "then": {
+        "status": 200,
+        "headers": { "content-type": "text/plain" },
+        "body": { "text": "after reset" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/storage/blobs/local/adapter/note.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "removed": true, "key": "local/adapter/note.txt" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/local/adapter/note.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": {
+            "error": "ActiveStorage::FileNotFoundError: no blob is stored under `local/adapter/note.txt`"
+          }
+        }
+      }
+    }
+  ]
+}

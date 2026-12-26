@@ -1,0 +1,18 @@
+[package]
+name = "iron-notifications"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "In-app, mail and realtime notifications for iron"
+
+[dependencies]
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
+iron-mail = { version = "1.0.0", path = "../iron-mail" }
+iron-jobs = { version = "1.0.0", path = "../iron-jobs" }
+iron-cable = { version = "1.0.0", path = "../iron-cable" }
+iron-i18n = { version = "1.0.0", path = "../iron-i18n" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio.workspace = true

@@ -45,6 +45,7 @@ pub mod case;
 pub mod host;
 pub mod iron_host;
 pub mod matcher;
+pub mod route_check;
 pub mod runner;
 pub mod time;
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/Bindles/iron/go/host"
 )
 
 // Fixture is one in-memory fixture instance with a test clock, tables and auth
@@ -20,7 +22,16 @@ type Fixture struct {
 	files           map[string]storedFile
 	audit           []auditEvent
 	flags           map[string]flagDefinition
+	tenants         map[string]tenantDef
+	tenantItems     map[string]map[string]string
+	media           mediaState
+	storage         storageState
+	webhooks        webhookState
+	jobs            jobsState
+	traces          *host.TraceRecorder
+	traceSeq        int64
 	usersGeneration uint64
+	authConfirmable bool
 	authMu          sync.RWMutex
 	auth            *authState
 }
@@ -58,7 +69,10 @@ func apiErrorResponse(apiErr *apiError) (int, any) {
 
 // New returns a fixture reset to the default seed and clock.
 func New() (*Fixture, error) {
-	f := &Fixture{data: map[string][]map[string]any{}}
+	f := &Fixture{
+		data:   map[string][]map[string]any{},
+		traces: host.NewTraceRecorder(host.DefaultTraceRingSize),
+	}
 	if err := f.Reset(); err != nil {
 		return nil, err
 	}
@@ -69,10 +83,25 @@ func New() (*Fixture, error) {
 func (f *Fixture) Reset() error {
 	f.mu.Lock()
 	f.clock = mustParseUTC(DefaultClockAt)
+	f.authConfirmable = AuthConfirmable
 	f.data = map[string][]map[string]any{}
 	f.files = map[string]storedFile{}
 	f.audit = nil
 	f.flags = map[string]flagDefinition{}
+	f.tenants = map[string]tenantDef{}
+	f.tenantItems = map[string]map[string]string{}
+	f.media.reset()
+	if err := f.storage.reset(); err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	f.webhooks.reset()
+	f.jobs.reset()
+	if f.traces == nil {
+		f.traces = host.NewTraceRecorder(host.DefaultTraceRingSize)
+	}
+	f.traces.Reset()
+	f.traceSeq = 0
 	seedValue, err := decodeJSON([]byte(seedRowsJSON))
 	if err != nil {
 		f.mu.Unlock()
@@ -673,9 +702,21 @@ func pushError(errors map[string][]string, field, message string) {
 	errors[field] = append(errors[field], message)
 }
 
-func (f *Fixture) validateModelLocked(modelName string, table *TableDef, row map[string]any, excludeID *int64) (map[string][]string, error) {
+func (f *Fixture) validateModelLocked(modelName string, table *TableDef, row map[string]any, excludeID *int64, context string) (map[string][]string, error) {
 	errors := map[string][]string{}
 	for _, rule := range validations[modelName] {
+		if len(rule.On) > 0 {
+			matches := false
+			for _, name := range rule.On {
+				if name == context {
+					matches = true
+					break
+				}
+			}
+			if !matches {
+				continue
+			}
+		}
 		value, present := row[rule.Field]
 		switch rule.Rule {
 		case "required":
@@ -703,6 +744,10 @@ func (f *Fixture) validateModelLocked(modelName string, table *TableDef, row map
 				}
 			}
 		case "unique":
+			// Null values are not compared, matching iron::orm uniqueness.
+			if !present || value == nil {
+				continue
+			}
 			count := 0
 			for _, other := range f.data[table.Name] {
 				if excludeID != nil && len(table.PrimaryKey) == 1 {
@@ -710,7 +755,17 @@ func (f *Fixture) validateModelLocked(modelName string, table *TableDef, row map
 						continue
 					}
 				}
-				if valuesEqual(other[rule.Field], value) {
+				if !valuesEqual(other[rule.Field], value) {
+					continue
+				}
+				conflict := true
+				for _, scope := range rule.Scope {
+					if !valuesEqual(other[scope], row[scope]) {
+						conflict = false
+						break
+					}
+				}
+				if conflict {
 					count++
 				}
 			}
@@ -1184,7 +1239,11 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 		if !ok {
 			return nil, bad("save requires an attributes object")
 		}
-		outcome, apiErr := f.modelSaveLocked(clockString, modelName, model, table, attrs)
+		context, contextErr := optionalModelContext(object)
+		if contextErr != nil {
+			return nil, contextErr
+		}
+		outcome, apiErr := f.modelSaveLocked(clockString, modelName, model, table, attrs, context)
 		if apiErr == nil && modelName == "User" {
 			if result, ok := outcome.(map[string]any); ok && result["row"] != nil {
 				f.usersGeneration++
@@ -1208,7 +1267,11 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 		if !ok {
 			return nil, bad("update requires an attributes object")
 		}
-		outcome, apiErr := f.modelUpdateLocked(clockString, modelName, model, table, id, attrs)
+		context, contextErr := optionalModelContext(object)
+		if contextErr != nil {
+			return nil, contextErr
+		}
+		outcome, apiErr := f.modelUpdateLocked(clockString, modelName, model, table, id, attrs, context)
 		if apiErr == nil && modelName == "User" {
 			if result, ok := outcome.(map[string]any); ok && result["row"] != nil {
 				f.usersGeneration++
@@ -1233,6 +1296,29 @@ func (f *Fixture) handleModelLocked(value any) (any, *apiError) {
 			f.usersGeneration++
 		}
 		return map[string]any{"count": int64(1)}, nil
+	case "transaction":
+		outcome, ok := object["outcome"].(string)
+		if !ok {
+			return nil, bad("transaction requires outcome commit or rollback")
+		}
+		if outcome != "commit" && outcome != "rollback" {
+			return nil, bad("transaction outcome must be commit or rollback")
+		}
+		attrsValue, ok := object["attributes"]
+		if !ok {
+			return nil, bad("transaction requires an attributes object")
+		}
+		attrs, ok := attrsValue.(map[string]any)
+		if !ok {
+			return nil, bad("transaction requires an attributes object")
+		}
+		result, txErr := f.modelTransactionLocked(clockString, modelName, model, table, outcome, attrs)
+		if txErr == nil && modelName == "User" {
+			if resultMap, ok := result.(map[string]any); ok && resultMap["row"] != nil {
+				f.usersGeneration++
+			}
+		}
+		return result, txErr
 	default:
 		return nil, bad(fmt.Sprintf("unknown model op `%s`", op))
 	}
@@ -1258,7 +1344,7 @@ func errorsObject(errors map[string][]string) map[string]any {
 	return out
 }
 
-func (f *Fixture) modelSaveLocked(clockString, modelName string, model ModelDef, table *TableDef, attrs map[string]any) (any, *apiError) {
+func (f *Fixture) buildModelValuesLocked(clockString, modelName string, table *TableDef, attrs map[string]any) (map[string]any, *apiError) {
 	for key := range attrs {
 		if table.Column(key) == nil {
 			return nil, bad(fmt.Sprintf("unknown column `%s` for model `%s`", key, modelName))
@@ -1291,7 +1377,15 @@ func (f *Fixture) modelSaveLocked(clockString, modelName string, model ModelDef,
 		}
 		values[column.Name] = nil
 	}
-	errors, err := f.validateModelLocked(modelName, table, values, nil)
+	return values, nil
+}
+
+func (f *Fixture) modelSaveLocked(clockString, modelName string, model ModelDef, table *TableDef, attrs map[string]any, context string) (any, *apiError) {
+	values, valuesErr := f.buildModelValuesLocked(clockString, modelName, table, attrs)
+	if valuesErr != nil {
+		return nil, valuesErr
+	}
+	errors, err := f.validateModelLocked(modelName, table, values, nil, context)
 	if err != nil {
 		return nil, internal(err.Error())
 	}
@@ -1326,7 +1420,7 @@ func (f *Fixture) modelSaveLocked(clockString, modelName string, model ModelDef,
 	return map[string]any{"row": cloneRow(saved), "errors": map[string]any{}}, nil
 }
 
-func (f *Fixture) modelUpdateLocked(clockString, modelName string, model ModelDef, table *TableDef, id int64, attrs map[string]any) (any, *apiError) {
+func (f *Fixture) modelUpdateLocked(clockString, modelName string, model ModelDef, table *TableDef, id int64, attrs map[string]any, context string) (any, *apiError) {
 	for key := range attrs {
 		if table.Column(key) == nil {
 			return nil, bad(fmt.Sprintf("unknown column `%s` for model `%s`", key, modelName))
@@ -1366,7 +1460,7 @@ func (f *Fixture) modelUpdateLocked(clockString, modelName string, model ModelDe
 			values[column.Name] = normalized
 		}
 	}
-	validationErrors, err := f.validateModelLocked(modelName, table, values, &id)
+	validationErrors, err := f.validateModelLocked(modelName, table, values, &id, context)
 	if err != nil {
 		return nil, internal(err.Error())
 	}
@@ -1392,6 +1486,99 @@ func (f *Fixture) modelUpdateLocked(clockString, modelName string, model ModelDe
 		}
 	}
 	return nil, internal("updated row was not found")
+}
+
+func optionalModelContext(object map[string]any) (string, *apiError) {
+	value, ok := object["context"]
+	if !ok {
+		return "", nil
+	}
+	text, ok := value.(string)
+	if !ok || strings.TrimSpace(text) == "" {
+		return "", bad("context must be a non-empty string")
+	}
+	return strings.TrimSpace(text), nil
+}
+
+// pendingHooks holds transaction callbacks queued while the transaction is
+// open. fire runs them only after the commit or rollback outcome.
+type pendingHooks struct {
+	queued []string
+	fired  []string
+}
+
+func newPendingHooks(hook string) *pendingHooks {
+	return &pendingHooks{queued: []string{hook}, fired: []string{}}
+}
+
+func (h *pendingHooks) fire() {
+	h.fired = append(h.fired, h.queued...)
+	h.queued = nil
+}
+
+func (f *Fixture) modelTransactionLocked(clockString, modelName string, model ModelDef, table *TableDef, outcome string, attrs map[string]any) (any, *apiError) {
+	values, valuesErr := f.buildModelValuesLocked(clockString, modelName, table, attrs)
+	if valuesErr != nil {
+		return nil, valuesErr
+	}
+	errors, err := f.validateModelLocked(modelName, table, values, nil, "")
+	if err != nil {
+		return nil, internal(err.Error())
+	}
+	if idValue, ok := attrs[model.PrimaryKey]; ok {
+		id, parseErr := parseID(idValue)
+		if parseErr != nil {
+			return nil, bad(fmt.Sprintf("model `%s`: %v", modelName, parseErr))
+		}
+		if f.findRowLocked(table, id) != nil {
+			pushError(errors, model.PrimaryKey, "has already been taken")
+		}
+	}
+	if len(errors) > 0 {
+		return map[string]any{
+			"outcome": "rollback", "committed": false, "row": nil, "errors": errorsObject(errors),
+			"callbacks_before_outcome": []string{}, "callbacks": []string{},
+		}, nil
+	}
+	for _, column := range table.Columns {
+		value, present := values[column.Name]
+		if !present {
+			continue
+		}
+		if value == nil && !column.Nullable {
+			return nil, bad(fmt.Sprintf("NOT NULL constraint failed: %s.%s", table.Name, column.Name))
+		}
+	}
+	row := map[string]any{}
+	for _, column := range table.Columns {
+		if value, ok := values[column.Name]; ok {
+			row[column.Name] = value
+		}
+	}
+
+	// Stage the insert inside the transaction. The previous slice is restored
+	// on rollback, just as SQLite removes the row on ROLLBACK.
+	originalRows := append([]map[string]any{}, f.data[table.Name]...)
+	saved := f.insertRowLocked(table, row)
+	hook := "after_rollback"
+	if outcome == "commit" {
+		hook = "after_commit"
+	}
+	hooks := newPendingHooks(hook)
+	callbacksBeforeOutcome := append([]string{}, hooks.fired...)
+	committed := outcome == "commit"
+	if !committed {
+		f.data[table.Name] = originalRows
+	}
+	hooks.fire()
+	var resultRow any
+	if committed {
+		resultRow = cloneRow(saved)
+	}
+	return map[string]any{
+		"outcome": outcome, "committed": committed, "row": resultRow, "errors": map[string]any{},
+		"callbacks_before_outcome": callbacksBeforeOutcome, "callbacks": hooks.fired,
+	}, nil
 }
 
 // PostHTTP handles the /posts routes and returns (status, body).
@@ -1423,7 +1610,7 @@ func (f *Fixture) PostHTTP(method, path string, body []byte) (int, any) {
 				}
 			}
 			model := models["Post"]
-			outcome, apiErr := f.modelSaveLocked(FormatUTC(f.clock), "Post", model, table, object)
+			outcome, apiErr := f.modelSaveLocked(FormatUTC(f.clock), "Post", model, table, object, "")
 			if apiErr != nil {
 				return apiErr.status, map[string]any{"error": apiErr.message}
 			}
@@ -1469,7 +1656,7 @@ func (f *Fixture) PostHTTP(method, path string, body []byte) (int, any) {
 				return 404, map[string]any{"error": "not found"}
 			}
 			model := models["Post"]
-			outcome, apiErr := f.modelUpdateLocked(FormatUTC(f.clock), "Post", model, table, id, object)
+			outcome, apiErr := f.modelUpdateLocked(FormatUTC(f.clock), "Post", model, table, id, object, "")
 			if apiErr != nil {
 				return apiErr.status, map[string]any{"error": apiErr.message}
 			}

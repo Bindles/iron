@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "auth.lockable.unlocked_email_no_mail",
+  "feature": "auth.lockable",
+  "level": "core",
+  "source": "devise:test/integration/lockable_test.rb#unlocked user should not be able to request a unlock token",
+  "notes": "Ported from the Devise lockable unlocked-user test. An unlock request for an unlocked seeded account answers with the generic message and sends no mail.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/unlock",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": { "email": "ada@example.com" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "message": "If that account is locked, an unlock link is on its way."
+          }
+        },
+        "mail": []
+      }
+    }
+  ]
+}

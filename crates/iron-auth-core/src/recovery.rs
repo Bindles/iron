@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::audit::{AuditResult, AuthAuditEvent};
 use crate::error::AuthError;
+use crate::mail_templates::{LinkPurpose, SecurityNotice};
 use crate::mailer::Email;
 use crate::model::{AuthToken, TokenPurpose, UserPatch};
 use crate::service::{lock_expired, Auth, AuthResult, SignIn};
@@ -16,6 +17,9 @@ impl Auth {
     /// The result is always `Ok(())`, including for an unknown email: the
     /// response must not be an account-existence oracle.
     pub async fn request_password_reset(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("reset:{email}")) {
             return Ok(());
@@ -29,11 +33,8 @@ impl Auth {
         };
         self.send_link(
             &user,
-            TokenPurpose::ResetPassword,
+            LinkPurpose::ResetPassword,
             self.inner.config.reset_within,
-            "reset_password",
-            "Reset your password",
-            "Use this link to choose a new password for",
             "/password/reset",
         )
         .await
@@ -50,6 +51,9 @@ impl Auth {
     /// challenge before they get a session. An unknown address returns
     /// `Ok(())`; do not use this result as an account-existence check.
     pub async fn admin_request_password_reset(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         let Some(mut user) = self
             .find_by_email(&email)
@@ -72,23 +76,13 @@ impl Auth {
         let link = self
             .send_link(
                 &user,
-                TokenPurpose::ResetPassword,
+                LinkPurpose::AdminResetPassword,
                 self.inner.config.reset_within,
-                "reset_password",
-                "Reset your password",
-                "An administrator started a password reset for",
                 "/password/reset",
             )
             .await;
-        self.notify_security(
-            &user,
-            "An administrator started a password reset",
-            &format!(
-                "An administrator started a password reset for your {} account. The old password no longer works. If you did not expect this, contact the application owner.",
-                self.inner.config.app_name
-            ),
-        )
-        .await;
+        self.notify_security(&user, SecurityNotice::AdminResetPassword)
+            .await;
         link
     }
 
@@ -100,6 +94,9 @@ impl Auth {
         confirmation: &str,
         session: &mut dyn Session,
     ) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.recoverable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         self.validate_password(password, confirmation)?;
         let mut user = self
             .consume_user(token, TokenPurpose::ResetPassword)
@@ -113,22 +110,15 @@ impl Auth {
             .map_err(AuthError::from_store)?;
         user.failed_attempts = 0;
         user.locked_at.clear();
-        session.destroy().await.map_err(AuthError::from_session)?;
+        self.clear_scope_session(session).await?;
         self.audit(
             AuthAuditEvent::new("auth.password_reset", AuditResult::Success)
                 .with_user_id(user.id)
                 .with_metadata("method", "reset_token"),
         )
         .await;
-        self.notify_security(
-            &user,
-            "Your password was reset",
-            &format!(
-                "The password for your {} account was reset. Every other session, API token and one-time link was revoked. If you did not do this, contact the application owner.",
-                self.inner.config.app_name
-            ),
-        )
-        .await;
+        self.notify_security(&user, SecurityNotice::PasswordReset)
+            .await;
         if self.inner.config.sign_in_after_reset {
             if self.totp_enabled(user.id.unwrap_or_default()).await? {
                 self.start_totp_challenge(
@@ -153,8 +143,11 @@ impl Auth {
 
     /// Confirm an account from its raw confirmation token.
     pub async fn confirm(&self, token: &str) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.confirmable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let mut user = self.consume_user(token, TokenPurpose::Confirmation).await?;
-        user.confirmed_at = crate::time::now();
+        user.confirmed_at = crate::time::format(self.now_unix());
         self.inner
             .store
             .update_user(
@@ -174,6 +167,9 @@ impl Auth {
     /// Send another confirmation link, without revealing whether the account
     /// exists or is already confirmed.
     pub async fn resend_confirmation(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.confirmable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("confirmation:{email}")) {
             return Ok(());
@@ -193,6 +189,9 @@ impl Auth {
 
     /// Send an unlock link, without revealing whether the account is locked.
     pub async fn request_unlock(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.lockable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("unlock:{email}")) {
             return Ok(());
@@ -209,11 +208,8 @@ impl Auth {
         }
         self.send_link(
             &user,
-            TokenPurpose::Unlock,
+            LinkPurpose::Unlock,
             self.inner.config.unlock_in,
-            "unlock",
-            "Unlock your account",
-            "Use this link to unlock your",
             "/unlock",
         )
         .await
@@ -221,6 +217,9 @@ impl Auth {
 
     /// Unlock an account with a raw unlock token.
     pub async fn unlock(&self, token: &str) -> AuthResult<crate::model::PublicUser> {
+        if !self.inner.config.modules.lockable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let mut user = self.consume_user(token, TokenPurpose::Unlock).await?;
         user.failed_attempts = 0;
         user.locked_at.clear();
@@ -236,6 +235,10 @@ impl Auth {
             )
             .await
             .map_err(AuthError::from_store)?;
+        // Unlocking restores sign-in: clear the per-account login throttle so
+        // the next correct password is not blocked by the failed attempts that
+        // caused the lockout.
+        self.clear_throttle(&format!("login:{}", user.email));
         self.audit(AuthAuditEvent::new("auth.unlock", AuditResult::Success).with_user_id(user.id))
             .await;
         self.public_user(&user).await
@@ -244,6 +247,9 @@ impl Auth {
     /// Send a passwordless sign-in link, without revealing whether the account
     /// exists.
     pub async fn request_magic_link(&self, email: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.magic_link {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let email = crate::model::AuthUser::normalize_email(email);
         if !self.throttle(&format!("magic:{email}")) {
             return Ok(());
@@ -260,11 +266,8 @@ impl Auth {
         }
         self.send_link(
             &user,
-            TokenPurpose::MagicLink,
+            LinkPurpose::MagicLink,
             self.inner.config.magic_within,
-            "magic_link",
-            "Sign in to your account",
-            "Use this link to sign in to",
             "/magic",
         )
         .await
@@ -278,8 +281,14 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        if !self.inner.config.modules.magic_link {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let user = self.consume_user(token, TokenPurpose::MagicLink).await?;
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
+        {
             return Err(AuthError::locked());
         }
         if self.inner.config.confirmable && !user.confirmed() && !self.unconfirmed_access(&user) {
@@ -322,38 +331,33 @@ impl Auth {
     pub(crate) async fn issue_confirmation(&self, user: &crate::model::AuthUser) -> AuthResult<()> {
         self.send_link(
             user,
-            TokenPurpose::Confirmation,
+            LinkPurpose::Confirmation,
             self.inner.config.confirmation_within,
-            "confirmation",
-            "Confirm your email",
-            "Confirm your email with this link for",
             "/confirmation",
         )
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn send_link(
         &self,
         user: &crate::model::AuthUser,
-        purpose: TokenPurpose,
+        link: LinkPurpose,
         ttl: Duration,
-        mail_purpose: &str,
-        subject: &str,
-        lead: &str,
         path: &str,
     ) -> AuthResult<()> {
         let token = self
-            .issue(user.id.unwrap_or_default(), purpose, ttl)
+            .issue(user.id.unwrap_or_default(), link.token_purpose(), ttl)
             .await?;
         let url = self.inner.config.url(&format!("{path}?token={token}"));
-        self.send(
-            user,
-            mail_purpose,
-            subject,
-            &format!("{lead} {}: {url}", self.inner.config.app_name),
-        )
-        .await;
+        let translations = self.mail_translations();
+        let email = crate::mail_templates::link_email(
+            &self.inner.config,
+            &user.email,
+            link,
+            &url,
+            translations.as_deref(),
+        );
+        self.deliver(email).await;
         Ok(())
     }
 
@@ -365,19 +369,19 @@ impl Auth {
     pub(crate) async fn notify_security(
         &self,
         user: &crate::model::AuthUser,
-        subject: &str,
-        body: &str,
+        notice: SecurityNotice,
     ) {
-        self.send(user, "security", subject, body).await;
+        let translations = self.mail_translations();
+        let email = crate::mail_templates::notice_email(
+            &self.inner.config,
+            &user.email,
+            notice,
+            translations.as_deref(),
+        );
+        self.deliver(email).await;
     }
 
-    async fn send(&self, user: &crate::model::AuthUser, purpose: &str, subject: &str, body: &str) {
-        let email = Email {
-            to: user.email.clone(),
-            subject: subject.to_string(),
-            body: body.to_string(),
-            purpose: purpose.to_string(),
-        };
+    async fn deliver(&self, email: Email) {
         let _ = self.inner.mailer.deliver(email).await;
     }
 
@@ -392,7 +396,7 @@ impl Auth {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let expires_at = crate::time::format(crate::time::now_unix() + ttl.as_secs() as i64);
+        let expires_at = crate::time::format(self.now_unix() + ttl.as_secs() as i64);
         let token = AuthToken::new(user_id, purpose, digest(&raw), expires_at);
         self.inner
             .store
@@ -412,7 +416,7 @@ impl Auth {
         else {
             return Ok(None);
         };
-        Ok((!token.expired()).then_some(token.user_id))
+        Ok((!token.expired_at(self.now_unix())).then_some(token.user_id))
     }
 
     async fn consume_user(

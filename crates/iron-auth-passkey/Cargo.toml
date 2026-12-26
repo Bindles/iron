@@ -9,7 +9,7 @@ description = "WebAuthn passkey ceremonies for iron auth."
 repository.workspace = true
 
 [dependencies]
-iron-auth-core = { version = "0.1.0", path = "../iron-auth-core" }
+iron-auth-core = { version = "1.0.0", path = "../iron-auth-core" }
 webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation"] }
 async-trait.workspace = true
 base64 = "0.22"

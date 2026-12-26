@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://iron.freebuff.site/sitemap.xml
+Sitemap: https://iron-docs-hom6sa.freebuff.site/sitemap.xml

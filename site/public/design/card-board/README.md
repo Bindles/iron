@@ -4,7 +4,7 @@ The dark editorial roadmap from **Roadmap to 1.0**, extracted as a reusable
 card-board system. It is plain CSS, ES modules, JSON, and TypeScript types. No
 framework, build step, or runtime dependency.
 
-Live demo: [`index.html`](./index.html) · visual reference: [`palette.html`](./palette.html)
+Live demo: [`index.html`](./index.html) · 2.0 board: [`/roadmap-2.0`](/roadmap-2.0) · visual reference: [`palette.html`](./palette.html)
 
 ## What you get
 
@@ -13,7 +13,8 @@ Live demo: [`index.html`](./index.html) · visual reference: [`palette.html`](./
 | Full system | `card-board.css` + `card-board.js` | You need the hero, progress, north stars, filters, lanes, cards, and footer. |
 | Colors / tokens only | `tokens.css`, `tokens.json` | You only want the look, or you need to feed a design tool. |
 | Visual reference | `palette.html` | You need swatches, type specimens, spacing, card states, and filter states on one page. |
-| Data | `roadmap-1.0.json` | The full extracted board: 38 cards, three streams, four lanes. |
+| Data | `roadmap-1.0.json` | The 1.0 close board: 38 cards, three streams, four lanes. |
+| Data | `roadmap-2.0.json` | The revised 2.0 board: 19 cards over five streams — 14 shipped, 2 in Now, 1 in Later and 2 blocked. |
 | Small schema example | `cards.json` | A four-card starter with every field and every state. |
 | TypeScript | `card-board.d.ts` | Your host app is TypeScript. |
 | Prompt / spec | `PROMPT.md` | You want an LLM to reproduce or adapt this extraction. |
@@ -55,7 +56,8 @@ card-board/
 ├── card-board.d.ts       data and renderer types
 ├── tokens.css            the visual contract
 ├── tokens.json           W3C-style design tokens
-├── roadmap-1.0.json      the extracted 38-card board
+├── roadmap-1.0.json      the 1.0 close board (38 cards)
+├── roadmap-2.0.json      the revised 2.0 board (19 cards)
 ├── cards.json            small schema example
 ├── README.md             this guide
 ├── PROMPT.md             enhanced prompt for reproducing the extraction
@@ -160,11 +162,12 @@ board.render();              // re-render after mutating data
 ```
 
 The filter, count, and `data-stream` attribute are generated from the data.
-The two built-in stream colors are `hot` (warm) and `devise` (green).
+Built-in stream colors cover `hot` (warm), `devise` (green) and the five 2.0
+streams: `contract`, `runtime`, `agent`, `life` and `auth`.
 
 **Lanes.** Change `lanes` in the data. Lane colors come from
-`data-status`; the four built-ins are `now`, `next`, `later`, `shipped`. Add a
-dot/border rule for a new status in `card-board.css`.
+`data-status`; the five built-ins are `now`, `next`, `later`, `blocked`,
+`shipped`. Add a dot/border rule for a new status in `card-board.css`.
 
 **Type.** The source uses Inter with Segoe UI and system-ui fallbacks, Iowan
 Old Style with Palatino/Georgia, and JetBrains Mono with Consolas. If the host
@@ -202,8 +205,12 @@ are the main color mappings:
   the board.
 - Stream semantics are intentional: warm = active/hot path, green = Devise and
   shipped/evidence, grey = later. Do not swap them without a reason.
-- `roadmap-1.0.json` is a snapshot of the board on 13 December 2026: 38 cards,
-  34 shipped (89%). The live board is the source of truth.
+- `roadmap-1.0.json` is the 1.0 close snapshot for 18 December 2026: 38 cards,
+  36 shipped (95%), H17 blocked on external adopters and D10 open on an external
+  review. `roadmap-2.0.json` is the revised 2.0 board (19 cards; 3 shipped —
+  A2-01, A2-02 and A2-16 — 14 active in three capped waves, and 2 blocked;
+  A2-14 merged into A2-11 and A2-18 deferred out of 2.0); the plan behind it is
+  `ROADMAP_2.0.md` at the repository root, rendered at `/roadmap-2.0`.
 
 ## Skills
 

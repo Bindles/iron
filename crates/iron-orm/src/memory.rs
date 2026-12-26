@@ -15,7 +15,7 @@ use super::adapter::{
     apply_query, enforce_limits, query_matches, values_equal, Adapter, Column, ColumnType, Index,
     Join, Query, TableSchema,
 };
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 /// One table's schema and rows.
@@ -204,8 +204,9 @@ fn enforce_unique(
             }
             if tuples_equal(&values, &index_values(other, index)) {
                 return Err(Error::database(format!(
-                    "unique index `{}` already has a row with these values",
-                    index.name
+                    "unique index `{}` on ({}) already has a row with these values",
+                    index.name,
+                    index.columns.join(", ")
                 )));
             }
         }

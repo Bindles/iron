@@ -1,5 +1,6 @@
 //! Shared fixtures for the Iron adapter's tests.
 
+mod auth_guard;
 mod crud;
 mod index;
 mod pipeline;

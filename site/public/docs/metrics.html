@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTP metrics and bounded shutdown — iron</title>
+  <meta name="description" content="The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/metrics">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="HTTP metrics and bounded shutdown — iron">
+  <meta property="og:description" content="The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/metrics">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics" aria-current="page" class="is-active">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#http-metrics-seam-a2-09">HTTP metrics seam (A2-09)</a></li>
+              <li><a href="#bounded-shutdown-and-drain-a2-07">Bounded shutdown and drain (A2-07)</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Production · Metrics and drain</p>
+<h1 id="http-metrics-and-bounded-shutdown">HTTP metrics and bounded shutdown</h1>
+<p>Iron 2.0 gives every app two production seams without adding a default
+dependency:</p>
+<ul>
+<li><code>iron::metrics</code> records one sample per completed HTTP response.</li>
+<li><code>iron::server</code> drains in-flight requests for a configured budget after a
+shutdown signal, and <code>/ready</code> reports 503 while it drains.</li>
+</ul>
+<p>The two seams meet in <code>Application</code>: an app owns the drain flag and the metrics
+handle, and both are wired before the router is built.</p>
+<h2 id="http-metrics-seam-a2-09">HTTP metrics seam (A2-09)</h2>
+<h3 id="what-is-recorded">What is recorded</h3>
+<p><code>RequestMetric</code> has four fields:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>method</code></td>
+<td><code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>, <code>HEAD</code>, <code>OPTIONS</code>, <code>TRACE</code> or <code>CONNECT</code>.</td>
+</tr>
+<tr>
+<td><code>route</code></td>
+<td>Low-cardinality route name: an iron pattern such as <code>/posts/:id</code> for controller routes, the matched pattern for mounted axum routes such as <code>/health</code>, and <code>unmatched</code> for the static/404 fallback. Query strings, path parameters and request IDs are never part of the route name.</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>The HTTP response status code.</td>
+</tr>
+<tr>
+<td><code>duration</code></td>
+<td>Time from router edge to the final response, as <code>std::time::Duration</code>.</td>
+</tr>
+</tbody></table></div>
+<p>One outer middleware records every completed response exactly once: controller
+routes, mounted routers (<code>/health</code>, <code>/ready</code>, auth, admin), method mismatches
+(405), and the fallback (static files and 404s). The default handle is disabled,
+so a normal request pays one <code>Option</code> check and no allocation.</p>
+<h3 id="installing-a-recorder">Installing a recorder</h3>
+<p>The seam is dependency-free. Implement <code>MetricsRecorder</code> and install it on the
+application; <code>MemoryRecorder</code> is included for tests and local diagnostics.</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use iron::Application;
+use iron::metrics::MemoryRecorder;
+
+let recorder = Arc::new(MemoryRecorder::new());
+let mut app = Application::new(&quot;blog&quot;);
+app.set_metrics_recorder(recorder.clone());
+// app.call(...) or app.run(...) now records one sample per response.
+assert!(app.metrics().enabled());
+</code></pre>
+<p><code>recorder.record</code> runs on the request task after the response is built. Keep it
+cheap: hand the sample to a bounded channel or an aggregator, and do not block
+on network I/O.</p>
+<h3 id="opentelemetry-bridge">OpenTelemetry bridge</h3>
+<p>Enable the optional <code>metrics-otel</code> Cargo feature to compile
+<code>iron::metrics::otel</code>. It links no OpenTelemetry crate; the host supplies an
+<code>otel::Exporter</code> that forwards each <code>OtelPoint</code> to its meter provider.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>OTel signal</th>
+<th>Stability (December 2026)</th>
+<th>What iron exposes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Metrics</td>
+<td>Stable</td>
+<td><code>http.server.request.count</code> (<code>{request}</code>, counter) and <code>http.server.request.duration</code> (<code>s</code>, histogram), with <code>http.request.method</code>, <code>http.route</code> and <code>http.response.status_code</code> attributes.</td>
+</tr>
+<tr>
+<td>Logs</td>
+<td>Stable</td>
+<td>No separate log bridge in this seam; hosts keep structured logs in their logger.</td>
+</tr>
+<tr>
+<td>Traces</td>
+<td>Beta</td>
+<td>The request trace ring (<code>TRACE.md</code>) is development-only and separate. Iron does not claim a stable OTel trace exporter; a host may export its own spans.</td>
+</tr>
+</tbody></table></div>
+<p>The bridge is deliberately thin: no collector, no SDK, no background exporter,
+and no OTel dependency in the default build. <code>cargo check -p iron-framework --features metrics-otel</code> must compile, and the default build must compile with
+the feature off.</p>
+<h2 id="bounded-shutdown-and-drain-a2-07">Bounded shutdown and drain (A2-07)</h2>
+<h3 id="configuration">Configuration</h3>
+<p><code>Config</code> has a public <code>drain_timeout: Duration</code> field. The default is <strong>30
+seconds</strong>, the same wait Kubernetes gives a pod before SIGKILL. Set it with the
+builder or from the environment:</p>
+<pre><code class="language-rust">use std::time::Duration;
+use iron::Config;
+
+let config = Config::new(&quot;blog&quot;).with_drain_timeout(Duration::from_secs(10));
+</code></pre>
+<ul>
+<li><code>IRON_DRAIN_TIMEOUT_SECONDS</code> sets a positive number of seconds in
+<code>Config::from_env</code> (fractions such as <code>1.5</code> are accepted). Zero, negative and
+non-numeric values are ignored, so the default stays in place.</li>
+<li><code>with_drain_timeout(Duration::ZERO)</code> disables the wait and aborts in-flight
+connections immediately when shutdown starts.</li>
+<li>Related server limits stay in <code>Config</code>: <code>request_timeout</code>,
+<code>header_read_timeout</code>, <code>max_connections</code> and <code>max_connection_age</code>.</li>
+</ul>
+<h3 id="shutdown-sequence">Shutdown sequence</h3>
+<p><code>Application::run</code> and <code>Application::run_default</code> call
+<code>server::serve_with_shutdown_and_drain</code> with the app&#39;s shared <code>DrainState</code>.
+<code>server::serve</code> and <code>server::shutdown_signal</code> handle SIGINT and, on Unix,
+SIGTERM. Windows has no SIGTERM; Ctrl-C is the supported local signal.</p>
+<p>When the signal arrives:</p>
+<ol>
+<li>The server marks the shared <code>DrainState</code> as draining and tells existing
+HTTP/1 connections to stop keep-alive after their in-flight request.</li>
+<li>Existing in-flight requests finish and return their normal responses.</li>
+<li>New connections accepted during the drain serve one request and close, so a
+load balancer can poll the health routes:<ul>
+<li><code>GET /ready</code> returns <strong>503</strong> with the normal health report plus a
+<code>draining</code> degraded check.</li>
+<li><code>GET /health</code> stays <strong>200</strong> while liveness checks are healthy.</li>
+</ul>
+</li>
+<li>When all connections finish, the server returns. If the configured budget
+expires first, the server aborts the remaining connections and returns.</li>
+<li>The <code>DrainState</code> stays true until the process exits.</li>
+</ol>
+<p>Custom hosts that build their own router with <code>Application::build_router</code>
+should call <code>server::serve_with_shutdown_and_drain</code> with
+<code>Application::drain_state()</code> so <code>/ready</code> reports the drain. Mount health routes
+with <code>Application::mount_health()</code> to expose <code>/health</code> and <code>/ready</code>.</p>
+<h3 id="tests">Tests</h3>
+<p>The focused checks live with the code:</p>
+<ul>
+<li><code>crates/iron/tests/metrics.rs</code> drives a real router and asserts method,
+route, status and duration for a controller route, a mounted health route, a
+405 and the fallback.</li>
+<li><code>crates/iron/tests/drain.rs</code> uses a real socket and the shared <code>DrainState</code> to
+prove that <code>/ready</code> is 503 and <code>/health</code> is 200 during drain, the slow
+in-flight request completes, and a second run exits at a 150 ms budget while
+the slow handler is still pending.</li>
+<li><code>crates/iron/src/metrics.rs</code> and <code>crates/iron-health/src/lib.rs</code> have the
+in-memory recorder and extra-check unit tests.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/browser-gate"><span>Previous</span>Browser gates</a>
+<a class="doc-pager-next" href="/docs/deploy"><span>Next</span>Deploy and smoke →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

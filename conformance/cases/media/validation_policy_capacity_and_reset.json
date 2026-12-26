@@ -1,0 +1,556 @@
+{
+  "schema": 1,
+  "id": "media.validation.policy_capacity_and_reset",
+  "feature": "media.validation",
+  "level": "core",
+  "notes": "The upload policy validates the byte limit, allowed content types and normalized sorted order; the byte limit rejects oversized uploads; an asset holds at most 16 variants; reset clears assets and variants and restores the default policy.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": {
+              "max_bytes": 20971520,
+              "allowed": [
+                "application/pdf",
+                "image/avif",
+                "image/gif",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "text/csv",
+                "text/plain"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" },
+        "json": { "max_bytes": 0, "allowed": [] }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the upload limit must be positive" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" },
+        "json": { "max_bytes": 8, "allowed": ["bad"] }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "`bad` is not a valid content type" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" },
+        "json": { "max_bytes": 8, "allowed": ["image/png"], "extra": true }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "unknown field `extra`" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "max_bytes": 8,
+          "allowed": ["Image/PNG; q=1", " image/png", "text/plain"]
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": {
+              "max_bytes": 8,
+              "allowed": ["image/png", "text/plain"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "big.png",
+          "content_type": "image/png",
+          "size": 9,
+          "data": "123456789"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the upload is 9 bytes; the limit is 8" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "doc.pdf",
+          "content_type": "application/pdf",
+          "size": 1,
+          "data": "x"
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the content type `application/pdf` is not allowed" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v1",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v2",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v3",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v4",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v5",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v6",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v7",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v8",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v9",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v10",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v11",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v12",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v13",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v14",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v15",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v16",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/variants",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "key": "media/image/caad98d6482634ec-cat-photo.png",
+          "name": "v17",
+          "width": 10,
+          "height": 10,
+          "mode": "fit"
+        }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": { "error": "a media record may have at most 16 variants" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "assets": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": {
+              "max_bytes": 20971520,
+              "allowed": [
+                "application/pdf",
+                "image/avif",
+                "image/gif",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "text/csv",
+                "text/plain"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" },
+        "json": { "max_bytes": 1024, "allowed": ["image/png"] }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": { "max_bytes": 1024, "allowed": ["image/png"] }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": {
+              "max_bytes": 20971520,
+              "allowed": [
+                "application/pdf",
+                "image/avif",
+                "image/gif",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "text/csv",
+                "text/plain"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

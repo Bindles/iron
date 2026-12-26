@@ -53,12 +53,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install build tools for the C dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Install build tools and the parity interpreters
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev ruby python3
       - name: cargo build --workspace
         run: cargo build --workspace --all-targets
       - name: cargo test --workspace
         run: cargo test --workspace
+      - name: Check the Core Studio example is in sync
+        working-directory: examples/core-studio
+        run: ../../target/debug/iron core sync --check
+      - name: Core Studio smoke
+        run: sh examples/core-studio/smoke.sh
 
   hotreload:
     name: Hot-reload swap (${{ matrix.os }})
@@ -84,6 +89,15 @@ jobs:
       - name: Staged load, source replacement and swap
         run: cargo test -p hotreload-cabi --features loader --test load_generation
 
+  live-client:
+    name: Refresh client patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Run the refresh client DOM patch tests
+        run: bun test crates/hotreload-axum/tests/live_client.test.mjs crates/hotreload-axum/tests/decisions.test.mjs
+
   docs:
     name: Docs
     runs-on: ubuntu-latest
@@ -106,6 +120,19 @@ jobs:
       - name: Run the agent safety tests
         run: bun test scripts/agents.test.mjs
 
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build and check deterministic crate source tarballs
+        run: |
+          bun scripts/release-crates.mjs
+          bun scripts/release-crates.mjs --check
+      - name: Run the release hardening tests
+        run: bun test scripts/release-hardening.test.mjs
+
   orm:
     name: ORM score
     runs-on: ubuntu-latest
@@ -116,3 +143,63 @@ jobs:
         run: bun scripts/orm-score.mjs --check
       - name: Check the score in the docs
         run: bun scripts/check-score-docs.mjs
+
+  reload:
+    name: Reload gate
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # The persistent thin host and its rustc workers need the Windows GNU
+      # toolchain. RUSTUP_TOOLCHAIN overrides rust-toolchain.toml in the repo.
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Windows GNU Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustc -vV
+      - uses: Swatinem/rust-cache@v2
+      - name: Put MinGW on PATH
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Expose the MinGW toolchain
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright outside the repository
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gate-tools"
+          cd "$RUNNER_TEMP/gate-tools"
+          npm init -y
+          npm install "playwright@1.55.0"
+          node ./node_modules/playwright/cli.js install chromium
+      - name: Run the reload gate tests
+        shell: bash
+        run: bun test benchmarks/reload/gate.test.mjs
+      - name: Gate the latest recorded clean reload run
+        shell: bash
+        run: bun benchmarks/reload/gate.mjs --latest
+      - name: Run the live reload benchmark and gate
+        shell: bash
+        run: |
+          bun benchmarks/reload/gate.mjs --run \
+            --playwright-dir "$RUNNER_TEMP/gate-tools" \
+            --out "$RUNNER_TEMP/reload-live.json" \
+            --json "$RUNNER_TEMP/reload-gate.json"
+      - name: Upload the live reload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reload-live
+          path: |
+            ${{ runner.temp }}/reload-live.json
+            ${{ runner.temp }}/reload-gate.json
+          if-no-files-found: warn

@@ -6,12 +6,12 @@
   <title>Auth build log — iron</title>
   <meta name="description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/auth-build-log">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/auth-build-log">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Auth build log — iron">
   <meta property="og:description" content="The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/auth-build-log">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/auth-build-log">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -172,6 +244,8 @@
               <li><a href="#day-8--december-11-2026">Day 8 — December 11, 2026</a></li>
               <li><a href="#day-9--december-13-2026">Day 9 — December 13, 2026</a></li>
               <li><a href="#2026-12-14-the-generated-auth-setup-measured">2026-12-14: the generated auth setup, measured</a></li>
+              <li><a href="#2026-12-18-100-closure-reload-pass-15-and-the-revised-20-plan">2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan</a></li>
+              <li><a href="#2026-12-18-reload-pass-16-worker-lifecycle-multi-controller-memory-and-idle">2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)</a></li>
             </ol>
           </details>
       </aside>
@@ -588,7 +662,7 @@ returned 404 for <code>/docs/auth-axum</code>, <code>/docs/auth-crates</code>,
 link checker found three rendered links that still pointed at the Markdown
 file instead of <code>/docs/auth-axum</code>.</li>
 <li>Deployed <code>site/public</code> to the preview and production sites. Production is
-published at <code>https://iron.freebuff.site</code>.</li>
+published at <code>https://iron-docs-hom6sa.freebuff.site</code>.</li>
 <li><code>bun run check:links</code> after deploy — 24 pages, 1,079 internal links and 13
 external links pass. The five auth pages return 200, and <code>auth-crates</code>
 shows <code>Phase 1 complete</code>.</li>
@@ -814,6 +888,102 @@ first boot applied all five auth migrations to <code>db/development.json</code>,
 <p><strong>Before deploying:</strong> set <code>base_url</code>, switch to <code>install_auth_with_mailer</code>
 (the default discards mail), decide <code>confirmable</code>, and give sessions and
 throttles a shared store for more than one process.</p>
+<h2 id="2026-12-18-100-closure-reload-pass-15-and-the-revised-20-plan">2026-12-18: 1.0.0 closure, reload pass 15 and the revised 2.0 plan</h2>
+<p><strong>Status:</strong> iron workspace at 1.0.0 with a local annotated tag; 1.0 board at
+36 of 38 cards shipped.</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>1.0.0 freeze (D8): version 1.0.0 across the workspace, <code>VERSIONING.md</code>,
+<code>CHANGELOG.md</code> and <code>UPGRADING.md</code>; 83/83 shared conformance cases pass on
+iron and the in-repo Go host with matching <code>cases_hash</code>.</li>
+<li>Reload pass 15: binary-search PE export lookup and route payloads that omit
+unchanged action objects once action slots are confirmed; compile-flag probes
+rejected.</li>
+<li>Site and docs refresh: homepage at v1.0.0, <code>tasks.html</code> reads
+<code>roadmap-1.0.json</code> directly, <code>/roadmap-2.0</code> renders the 19-card board, and
+<code>ROADMAP_2.0.md</code> / <code>roadmap-2.0.json</code> cap three waves at five active cards
+(A2-14 merged into A2-11; A2-18 deferred out of 2.0).</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li>Clean controller gate at <code>109abf9</code>: 4.0 / 2.1 / 1.6 / 10.0 ms, total
+30.3 ms; all five gate rows and both safety checks pass (local Windows
+reference host, not CI).</li>
+<li>Route run at <code>0511ae3</code> (code <code>109abf9</code>): 148.0 ms total vs 531.8 ms fallback.</li>
+<li>Soak at <code>1a95111</code> (code <code>109abf9</code>): nine phases pass, 3,635 concurrent
+requests with 0 bad responses.</li>
+<li><code>cargo test --locked -p iron-cli --bin iron dev::</code> (101 tests) and
+<code>bun test benchmarks/reload/gate.test.mjs</code> (11 tests) passed before this
+docs pass; <code>bun run check:docs</code> and the local link crawl pass on this tree.</li>
+</ul>
+<p><strong>Open</strong></p>
+<ul>
+<li>H17 (two external adopters) and D10 (external security review) remain open
+on the 1.0 board.</li>
+<li>The live reload CI job has landed but has not run; A2-08 closes on its first
+green live run.</li>
+<li>The full workspace suite was not re-run on the 1.0.0 tree; the last full run
+was 3,971 tests in 145 suites on 2026-12-14.</li>
+<li>Canonical docs moved to the <strong>Iron docs</strong> site (id
+<code>8daaa0b8-a91e-4414-857c-43d2bee8407e</code>), published at
+<code>https://iron-docs-hom6sa.freebuff.site</code>; the former host is retired.</li>
+</ul>
+<h2 id="2026-12-18-reload-pass-16-worker-lifecycle-multi-controller-memory-and-idle">2026-12-18: reload pass 16 (worker lifecycle, multi-controller, memory and idle)</h2>
+<p><strong>Status:</strong> iron workspace at 1.0.0; 2.0 board still 3 shipped of 19; local
+Windows reference-host evidence updated to pass 16 (<code>8b7d1d1</code>).</p>
+<p><strong>Changed</strong></p>
+<ul>
+<li>Worker policy moved into <code>WorkerSession</code> and PE parsing into
+<code>rustc_worker_pe.rs</code>; a failed controller hot compile reports the real
+compiler error without retrying the full plugin while keeping the hot plan
+and prestarted replacement worker.</li>
+<li>Hot slices cover every simple controller listed in <code>src/controllers/mod.rs</code>
+with fixed shared action slots (up to 256), keep controllers outside the shape compiled
+in the base crate, and re-export app controllers so routes still work.</li>
+<li>The guarded literal fast path accepts decoded same-length plain, escaped and
+raw <code>str</code> literals; byte/C strings, raw CR/LF, length changes and
+compile-time uses still compile.</li>
+<li>Worker priority defaults to above-normal (<code>IRON_DEV_WORKER_PRIORITY</code>
+overrides) and idle workers stop after <code>IRON_DEV_WORKER_IDLE_MS</code> (default
+300000 ms). The soak samples host and both workers, checks no full-plugin
+retry on failed controller edits, and records idle stop/restart.</li>
+<li>Windows E2E test runs two real compiles on one worker PID, checks
+compile-error fallback and prestarted replacement recovery, and checks the
+missing/corrupt-driver-DLL fallback (a corrupt DLL that spawns then exits 2
+on <code>LoadLibraryW</code> falls back to normal rustc through the session).</li>
+</ul>
+<p><strong>Checks</strong></p>
+<ul>
+<li><code>cargo test -p iron-cli --bin iron dev::</code> — 106 passed (includes the Windows
+E2E worker lifecycle test and hot-slice tests).</li>
+<li>Clean ten-phase soak at <code>8b7d1d1</code> (default above-normal): 15 unloaded
+controller reloads median 157 ms (rebuild 152.0 ms, compile 149.8 ms), 15
+literal patches median 6 ms, failed controller edit 884 ms with no full
+plugin retry and 241 ms recovery on the prestarted worker, route add/remove
+161/147 ms, 3,095 concurrent requests with 0 bad responses through 8 hot
+compiles (201.8 ms loaded vs 149.8 ms unloaded, ratio 1.35) and 7 literal
+patches, 30-generation combined host+worker memory +3.62 / +2.49 MiB with
+same worker PIDs, idle stop/restart at 10 s (8.8 s observed) with the page
+still 200 and the next edit 225 ms on a new worker; raw
+<code>benchmarks/reload/results/soak-8b7d1d1.json</code>.</li>
+<li>Clean normal-priority comparison at <code>8b7d1d1</code>: 186.8 ms loaded vs 131.8 ms
+unloaded (ratio 1.42), 3,562 requests, 0 bad; raw
+<code>benchmarks/reload/results/soak-normal-8b7d1d1.json</code>.</li>
+<li>Clean route run at <code>8b7d1d1</code>: detect 3.0, rebuild 139.1 (compile 138.0),
+swap 1.4, request 4.0 ms, total 147.5 ms against 545.9 ms fallback, all 7
+trials hot; raw <code>benchmarks/reload/results/routes-8b7d1d1.json</code>.</li>
+<li>A temporary two-controller app verified controller edits on the hot slice
+(~154 ms and ~145 ms), a same-length literal edit in 1.6 ms, and a route edit
+in 142 ms; the temporary app was removed.</li>
+<li><code>bun run docs</code> and <code>bun run check:docs</code> pass on this tree.</li>
+</ul>
+<p><strong>Open</strong></p>
+<ul>
+<li>Live reload CI job has landed but has not run; A2-08 closes on its first
+green live run.</li>
+<li>Canonical site deployment remains blocked in this workspace as recorded in
+the pass 15 section.</li>
+</ul>
 <hr>
 <!--
 Template:
@@ -841,7 +1011,7 @@ Template:
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-multi-framework-blog"><span>Previous</span>Kickoff blog</a>
-<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+<a class="doc-pager-next" href="/docs/release-blog"><span>Next</span>Release blog →</a>
         </nav>
       </article>
     </div>
@@ -856,7 +1026,7 @@ Template:
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

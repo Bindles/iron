@@ -1,0 +1,3 @@
+# The reference route table, loaded as data.
+# Edit this file under `iron dev`; the live table swaps without a compile.
+root HomeController index

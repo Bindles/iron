@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Roadmap to 1.0 — iron</title>
-  <meta name="description" content="The delivery roadmap for iron hot reload and the Devise-shaped auth layer: every card, its status, and the evidence that will close it.">
+  <title>Roadmap to 1.0 (archive) — iron</title>
+  <meta name="description" content="The archived iron 1.0 delivery roadmap: 36 of 38 cards shipped (95%), with H17 and D10 open as external horizon items. The living roadmap is /docs/roadmap.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/tasks">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/tasks">
   <style>
     :root {
       --bg: #0a0b0d;
@@ -445,24 +445,24 @@
     <nav aria-label="Sections">
       <a href="/">Site</a>
       <a href="/docs/readme">Docs</a>
+      <a href="/docs/roadmap">Living roadmap</a>
+      <a href="/roadmap-2.0">Roadmap 2.0</a>
       <a href="/docs/hot-reload">Hot reload</a>
     </nav>
   </header>
 
   <main id="main" class="wrap">
     <section class="hero" aria-labelledby="roadmap-title">
-      <p class="kicker">Delivery roadmap <span class="sep">·</span> <span class="date">13 December 2026</span></p>
-      <h1 id="roadmap-title">Roadmap <em>to 1.0</em></h1>
+      <p class="kicker">1.0 board (archive) <span class="sep">·</span> <span class="date">1.0.0 · 18 December 2026</span></p>
+      <h1 id="roadmap-title">1.0 board <em>archive</em></h1>
       <p class="lede">
-        The work between today and 1.0, split into cards. Shipped means the implementation
-        and its repository tests pass. Browser gates are their own cards. Every other
-        card names the evidence that will close it.
+        This is the archived 1.0 board, kept as a record. The living roadmap is <a href="/docs/roadmap">ROADMAP.md</a>, with hot-reload rounds R11–R21 and next open card R14. iron 1.0.0 is tagged locally: 36 of 38 cards are shipped; the two open cards are external horizon items: two external adopters (H17) and an independent security review (D10). The next horizon is the revised <a href="/roadmap-2.0">Roadmap to 2.0</a>.
       </p>
       <div class="progress" aria-label="Roadmap progress">
         <div class="progress-track" role="presentation">
           <div class="progress-fill" id="progress-fill"></div>
         </div>
-        <p class="progress-label" id="progress-label"><strong>34</strong> of 38 shipped · 89%</p>
+        <p class="progress-label" id="progress-label"><strong>36</strong> of 38 shipped · 95%</p>
       </div>
     </section>
 
@@ -491,15 +491,15 @@
         <span class="tag">North star · Devise</span>
         <h2>One contract, two runtimes.</h2>
         <p>
-          Zero undocumented differences; a shared conformance suite; 1.0 tags for both
-          ports; a published security review; reproducible performance numbers; docs
-          generated from one source.
+          Zero undocumented differences; one shared conformance suite (83/83 on iron and Go);
+          local 1.0.0 tag; reproducible performance numbers; docs generated from one source.
+          An external security review (D10) and a Go 1.0 release on the canonical module remain open.
         </p>
         <div class="chips" aria-label="Targets">
           <span class="chip">0 undocumented differences</span>
-          <span class="chip">1 conformance suite</span>
-          <span class="chip">1.0 on both ports</span>
-          <span class="chip">published review</span>
+          <span class="chip">83/83 shared cases</span>
+          <span class="chip">local 1.0.0</span>
+          <span class="chip">external review open</span>
           <span class="chip">reproducible numbers</span>
           <span class="chip">one doc source</span>
         </div>
@@ -527,185 +527,29 @@
     <section class="board" id="board" aria-label="Roadmap cards"></section>
 
     <footer class="board-footer">
-      <p>Status is a plan, not a promise. Shipped means the implementation and its repository tests pass; browser gates are separate cards.</p>
-      <p class="mono">Repository gate · 2,768 tests passed · 45 ignored · 13 December 2026</p>
+      <p>Status is a plan, not a promise. 36 of 38 shipped (95%); H17 and D10 are external horizon cards. Shipped means the implementation and its repository tests pass; browser gates are separate cards.</p>
+      <p class="mono">1.0.0 · 3,971 tests and doc examples in 145 suites (last full workspace run, 14 December 2026) · 83/83 shared conformance on iron and Go · 18 December 2026</p>
       <p class="mono">H = hot reload · D = Devise · E = doctrine evidence · S / M / L = effort</p>
-      <p><a href="/docs/hot-reload">Hot reload manual</a> · <a href="/docs/auth-ports">Rust and Go auth</a> · <a href="/design/card-board/">Card-board system</a></p>
+      <p><a href="/roadmap-2.0">Roadmap to 2.0</a> · <a href="/docs/roadmap-2">2.0 plan</a> · <a href="/docs/release-blog">Release blog</a> · <a href="/docs/hot-reload">Hot reload manual</a> · <a href="/docs/auth-ports">Rust and Go auth</a> · <a href="/design/card-board/">Card-board system</a></p>
     </footer>
   </main>
 
-  <script>
+  <script type="module">
     "use strict";
 
-    const CARDS = [
-      // Hot reload — shipped.
-      { id: "H1", stream: "hot", status: "shipped", effort: "M", title: "In-process generation swap",
-        desc: "The host keeps its listener and runtime. In-flight requests finish on their old generation. A failed build keeps the old generation.",
-        done: "A Rust edit swaps a new library and an open request is never dropped." },
-      { id: "H2", stream: "hot", status: "shipped", effort: "M", title: "Build feedback",
-        desc: "Status JSON, build timing, and a compiler-error overlay with Copy, Dismiss and Escape.",
-        done: "A failed build shows the error and the page does not reload.",
-        evidence: "Server status tests pass. Browser-checked: the overlay shows the error and the page stays." },
-      { id: "H3", stream: "hot", status: "shipped", effort: "M", title: "CSP-safe injection",
-        desc: "The refresh client works under a strict Content-Security-Policy with one hash and scoped connect paths.",
-        done: "A strict-policy page refreshes without 'unsafe-inline' or a wildcard." },
-      { id: "H4", stream: "hot", status: "shipped", effort: "S", title: "iron dev --refresh",
-        desc: "An optional loopback proxy in front of the supervised child. Templates refresh; a Rust edit restarts the child.",
-        done: "The flag refreshes the page, and no flag leaves responses untouched." },
-      { id: "H5", stream: "hot", status: "shipped", effort: "M", title: "Swap benchmark",
-        desc: "A repeatable cargo bench with p50, p95 and memory numbers on Windows.",
-        done: "The command and machine are published, and the swap path is flat in memory." },
-      { id: "H6", stream: "hot", status: "shipped", effort: "M", title: "Push refresh (SSE)",
-        desc: "The host pushes status over /__hotreload/events. The client falls back to the 500 ms status poll when EventSource is unavailable.",
-        done: "A bump reaches a connected client without polling, and the fallback still passes.",
-        evidence: "SSE frame tests pass. Browser-checked: push reload and the polling fallback." },
-      { id: "H7", stream: "hot", status: "shipped", effort: "M", title: "CSS hot swap",
-        desc: "A stylesheet-only change rewrites same-origin stylesheet links with a cache-busting query. The page, form state and scroll stay.",
-        done: "A CSS edit changes the page with no reload, and a non-CSS asset still reloads.",
-        evidence: "Style-lane tests pass. Browser-checked: the swap keeps form state and scroll, and a non-CSS change reloads." },
-      { id: "H19", stream: "hot", status: "shipped", effort: "M", title: "Parallel watcher scan",
-        desc: "One walk per root into a sorted vector, bounded parallel file hashing, 128 KiB read blocks, and a four-lane block mix.",
-        done: "The scan benchmark shows at least 2x on small and large trees.",
-        evidence: "The stat-gated cache re-reads only changed files plus a 2 s recent window. Warm scan: 1.2 ms at 1,000 files; 4.95 ms median at 10,000 (4.83–5.25 ms across five runs; one earlier run 5.97 ms), zero files re-read. Recent-window A/B: 7.7x small, 18.5x large." },
-
-      // Devise — shipped.
-      { id: "D1", stream: "devise", status: "shipped", effort: "L", title: "Rust auth core",
-        desc: "Argon2id, server sessions, CSRF, lockable, confirmable, recoverable, rememberable, trackable, timeoutable, TOTP and Google.",
-        done: "The Rust auth suite passes." },
-      { id: "D2", stream: "devise", status: "shipped", effort: "L", title: "Go port of the core behavior",
-        desc: "The same behavior contract for Go's net/http, with a Store seam and a memory store.",
-        done: "go test ./... and go test -race ./... pass.", dep: "D1" },
-      { id: "D3", stream: "devise", status: "shipped", effort: "M", title: "Hashed API tokens in Rust",
-        desc: "Issue, revoke, authenticate, request guard, expiry and last-used time.",
-        done: "The Rust suite covers issue, use, revoke, expiry and lockout.", dep: "D1",
-        evidence: "No Go release has API tokens: not the in-repo v0.1 and not canonical v0.2.2." },
-      { id: "D4", stream: "devise", status: "shipped", effort: "M", title: "Account editing, TOTP recovery and mail in Go",
-        desc: "Account email and password editing, TOTP recovery codes, SMTP and a bounded queue.",
-        done: "The canonical ironauth v0.2.2 feature tests pass.",
-        evidence: "These features are not in the in-repo go/ v0.1 copy; they live in github.com/Bindles/ironauth v0.2.2." },
-
-      // Hot reload — now.
-      { id: "H8", stream: "hot", status: "now", effort: "L", title: "Generated-project browser gate",
-        desc: "An iron new app in a real browser: Rust edit, template edit, CSS edit and compile-error overlay, with no manual refresh.",
-        done: "CI runs that flow and fails if a reload is missed.", dep: "H4 · H6",
-        evidence: "CI has run the gate twice (16c7f5c, a4c4245) and both runs failed in the gate step. The failure screenshot and server log are uploaded as browser-gate-artifacts; GitHub needs a login to download them. The same gate passes locally on Windows. No green CI run yet, so the CI criterion stays open." },
-      { id: "H9", stream: "hot", status: "shipped", effort: "M", title: "Linux and macOS evidence",
-        desc: "The loader and benchmark run in a CI matrix, with published p50, p95 and memory.",
-        done: "A clean CI run links the artifacts.", dep: "H5",
-        evidence: "A clean CI run on 12 December 2026 (commit a4c4245) passed the swap and auth benchmarks on ubuntu-latest, macos-latest and windows-latest, and uploaded bench-ubuntu-latest, bench-macos-latest and bench-windows-latest: https://github.com/Bindles/iron/actions/runs/48988469685. The files hold p50, p95 and memory; GitHub needs a login to download them." },
-      { id: "H14", stream: "hot", status: "shipped", effort: "L", title: "Framework adapters",
-        desc: "Tested Tower/Hyper and Laravel Rust fixtures, plus C conformance in CI.",
-        done: "Each adapter builds, swaps and serves after a reload.",
-        evidence: "A raw Tower/Hyper worker at examples/hot-reload/hyper-guest builds two generations, swaps them through the real loader and serves the new body. The hand-written C worker serves root, binary echo and 404 through the real loader; two more builds check protocol and ABI refusals, and CI sets CC so the C test cannot skip. A real laravel-rust 0.2.0 worker at examples/hot-reload/laravel-guest boots an Application, exports Application::into_router() through hotreload-axum, answers /health and renders / from resources/views/welcome.html. Its ignored test changes template-v1 to template-v2 without a rebuild, then swaps to a second build that serves generation=first on protocol 2. Run: cargo test -p hotreload-cabi --features builder,loader --test laravel_guest -- --ignored. The fixture is outside the workspace for its higher MSRV and larger dependency tree." },
-
-      // Shipped this wave.
-      { id: "H10", stream: "hot", status: "shipped", effort: "L", title: "OS-event watching and CLI CSS lane",
-        desc: "hotreload-cli --css detects a stylesheet change and calls the style lane; --refresh keeps a full reload. Polling stays the default backend.",
-        done: "The CLI demo swaps a stylesheet and detects a change in a 10k-file tree within 50 ms.", dep: "H7",
-        evidence: "A CSS edit in a 10,000-file tree is detected in 1.2 ms and calls LiveReload::styles. A warm scan is 1.2 ms at 1,000 files and a 4.95 ms median at 10,000 (4.83–5.25 ms across five runs; one earlier run 5.97 ms), around the 5 ms target and far under the 50 ms done criterion without OS events. An OS-event backend was not adopted." },
-      { id: "H11", stream: "hot", status: "shipped", effort: "L", title: "Worker shutdown hook",
-        desc: "Reclaim the per-generation Axum handler and runtime through an optional hot_reload_shutdown symbol that the loader calls before unload.",
-        done: "200 served swaps add less than 1 MiB.", dep: "H5",
-        evidence: "The guest exports warm and shutdown through export!; the loader warms before publish and calls shutdown on a dedicated thread before unload. First request after a load: 0.64 ms. 200 served swaps: +0.02 MiB. 200 handler-shutdown cycles each release one worker, the last handler answers 503, and 20 warm/shutdown cycles leave nothing to shut down." },
-      { id: "H12", stream: "hot", status: "shipped", effort: "S", title: "Stale staged-link sweep",
-        desc: "Clean leftover generation links on start after a killed host. The name carries pid and timestamp; the sweep keeps young, own-process and locked links.",
-        done: "A simulated crash leaves no stale copy after the next start.",
-        evidence: "staging::sweep_stale removes an old foreign link and keeps fresh, current-pid and malformed names; Reloader::open sweeps once per process with a one-hour threshold. A 100 MiB build is hard-linked next to its artifact in 0.35 ms instead of a 32.4 ms copy, and a build replaces its output path, so the loaded generation keeps the old image." },
-      { id: "H13", stream: "hot", status: "shipped", effort: "M", title: "Reload coalescing",
-        desc: "Coalesce rapid saves and never serve a superseded build.",
-        done: "A save burst costs at most two builds, and the last generation serves.", dep: "H1",
-        evidence: "one_save_burst_produces_one_build_and_one_swap: a settled burst is one build. a_change_during_a_build_makes_it_stale: one save during that build adds one follow-up, and the stale artifact never loads. The watcher waits 50 ms of quiet and the CLI polls at 16 ms." },
-      { id: "H16", stream: "hot", status: "shipped", effort: "L", title: "Protocol v1 spec",
-        desc: "Version negotiation, refusal tests, a published C header, and a minimal C worker.",
-        done: "The C worker serves the fixture, and bad versions are refused.", dep: "H14",
-        evidence: "The C worker serves root, binary echo and 404 through the real loader; a protocol-99 worker and a foreign-ABI worker are refused with named errors; the header stays in sync with the Rust magic." },
-      { id: "H18", stream: "hot", status: "shipped", effort: "L", title: "Security and failure model",
-        desc: "Threat model, codec and dispatch fuzzing, and crash containment.",
-        done: "Fuzzing runs a large corrupted-input corpus with no host crash.",
-        evidence: "SECURITY.md names the trust boundary and the residual risks. 20,000 mutated decodes and 2,000 corrupt dispatches run with no panic; a 33.6 MB declared body is refused in 249 ms." },
-
-      // Devise — shipped this wave.
-      { id: "D5", stream: "devise", status: "shipped", effort: "M", title: "Go per-IP login throttle",
-        desc: "Match the Rust account plus IP budget.",
-        done: "A distributed spray is throttled, and a shared office IP keeps the account budget.",
-        evidence: "In-repo Go now charges an ip: bucket at 4x the account budget and reads X-Forwarded-For only with TrustProxyHeaders. The shared IP-spray case passes on Go. Published ironauth v0.2.2 still keys by account only; that gap is named in AUTH_PORTS.md." },
-      { id: "D6", stream: "devise", status: "shipped", effort: "M", title: "Shared conformance vectors",
-        desc: "One JSON suite of request and response cases, read by both ports.",
-        done: "Both ports run every case in the shared suite.", dep: "D1 · D2",
-        evidence: "conformance/vectors.json has 3 shared cases. Rust and Go run all 3. Rust-only API-token behavior stays in the normal Rust tests." },
-
-      // Devise — next.
-      { id: "D7", stream: "devise", status: "shipped", effort: "M", title: "Token management routes and account UI (Rust)",
-        desc: "Issue, list, revoke, expiry and last-used in Rust HTML and JSON, with CSRF.",
-        done: "A Rust user can manage a token from the browser, and the Rust route tests pass.", dep: "D3",
-        evidence: "Rust API-token tests issue, list, authenticate and revoke one token. No Go release has token routes. HTML was exercised by the tests, not a browser." },
-      { id: "D9", stream: "devise", status: "shipped", effort: "M", title: "Published performance and security evidence",
-        desc: "Argon2id cost, session throughput, revocation and lockout tests, runnable with committed commands.",
-        done: "The numbers are in the manual with the command.",
-        evidence: "Same-host rerun: Rust p50 sign-in 35–41 ms, current_user 1.7–2.3 us, API-token auth 2.1–3.4 us (was 5.6 us); legacy Go v0.1 current_user 571–589 ns (438–461 ns parallel), sign-in 43.7 ms. Commands: cargo bench -p iron-auth-core --bench auth; go test ./auth -run '^$' -bench . -benchmem. Canonical Go v0.2.2 publishes no benchmark table." },
-      { id: "D11", stream: "devise", status: "shipped", effort: "M", title: "Pluggable Go session store",
-        desc: "A shared session store and a PostgreSQL example.",
-        done: "Two processes share a session in a test.",
-        evidence: "PostgreSQL 16.4 integration test passes: two independent database handles and two HTTP handlers share, rotate and destroy one session; adapter expiry and pruning pass. The default Go and race suites pass." },
-      { id: "D12", stream: "devise", status: "shipped", effort: "S", title: "Passkeys/WebAuthn decision",
-        desc: "A threat model and scope decision, plus the WebAuthn ceremony layer.",
-        done: "Accepted for 1.x, or explicitly out of scope.",
-        evidence: "Both manuals keep passkey UI out of scope for 1.x. The Rust-only iron-auth-passkey crate provides server-side WebAuthn registration/authentication ceremonies, a credential store trait, and last-factor/step-up guards; no auth route mounts it yet. Go has no passkeys." },
-
-      // Doctrine evidence — shipped.
-      { id: "E1", stream: "doctrine", status: "shipped", effort: "S", title: "P2/P3 runtime falsifiers",
-        desc: "A test-only Validate impl records whether save validates; a counting adapter watches construction, drop and the awaited execution point.",
-        done: "The P2/P3 tests fail if save validates or a dropped query selects.",
-        evidence: "orm::tests::falsifiers passes: save writes while the recorder stays false; build/drop select zero and all selects once." },
-      { id: "E2", stream: "doctrine", status: "shipped", effort: "S", title: "SQL-binding route proof",
-        desc: "A quote-bearing title that would drop the table goes through the blog's real SQLite route and is read back byte-identically.",
-        done: "The hostile title is stored unchanged and all seeded rows survive.",
-        evidence: "sql_values_are_bound_on_the_sqlite_route passes on the SQLite blog build; the table and its rows remain." },
-      { id: "E3", stream: "doctrine", status: "shipped", effort: "S", title: "Falsifier index check",
-        desc: "Extract every test named in FALSIFIERS.md and assert it still exists as a test function in the workspace.",
-        done: "Renaming or deleting a cited test fails the index test.",
-        evidence: "every_test_named_in_the_falsifiers_still_exists passes; 34 cited names checked." },
-      { id: "E4", stream: "doctrine", status: "shipped", effort: "S", title: "Limitation index guard",
-        desc: "LIMITATIONS.md points each edge at the code that causes it and the prose that names it; a test checks every path and needle.",
-        done: "A moved module or deleted limitation sentence fails the index test.",
-        evidence: "every_limitation_points_at_living_prose passes across 11 indexed limits." },
-      { id: "E5", stream: "doctrine", status: "shipped", effort: "S", title: "Ledger integration",
-        desc: "P2, P3, P5, P7 and P8 now cite the new evidence; the public README links the edge index.",
-        done: "The ledger, FALSIFIERS and task list describe the tested state.",
-        evidence: "FALSIFIERS, DOCTRINE and README updated; site docs and links checks pass." },
-      { id: "E6", stream: "doctrine", status: "shipped", effort: "S", title: "Board refresh",
-        desc: "The roadmap shows the doctrine evidence as a third stream and the snapshot data matches.",
-        done: "The board renders every stream with all three filters.",
-        evidence: "The board count is computed from the card list; this wave moved it to 34 of 38, 89%, with two more cards in Now." },
-
-      // Hot reload — streaming, server push.
-      { id: "H15", stream: "hot", status: "shipped", effort: "L", title: "Streaming ABI (server push)",
-        desc: "Protocol v2 streams the response head and body chunks, SSE and a 101 route's body as binary WebSocket messages. Request bodies stay buffered; Axum's WebSocketUpgrade extractor is not bridged.",
-        done: "A real SSE route and a real WebSocket client pass the adapter test.",
-        evidence: "Protocol 2 is negotiated and v1 still loads. The emit callback feeds two bounded stages of 8 chunks. Tests: a real v2 cdylib streams through the loader; a real SSE route and a real 101 route with a tokio-tungstenite client pass through the adapter; a slow reader queues at most 17 chunks. Full-duplex messages and streamed request bodies remain open." },
-      { id: "H17", stream: "hot", status: "now", effort: "M", title: "Adoption pack",
-        desc: "A cargo install guide, migration from cargo-watch, a comparison table, and two external projects.",
-        done: "Two external repos are listed with a working config and CI.", dep: "H14 · H16",
-        evidence: "HOT_RELOAD_ADOPTION.md now covers install, worker layout, the generic host, cargo-watch migration, a comparison table and an external-project checklist. No external repository has adopted it yet, so the done criterion is still open." },
-      // Devise — later.
-      { id: "D10", stream: "devise", status: "later", effort: "L", title: "External security review",
-        desc: "An independent review of both ports.",
-        done: "Findings are closed and published.", dep: "D8" },
-      { id: "D13", stream: "devise", status: "shipped", effort: "M", title: "Single-source parity docs",
-        desc: "One route contract that both ports check, plus one comparison page.",
-        done: "Both ports read one route list, and either fails when a listed route stops answering.", dep: "D6",
-        evidence: "conformance/routes.json lists the 17 routes both ports mount; a Rust test and a Go test read it and fail if one stops answering. Rust-only routes are covered by Rust tests. AUTH_PORTS.md records the one named difference, the published Go IP budget." },
-      { id: "D8", stream: "devise", status: "later", effort: "M", title: "1.0 freeze",
-        desc: "Semver, API review, migration guide and deprecation policy.",
-        done: "A 1.0 tag passes the conformance suite and the docs build.", dep: "D6 · D7 · D9" }
-    ];
-
-    const LANES = [
-      { key: "now", label: "Now", note: "Active, or the next slice to start." },
-      { key: "next", label: "Next", note: "Scoped and accepted; starts after Now." },
-      { key: "later", label: "Later", note: "Horizon; needs a decision or a dependency." },
-      { key: "shipped", label: "Shipped", note: "Implementation and tests pass; browser gates are separate." }
-    ];
+    async function start() {
+      let data;
+      try {
+        const response = await fetch("/design/card-board/roadmap-1.0.json");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        data = await response.json();
+      } catch (error) {
+        const boardSlot = document.getElementById("board");
+        boardSlot.replaceChildren(element("p", "empty", "Could not load the roadmap data (" + error.message + "). Open /docs/readme for the manual, /roadmap-2.0 for the next horizon, or /docs/roadmap-2 for the plan."));
+        return;
+      }
+      const CARDS = data.cards;
+      const LANES = data.lanes;
 
     const STREAM_LABEL = { hot: "Hot reload", devise: "Devise", doctrine: "Doctrine" };
     const board = document.getElementById("board");
@@ -827,7 +671,9 @@
       if (slot) slot.textContent = String(count);
     }
 
-    render();
+      render();
+    }
+    start();
   </script>
 </body>
 </html>

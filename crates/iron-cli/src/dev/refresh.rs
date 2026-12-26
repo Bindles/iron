@@ -17,7 +17,7 @@
 //! HTML page can still be inspected and injected.
 
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
 
@@ -40,8 +40,6 @@ pub(super) struct Proxy {
     address: SocketAddr,
     /// The private port of the child that currently owns new requests.
     upstream: Arc<AtomicU16>,
-    /// Build state and the browser client shared with the proxy.
-    pub(super) status: LiveReload,
 }
 
 impl Proxy {
@@ -77,12 +75,18 @@ pub(super) fn proxy_bind(root: &Path) -> Result<String, String> {
     let host = configured_value(root, "HOST")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let port = configured_value(root, "PORT").unwrap_or_else(|| "3000".to_string());
-    let port: u16 = port
-        .trim()
-        .parse()
-        .map_err(|_| format!("PORT `{port}` is not a number; set a port such as 3000"))?;
+    let port = configured_port(root)?;
     Ok(join_host_port(host.trim(), port))
+}
+
+/// The application port from `PORT` (parent environment, then `.env`), or
+/// `3000` when unset. `iron dev` uses it for the MCP preferred port and the
+/// plain-mode request trace endpoint.
+pub(super) fn configured_port(root: &Path) -> Result<u16, String> {
+    let port = configured_value(root, "PORT").unwrap_or_else(|| "3000".to_string());
+    port.trim()
+        .parse()
+        .map_err(|_| format!("PORT `{port}` is not a number; set a port such as 3000"))
 }
 
 /// Read one value from the parent environment, then from `.env`.
@@ -125,7 +129,20 @@ fn display_url(address: SocketAddr) -> String {
 /// normal `iron dev` error instead of a background panic. The child port is
 /// chosen after the public listener is held, which keeps the two distinct even
 /// when `PORT=0`.
+#[cfg(test)]
 pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
+    start_proxy_with_status(public, LiveReload::new(), None)
+}
+
+/// Start the optional browser-refresh proxy with the shared reload status
+/// handle that the dev MCP bridge also reads. `public_dir`, when present, is
+/// the application's `public/` directory: responses for files in it are sent
+/// with `no-store`, so a reload or stylesheet swap never runs a cached copy.
+pub(super) fn start_proxy_with_status(
+    public: &str,
+    status: LiveReload,
+    public_dir: Option<PathBuf>,
+) -> Result<Proxy, String> {
     let listener = StdTcpListener::bind(public)
         .map_err(|error| format!("could not bind browser refresh at {public}: {error}"))?;
     let address = listener
@@ -137,8 +154,8 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
     let child_port = free_loopback_port()?;
     let upstream = Arc::new(AtomicU16::new(child_port));
     let server_upstream = Arc::clone(&upstream);
-    let status = LiveReload::new();
-    let server_status = status.clone();
+    let server_status = status;
+    let server_public = public_dir.map(Arc::new);
 
     std::thread::Builder::new()
         .name("iron-dev-refresh".to_string())
@@ -161,7 +178,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
                         return;
                     }
                 };
-                let app = proxy_router(server_upstream, server_status);
+                let app = proxy_router(server_upstream, server_status, server_public);
                 // Axum does not set TCP_NODELAY on accepted sockets. Without
                 // it, a small SSE event can wait on Nagle's algorithm behind
                 // the previous write, adding a delayed-ACK stall before the
@@ -176,11 +193,7 @@ pub(super) fn start_proxy(public: &str) -> Result<Proxy, String> {
         })
         .map_err(|error| format!("could not start browser refresh thread: {error}"))?;
 
-    Ok(Proxy {
-        address,
-        upstream,
-        status,
-    })
+    Ok(Proxy { address, upstream })
 }
 
 /// An unused loopback port for the child. The public listener is already bound.
@@ -196,7 +209,11 @@ fn free_loopback_port() -> Result<u16, String> {
 /// A router that forwards every request to the current child and adds the
 /// refresh client. The upstream port is read per request, so a ready new child
 /// takes new requests without rebinding the public listener.
-fn proxy_router(upstream: Arc<AtomicU16>, status: LiveReload) -> Router {
+fn proxy_router(
+    upstream: Arc<AtomicU16>,
+    status: LiveReload,
+    public_dir: Option<Arc<PathBuf>>,
+) -> Router {
     // `HttpConnector` leaves `TCP_NODELAY` off by default; enable it so
     // proxied requests are not held back by Nagle on the loopback hop either.
     let mut connector = HttpConnector::new();
@@ -208,7 +225,8 @@ fn proxy_router(upstream: Arc<AtomicU16>, status: LiveReload) -> Router {
         let port = upstream.load(Ordering::Acquire);
         let upstream = format!("127.0.0.1:{port}");
         let status = forward_status.clone();
-        async move { forward(client, upstream, request, status).await }
+        let public_dir = public_dir.clone();
+        async move { forward(client, upstream, request, status, public_dir).await }
     });
     status.wrap(app)
 }
@@ -219,6 +237,7 @@ async fn forward(
     upstream: String,
     request: Request,
     status: LiveReload,
+    public_dir: Option<Arc<PathBuf>>,
 ) -> Response {
     let method = request.method().clone();
     let path = request
@@ -259,11 +278,103 @@ async fn forward(
             let mut response = Response::new(Body::new(body));
             *response.status_mut() = parts.status;
             *response.headers_mut() = filtered_headers(&parts.headers);
+            let public_file = public_dir
+                .as_deref()
+                .is_some_and(|root| is_public_file(root, &path));
+            apply_reload_cache_headers(response.headers_mut(), public_file);
             response
         }
         Err(error) => bad_gateway(format!(
             "iron dev: the application is not ready on its private port ({error})"
         )),
+    }
+}
+
+/// Override caching for responses the dev loop can replace. HTML and files
+/// served from `public/` must be revalidated on every request, so a full
+/// reload or stylesheet swap never runs stale code. Other responses keep
+/// their cache headers and validators untouched.
+fn apply_reload_cache_headers(headers: &mut HeaderMap, public_file: bool) {
+    if !public_file && !is_html_response(headers) {
+        return;
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.remove(header::ETAG);
+    headers.remove(header::LAST_MODIFIED);
+    headers.remove(header::EXPIRES);
+}
+
+fn is_html_response(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("text/html")
+        })
+}
+
+/// Whether a request path resolves to an existing file under `public/`.
+/// Query strings are ignored and traversal or encoded separators are refused.
+fn is_public_file(root: &Path, request_path: &str) -> bool {
+    let path = request_path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(request_path);
+    let Some(relative) = path.strip_prefix('/') else {
+        return false;
+    };
+    if relative.is_empty() {
+        return false;
+    }
+    let mut target = root.to_path_buf();
+    for segment in relative.split('/') {
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return false;
+        }
+        let decoded = percent_decode(segment);
+        if decoded.is_empty()
+            || decoded == "."
+            || decoded == ".."
+            || decoded.contains('/')
+            || decoded.contains('\\')
+            || decoded.contains('\0')
+        {
+            return false;
+        }
+        target.push(decoded);
+    }
+    target.is_file()
+}
+
+fn percent_decode(segment: &str) -> String {
+    let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            {
+                decoded.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -404,6 +515,25 @@ mod tests {
             .unwrap_or(0)
     }
 
+    fn open_client_tag() -> &'static str {
+        "<script src=\"/__hotreload.js\" data-hr-generation=\"0\" data-hr-inline-style=\"open\" defer></script>"
+    }
+
+    fn cache_public_dir(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "iron-refresh-{}-{label}-{:x}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos() as u64)
+                .unwrap_or(0),
+            std::sync::atomic::AtomicU64::new(0).fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("assets/app.js"), "console.log(\"new\");").unwrap();
+        root
+    }
+
     #[test]
     fn refresh_proxy_recovers_and_injects_the_client() {
         use std::io::{Read, Write};
@@ -415,10 +545,7 @@ mod tests {
         // with the poller, not a plain 502 that cannot recover.
         let waiting = get(&proxy, "/");
         assert!(waiting.contains("Waiting for the application"), "{waiting}");
-        assert!(
-            waiting.contains("<script src=\"/__hotreload.js\" defer></script>"),
-            "{waiting}"
-        );
+        assert!(waiting.contains(open_client_tag()), "{waiting}");
 
         let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
         let (sent, received) = mpsc::channel();
@@ -439,10 +566,7 @@ mod tests {
 
         let response = get_with_headers(&proxy, "/hello?x=1", "Accept-Encoding: gzip\r\n");
         assert!(response.contains("hello"), "{response}");
-        assert!(
-            response.contains("<script src=\"/__hotreload.js\" defer></script>"),
-            "{response}"
-        );
+        assert!(response.contains(open_client_tag()), "{response}");
         let request = received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(request.starts_with("GET /hello?x=1 "), "{request}");
         assert!(
@@ -535,9 +659,127 @@ mod tests {
             "{response}"
         );
         assert!(
+            response.contains("localhost/__hotreload/report"),
+            "{response}"
+        );
+        assert!(
+            response.contains("style-src 'sha256-"),
+            "the overlay stylesheet is allowed by one hash: {response}"
+        );
+        assert!(
             !response.contains("unsafe-inline; script-src"),
             "{response}"
         );
+        assert!(
+            response.contains("data-hr-inline-style=\"guarded\""),
+            "{response}"
+        );
+    }
+
+    #[test]
+    fn html_and_public_files_are_no_store_while_other_cache_headers_stay() {
+        use std::io::{Read, Write};
+
+        let public = cache_public_dir("headers");
+        let proxy = start_proxy_with_status("127.0.0.1:0", LiveReload::new(), Some(public.clone()))
+            .unwrap();
+        let upstream = StdTcpListener::bind(("127.0.0.1", proxy.child_port())).unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..4 {
+                let Ok((mut socket, _)) = upstream.accept() else {
+                    break;
+                };
+                let mut buffer = [0u8; 4096];
+                let read = socket.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let target = request.split_whitespace().nth(1).unwrap_or("/");
+                let (content_type, body, cache, etag) = if target == "/page" {
+                    (
+                        "text/html; charset=utf-8",
+                        "<html><body>page</body></html>",
+                        "public, max-age=31536000, immutable",
+                        "page",
+                    )
+                } else if target.starts_with("/assets/app.js") {
+                    (
+                        "application/javascript",
+                        "console.log(\"new\");",
+                        "public, max-age=31536000, immutable",
+                        "js",
+                    )
+                } else if target == "/api/data" {
+                    (
+                        "application/json",
+                        "{\"ok\":true}",
+                        "private, max-age=60",
+                        "api",
+                    )
+                } else {
+                    (
+                        "application/javascript",
+                        "console.log(\"vendor\");",
+                        "public, max-age=3600",
+                        "vendor",
+                    )
+                };
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nCache-Control: {cache}\r\nETag: \"{etag}\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+
+        // HTML: the child's immutable cache life is replaced by no-store.
+        let page = get(&proxy, "/page");
+        let lower = page.to_ascii_lowercase();
+        assert!(lower.contains("cache-control: no-store"), "{page}");
+        assert!(!lower.contains("max-age=31536000"), "{page}");
+        assert!(!lower.contains("etag:"), "{page}");
+        assert!(page.contains(open_client_tag()), "{page}");
+
+        // A public file maps to <root>/public/assets/app.js; the query string
+        // used by the stylesheet lane is ignored.
+        let asset = get(&proxy, "/assets/app.js?__hotreload=3");
+        let lower = asset.to_ascii_lowercase();
+        assert!(lower.contains("cache-control: no-store"), "{asset}");
+        assert!(!lower.contains("max-age=31536000"), "{asset}");
+        assert!(!lower.contains("etag:"), "{asset}");
+        assert!(asset.ends_with("console.log(\"new\");"), "{asset}");
+
+        // Non-HTML responses outside public/ keep their cache headers untouched.
+        let api = get(&proxy, "/api/data");
+        let lower = api.to_ascii_lowercase();
+        assert!(
+            lower.contains("cache-control: private, max-age=60"),
+            "{api}"
+        );
+        assert!(lower.contains("etag: \"api\""), "{api}");
+
+        let vendor = get(&proxy, "/vendor.js");
+        let lower = vendor.to_ascii_lowercase();
+        assert!(
+            lower.contains("cache-control: public, max-age=3600"),
+            "{vendor}"
+        );
+        assert!(lower.contains("etag: \"vendor\""), "{vendor}");
+        let _ = std::fs::remove_dir_all(&public);
+    }
+
+    #[test]
+    fn public_file_lookup_refuses_traversal_and_accepts_encoded_names() {
+        let root = cache_public_dir("lookup");
+        std::fs::write(root.join("with space.txt"), "x").unwrap();
+        assert!(is_public_file(&root, "/assets/app.js"));
+        assert!(is_public_file(&root, "/assets/app.js?x=1"));
+        assert!(is_public_file(&root, "/with%20space.txt"));
+        assert!(!is_public_file(&root, "/"));
+        assert!(!is_public_file(&root, "/assets/missing.js"));
+        assert!(!is_public_file(&root, "/../Cargo.toml"));
+        assert!(!is_public_file(&root, "/%2e%2e/Cargo.toml"));
+        assert!(!is_public_file(&root, "/assets%2fapp.js"));
+        assert!(!is_public_file(&root, "assets/app.js"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -651,10 +893,7 @@ mod tests {
             "Cookie: session=abc123; remember=def456\r\n",
         );
         assert!(page.contains("your account"), "{page}");
-        assert!(
-            page.contains("<script src=\"/__hotreload.js\" defer></script>"),
-            "{page}"
-        );
+        assert!(page.contains(open_client_tag()), "{page}");
         let forwarded = received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(
             forwarded.starts_with("GET /account HTTP/1.1"),

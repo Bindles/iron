@@ -183,195 +183,9 @@ impl std::str::FromStr for Method {
 
 /// An HTTP status code.
 ///
-/// # Examples
-///
-/// ```
-/// use iron::http::Status;
-///
-/// let status = Status::from_u16(404).unwrap();
-/// assert_eq!(status.canonical_reason(), Some("Not Found"));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Status(u16);
-
-macro_rules! statuses {
-    ($($name:ident = $code:expr, $reason:literal;)*) => {
-        impl Status {
-            $(
-                #[doc = concat!(
-                    "`", stringify!($name), "` (", stringify!($code), "): ", $reason, ".\n\n",
-                    "# Examples\n\n```\n",
-                    "use iron::http::Status;\n",
-                    "assert_eq!(Status::", stringify!($name), ".code(), ", stringify!($code), ");\n",
-                    "assert_eq!(Status::", stringify!($name), ".canonical_reason(), Some(\"", $reason, "\"));\n",
-                    "```"
-                )]
-                pub const $name: Status = Status($code);
-            )*
-
-            /// The canonical reason phrase, if this is a known status.
-            ///
-            /// # Examples
-            ///
-            /// ```
-            /// use iron::http::Status;
-            ///
-            /// assert_eq!(Status::OK.canonical_reason(), Some("OK"));
-            /// assert_eq!(Status::from_u16(599).unwrap().canonical_reason(), None);
-            /// ```
-            pub fn canonical_reason(self) -> Option<&'static str> {
-                match self.0 {
-                    $($code => Some($reason),)*
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-statuses! {
-    CONTINUE = 100, "Continue";
-    SWITCHING_PROTOCOLS = 101, "Switching Protocols";
-    OK = 200, "OK";
-    CREATED = 201, "Created";
-    ACCEPTED = 202, "Accepted";
-    NO_CONTENT = 204, "No Content";
-    PARTIAL_CONTENT = 206, "Partial Content";
-    MOVED_PERMANENTLY = 301, "Moved Permanently";
-    FOUND = 302, "Found";
-    SEE_OTHER = 303, "See Other";
-    NOT_MODIFIED = 304, "Not Modified";
-    TEMPORARY_REDIRECT = 307, "Temporary Redirect";
-    PERMANENT_REDIRECT = 308, "Permanent Redirect";
-    BAD_REQUEST = 400, "Bad Request";
-    UNAUTHORIZED = 401, "Unauthorized";
-    FORBIDDEN = 403, "Forbidden";
-    NOT_FOUND = 404, "Not Found";
-    METHOD_NOT_ALLOWED = 405, "Method Not Allowed";
-    NOT_ACCEPTABLE = 406, "Not Acceptable";
-    REQUEST_TIMEOUT = 408, "Request Timeout";
-    CONFLICT = 409, "Conflict";
-    GONE = 410, "Gone";
-    LENGTH_REQUIRED = 411, "Length Required";
-    PAYLOAD_TOO_LARGE = 413, "Payload Too Large";
-    UNSUPPORTED_MEDIA_TYPE = 415, "Unsupported Media Type";
-    UNPROCESSABLE_ENTITY = 422, "Unprocessable Entity";
-    TOO_MANY_REQUESTS = 429, "Too Many Requests";
-    INTERNAL_SERVER_ERROR = 500, "Internal Server Error";
-    NOT_IMPLEMENTED = 501, "Not Implemented";
-    BAD_GATEWAY = 502, "Bad Gateway";
-    SERVICE_UNAVAILABLE = 503, "Service Unavailable";
-    GATEWAY_TIMEOUT = 504, "Gateway Timeout";
-}
-
-impl Status {
-    /// A status from its three-digit code, or `None` outside 100–599.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert_eq!(Status::from_u16(201), Some(Status::CREATED));
-    /// assert_eq!(Status::from_u16(42), None);
-    /// ```
-    pub const fn from_u16(code: u16) -> Option<Status> {
-        if code >= 100 && code <= 599 {
-            Some(Status(code))
-        } else {
-            None
-        }
-    }
-
-    /// The numeric status code, such as `404`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert_eq!(Status::NOT_FOUND.code(), 404);
-    /// ```
-    pub const fn code(self) -> u16 {
-        self.0
-    }
-
-    /// True for `1xx`, where the request is still in progress.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert!(Status::CONTINUE.is_informational());
-    /// assert!(!Status::OK.is_informational());
-    /// ```
-    pub fn is_informational(self) -> bool {
-        (100..200).contains(&self.0)
-    }
-    /// True for `2xx`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert!(Status::OK.is_success());
-    /// assert!(!Status::NOT_FOUND.is_success());
-    /// ```
-    pub fn is_success(self) -> bool {
-        (200..300).contains(&self.0)
-    }
-    /// True for `3xx`, which the client follows to another location.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert!(Status::FOUND.is_redirection());
-    /// assert!(!Status::OK.is_redirection());
-    /// ```
-    pub fn is_redirection(self) -> bool {
-        (300..400).contains(&self.0)
-    }
-    /// True for `4xx`, caused by the request.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert!(Status::NOT_FOUND.is_client_error());
-    /// assert!(!Status::INTERNAL_SERVER_ERROR.is_client_error());
-    /// ```
-    pub fn is_client_error(self) -> bool {
-        (400..500).contains(&self.0)
-    }
-    /// True for `5xx`, caused by the server.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use iron::http::Status;
-    ///
-    /// assert!(Status::BAD_GATEWAY.is_server_error());
-    /// assert!(!Status::NOT_FOUND.is_server_error());
-    /// ```
-    pub fn is_server_error(self) -> bool {
-        (500..600).contains(&self.0)
-    }
-}
-
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.canonical_reason() {
-            Some(reason) => write!(f, "{} {}", self.0, reason),
-            None => write!(f, "{}", self.0),
-        }
-    }
-}
-
+/// Re-exported from [`iron_foundation::http::Status`], the type the shared
+/// error type uses, so `error.status()` plugs straight into a `Response`.
+pub use iron_foundation::http::Status;
 /// A small, case-insensitive header map.
 ///
 /// Names and values are the HTTP crate's validated types, so a header can be
@@ -426,7 +240,13 @@ impl HeaderMap {
     /// The names must be lowercase, as every stored name is.
     pub(crate) fn insert_static(&mut self, name: &'static str, value: &'static str) {
         debug_assert!(!name.bytes().any(|byte| byte.is_ascii_uppercase()));
-        let name = HeaderName::from_static(name);
+        // The common name is a ready-made constant: no parse or validation
+        // pass per response.
+        let name = if name == "content-type" {
+            axum::http::header::CONTENT_TYPE
+        } else {
+            HeaderName::from_static(name)
+        };
         self.entries.insert(name, HeaderValue::from_static(value));
     }
 
@@ -455,14 +275,23 @@ impl HeaderMap {
             return;
         };
         self.entries
-            .insert(HeaderName::from_static("content-length"), value);
+            .insert(axum::http::header::CONTENT_LENGTH, value);
+    }
+
+    /// Whether a `content-length` header is present, without parsing the
+    /// header name again on every response.
+    pub(crate) fn has_content_length(&self) -> bool {
+        self.entries
+            .contains_key(axum::http::header::CONTENT_LENGTH)
     }
 
     /// Move an axum header map into this map, keeping only values that are
     /// visible text. Header names and values are already validated, so the
     /// move costs no per-header allocation. Repeated values keep their order.
     pub(crate) fn from_axum(mut headers: AxumHeaderMap) -> HeaderMap {
-        headers.retain(|_, value| value.to_str().is_ok());
+        if !headers.is_empty() {
+            headers.retain(|_, value| value.to_str().is_ok());
+        }
         HeaderMap { entries: headers }
     }
 
@@ -688,7 +517,7 @@ impl HeaderMap {
     /// The session store asks for one cookie on every request; parsing every
     /// cookie and allocating a pair for each was work with no reader.
     pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
-        for value in self.entries.get_all("cookie") {
+        for value in self.entries.get_all(axum::http::header::COOKIE) {
             let Ok(value) = value.to_str() else {
                 continue;
             };

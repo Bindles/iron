@@ -411,6 +411,421 @@ func TestRememberMeResumesInNewClient(t *testing.T) {
 	}
 }
 
+func rememberCookieValues(resp *http.Response, name string) []*http.Cookie {
+	var cookies []*http.Cookie
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name == name {
+			cookies = append(cookies, cookie)
+		}
+	}
+	return cookies
+}
+
+func TestResumeRotatesRememberTokenAndRejectsReplay(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	ctx := context.Background()
+	if _, err := e.auth.Register(ctx, "ada@example.com", password, password); err != nil {
+		t.Fatal(err)
+	}
+	signIn, err := e.auth.SignIn(ctx, "ada@example.com", password, true, "", serviceSession(e.auth))
+	if err != nil || signIn.RememberToken == "" {
+		t.Fatalf("remember sign-in = %+v, %v", signIn, err)
+	}
+
+	resumeSess := serviceSession(e.auth)
+	resumed, err := e.auth.Resume(ctx, signIn.RememberToken, resumeSess)
+	if err != nil || resumed == nil {
+		t.Fatalf("resume = %+v, %v", resumed, err)
+	}
+	if resumed.User.Email != "ada@example.com" {
+		t.Fatalf("resumed user = %+v", resumed.User)
+	}
+	if resumed.RememberToken == "" || resumed.RememberToken == signIn.RememberToken {
+		t.Fatalf("resume token = %q, want a new token", resumed.RememberToken)
+	}
+	current, err := e.auth.CurrentUser(ctx, resumeSess)
+	if err != nil || current == nil || current.Email != "ada@example.com" {
+		t.Fatalf("resumed session user = %+v, %v", current, err)
+	}
+
+	replaySess := serviceSession(e.auth)
+	replay, err := e.auth.Resume(ctx, signIn.RememberToken, replaySess)
+	if err != nil || replay != nil {
+		t.Fatalf("replayed token resume = %+v, %v; want nil, nil", replay, err)
+	}
+	if current, _ := e.auth.CurrentUser(ctx, replaySess); current != nil {
+		t.Fatalf("replayed token started a session for %+v", current)
+	}
+
+	nextSess := serviceSession(e.auth)
+	next, err := e.auth.Resume(ctx, resumed.RememberToken, nextSess)
+	if err != nil || next == nil {
+		t.Fatalf("replacement token resume = %+v, %v", next, err)
+	}
+	if next.RememberToken == "" || next.RememberToken == resumed.RememberToken {
+		t.Fatalf("second resume token = %q, want a new token", next.RememberToken)
+	}
+	againSess := serviceSession(e.auth)
+	if again, err := e.auth.Resume(ctx, resumed.RememberToken, againSess); err != nil || again != nil {
+		t.Fatalf("second replay resume = %+v, %v; want nil, nil", again, err)
+	}
+}
+
+type rememberCountingStore struct {
+	*MemoryStore
+	rememberCreates int
+}
+
+func (s *rememberCountingStore) CreateToken(ctx context.Context, token *Token) error {
+	if token.Purpose == PurposeRemember {
+		s.rememberCreates++
+	}
+	return s.MemoryStore.CreateToken(ctx, token)
+}
+
+func countRememberTokens(store *MemoryStore) int {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	n := 0
+	for _, tok := range store.tokens {
+		if tok.Purpose == PurposeRemember {
+			n++
+		}
+	}
+	return n
+}
+
+func TestResumeDeletesReplacementWhenSessionStartFails(t *testing.T) {
+	store := NewMemoryStore()
+	cfg := DefaultConfig()
+	cfg.BaseURL = "http://example.test"
+	cfg.Store = store
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	user, err := a.Register(ctx, "ada@example.com", password, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := a.issueToken(ctx, user.ID, PurposeRemember, time.Hour)
+	if err != nil || raw == "" {
+		t.Fatalf("issue remember token = %q, %v", raw, err)
+	}
+	if n := countRememberTokens(store); n != 1 {
+		t.Fatalf("remember tokens before resume = %d, want 1", n)
+	}
+	resumed, err := a.Resume(ctx, raw, nil)
+	if err == nil || resumed != nil {
+		t.Fatalf("resume without a session = %+v, %v; want an error", resumed, err)
+	}
+	if n := countRememberTokens(store); n != 0 {
+		t.Fatalf("remember tokens after failed session start = %d, want 0", n)
+	}
+}
+
+func TestResumeDoesNotIssueReplacementForExpiredOrBlockedToken(t *testing.T) {
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := &rememberCountingStore{MemoryStore: NewMemoryStore()}
+	cfg := DefaultConfig()
+	cfg.BaseURL = "http://example.test"
+	cfg.Store = store
+	cfg.Now = func() time.Time { return clock }
+	cfg.RememberFor = time.Hour
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := a.Register(ctx, "ada@example.com", password, password); err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.SignIn(ctx, "ada@example.com", password, true, "", serviceSession(a))
+	if err != nil || first.RememberToken == "" {
+		t.Fatalf("first remember sign-in = %+v, %v", first, err)
+	}
+	if store.rememberCreates != 1 {
+		t.Fatalf("remember tokens created after sign-in = %d, want 1", store.rememberCreates)
+	}
+
+	clock = clock.Add(2 * time.Hour)
+	expiredSess := serviceSession(a)
+	expired, err := a.Resume(ctx, first.RememberToken, expiredSess)
+	if err != nil || expired != nil {
+		t.Fatalf("expired resume = %+v, %v; want nil, nil", expired, err)
+	}
+	if store.rememberCreates != 1 {
+		t.Fatalf("remember tokens created after expired resume = %d, want 1", store.rememberCreates)
+	}
+	if _, err := store.Token(ctx, digestToken(first.RememberToken), PurposeRemember); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired token lookup = %v, want ErrNotFound (consumed)", err)
+	}
+
+	clock = clock.Add(time.Hour)
+	second, err := a.SignIn(ctx, "ada@example.com", password, true, "", serviceSession(a))
+	if err != nil || second.RememberToken == "" {
+		t.Fatalf("second remember sign-in = %+v, %v", second, err)
+	}
+	if store.rememberCreates != 2 {
+		t.Fatalf("remember tokens created after second sign-in = %d, want 2", store.rememberCreates)
+	}
+	user, err := store.UserByEmail(ctx, "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateUserFields(ctx, user.ID, map[string]any{"locked_at": clock}); err != nil {
+		t.Fatal(err)
+	}
+	blockedSess := serviceSession(a)
+	blocked, err := a.Resume(ctx, second.RememberToken, blockedSess)
+	if err != nil || blocked != nil {
+		t.Fatalf("blocked resume = %+v, %v; want nil, nil", blocked, err)
+	}
+	if store.rememberCreates != 2 {
+		t.Fatalf("remember tokens created after blocked resume = %d, want 2", store.rememberCreates)
+	}
+	if current, _ := a.CurrentUser(ctx, blockedSess); current != nil {
+		t.Fatalf("blocked resume started a session for %+v", current)
+	}
+	if err := store.UpdateUserFields(ctx, user.ID, map[string]any{"locked_at": time.Time{}}); err != nil {
+		t.Fatal(err)
+	}
+	afterUnlockSess := serviceSession(a)
+	if afterUnlock, err := a.Resume(ctx, second.RememberToken, afterUnlockSess); err != nil || afterUnlock != nil {
+		t.Fatalf("blocked token resumed after unlock = %+v, %v; want nil, nil", afterUnlock, err)
+	}
+}
+
+func TestResumeTokenFailureLeavesAnAnonymousSession(t *testing.T) {
+	store := failingTokenStore{MemoryStore: NewMemoryStore()}
+	cfg := DefaultConfig()
+	cfg.BaseURL = "http://example.test"
+	cfg.Store = store
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	user, err := a.Register(ctx, "ada@example.com", password, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "remember-token-for-failed-rotation"
+	if err := store.MemoryStore.CreateToken(ctx, &Token{
+		UserID: user.ID, Purpose: PurposeRemember, Digest: digestToken(raw), ExpiresAt: a.now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sess := serviceSession(a)
+	resumed, err := a.Resume(ctx, raw, sess)
+	if err == nil || resumed != nil {
+		t.Fatalf("resume with failing token store = %+v, %v; want an error", resumed, err)
+	}
+	if sess.Get(sessionUserID) != "" {
+		t.Fatal("failed token rotation left an authenticated session behind")
+	}
+	if current, _ := a.CurrentUser(ctx, sess); current != nil {
+		t.Fatalf("failed token rotation authenticated %+v", current)
+	}
+}
+
+func TestHTTPRememberResumeRotatesCookieAndRejectsOldCookie(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	e.register(t, "ada@example.com")
+	resp := e.login(t, "ada@example.com", password, true)
+	resp.Body.Close()
+	base, _ := url.Parse(e.server.URL)
+	var old string
+	for _, cookie := range e.jar.Cookies(base) {
+		if cookie.Name == e.auth.rememberCookieName() {
+			old = cookie.Value
+		}
+	}
+	if old == "" {
+		t.Fatal("remember cookie missing")
+	}
+	cookieName := e.auth.rememberCookieName()
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request := func(token string) *http.Request {
+		req, _ := http.NewRequest(http.MethodGet, e.server.URL+"/auth/session", nil)
+		req.Header.Set("Accept", "application/json")
+		req.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		return req
+	}
+
+	resp, err := (&http.Client{CheckRedirect: noRedirect}).Do(request(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotatedCookies := rememberCookieValues(resp, cookieName)
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text, "ada@example.com") {
+		t.Fatalf("remember resume = %d %s", resp.StatusCode, text)
+	}
+	if len(rotatedCookies) != 1 || rotatedCookies[0].Value == "" || rotatedCookies[0].Value == old || !rotatedCookies[0].HttpOnly || rotatedCookies[0].MaxAge <= 0 {
+		t.Fatalf("resume remember cookies = %+v, want one fresh HttpOnly cookie", rotatedCookies)
+	}
+	rotated := rotatedCookies[0].Value
+
+	resp, err = (&http.Client{CheckRedirect: noRedirect}).Do(request(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayCookies := rememberCookieValues(resp, cookieName)
+	text = body(t, resp)
+	if resp.StatusCode != http.StatusOK || strings.Contains(text, "ada@example.com") {
+		t.Fatalf("old remember cookie resumed an account: %d %s", resp.StatusCode, text)
+	}
+	if len(replayCookies) != 0 {
+		t.Fatalf("old remember cookie replay sent cookies %+v, want none (do not clear a concurrent winner's cookie)", replayCookies)
+	}
+
+	resp, err = (&http.Client{CheckRedirect: noRedirect}).Do(request(rotated))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextCookies := rememberCookieValues(resp, cookieName)
+	text = body(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text, "ada@example.com") {
+		t.Fatalf("rotated remember cookie resume = %d %s", resp.StatusCode, text)
+	}
+	if len(nextCookies) != 1 || nextCookies[0].Value == "" || nextCookies[0].Value == rotated {
+		t.Fatalf("second resume remember cookies = %+v, want one fresh cookie", nextCookies)
+	}
+}
+
+func TestHTTPRememberResumeThenLogoutClearsRotatedCookieOnce(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	e.register(t, "ada@example.com")
+	resp := e.login(t, "ada@example.com", password, true)
+	resp.Body.Close()
+	base, _ := url.Parse(e.server.URL)
+	cookieName := e.auth.rememberCookieName()
+	var old string
+	for _, cookie := range e.jar.Cookies(base) {
+		if cookie.Name == cookieName {
+			old = cookie.Value
+		}
+	}
+	if old == "" {
+		t.Fatal("remember cookie missing")
+	}
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(base, []*http.Cookie{{Name: cookieName, Value: old, Path: "/"}})
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	req, _ := http.NewRequest(http.MethodGet, e.server.URL+"/auth/session", nil)
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumedCookies := rememberCookieValues(resp, cookieName)
+	var payload struct {
+		CSRF string      `json:"csrf_token"`
+		User *PublicUser `json:"user"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if payload.User == nil || payload.CSRF == "" {
+		t.Fatalf("resumed session payload = %+v", payload)
+	}
+	if len(resumedCookies) != 1 || resumedCookies[0].Value == "" || resumedCookies[0].MaxAge <= 0 {
+		t.Fatalf("resume remember cookies = %+v, want one fresh cookie", resumedCookies)
+	}
+	rotated := resumedCookies[0].Value
+
+	req, _ = http.NewRequest(http.MethodPost, e.server.URL+"/auth/logout", nil)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-CSRF-Token", payload.CSRF)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clearCookies := rememberCookieValues(resp, cookieName)
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text, "signed_out") {
+		t.Fatalf("logout = %d %s", resp.StatusCode, text)
+	}
+	if len(clearCookies) != 1 || clearCookies[0].Value != "" || clearCookies[0].MaxAge >= 0 {
+		t.Fatalf("logout remember cookies = %+v, want one clear cookie", clearCookies)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, e.server.URL+"/auth/session", nil)
+	req.Header.Set("Accept", "application/json")
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: rotated})
+	resp, err = (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterCookies := rememberCookieValues(resp, cookieName)
+	text = body(t, resp)
+	if resp.StatusCode != http.StatusOK || strings.Contains(text, "ada@example.com") {
+		t.Fatalf("logout kept the rotated remember cookie valid: %d %s", resp.StatusCode, text)
+	}
+	if len(afterCookies) != 0 {
+		t.Fatalf("revoked remember cookie replay sent cookies %+v, want none", afterCookies)
+	}
+}
+
+func TestHTTPResumeFollowedByNonRememberLoginRevokesReplacement(t *testing.T) {
+	store := NewMemoryStore()
+	e := newEnv(t, func(c *Config) { c.Store = store })
+	defer e.close()
+	e.register(t, "ada@example.com")
+	resp := e.login(t, "ada@example.com", password, true)
+	resp.Body.Close()
+	base, _ := url.Parse(e.server.URL)
+	cookieName := e.auth.rememberCookieName()
+	var old string
+	for _, cookie := range e.jar.Cookies(base) {
+		if cookie.Name == cookieName {
+			old = cookie.Value
+		}
+	}
+	if old == "" {
+		t.Fatal("remember cookie missing")
+	}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, CheckRedirect: noRedirect}
+
+	req, _ := http.NewRequest(http.MethodGet, e.server.URL+"/auth/login", nil)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrf := csrfFrom(t, body(t, resp))
+	jar.SetCookies(base, []*http.Cookie{{Name: cookieName, Value: old, Path: "/"}})
+
+	form := url.Values{"email": {"ada@example.com"}, "password": {password}}
+	req, _ = http.NewRequest(http.MethodPost, e.server.URL+"/auth/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := rememberCookieValues(resp, cookieName)
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text, `"remember":false`) {
+		t.Fatalf("non-remember login after auto-resume = %d %s", resp.StatusCode, text)
+	}
+	if len(cookies) != 1 || cookies[0].Value != "" || cookies[0].MaxAge >= 0 {
+		t.Fatalf("non-remember login remember cookies = %+v, want one clear cookie", cookies)
+	}
+	if n := countRememberTokens(store); n != 0 {
+		t.Fatalf("remember tokens after non-remember login = %d, want 0 (replacement must be revoked)", n)
+	}
+}
+
 func TestResetIsSingleUseAndExpires(t *testing.T) {
 	now := time.Now()
 	e := newEnv(t, func(c *Config) {

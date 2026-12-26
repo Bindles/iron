@@ -5,7 +5,10 @@
 //                           wait for the first HTTP 200 whose body is the seeded page
 //   3. requests per second— keep-alive `GET /` from Bun's HTTP client on loopback
 //   4. save-to-screen     — `iron dev --refresh`, real Chromium (Playwright), save a
-//                           Rust edit and wait until the new edition text is painted
+//                           Rust edit and wait two animation frames after the new
+//                           edition text (historical two-frame definition; the
+//                           reload bar in benchmarks/reload/measure.mjs uses a
+//                           first-frame probe)
 //
 // Run from the repository root:
 //   bun examples/reference/bench/measure.mjs --playwright-dir /path/to/dir-with-node_modules
@@ -696,7 +699,9 @@ async function waitForEdition(page, expected, logs, timeoutMs) {
       });
       if (value === expected) {
         // Wait until the new text has gone through two animation frames, so the
-        // measured end is a painted frame and not just an updated DOM node.
+        // measured end is a painted frame and not just an updated DOM node. This
+        // script keeps the historical two-frame definition; the reload bar uses
+        // benchmarks/reload/measure.mjs.
         await page.evaluate(
           () =>
             new Promise((resolvePromise) => {

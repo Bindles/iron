@@ -13,6 +13,8 @@
 //!   generation it started on, so an in-flight request can finish after the
 //!   swap; the old library unloads only when its last request is done.
 //! * [`builder`] drives `cargo build` and finds the `cdylib` artifact.
+//! * [`platform`] holds the per-OS library handle, unload check, file locking
+//!   and path rules.
 //! * [`staging`] names the unique hard link of a generation and sweeps
 //!   abandoned links on the next start.
 //! * [`watch`] is a deterministic content watcher for development hosts.
@@ -86,6 +88,9 @@ compile_error!(
 );
 
 pub mod guest;
+pub mod journal;
+pub mod manifest;
+pub mod platform;
 pub mod protocol;
 pub mod staging;
 pub mod watch;
@@ -111,8 +116,18 @@ pub use protocol::{Request, Response};
 
 #[cfg(feature = "builder")]
 pub use builder::{BuildError, CargoBuilder, Profile};
+pub use journal::{ReloadEvent, ReloadJournal, JOURNAL_SCHEMA_VERSION};
 #[cfg(feature = "loader")]
 pub use loader::{Generation, HandleError, LoadError};
+pub use manifest::{
+    ManifestCapabilities, ManifestError, ManifestHealth, ManifestRoute, WorkerManifest,
+    MANIFEST_SCHEMA_VERSION, MANIFEST_SYMBOL_NAME, MAX_MANIFEST_BYTES, MAX_MANIFEST_ROUTES,
+};
 #[cfg(feature = "loader")]
-pub use reloader::{GenerationSource, Reloader};
+pub use reloader::{
+    DrainDecision, GenerationSource, HealthGate, HealthMethod, ReloadPolicy, Reloaded, Reloader,
+    TestWindowPolicy, DEFAULT_DRAIN_KILL, DEFAULT_DRAIN_WARN, DEFAULT_HEALTH_TIMEOUT,
+    DEFAULT_MAX_GENERATIONS, DEFAULT_TEST_WINDOW_DURATION, DEFAULT_TEST_WINDOW_FAILURE_THRESHOLD,
+    DEFAULT_TEST_WINDOW_REQUESTS,
+};
 pub use watch::{Fingerprint, Watcher};

@@ -56,6 +56,14 @@ type SignIn struct {
 	RememberToken string     `json:"remember_token,omitempty"`
 }
 
+// Resumed is the result of a successful remember-token resume. The presented
+// token is consumed before this is returned, and RememberToken is the only
+// replacement raw token; only its digest is stored.
+type Resumed struct {
+	User          PublicUser `json:"user"`
+	RememberToken string     `json:"remember_token,omitempty"`
+}
+
 // New validates cfg, supplies the safe defaults and returns a service.
 func New(cfg Config) (*Auth, error) {
 	def := DefaultConfig()
@@ -66,8 +74,9 @@ func New(cfg Config) (*Auth, error) {
 		cfg.BaseURL = def.BaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if cfg.PathPrefix == "" {
-		cfg.PathPrefix = def.PathPrefix
+	var err error
+	if cfg, err = resolveScopeFields(cfg); err != nil {
+		return nil, err
 	}
 	if !strings.HasPrefix(cfg.PathPrefix, "/") || strings.HasSuffix(cfg.PathPrefix, "/") || cfg.PathPrefix == "/" {
 		return nil, errors.New("auth: PathPrefix must start with / and must not end with /")
@@ -121,7 +130,7 @@ func New(cfg Config) (*Auth, error) {
 		cfg.Mailer = noopMailer{}
 	}
 	if cfg.Sessions == nil {
-		cfg.Sessions = NewSessionStore("_iron_session", cfg.Timeout)
+		cfg.Sessions = NewSessionStore(defaultSessionCookieName(cfg.Scope), cfg.Timeout)
 	}
 	// SecureCookies upgrades the shared session cookie as well as the separate
 	// remember cookie. MaxAge belongs to the store the caller supplied, so an
@@ -224,11 +233,13 @@ func (a *Auth) consumeUser(ctx context.Context, raw, purpose string) (*User, err
 	return user, nil
 }
 
-func (a *Auth) rememberUser(ctx context.Context, raw string) (*User, error) {
+// consumeRememberUser atomically consumes a remember token and returns its
+// user. Expired tokens are consumed and ignored; unknown tokens return nil.
+func (a *Auth) consumeRememberUser(ctx context.Context, raw string) (*User, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	token, err := a.store.Token(ctx, digestToken(raw), PurposeRemember)
+	token, err := a.store.ConsumeToken(ctx, digestToken(raw), PurposeRemember)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -236,7 +247,6 @@ func (a *Auth) rememberUser(ctx context.Context, raw string) (*User, error) {
 		return nil, internalError(err)
 	}
 	if !token.ExpiresAt.After(a.now()) {
-		_ = a.store.DeleteToken(ctx, token.Digest)
 		return nil, nil
 	}
 	user, err := a.store.UserByID(ctx, token.UserID)
@@ -433,7 +443,9 @@ func (a *Auth) completeSignIn(ctx context.Context, u *User, remember bool, ip st
 		}
 		rememberToken = raw
 	}
-	a.startSession(u, sess)
+	if err := a.startSession(u, sess); err != nil {
+		return nil, internalError(err)
+	}
 	return &SignIn{User: u.public(), RememberToken: rememberToken}, nil
 }
 
@@ -456,24 +468,41 @@ func (a *Auth) ensureCurrentCredentials(ctx context.Context, u *User) error {
 	return nil
 }
 
-func (a *Auth) startSession(u *User, sess *Session) {
+// startSession signs the acting scope in. The envelope is snapshotted before
+// the session rotates, only the acting scope's entry is replaced, and every
+// other scope keeps its entry and CSRF token.
+func (a *Auth) startSession(u *User, sess *Session) error {
+	if sess == nil {
+		return errors.New("auth: nil session")
+	}
+	snapshot := readScopeEnvelope(sess)
 	sess.Regenerate()
-	sess.Set(sessionUserID, strconv.FormatInt(u.ID, 10))
-	sess.Set(sessionVersion, strconv.FormatInt(int64(u.SessionVersion), 10))
-	sess.Set(sessionSignedIn, strconv.FormatInt(a.now().Unix(), 10))
+	version := u.SessionVersion
+	if version < 0 {
+		version = 0
+	}
+	csrf := sess.CSRF()
+	if csrf == "" {
+		csrf = newID()
+	}
+	snapshot.Scopes[a.cfg.Scope] = ScopeSession{
+		UserID:         strconv.FormatInt(u.ID, 10),
+		SessionVersion: uint64(version),
+		CSRF:           csrf,
+		StartedAt:      a.now().Unix(),
+	}
+	return writeScopeEnvelope(sess, snapshot)
 }
 
-// CurrentUser returns nil, nil for an anonymous or expired session.
+// CurrentUser returns the acting scope's user, or nil, nil for an anonymous,
+// expired, stale or malformed session.
 func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, error) {
-	if sess == nil {
+	entry, ok := a.scopeEntry(sess)
+	if !ok {
 		return nil, nil
 	}
-	idText := sess.Get(sessionUserID)
-	if idText == "" {
-		return nil, nil
-	}
-	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil {
+	id, err := strconv.ParseInt(entry.UserID, 10, 64)
+	if err != nil || id <= 0 {
 		return nil, nil
 	}
 	u, err := a.store.UserByID(ctx, id)
@@ -483,36 +512,23 @@ func (a *Auth) CurrentUser(ctx context.Context, sess *Session) (*PublicUser, err
 	if err != nil {
 		return nil, internalError(err)
 	}
-	// Parse the stored version once and compare numbers. Formatting the user's
-	// version into a string here would allocate on every authenticated request.
-	storedVersion, err := strconv.Atoi(sess.Get(sessionVersion))
-	if err != nil || storedVersion != u.SessionVersion {
+	if u.SessionVersion < 0 || uint64(u.SessionVersion) != entry.SessionVersion {
 		return nil, nil
 	}
 	if a.blocked(u) {
 		return nil, nil
 	}
-	signed, ok := parseUnix(sess.Get(sessionSignedIn))
-	if !ok {
-		return nil, nil
-	}
-	if a.cfg.Timeout > 0 && a.now().Sub(signed) >= a.cfg.Timeout {
+	if a.cfg.Timeout > 0 && a.now().Sub(time.Unix(entry.StartedAt, 0)) >= a.cfg.Timeout {
 		return nil, nil
 	}
 	p := u.public()
 	return &p, nil
 }
 
-func parseUnix(s string) (time.Time, bool) {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return time.Unix(n, 0), true
-}
-
-// ClearStale removes authentication keys and rotates a session whose user is
-// no longer valid, so a stale authenticated cookie is not retained.
+// ClearStale removes the legacy flat authentication keys and rotates a
+// session whose user is no longer valid, so a stale authenticated cookie is
+// not retained. An auth.v2 envelope is cleared by the acting Auth service,
+// which knows its scope.
 func ClearStale(sess *Session) {
 	if sess == nil || sess.Get(sessionUserID) == "" {
 		return
@@ -520,21 +536,32 @@ func ClearStale(sess *Session) {
 	sess.Remove(sessionUserID)
 	sess.Remove(sessionVersion)
 	sess.Remove(sessionSignedIn)
+	sess.Remove(legacyCSRFKey)
 	sess.Regenerate()
 }
 
-// Resume starts a normal session from a remember token.
-func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*PublicUser, error) {
-	u, err := a.rememberUser(ctx, raw)
+// Resume consumes a remember token, rotates it to a single replacement token,
+// and starts a normal session. The presented token can no longer resume. A
+// missing, expired, unknown or blocked account returns nil, nil.
+func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*Resumed, error) {
+	u, err := a.consumeRememberUser(ctx, raw)
 	if err != nil || u == nil {
 		return nil, err
 	}
 	if a.blocked(u) {
 		return nil, nil
 	}
-	a.startSession(u, sess)
-	p := u.public()
-	return &p, nil
+	// Issue the replacement before mutating the session, as sign-in does, so a
+	// token-store failure never leaves an authenticated session behind.
+	renewed, err := a.issueToken(ctx, u.ID, PurposeRemember, a.cfg.RememberFor)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.startSession(u, sess); err != nil {
+		_ = a.store.DeleteToken(ctx, digestToken(renewed))
+		return nil, err
+	}
+	return &Resumed{User: u.public(), RememberToken: renewed}, nil
 }
 
 // RevokeRemember deletes a remember token supplied by the browser. It is
@@ -554,14 +581,15 @@ func (a *Auth) RevokeRemember(ctx context.Context, raw string) error {
 	return nil
 }
 
-// SignOut destroys the session and revokes every remember token for the
-// account.
+// SignOut removes only the acting scope's session entry and revokes remember
+// tokens for that account in this scope. Other scopes in the same session
+// stay signed in.
 func (a *Auth) SignOut(ctx context.Context, user *PublicUser, sess *Session) error {
 	id := int64(0)
 	if user != nil {
 		id = user.ID
-	} else if sess != nil {
-		if parsed, err := strconv.ParseInt(sess.Get(sessionUserID), 10, 64); err == nil {
+	} else if entry, ok := a.scopeEntry(sess); ok {
+		if parsed, err := strconv.ParseInt(entry.UserID, 10, 64); err == nil {
 			id = parsed
 		}
 	}
@@ -570,8 +598,8 @@ func (a *Auth) SignOut(ctx context.Context, user *PublicUser, sess *Session) err
 			return internalError(err)
 		}
 	}
-	if sess != nil {
-		sess.Destroy()
+	if err := a.clearScope(sess); err != nil {
+		return internalError(err)
 	}
 	return nil
 }
@@ -628,10 +656,16 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 		return PublicUser{}, internalError(err)
 	}
 	if sess != nil {
-		sess.Destroy()
-	}
-	if a.cfg.SignInAfterReset && sess != nil {
-		a.startSession(u, sess)
+		if a.cfg.SignInAfterReset {
+			if err := a.startSession(u, sess); err != nil {
+				return PublicUser{}, internalError(err)
+			}
+		} else {
+			if err := a.clearScope(sess); err != nil {
+				return PublicUser{}, internalError(err)
+			}
+			sess.Regenerate()
+		}
 	}
 	return u.public(), nil
 }
@@ -707,6 +741,10 @@ func (a *Auth) Unlock(ctx context.Context, raw string) (PublicUser, error) {
 	}); err != nil {
 		return PublicUser{}, internalError(err)
 	}
+	// Unlocking restores sign-in: clear the per-account login throttle so the
+	// next correct password is not blocked by the failed attempts that caused
+	// the lockout.
+	a.clearThrottle("login:" + u.Email)
 	return u.public(), nil
 }
 

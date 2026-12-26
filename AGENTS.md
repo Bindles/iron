@@ -3,6 +3,10 @@
 Read this before you change the tree. These rules keep every agent on the
 current code and keep every agent's work.
 
+The living status is in [ROADMAP.md](ROADMAP.md): what iron is now, the
+finished rounds, the next open card and the doc map. Every finished round
+updates `ROADMAP.md` and `LOCAL_NOTES.md` in the same turn.
+
 ## Several agents, one repo
 
 Every agent gets its own worktree and branch. Claim it before you edit. Never
@@ -207,6 +211,13 @@ Rebuild `site/public/iron-core/up.tgz` with `node publish-site.mjs` when `up/`
 changes. Run `bash scripts/check-up-archive.sh` or let the Astra workflow
 compare the archive with the source.
 
+## Handoff board
+
+If the user tells you to check this repo and start work from the handoff
+board, read [`agent2agent/AGENTS.md`](agent2agent/AGENTS.md). It uses the
+mailbox format from `github.com/bindles/agent2agent` and is separate from the
+Rust project. Run `bun agent2agent/check.mjs` before you stop.
+
 ## Before you push
 
 - `bun scripts/agents.mjs claim` holds a live claim on main.
@@ -217,3 +228,4 @@ compare the archive with the source.
 - The focused tests for what you touched pass.
 - `cd site && bun run check:docs` passes when you edit `README.md`.
 - `bash scripts/agent-sync.sh` passes.
+- `ROADMAP.md` and `LOCAL_NOTES.md` match the finished round.

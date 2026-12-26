@@ -43,8 +43,8 @@ the open items are the remaining 2027 work.
   `iron-auth-core`, with `iron-auth-http` rendering challenges and native
   adapters keeping their own extractors.
 - [x] `iron-auth-http`, the neutral status/header/cookie/security-header seam,
-  with the Axum adapter using it and a native Actix bearer extractor as the
-  second adapter.
+  with the Axum adapter and the full Actix, Poem and Rocket browser-route
+  adapters using it.
 - [x] API-token scopes and rotation with overlap, owner security notices, and
   session revocation on password reset and TOTP recovery-code use.
 - [x] A 15-character default password floor and 160-bit recovery codes;
@@ -64,8 +64,8 @@ the open items are the remaining 2027 work.
 - [x] cargo-deny, cargo-audit, cargo-auditable, a CycloneDX SBOM, a fuzz
   scaffold, split debuginfo and release stripping.
 - [x] The routed allocation-count target: 20.00 allocations per prebuilt
-  `GET /`, down from 26.02. The separate 5,500-byte target is still open at
-  6,119 bytes; a header-capacity pass took the last 440 bytes.
+  `GET /`, down from 26.02. The separate 5,500-byte target was 6,119 bytes
+  after the header-capacity pass and closed on 2026-12-25 (see below).
 - [x] The allocator decision, measured on Iron's load: system stays. System
   measured 99.0 µs p50 / 194.9 µs p99 at 7.9 MiB; mimalloc measured 97.6 / 191.4
   at 9.1 MiB; jemalloc could not link on the Windows host. The raw samples are
@@ -73,22 +73,163 @@ the open items are the remaining 2027 work.
 
 ### Still open
 
-- [ ] Routed `GET /` at or below 2.5 µs. The final measured value is 3.19 µs,
-  down from 3.34 µs but not at the target.
-- [ ] Iron overhead over bare axum at or below 1.5 µs. The final measured value
-  is 2.04 µs, down from 2.23 µs.
-- [ ] Load p50 at or below 80 µs. The fixed-rate run measured 99.0 µs p50.
-- [ ] Routed allocation bytes at or below 5,500. The final measured value is
-  6,119; the allocation count target is already met.
+- [x] Routed `GET /` at or below 2.5 µs. Measured 2.37 µs (2,372.7 ns) on
+  2026-12-25 with `cargo bench -p iron-framework --bench request`, down from
+  3.41 µs at `f3552407` (3.19 µs in the published baseline).
+- [x] Iron overhead over bare axum at or below 1.5 µs. Measured 1.28 µs
+  (1,280.2 ns: 2,372.7 ns routed minus 1,092.5 ns bare axum), down from
+  2.30 µs at `f3552407` (2.04 µs published).
+- [x] Load p50 at or below 80 µs. The fixed-rate run on 2026-12-25 measured
+  48.7 µs p50 / 130.8 µs p99 at 20k/s logging off with the corrected precise
+  client (bare axum 49.0 µs p50 / 94.6 µs p99). The earlier 97.8 µs p50 came
+  from a sleep-scheduled client: on Windows `thread::sleep` overshot the
+  400 µs per-connection interval by about 0.46 ms at the median, so workers
+  woke late and sent overdue requests in bursts. The load bench now sleeps
+  for long waits and spins for the final scheduling window (`fc355492`). No
+  server request path changed in this pass.
+- [x] Routed allocation bytes at or below 5,500. Measured 19.00 allocations
+  and 4,837 bytes per prebuilt `GET /` with
+  `cargo bench -p iron-framework --bench alloc`, down from 23.00 allocations
+  and 11,969 bytes at `f3552407` (20.00 and 6,119 published). The count is
+  within its 20 limit too.
 - [ ] A jemalloc number on a host where it links. The Windows host is not that
   host; no jemalloc result is claimed.
 - [ ] Passkey routes and pages in the main auth router, and passkeys in Go; the
   ceremony layer itself is in `iron-auth-passkey`.
-- [ ] The route-table-as-data refactor (a generation swap still replaces the
-  whole worker router).
-- [ ] A full browser-route adapter for Actix (the native Actix
-  bearer/Principal extractor is in the tree); a 30-day continuous fuzz campaign
-  and a clean long-running Miri/Kani record.
+- [x] The route-table-as-data refactor for iron hot reload (`33aabc40`,
+  2026-12-25). `RouteTable` carries each route's handler indirection, route
+  metadata and a prebuilt static map plus matchit matcher; a built axum router
+  dispatches iron routes through a swappable table handle and
+  `Application::swap_route_table` changes routes, handlers, 404s and 405s
+  without rebuilding it. Thin-host route and action hot slices swap the new
+  table into the previous generation. Public API, tests and behaviour
+  (matching, HEAD, 405 Allow, decoded params, mounted routers, fallback, dev
+  trace, metrics labels) are unchanged. Benches at `33aabc40`: routed GET /
+  2,425.8 ns (axum 1,105.4 ns, overhead 1,320.4 ns), 19.00 allocations /
+  4,869 bytes, all within the 2.5 µs, 1.5 µs, 20 and 5,500 targets; the perf
+  budget gate passed.
+- [x] Swap the route table on full-plugin generation changes and in the
+  generic `hotreload-axum` worker (`591f998b`, 2026-12-25). The thin dev host
+  now swaps every generation's route table into the current application,
+  including full-plugin activations, so the built axum router and host state
+  survive. `hotreload-axum` adds `routes::RouteTable`, `routes::RouteTableHandle`
+  and `routes::swappable`, plus `guest::route_handlers` and
+  `guest::swap_route_table`: one stable router serves the live table, a swap
+  drops the old table and serves the new routes. Tests prove the old table
+  drops and the new routes serve in iron, thin-host and `hotreload-axum`.
+  Benches at `591f998b`: iron `route table swap` 1,302.1 ns/op vs `router
+  rebuild` 7,217.6 ns/op; `hotreload-axum` swap 118.3 ns/op vs router rebuild
+  25,521.0 ns/op. Raw files:
+  `benchmarks/results/2026-12-25-windows-route-table-swap.txt` and
+  `benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`.
+- [x] Routes as data without compiling `routes.rs` per edit (`3073d93d`,
+  2026-12-26). `crates/iron/src/route_data.rs` parses a text source
+  (`routes.iron`: `root`, verb routes, `resources`, `redirect`);
+  `Router::register_controller` registers handlers without routes,
+  `Router::route_table_from_data` builds a fallible table and
+  `Application::apply_routes_data` swaps it into the live router. `iron dev`
+  loads a `routes.iron` edit into the thin host with no compile, link or
+  plugin generation; a bad file keeps the old table serving. The reference
+  app loads its root route from `routes.iron`. Reload benchmark at
+  `3073d93d`: total 5.5 ms median (detect 2.0, load/swap 0.5, request 3.0)
+  against 313.9 ms for the full-plugin fallback; `cargo bench` route data
+  apply 16,878.5 ns/op. Raw files:
+  `benchmarks/results/2026-12-26-windows-routes-data.txt` and
+  `benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
+- [x] Template/CSS update target under 50 ms (`4b8ff859`, 2026-12-26). The
+  save-burst settle window is cut from 100 ms (five 20 ms quiet rescans) to
+  20 ms (two 10 ms rescans), and view notices are scoped from `routes.iron`
+  data routes so data-route apps keep route-scoped markup patches.
+  `benchmarks/reload/assets.mjs` measures the template and stylesheet lanes
+  the same way as the route data benchmark (atomic save, watcher line, first
+  GET with the new bytes; no `Restarting:`, `Built in` or `Ready in` line).
+  Clean seven-trial run at `4b8ff859` on Windows: template median **30 ms**
+  (detect 26, request 5), style median **42 ms** (detect 38, request 3),
+  combined median **36 ms** (range 30-44), all under the 50 ms target; every
+  trial took the in-place lane (`change=markup`, paths `["/"]`;
+  `change=style`, mode `styles`). Raw file:
+  `benchmarks/results/2026-12-26-windows-template-css-reload.json`.
+- [x] Session check and API-token auth latency targets (`444f324a`,
+  2026-12-26). `session_envelope` scans the canonical compact `auth.v2` JSON
+  directly, with a borrowed serde path and the existing general parser for
+  every other shape, so the error rules and fail-closed validation are
+  unchanged; `current_user` reads only the acting scope's login fields through
+  `read_login` instead of building the whole envelope. Auth bench, seven runs
+  on Windows at `444f324a` (2,000 samples each): `current_user` p50 median
+  **1.20 µs** (1.1-1.3 in six runs, one noisy 2.4 run) and API-token auth p50
+  median **1.80 µs** (1.7-2.0 every run), against the recorded 1.7-2.3 µs and
+  2.1-3.4 µs before; both targets met. Password sign-in is unchanged
+  (Argon2id; 20-22 ms on this host). Raw file:
+  `benchmarks/results/2026-12-26-windows-auth-hot-path.txt`. The perf-budget
+  gate (`node scripts/perf-budget.mjs --skip-load`) passed: routed GET 2,356.3
+  ns, overhead 1,265.8 ns, 19.00 allocations / 4,869 bytes, `current_user`
+  1.1 µs and API-token auth 1.7 µs
+  (`benchmarks/results/2026-12-26-windows-auth-perf-budget.json`).
+- [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
+  `iron-auth-actix` exports `scope(auth)` with every core auth route, a
+  `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
+  `actix-session` bridge; the native bearer/Principal seam stays. Statuses,
+  redirects, HTML, JSON, cookies, CSRF, security headers, `HEAD` and the 64 KiB
+  cap match the Axum path in parity tests; `examples/auth-actix` is runnable.
+  Benches at `7cf1821c`: routed `GET /` 2,428.3 ns (axum 1,092.7 ns, overhead
+  1,335.6 ns), 19.00 allocations / 4,869 bytes, within the 2.5 µs, 1.5 µs, 20
+  and 5,500 targets; the perf budget gate passed.
+- [x] A full browser-route adapter for Poem (`40b71f79`, 2026-12-25).
+  `iron-auth-poem` exports `route(auth)` with every core auth route below
+  `AuthConfig::path_prefix`, a `poem::session::ServerSession` bridge, a
+  `CurrentUser` extractor, a `current_user` helper and a native bearer/Principal
+  seam (`Authenticated`, `AuthFailure`). Host routes are added directly to the
+  returned `Route`; statuses, redirects, HTML, JSON, cookies, CSRF, security
+  headers, `HEAD` and the 64 KiB cap match the Axum path in parity tests;
+  `examples/auth-poem` is runnable. Benches at `40b71f79`: routed `GET /`
+  2,506.8 ns (axum 1,100.1 ns, overhead 1,406.7 ns), 19.00 allocations / 4,869
+  bytes; the perf budget gate passed (routed is 0.3% over the 2.5 µs Research
+  target on this run, the other targets hold).
+- [x] A full browser-route adapter for Rocket (`f3447184`, 2026-12-25).
+  `iron-auth-rocket` exports `routes(auth)` (alias `route(auth)`) with every
+  core auth route below `AuthConfig::path_prefix`, a `Fairing` and
+  `SessionStore` bridge (`MemorySessionStore`, managed `RocketSessions`) keyed
+  by a Rocket private cookie, a `CurrentUser` request guard, a `current_user`
+  helper and a native bearer/Principal seam (`Authenticated`, `AuthFailure`).
+  Host routes mount at `/` with `rocket::routes![...]`; statuses, redirects,
+  HTML, JSON, cookies, CSRF, security headers, `HEAD` and the 64 KiB cap match
+  the Axum path in parity tests; `examples/auth-rocket` is runnable. Benches at
+  `f3447184` on a host that ran 2.7-2.9x slower than the Poem pass: routed
+  `GET /` 5,891.9-7,853.2 ns (bare axum 2,926.1-3,146.5 ns, overhead
+  2,965.8-4,706.7 ns), 19.00 allocations / 4,869 bytes. Allocations and bytes
+  pass; the perf-budget routed ceiling (5,000 ns) failed on all three runs and
+  the overhead ceiling (3,500 ns) on one.
+- [x] SQLx stores for SQLite, PostgreSQL and MySQL (`f4fc0724`, 2026-12-25).
+  `iron-auth-sqlx` implements `AuthStore` over SQLx 0.9.1 with per-backend SQL
+  and `sqlx::migrate!` migrators over `migrations/<backend>/0001_auth.sql` and
+  `0002_totp_step.sql`, matching `iron_auth_core::SCHEMA`. SQLite runs the full
+  store contract plus rollback-trigger tests; schema parity checks all three
+  SQL sets and the live SQLite catalogue; PostgreSQL and MySQL contract tests
+  skip locally without URLs and run in the `auth-sqlx` CI job with PostgreSQL
+  16 and MySQL 8.0 services. The workspace keeps `rusqlite` 0.44 /
+  `libsqlite3-sys` 0.41 with a local `sqlx-sqlite` patch that widens only its
+  dependency range; the crate needs Rust 1.94. The perf re-run at `24adda72`
+  on a busy host failed the routed and overhead ceilings again (routed
+  6,609.7-7,914.5 ns, overhead 3,541.1-4,265 ns; bare axum 3,025.5-3,649.5 ns
+  against the 1,092.5 ns baseline); `iron-framework` and the ceilings are
+  unchanged.
+- [x] Binary size at least 25% below the `77481805` baseline (2026-12-26).
+  `cargo build --release -p iron-cli --locked` on Windows: 10,420,736 bytes
+  (sha256 `06d9b0b0…`, target/release/iron.exe before) to 6,849,536 bytes
+  (sha256 `28a60d6c…`, after), a 3,571,200-byte cut (34.3%); target
+  ≤7,815,552 bytes met. `iron-cli` now depends on `iron-framework` with
+  `default-features = false`, so rusqlite/libsqlite3-sys, mysql_async,
+  tokio-postgres, deadpool-postgres, argon2 and iron-auth-core are gone from
+  its normal dependency tree (tests keep default features through a
+  dev-dependency). Release keeps `opt-level = 3` for the framework, runtime
+  and crypto crates and adds per-package `opt-level = "s"` for `iron-cli`
+  (with `strip = "symbols"`) and cold CLI tooling crates (`iron-up`,
+  `iron-conformance`, `iron-trace`, `syn`, `proc-macro2`, `regex`,
+  `regex-automata`, `regex-syntax`). `scripts/perf-budget.mjs` now gates the
+  CLI binary at 7,815,552 bytes and records its SHA-256. Raw file:
+  `benchmarks/results/2026-12-26-windows-binary-size.txt`.
+- [ ] A 30-day continuous fuzz campaign and a clean long-running Miri/Kani
+  record.
 - [ ] PGO/BOLT, static musl release artifacts and WASI policy components.
 
 ---
@@ -102,12 +243,12 @@ a database-backed service.
 
 | Path | Current evidence | Notes |
 |---|---:|---|
-| Routed `GET /`, prebuilt router | 3.19 µs | 3.34 µs before the final allocation pass; 4.52 µs before the earlier pass |
-| Same route, existing session | 3.49 µs | Earlier pass; not remeasured after the final allocation change |
-| Bare axum route, same runtime | 1.15 µs | The iron/axum gap is 2.04 µs, down from 2.23 µs |
-| Load phase, logging off | 99.0 µs p50, 194.9 µs p99 at 20k/s | 40,000 requests; client and server shared one host |
-| Working set after load | 7.9 MiB | Fixed-rate run; one run, not a capacity guarantee |
-| Routed request allocations | 20.00 allocations, 6,559 bytes | 26.02 and 6,890 before this pass; the published brief rounded that to 27 and 7,067 |
+| Routed `GET /`, prebuilt router | 2.37 µs | Measured 2026-12-25 (2,372.7 ns); 3.41 µs at `f3552407`; 3.19 µs before that |
+| Same route, existing session | 2.91 µs | Measured 2026-12-25 (2,907.4 ns); 3.69 µs at `f3552407` |
+| Bare axum route, same runtime | 1.09 µs | 1,092.5 ns; the iron/axum gap is 1.28 µs, down from 2.30 µs at `f3552407` (2.04 µs published) |
+| Load phase, logging off | 48.7 µs p50, 130.8 µs p99 at 20k/s | 40,000 requests on 2026-12-25 with the precise fixed-rate client (bare axum 49.0 µs p50; 97.8 µs with the earlier sleep-scheduled client); client and server shared one host; 80 µs target met |
+| Working set after load | 8.0 MiB | Fixed-rate run; one run, not a capacity guarantee |
+| Routed request allocations | 19.00 allocations, 4,837 bytes | Measured 2026-12-25; 23.00 allocations and 11,969 bytes at `f3552407`; 20.00 and 6,119 published |
 | `current_user` | 0.61 µs p50 | Seven-round interleaved median; 0.73 before the 13 Dec request-path change |
 | API-token auth | 1.35 µs p50 | Seven-round interleaved median; 1.53 before |
 | Password sign-in | 17 ms | Argon2id is deliberate; do not "optimise" this |
@@ -123,11 +264,12 @@ the old generation; a failed build keeps the previous generation serving. That
 is a better foundation than either `hot-lib-reloader` (Rust ABI, layout risk)
 or Subsecond (in-process patching, debug-only, layout risk).
 
-The auth core is already extracted as `iron-auth-core`, with
-`iron-auth-axum` as the HTTP adapter. That split is the right direction for the
-broader ecosystem, but it is not yet a complete portability story: the core
-still depends on tokio's `rt`/`sync` features. The Axum HTML adapter and the
-native Actix bearer seam exist; Poem and Rocket are not started.
+The auth core is already extracted as `iron-auth-core`, with `iron-auth-axum`,
+`iron-auth-actix`, `iron-auth-poem` and `iron-auth-rocket` as native HTTP
+adapters. That split is the right direction for the broader ecosystem, but it
+is not yet a complete portability story: the core still depends on tokio's
+`rt`/`sync` features. The Axum HTML adapter and the full Actix, Poem and Rocket
+browser-route adapters exist.
 
 ---
 
@@ -593,24 +735,46 @@ consecutive releases.
 
 | Metric | Final measured | 2027 target | Status | How |
 |---|---:|---:|---|---|
-| Routed GET p50, in-process | 3.19 µs | ≤2.5 µs | open | Same host, same profile, 5 runs |
-| Iron overhead over bare axum | 2.04 µs | ≤1.5 µs | open | Same-runtime baseline |
-| Load p50, logging off | 99.0 µs | ≤80 µs | open | Fixed-rate separate client |
-| Routed allocations | 20.00 / 6,119 B | ≤20 / ≤5,500 B | count met; bytes open | Allocation bench |
-| Working set after load | 7.9 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
-| Session check p50 | 1.7–2.3 µs | ≤1.5 µs | open | Auth bench |
-| API-token auth p50 | 2.1–3.4 µs | ≤2.0 µs | open | Auth bench |
+| Routed GET p50, in-process | 2.37 µs | ≤2.5 µs | met | Same host, same profile, 5 runs |
+| Iron overhead over bare axum | 1.28 µs | ≤1.5 µs | met | Same-runtime baseline |
+| Load p50, logging off | 48.7 µs | ≤80 µs | met | Fixed-rate separate client, precise wake (97.8 µs with the earlier sleep-scheduled client) |
+| Routed allocations | 19.00 / 4,837 B | ≤20 / ≤5,500 B | met | Allocation bench |
+| Working set after load | 8.0 MiB | ≤10 MiB | met on the fixed-rate run | RSS, one run minimum |
+| Session check p50 | 1.20 µs (median of 7 Windows runs; 1.1–1.3 typical) | ≤1.5 µs | met | Auth bench at `444f324a` |
+| API-token auth p50 | 1.80 µs (median of 7 Windows runs; 1.7–2.0 range) | ≤2.0 µs | met | Auth bench at `444f324a` |
 | Sign-in p50 | 35–41 ms | 35–41 ms | security budget | Security budget, not a speed target |
-| Hot-reload handler patch | Build-bound | <300 ms p50 | open | Instrumented swap |
-| Template/CSS update | Refresh only | <50 ms | open | SSE timestamp |
-| Binary size, demo/admin | Baseline | −25% | open | `cargo bloat` + `ls` |
+| Hot-reload handler patch | 5.5 ms route data; 148.0 ms route hot slice; 30.3 ms edit-to-paint | <300 ms p50 | met on the hot lanes | Instrumented swap and gate; full-plugin fallback 313.9 ms stays over 300 ms |
+| Template/CSS update | 30 ms template; 42 ms style; 36 ms combined | <50 ms | met | Save -> watcher line -> first GET (`benchmarks/reload/assets.mjs`) |
+| Binary size (release CLI, Windows) | 6,828,032 B (−34.5% from 10,420,736 B; 6,827,520 at the budget gate, 6,849,536 at the binary-size pass) | −25% | met | `cargo build --release -p iron-cli --locked` + `ls` + `sha256sum`; budget in `scripts/perf-budget.mjs` |
+| Cold start, DB fixture (`iron-fixture-server`) | 46.7 ms clean (2026-12-13); five Windows runs on 2026-12-26: 62.5-124.0 ms, median 89.5 ms | budget ceiling 250 ms (no 2027 speed target) | closed with budget | Spawn to first 200 `ok` from `/health`, 20 ms polling, 5 trials; `benchmarks/frameworks/fixture/iron-budget.mjs`; raw `benchmarks/results/2026-12-26-windows-fixture-budget*` |
+| DB fixture browse p50 | 0.90-1.56 ms across five runs (median 1.22 ms); 0.62 ms clean (2026-12-13) | budget ceiling 3 ms | closed with budget | Signed-in `GET /posts` (20 rows, HTML), 400 req/s open loop, 100 requests, 3 trials |
+| DB fixture read p50 | 0.70-1.36 ms across five runs (median 0.87 ms); 0.59 ms clean (2026-12-13) | budget ceiling 3 ms | closed with budget | Signed-in `GET /posts/7` (one row, HTML), same load |
 | Fuzzing | Scaffold only | 30 days clean | open | `cargo-fuzz` |
 
 The targets are deliberately modest. A 25% cut in routed latency and a 25%
 cut in binary size are credible with the work above; a 10x claim would require
 a different architecture and a different workload. The final pass met the
-allocation-count and working-set targets; the latency, overhead, load p50 and
-allocation-byte targets remain open.
+routed latency, overhead, allocation-count, allocation-byte, working-set and
+load p50 targets. The 2026-12-26 clean run met the template/CSS update target
+(30 ms template, 42 ms style, 36 ms combined) and the handler-patch target on
+the hot lanes (5.5 ms route data, 148.0 ms route hot slice, 30.3 ms
+edit-to-paint); the full-plugin fallback stays at 313.9 ms. On 2026-12-26 the
+auth hot-path targets also closed: seven Windows runs at `444f324a` gave median
+p50 1.20 µs for the session check `current_user` (target ≤1.5 µs) and 1.80 µs
+for API-token auth (target ≤2.0 µs). On 2026-12-26 the binary size target also
+closed: the release `iron` CLI fell from 10,420,736 bytes at `77481805` to
+6,849,536 bytes (−34.3%, −3,571,200 bytes), both built with the same command
+`cargo build --release -p iron-cli --locked` on the same Windows host, and a
+binary-size ceiling (7,815,552 bytes) is now checked by
+`scripts/perf-budget.mjs`; after the ORM move the same build gives 6,828,032
+bytes (−34.5%; 6,827,520 at the budget gate before a final prelude re-export). On 2026-12-26 the cold-start and DB-backed fixture rows also
+closed: `benchmarks/frameworks/fixture/iron-budget.mjs` runs the iron fixture
+server with the same cold-start definition and fixed-rate browse/read load as
+the cross-framework harness, and `scripts/perf-budget.mjs` gates cold start at
+250 ms and browse/read p50 at 3 ms each. Five independent Windows runs gave
+cold-start medians 62.51-124.00 ms (median 89.50 ms) and p50 0.90-1.56 ms
+(browse, median 1.22 ms) / 0.70-1.36 ms (read, median 0.87 ms); the ceilings
+are about 2x the slowest run median, to absorb shared-host stalls.
 
 ---
 
@@ -747,11 +911,14 @@ Architecture and deployment:
 
 Keep tokio, hyper, axum, the C-ABI hot-reload boundary and the system allocator.
 Ship the measured connection limits, lazy sessions, shared route targets and the
-CI budget. Use the final numbers in this brief: **3.19 µs routed GET, 20.00
-allocations, 6,119 bytes, 2.04 µs overhead and 7.9 MiB after a fixed-rate
-load**. The 20-allocation target is met; the 2.5 µs routed target, the
-5,500-byte allocation target and the 80 µs load target are not.
+CI budget. Use the final numbers in this brief: **2.37 µs routed GET, 1.28 µs
+overhead over bare axum, 19.00 allocations / 4,837 bytes and 48.7 µs p50 /
+130.8 µs p99 after a fixed-rate load at 8.0 MiB**. The routed latency,
+overhead, allocation-count, allocation-byte, working-set and load p50 targets
+are met. The template/CSS update target is met too: template 30 ms, style
+42 ms and combined 36 ms median on 2026-12-26.
 
-The next three pieces of work, in order, are the remaining latency budget, the
-passkey routes and pages, and the route-table reload. Do not call the project
-production ready, and do not claim a cross-framework win from this brief.
+The next pieces of work are the items still open above: jemalloc on a host
+where it links, passkey parity in Go (owner decision), 30-day fuzzing,
+Miri/Kani and the build-level levers. Do not call the project production
+ready, and do not claim a cross-framework win from this brief.

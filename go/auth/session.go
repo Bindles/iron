@@ -36,6 +36,13 @@ func (s *Session) Err() error {
 // Get returns a session value, or "" when the key is absent.
 func (s *Session) Get(key string) string { return s.data[key] }
 
+// lookup returns a session value and whether the key is present. An empty
+// stored value is different from an absent key.
+func (s *Session) lookup(key string) (string, bool) {
+	value, ok := s.data[key]
+	return value, ok
+}
+
 // Set stores a session value. The value is committed at the end of the
 // request.
 func (s *Session) Set(key, value string) { s.data[key] = value }

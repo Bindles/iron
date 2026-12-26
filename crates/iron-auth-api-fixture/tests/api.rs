@@ -14,9 +14,15 @@ const PASSWORD: &str = "correct horse battery staple";
 
 fn config() -> AuthConfig {
     AuthConfig {
+        scope: "user".to_string(),
+        table_prefix: String::new(),
         app_name: "fixture".to_string(),
+        locale: "en".to_string(),
         base_url: "http://localhost:3000".to_string(),
         path_prefix: "/auth".to_string(),
+        views_dir: None,
+        modules: Default::default(),
+        email_rules: Default::default(),
         confirmable: false,
         allow_unconfirmed_access_for: Duration::ZERO,
         reset_within: Duration::from_secs(900),
@@ -44,8 +50,7 @@ fn config() -> AuthConfig {
             recovery_codes: 10,
             challenge_ttl: Duration::from_secs(300),
         },
-        #[cfg(feature = "oauth")]
-        google: None,
+        ..AuthConfig::default()
     }
 }
 

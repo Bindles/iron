@@ -30,6 +30,9 @@ serde.workspace = true
 serde_json.workspace = true
 libloading = { version = "0.8", optional = true }
 
+[dev-dependencies]
+hotreload-testkit = { path = "../hotreload-testkit" }
+
 [[bench]]
 name = "swap"
 harness = false

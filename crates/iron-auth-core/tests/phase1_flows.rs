@@ -301,10 +301,46 @@ async fn timeout_expires_a_session() {
         .await
         .unwrap();
     assert!(auth.current_user(&session).await.unwrap().is_some());
-    session
-        .set("auth.signed_in_at", "2000-01-01 00:00:00".to_string())
+    let envelope = iron_auth_core::read_session_envelope(&session)
         .await
         .unwrap();
+    let user = envelope.get("user").unwrap().clone();
+    let old = iron_auth_core::ScopeSession::new(
+        user.user_id,
+        user.session_version,
+        user.csrf,
+        946_684_800,
+    )
+    .unwrap();
+    iron_auth_core::set_scope_session(&mut session, "user", old)
+        .await
+        .unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn host_clock_drives_session_timeout_without_sleeping() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let store = Arc::new(MemoryStore::new());
+    let clock = Arc::new(AtomicI64::new(1_767_225_600));
+    let auth = Auth::new(store, AuthConfig::default(), CookieConfig::default())
+        .unwrap()
+        .with_clock({
+            let clock = clock.clone();
+            move || clock.load(Ordering::SeqCst)
+        });
+    auth.register("ada@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut session = MemorySession::new();
+    auth.sign_in("ada@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+    clock.store(1_767_225_600 + 1_799, Ordering::SeqCst);
+    assert!(auth.current_user(&session).await.unwrap().is_some());
+    clock.store(1_767_225_600 + 1_800, Ordering::SeqCst);
     assert!(auth.current_user(&session).await.unwrap().is_none());
 }
 

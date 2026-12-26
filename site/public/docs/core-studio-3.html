@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Core Studio Phase 3 — relations, SQLite, HTML, graduation and release hardening — iron</title>
+  <meta name="description" content="The Core Studio Phase 3 closure record: relations and nested routes, query filters and sorts, unique and range validation with custom messages, the SQLite store, opt-in HTML views, Ruby and Python behavior parity, whole-app graduation with iron core graduate, and the release hardening scripts, workflows and container path.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/core-studio-3">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Core Studio Phase 3 — relations, SQLite, HTML, graduation and release hardening — iron">
+  <meta property="og:description" content="The Core Studio Phase 3 closure record: relations and nested routes, query filters and sorts, unique and range validation with custom messages, the SQLite store, opt-in HTML views, Ruby and Python behavior parity, whole-app graduation with iron core graduate, and the release hardening scripts, workflows and container path.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/core-studio-3">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3" aria-current="page" class="is-active">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-phase-3-adds">What Phase 3 adds</a></li>
+              <li><a href="#4-relations">4. Relations</a></li>
+              <li><a href="#5-query-filters-and-sorts">5. Query filters and sorts</a></li>
+              <li><a href="#6-validation-depth">6. Validation depth</a></li>
+              <li><a href="#7-sqlite-store">7. SQLite store</a></li>
+              <li><a href="#8-html-views">8. HTML views</a></li>
+              <li><a href="#9-ruby-and-python-behavior-parity">9. Ruby and Python behavior parity</a></li>
+              <li><a href="#10-graduation">10. Graduation</a></li>
+              <li><a href="#11-release-and-deploy-hardening">11. Release and deploy hardening</a></li>
+              <li><a href="#example-and-tests">Example and tests</a></li>
+              <li><a href="#limits-named">Limits named</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Core Studio · Phase 3</p>
+<h1 id="core-studio-phase-3--relations-sqlite-html-graduation-and-release-hardening">Core Studio Phase 3 — relations, SQLite, HTML, graduation and release hardening</h1>
+<p>Phase 3 closes the gap between the Core Studio slice and a small product. All
+nine follow-up slices below shipped on 2026-12-21 in the same tree. The three
+rules do not change: <strong>exact or refuse</strong> (<code>Rust-only: </code>, file, line, hint), <strong>no
+AI in the translation path</strong>, and <strong>read-only MCP</strong> (eight tools).</p>
+<p>The earlier records are <a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a> (slice, runtime
+contract and refusals) and <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a> (durable JSON
+store, update guard, validation breadth, multiple units, deploy shape, replay
+and rollback).</p>
+<h2 id="what-phase-3-adds">What Phase 3 adds</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Slice</th>
+<th>Surface</th>
+<th>Main effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>4 Relations</td>
+<td><code>belongs_to</code>, <code>has_many</code>, <code>delete cascade</code> / <code>delete restrict</code></td>
+<td>Foreign keys, parent checks, restrict and cascade deletes, nested routes</td>
+</tr>
+<tr>
+<td>5 Queries</td>
+<td><code>filter &lt;field&gt;</code>, <code>sort &lt;field&gt;</code>, <code>?field=value</code>, <code>?sort=&amp;order=</code></td>
+<td>AND filters, stable sorts, <code>400 invalid query: ...</code> on bad input</td>
+</tr>
+<tr>
+<td>6 Validation</td>
+<td><code>unique</code>, <code>range min N max M</code>, optional message</td>
+<td>Up to four rules per model, one per kind, declared order</td>
+</tr>
+<tr>
+<td>7 SQLite</td>
+<td><code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code></td>
+<td>Schema v1, foreign keys, indexes, <code>BEGIN IMMEDIATE</code> transactions</td>
+</tr>
+<tr>
+<td>8 HTML</td>
+<td><code>respond html</code></td>
+<td>Opt-in HTML pages and forms, JSON stays the default</td>
+</tr>
+<tr>
+<td>9 Parity</td>
+<td><code>scripts/core-parity.rb</code>, <code>scripts/core-parity.py</code></td>
+<td>Printed Ruby and Python views match the 119-step behavior script</td>
+</tr>
+<tr>
+<td>10 Graduation</td>
+<td><code>iron core graduate</code></td>
+<td>Generated files become hand-written Rust; sync stops writing them</td>
+</tr>
+<tr>
+<td>11 Release</td>
+<td>Release scripts, workflows, Dockerfile, <code>RELEASE.md</code></td>
+<td>Reproducible source tarballs, build plan, external signing and container path</td>
+</tr>
+</tbody></table></div>
+<h2 id="4-relations">4. Relations</h2>
+<p>A child model names its parent and foreign key:</p>
+<pre><code>model Comment
+  field id: integer
+  field body: string
+  field post_id: integer
+  belongs_to Post post_id delete cascade
+end
+</code></pre>
+<p>The parent model declares the matching children:</p>
+<pre><code>model Post
+  field id: integer
+  field title: string
+  has_many Comment
+end
+</code></pre>
+<p>Rules:</p>
+<ul>
+<li><code>has_many</code> and <code>belongs_to</code> must agree in both directions, one child
+declaration per parent, and a cycle is refused.</li>
+<li>The foreign key is an <code>integer</code> field other than <code>id</code>.</li>
+<li>Creating or updating a child whose parent id does not exist answers
+<code>422 {&quot;error&quot;:&quot;&lt;Parent&gt; must exist&quot;}</code>.</li>
+<li>Deleting a parent with <code>delete restrict</code> and live children answers
+<code>409 {&quot;error&quot;:&quot;Cannot delete &lt;Parent&gt; while &lt;Child&gt; records reference it&quot;}</code>.</li>
+<li>Deleting a parent with <code>delete cascade</code> deletes its children in the same
+transaction (SQLite) or write step (memory/JSON).</li>
+<li><code>iron core sync</code> emits <code>app.nested::&lt;ChildController&gt;(&quot;&lt;parent&gt;&quot;, &quot;&lt;child&gt;&quot;)</code>.
+The nested index route reads <code>ctx.params.str(&quot;&lt;fk&gt;&quot;)</code>, requires an integer,
+and filters the list by that parent id. A child body or query that disagrees
+with the route value is refused or overridden by the route value. Nested
+member routes (<code>show</code>, <code>edit</code>, <code>update</code>, <code>destroy</code>) require the route parent
+key to match the record&#39;s foreign key; a mismatch answers
+<code>404 {&quot;error&quot;:&quot;&lt;Child&gt; not found&quot;}</code>, so a child of another parent is not
+readable, movable or deletable under the wrong parent. The flat resource
+route keeps the same actions.</li>
+<li>Both forms appear in UP, Ruby (<code>HAS_MANY</code>, <code>BELONGS_TO</code>), Python, Rust and the
+random generator; the interpreter and compiled Rust apply the same rules.</li>
+</ul>
+<h2 id="5-query-filters-and-sorts">5. Query filters and sorts</h2>
+<p>A model declares the allowed query fields:</p>
+<pre><code>model Post
+  filter published
+  filter title
+  sort title
+  sort views
+end
+</code></pre>
+<p><code>GET /&lt;segment&gt;</code> accepts:</p>
+<ul>
+<li><code>?&lt;filter_field&gt;=&lt;value&gt;</code> for each declared <code>filter</code>, combined with AND.
+String filters compare the raw string; integer and boolean filters require a
+valid value.</li>
+<li><code>?sort=&lt;field&gt;&amp;order=asc|desc</code> for each declared <code>sort</code>. Missing <code>order</code>
+defaults to ascending; ties break by <code>id</code> ascending.</li>
+</ul>
+<p>An unknown parameter, a repeated parameter, an unknown filter or sort field, a
+bad <code>order</code> value, a bad <code>limit</code>/<code>offset</code> value or an unparseable integer or
+boolean filter answers <code>400 {&quot;error&quot;:&quot;invalid query: ...&quot;}</code>. The OpenAPI
+document lists the query parameters for each route.</p>
+<h2 id="6-validation-depth">6. Validation depth</h2>
+<p>A model holds at most four validation rules, one per kind, in declared order:</p>
+<ul>
+<li><code>presence</code> on a string field (at most one).</li>
+<li><code>length min N max M</code> on a string field (at most one; counts characters on the
+untrimmed value).</li>
+<li><code>range min N max M</code> on an integer field (at most one; inclusive).</li>
+<li><code>unique</code> on a string or integer field (at most one).</li>
+</ul>
+<p>Each rule accepts an optional custom message, for example
+<code>validate title unique &quot;A post with that title already exists&quot;</code>. Without a
+custom message the deterministic default text is used. Uniqueness excludes the
+record&#39;s own <code>id</code> on update (<code>exclude_id</code> in memory/JSON, <code>id != ?2</code> in SQLite).
+The first failing rule in declared order produces <code>422 {&quot;error&quot;:&quot;&lt;message&gt;&quot;}</code>.</p>
+<h2 id="7-sqlite-store">7. SQLite store</h2>
+<p><code>IRON_CORE_DATA</code> selects the store:</p>
+<ul>
+<li>unset or empty: in-memory store;</li>
+<li><code>sqlite://&lt;path&gt;</code>: SQLite database file through <code>iron::rusqlite</code>
+(<code>crates/iron</code> re-exports <code>rusqlite</code> under its <code>sqlite</code> feature);</li>
+<li>any other value: the Phase 2 JSON file or folder store.</li>
+</ul>
+<p>The SQLite schema is version 1 (<code>PRAGMA user_version</code>). A new database creates
+<code>iron_core_state(segment, next_id)</code>, one table per resource segment with
+<code>NOT NULL</code>, <code>PRIMARY KEY</code>, <code>UNIQUE</code> columns and <code>FOREIGN KEY ... ON DELETE RESTRICT|CASCADE</code>, plus indexes for filter, sort and foreign-key fields.
+Writes run inside <code>BEGIN IMMEDIATE</code>; failures roll back. A database with a
+newer <code>user_version</code> answers <code>500</code> instead of guessing. Every query uses bound
+parameters. SQLite and the memory/JSON stores pass the same CRUD, query,
+validation, relation and migration behaviors in <code>examples/core-catalog/tests/</code>.</p>
+<h2 id="8-html-views">8. HTML views</h2>
+<p>A controller opts in with <code>respond html</code> in UP, <code>RESPOND_HTML = true</code> in Ruby,
+<code>RESPOND_HTML = True</code> in Python and <code>pub const &lt;MODEL&gt;_RESPOND_HTML: bool = true;</code>
+in Rust.</p>
+<ul>
+<li>JSON remains the default. HTML is returned only when the request <code>Accept</code>
+header contains <code>text/html</code> and does not contain <code>application/json</code>.</li>
+<li>HTML controllers add the <code>new</code> and <code>edit</code> actions and routes:
+<code>GET /&lt;segment&gt;/new</code> and <code>GET /&lt;segment&gt;/&lt;id&gt;/edit</code>.</li>
+<li>Forms post to the collection or member URL with a hidden <code>_method</code> field
+(<code>patch</code>/<code>delete</code> where needed) and <code>application/x-www-form-urlencoded</code>
+bodies. Successful creates and updates answer <code>303 See Other</code> to the record
+page; deletes answer <code>303</code> to the collection.</li>
+<li>Every dynamic value is HTML-escaped (<code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>&quot;</code>, <code>&#39;</code>). Errors use an
+HTML error page when HTML was negotiated and the JSON error otherwise;
+this covers invalid query parameters, store and SQLite failures, missing
+records, guards and validation.</li>
+<li>JSON controllers keep exactly the five JSON actions and the five original
+routes.</li>
+</ul>
+<h2 id="9-ruby-and-python-behavior-parity">9. Ruby and Python behavior parity</h2>
+<p>Printed Ruby and Python controllers carry <code>MODEL = &lt;ModelName&gt;</code> plus the shared
+view constants (<code>FIELDS</code>, <code>FILTERS</code>, <code>SORTS</code>, <code>HAS_MANY</code>, <code>BELONGS_TO</code>,
+<code>RESPOND_HTML</code>). Two external harnesses load a printed view in the real
+interpreter and serve its JSON API on a loopback port:</p>
+<pre><code class="language-sh">ruby scripts/core-parity.rb examples/core-catalog/core/views/studio.rb &lt;port&gt; 8e610928d3f4
+python scripts/core-parity.py examples/core-catalog/core/views/studio.py &lt;port&gt; 8e610928d3f4
+iron core verify --base http://127.0.0.1:&lt;port&gt;
+</code></pre>
+<p>The harnesses use the printed model&#39;s <code>validate</code>, controller action methods and
+view constants, and layer query parsing, parent checks with rollback,
+restrict/cascade deletes and nested route filtering around them. The integration
+test <code>crates/iron-cli/tests/core_parity.rs</code> runs <code>iron core sync --check</code>, starts
+both harnesses, and replays the 119-step studio behavior script against each.
+It looks for Ruby at <code>IRON_RUBY</code>, <code>ruby</code>, <code>ruby.exe</code> or
+<code>C:/Ruby40-x64/bin/ruby.exe</code>, and Python at <code>IRON_PYTHON</code>,
+<code>../../pyembed/python.exe</code>, <code>python3/python/python.exe</code>; CI installs <code>ruby</code> and
+<code>python3</code>.</p>
+<h2 id="10-graduation">10. Graduation</h2>
+<p><code>iron core graduate</code> turns the generated core files into hand-written Rust in
+one step. It requires a present <code>core/app.up</code>, a matching
+<code>src/generated_core.rs</code> and the original <code>iron:core begin/end</code> routes block;
+all checks run before the first write.</p>
+<p>What it writes:</p>
+<ul>
+<li><code>src/generated_core.rs</code>: replaces the generated header with
+<code>// Hand-written Iron controllers, graduated from Iron core.</code> (the
+<code>GRADUATED_HEADER</code> text), adds <code>// Owned by the application: edit this file directly; iron core sync no longer writes it.</code> and
+<code>// Graduated from revision &lt;rev&gt; (&lt;sha256&gt;).</code>, then keeps the generated
+body.</li>
+<li><code>src/routes.rs</code>: replaces the markers with
+<code>// iron:core graduated begin (hand-written)</code> and
+<code>// iron:core graduated end (hand-written)</code>.</li>
+<li><code>.iron/core-graduated.json</code>: the manifest with <code>owner: &quot;hand-written&quot;</code>,
+<code>revision</code>, <code>sha256</code>, <code>resources</code>, <code>controller_file</code>, <code>routes_file</code> and
+<code>manifest</code>.</li>
+</ul>
+<p>Afterward the app owns those files:</p>
+<ul>
+<li><code>iron core sync</code>, <code>sync --from</code>, <code>sync --check</code>, <code>sync --dry-run</code>,
+<code>iron core restore</code> and the MCP <code>preview_core_edit</code> refuse with a <code>Rust-only: </code>
+message that names the graduation manifest.</li>
+<li><code>iron dev</code> performs no startup sync and <code>apply_change</code> is a no-op, so edits
+to the hand-written Rust files are never overwritten.</li>
+<li><code>get_core_state</code> reports <code>ownership: &quot;hand-written&quot;</code> and the <code>graduated</code>
+object; <code>present</code> stays true. <code>history</code> is empty because restore refuses
+after graduation. It loads the archived <code>core/app.up</code> read-only, so
+<code>revision</code>, <code>sha256</code> and <code>concepts</code> stay available, and <code>get_core_openapi</code>
+keeps working.</li>
+<li><code>core/app.up</code> and <code>core/views/</code> stay on disk as the archived source of the
+graduation, and <code>iron core verify</code>, <code>openapi</code> and <code>script</code> still read the
+canonical tree.</li>
+</ul>
+<h2 id="11-release-and-deploy-hardening">11. Release and deploy hardening</h2>
+<ul>
+<li><code>scripts/release-crates.mjs</code> builds deterministic <code>.crate</code> source tarballs
+for every publishable workspace crate in <code>target/crates</code> (sorted entries,
+fixed mode, uid/gid, mtime and gzip header) with <code>manifest.json</code> and
+<code>CRATES.sha256</code>; <code>--check</code> rebuilds in memory and compares every byte.</li>
+<li><code>scripts/reproducible-build.mjs</code> records the Linux build plan
+(<code>RUSTFLAGS --remap-path-prefix</code>, <code>SOURCE_DATE_EPOCH</code>, <code>CARGO_INCREMENTAL=0</code>,
+<code>LC_ALL=C</code>, <code>TZ=UTC</code>), writes a single-build manifest (<code>--build</code>), and
+compares two builds of <code>iron-cli</code> in one target folder (<code>--compare</code>,
+<code>--check</code>, <code>--require-proof</code>).</li>
+<li><code>scripts/release-sign.mjs</code> signs and verifies detached armored GPG signatures
+for <code>release/SHA256SUMS</code> and <code>release/BUILT_ARTIFACTS.sha256</code> with an
+external key (<code>IRON_RELEASE_GPG_KEY</code>, optional <code>IRON_RELEASE_GNUPGHOME</code>).
+Committed records stay unsigned; real signing stays owner-only.</li>
+<li><code>.github/workflows/release.yml</code> runs provenance, the two-build compare,
+Linux built-artifact record, crate tarballs, hardening tests, optional signing
+and artifact upload, plus a Docker build and container smoke of
+<code>docker/core-studio.Dockerfile</code>; <code>.dockerignore</code> trims the build context and
+<code>ci.yml</code> adds a <code>release-scripts</code> job.</li>
+<li><code>RELEASE.md</code> holds the exact commands and checked/unchecked status. Docker is
+not installed on this host, so the image build and container smoke were not
+run locally, and the new release workflow was not run on GitHub in this pass.
+The local hardening tests, crate tarball build/check and throwaway-key GPG
+test pass.</li>
+</ul>
+<h2 id="example-and-tests">Example and tests</h2>
+<p><code>examples/core-catalog/</code> is the Phase 3 example app (revision
+<code>8e610928d3f4</code>): Post has comments (cascade) and notes (restrict), four
+validation rules, filters and sorts, HTML responses, and three checked-in views
+(<code>core/views/studio.rb</code>, <code>.py</code>, <code>.rs</code>). Its tests cover generated layout,
+interpreter parity over the full behavior script, SQLite persistence across
+restarts and migrations, and HTML forms, escaping, redirects, opt-in
+negotiation and nested routes. Build and run:</p>
+<pre><code class="language-sh">cargo test -p iron-up --tests
+cargo test -p core-studio
+cargo test -p core-catalog
+cargo test -p iron-cli --test core_parity
+cargo test -p iron-cli --bin iron
+cd site &amp;&amp; bun run docs &amp;&amp; bun run check:docs
+</code></pre>
+<h2 id="limits-named">Limits named</h2>
+<ul>
+<li>Graduation is one-way: there is no <code>un graduate</code> command; delete the
+manifest and markers by hand to return the app to generated ownership.</li>
+<li>SQLite schema version 1 has no migrations beyond refusing a newer
+<code>user_version</code>; columns mirror the model fields at first creation.</li>
+<li>HTML views are escaped CRUD pages and forms, not a template language or
+styling system; JSON stays the default.</li>
+<li>Ruby and Python hosts are parity harnesses for the printed API, not
+production runtimes; Rust remains the runtime truth.</li>
+<li>Docker image build, real external GPG signing and GitHub workflow execution
+were not run on this host; <code>RELEASE.md</code> names each open item.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/core-studio-2"><span>Previous</span>Core Studio 2</a>
+<a class="doc-pager-next" href="/docs/go-reload-spike"><span>Next</span>Go reload spike →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[package]
+name = "iron-schedule"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Cron schedules, time zones, leader leases and missed-run policy for iron"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

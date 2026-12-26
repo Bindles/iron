@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "r11-stale-generation",
+  "initial_state": "connecting",
+  "events": [
+    { "type": "change", "generation": 1, "change": "markup", "tag": "r1:g1:change:1" },
+    { "type": "stale-change", "generation": 0, "change": "markup", "tag": "r1:g0:change:2" }
+  ],
+  "expected_final": "reloading"
+}

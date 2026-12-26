@@ -407,6 +407,10 @@ func (h *FixtureHost) send(method, path string, headers map[string]string, body 
 		return 0, nil, nil, &hostError{message: err.Error()}
 	}
 	for name, value := range headers {
+		if strings.EqualFold(name, "Host") {
+			request.Host = value
+			continue
+		}
 		request.Header.Set(name, value)
 	}
 	if request.Header.Get("Accept") == "" && path == "/__conformance/ready" || strings.HasPrefix(path, "/__conformance/") && request.Header.Get("Accept") == "" {
@@ -420,6 +424,9 @@ func (h *FixtureHost) send(method, path string, headers map[string]string, body 
 	raw, readErr := io.ReadAll(response.Body)
 	if readErr != nil {
 		return 0, nil, nil, h.classifyError(readErr)
+	}
+	if response.Header.Get("Content-Length") == "" && response.ContentLength >= 0 {
+		response.Header.Set("Content-Length", strconv.FormatInt(response.ContentLength, 10))
 	}
 	return response.StatusCode, response.Header, raw, nil
 }
@@ -945,6 +952,16 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 					add("audit")
 				case path == "/flags" || strings.HasPrefix(path, "/flags/") || strings.HasPrefix(path, "/flags?") || strings.HasPrefix(path, "/__conformance/flags"):
 					add("flags")
+				case path == "/tenants" || strings.HasPrefix(path, "/tenants/") || path == "/tenancy" || strings.HasPrefix(path, "/tenancy/") || (strings.HasPrefix(path, "/t/") && strings.Contains(path, "/tenancy/items")):
+					add("tenancy")
+				case path == "/webhooks" || strings.HasPrefix(path, "/webhooks/"):
+					add("webhooks")
+				case path == "/media" || strings.HasPrefix(path, "/media/"):
+					add("media")
+				case path == "/storage" || strings.HasPrefix(path, "/storage/"):
+					add("storage")
+				case path == "/jobs/queue" || strings.HasPrefix(path, "/jobs/queue/") || path == "/scheduler" || strings.HasPrefix(path, "/scheduler/"):
+					add("jobs")
 				case strings.HasPrefix(path, "/__conformance/mail"):
 					add("mail")
 				case strings.HasPrefix(path, "/__conformance/jobs"):
@@ -962,6 +979,11 @@ func missingCapability(item *Case, capabilities map[string]bool) string {
 		}
 		if step.Then.HasMail {
 			add("mail")
+		}
+		for _, capture := range step.Capture {
+			if strings.HasPrefix(capture.From, "mail.") {
+				add("mail")
+			}
 		}
 		if step.Then.HasJobs {
 			add("jobs")
@@ -1076,6 +1098,16 @@ func RunCasesAt(host *FixtureHost, cases []*Case, options RunOptions, started ti
 				failingStep = stepNumber
 				break
 			}
+			then, thenSubstErr := substituteThen(step.Then, variables)
+			if thenSubstErr != nil {
+				failure = &assertionFailure{
+					expected: rawValue(thenExpected(step.Then)),
+					actual:   rawValue(nil),
+					message:  fmt.Sprintf("step %d: %s", stepNumber, thenSubstErr),
+				}
+				failingStep = stepNumber
+				break
+			}
 			actual, execErr := host.Execute(when)
 			if execErr != nil {
 				timedOut = isTimeoutError(execErr)
@@ -1091,7 +1123,7 @@ func RunCasesAt(host *FixtureHost, cases []*Case, options RunOptions, started ti
 				failingStep = stepNumber
 				break
 			}
-			if mismatch := evaluateThen(when, step.Then, actual); mismatch != nil {
+			if mismatch := evaluateThen(when, then, actual); mismatch != nil {
 				failure = &assertionFailure{
 					expected: rawValue(mismatch.expected),
 					actual:   rawValue(mismatch.actual),
@@ -1746,6 +1778,21 @@ func substituteValue(value any, variables map[string]string) (any, error) {
 	default:
 		return value, nil
 	}
+}
+
+func substituteThen(then Then, variables map[string]string) (Then, error) {
+	if then.Headers != nil {
+		headers := make(map[string]string, len(then.Headers))
+		for name, value := range then.Headers {
+			rendered, err := substituteString(value, variables)
+			if err != nil {
+				return Then{}, err
+			}
+			headers[name] = rendered
+		}
+		then.Headers = headers
+	}
+	return then, nil
 }
 
 func substituteString(input string, variables map[string]string) (string, error) {

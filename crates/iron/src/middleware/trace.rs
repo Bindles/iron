@@ -7,19 +7,15 @@
 //! every public API.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use async_trait::async_trait;
 use axum::body::HttpBody as _;
 use iron_trace::{Event, Phase, Trace};
-use serde_json::{Map as JsonMap, Value as Json};
+use serde_json::Value as Json;
 
 use crate::config::Config;
-use crate::error::Result;
-use crate::orm::adapter::{Adapter, Aggregate, Index, Query, TableSchema};
 
 /// How many traces the development ring buffer keeps by default.
 pub const DEFAULT_CAPACITY: usize = 50;
@@ -429,6 +425,7 @@ impl TraceSession {
 
 /// Run `future` with `session` as the active trace.
 pub(crate) async fn scope<F: Future>(session: TraceSession, future: F) -> F::Output {
+    ensure_observer();
     CURRENT.scope(session.recorder.clone(), future).await
 }
 
@@ -443,9 +440,11 @@ fn with_recorder<R>(work: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
         .ok()
 }
 
-/// Start a controller span; returns `None` when tracing is off.
-pub(crate) fn begin_controller(name: String) -> Option<usize> {
-    with_recorder(|recorder| recorder.begin(Phase::Controller, name))
+/// Start a controller span from its two parts. The `controller#action` name is
+/// formatted inside the recorder only, so a request without an active trace
+/// allocates nothing.
+pub(crate) fn begin_controller_parts(controller: &str, action: &str) -> Option<usize> {
+    with_recorder(|recorder| recorder.begin(Phase::Controller, format!("{controller}#{action}")))
 }
 
 /// End one span started with [`begin_controller`].
@@ -478,38 +477,9 @@ pub(crate) fn controller_error() {
     });
 }
 
-fn started_ms() -> Option<f64> {
-    with_recorder(|recorder| recorder.now_ms())
-}
-
-fn finish_query(started: Option<f64>, name: impl FnOnce() -> String, rows: usize) {
-    if let Some(start) = started {
-        let name = name();
-        with_recorder(|recorder| recorder.record_query(name, start, rows));
-    }
-}
-
-/// Time one ORM query when a request trace is active.
-pub(crate) async fn traced_query<T>(
-    name: impl FnOnce() -> String,
-    future: impl Future<Output = Result<T>>,
-    rows: impl FnOnce(&T) -> usize,
-) -> Result<T> {
-    let started = started_ms();
-    let result = future.await;
-    if let Some(start) = started {
-        let count = match &result {
-            Ok(value) => rows(value),
-            Err(_) => 0,
-        };
-        finish_query(Some(start), name, count);
-    }
-    result
-}
-
 /// Start a render span; returns `None` when tracing is off.
 pub(crate) fn start_render() -> Option<f64> {
-    started_ms()
+    with_recorder(|recorder| recorder.now_ms())
 }
 
 /// Finish a render span started with [`start_render`].
@@ -520,273 +490,24 @@ pub(crate) fn finish_render(started: Option<f64>, template: &str) {
     }
 }
 
-/// Wrap an adapter so each ORM query adds a `query` event to the active trace.
-pub(crate) fn wrap_adapter(adapter: Arc<dyn Adapter>) -> Arc<dyn Adapter> {
-    Arc::new(TraceAdapter { inner: adapter })
-}
+/// The trace module's process-wide query observer.
+struct TraceObserver;
 
-struct TraceAdapter {
-    inner: Arc<dyn Adapter>,
-}
+impl crate::orm::observer::QueryObserver for TraceObserver {
+    fn started_ms(&self) -> Option<f64> {
+        with_recorder(|recorder| recorder.now_ms())
+    }
 
-impl fmt::Debug for TraceAdapter {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("TraceAdapter")
-            .field("inner", &self.inner)
-            .finish()
+    fn finish_query(&self, started: f64, name: &str, rows: usize) {
+        with_recorder(|recorder| recorder.record_query(name.to_string(), started, rows));
     }
 }
 
-#[async_trait]
-impl Adapter for TraceAdapter {
-    async fn ensure_table(&self, schema: &TableSchema) -> Result<()> {
-        self.inner.ensure_table(schema).await
-    }
+static OBSERVER: TraceObserver = TraceObserver;
+static INSTALL_OBSERVER: std::sync::Once = std::sync::Once::new();
 
-    async fn insert(
-        &self,
-        table: &str,
-        row: JsonMap<String, Json>,
-    ) -> Result<JsonMap<String, Json>> {
-        let started = started_ms();
-        let result = self.inner.insert(table, row).await;
-        finish_query(
-            started,
-            || format!("insert {table}"),
-            usize::from(result.is_ok()),
-        );
-        result
-    }
-
-    async fn update(
-        &self,
-        table: &str,
-        id: i64,
-        changes: JsonMap<String, Json>,
-    ) -> Result<JsonMap<String, Json>> {
-        let started = started_ms();
-        let result = self.inner.update(table, id, changes).await;
-        finish_query(
-            started,
-            || format!("update {table}"),
-            usize::from(result.is_ok()),
-        );
-        result
-    }
-
-    async fn update_discarding_row(
-        &self,
-        table: &str,
-        id: i64,
-        changes: JsonMap<String, Json>,
-    ) -> Result<()> {
-        let started = started_ms();
-        let result = self.inner.update_discarding_row(table, id, changes).await;
-        finish_query(
-            started,
-            || format!("update {table}"),
-            usize::from(result.is_ok()),
-        );
-        result
-    }
-
-    async fn update_where(
-        &self,
-        table: &str,
-        query: &Query,
-        changes: JsonMap<String, Json>,
-    ) -> Result<u64> {
-        let started = started_ms();
-        let result = self.inner.update_where(table, query, changes).await;
-        let rows = result
-            .as_ref()
-            .map(|count| usize::try_from(*count).unwrap_or(usize::MAX))
-            .unwrap_or(0);
-        finish_query(started, || format!("update {table}"), rows);
-        result
-    }
-
-    async fn delete(&self, table: &str, id: i64) -> Result<bool> {
-        let started = started_ms();
-        let result = self.inner.delete(table, id).await;
-        let rows = result
-            .as_ref()
-            .map(|deleted| usize::from(*deleted))
-            .unwrap_or(0);
-        finish_query(started, || format!("delete {table}"), rows);
-        result
-    }
-
-    async fn find(&self, table: &str, id: i64) -> Result<Option<JsonMap<String, Json>>> {
-        let started = started_ms();
-        let result = self.inner.find(table, id).await;
-        let rows = result
-            .as_ref()
-            .map(|row| usize::from(row.is_some()))
-            .unwrap_or(0);
-        finish_query(started, || format!("find {table}"), rows);
-        result
-    }
-
-    async fn select(&self, table: &str, query: &Query) -> Result<Vec<JsonMap<String, Json>>> {
-        let started = started_ms();
-        let result = self.inner.select(table, query).await;
-        let rows = result.as_ref().map(Vec::len).unwrap_or(0);
-        finish_query(started, || format!("select {table}"), rows);
-        result
-    }
-
-    async fn count(&self, table: &str, query: &Query) -> Result<u64> {
-        let started = started_ms();
-        let result = self.inner.count(table, query).await;
-        let rows = result
-            .as_ref()
-            .map(|count| usize::try_from(*count).unwrap_or(usize::MAX))
-            .unwrap_or(0);
-        finish_query(started, || format!("count {table}"), rows);
-        result
-    }
-
-    async fn insert_many(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
-        let count = rows.len();
-        let started = started_ms();
-        let result = self.inner.insert_many(table, rows).await;
-        let written = result
-            .as_ref()
-            .map(|written| usize::try_from(*written).unwrap_or(count))
-            .unwrap_or(0);
-        finish_query(started, || format!("insert {table}"), written);
-        result
-    }
-
-    async fn upsert_many(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<u64> {
-        let count = rows.len();
-        let started = started_ms();
-        let result = self.inner.upsert_many(table, rows).await;
-        let written = result
-            .as_ref()
-            .map(|written| usize::try_from(*written).unwrap_or(count))
-            .unwrap_or(0);
-        finish_query(started, || format!("upsert {table}"), written);
-        result
-    }
-
-    async fn project(
-        &self,
-        table: &str,
-        query: &Query,
-        columns: &[String],
-        distinct: bool,
-    ) -> Result<Vec<Vec<Json>>> {
-        let started = started_ms();
-        let result = self.inner.project(table, query, columns, distinct).await;
-        let rows = result.as_ref().map(Vec::len).unwrap_or(0);
-        finish_query(started, || format!("select {table}"), rows);
-        result
-    }
-
-    async fn aggregate(
-        &self,
-        table: &str,
-        query: &Query,
-        column: &str,
-        function: Aggregate,
-    ) -> Result<Option<Json>> {
-        let started = started_ms();
-        let result = self.inner.aggregate(table, query, column, function).await;
-        let rows = result
-            .as_ref()
-            .map(|value| usize::from(value.is_some()))
-            .unwrap_or(0);
-        finish_query(started, || format!("aggregate {table}"), rows);
-        result
-    }
-
-    async fn count_distinct(
-        &self,
-        table: &str,
-        query: &Query,
-        column: Option<&str>,
-    ) -> Result<u64> {
-        let started = started_ms();
-        let result = self.inner.count_distinct(table, query, column).await;
-        let rows = result
-            .as_ref()
-            .map(|count| usize::try_from(*count).unwrap_or(usize::MAX))
-            .unwrap_or(0);
-        finish_query(started, || format!("count {table}"), rows);
-        result
-    }
-
-    fn supports_transactions(&self) -> bool {
-        self.inner.supports_transactions()
-    }
-
-    async fn begin_transaction(&self, nested: bool) -> Result<()> {
-        self.inner.begin_transaction(nested).await
-    }
-
-    async fn commit_transaction(&self, nested: bool) -> Result<()> {
-        self.inner.commit_transaction(nested).await
-    }
-
-    async fn rollback_transaction(&self, nested: bool) -> Result<()> {
-        self.inner.rollback_transaction(nested).await
-    }
-
-    fn abort_transaction(&self, nested: bool) {
-        self.inner.abort_transaction(nested)
-    }
-
-    async fn delete_where(&self, table: &str, query: &Query) -> Result<u64> {
-        let started = started_ms();
-        let result = self.inner.delete_where(table, query).await;
-        let rows = result
-            .as_ref()
-            .map(|count| usize::try_from(*count).unwrap_or(usize::MAX))
-            .unwrap_or(0);
-        finish_query(started, || format!("delete {table}"), rows);
-        result
-    }
-
-    async fn restore_rows(&self, table: &str, rows: Vec<JsonMap<String, Json>>) -> Result<()> {
-        let count = rows.len();
-        let started = started_ms();
-        let result = self.inner.restore_rows(table, rows).await;
-        finish_query(
-            started,
-            || format!("insert {table}"),
-            if result.is_ok() { count } else { 0 },
-        );
-        result
-    }
-
-    async fn drop_table(&self, table: &str) -> Result<()> {
-        self.inner.drop_table(table).await
-    }
-
-    async fn tables(&self) -> Result<Vec<String>> {
-        self.inner.tables().await
-    }
-
-    async fn schema(&self, table: &str) -> Result<Option<TableSchema>> {
-        self.inner.schema(table).await
-    }
-
-    async fn create_index(&self, table: &str, index: &Index) -> Result<()> {
-        self.inner.create_index(table, index).await
-    }
-
-    async fn drop_index(&self, table: &str, name: &str) -> Result<()> {
-        self.inner.drop_index(table, name).await
-    }
-
-    async fn indexes(&self, table: &str) -> Result<Vec<Index>> {
-        self.inner.indexes(table).await
-    }
-
-    fn describe(&self) -> String {
-        self.inner.describe()
-    }
+fn ensure_observer() {
+    INSTALL_OBSERVER.call_once(|| {
+        crate::orm::observer::set(&OBSERVER);
+    });
 }

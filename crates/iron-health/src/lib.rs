@@ -288,6 +288,32 @@ impl Report {
         &self.checks
     }
 
+    /// Return a copy with one extra named result, keeping the checks in name
+    /// order. The combined status is the worst of the existing status and the
+    /// new result. This lets a host layer an ad hoc condition (for example a
+    /// server drain) onto a report without mutating the registry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use iron_health::{CheckResult, Health};
+    /// let report = Health::new().readiness();
+    /// let drained = report.with_check("draining", CheckResult::degraded("server is draining"));
+    /// assert_eq!(drained.http_status(), 503);
+    /// assert_eq!(drained.checks()[0].name(), "draining");
+    /// ```
+    pub fn with_check(mut self, name: &str, result: CheckResult) -> Report {
+        self.status = self.status.max(result.status());
+        self.checks.push(Check {
+            name: name.to_string(),
+            status: result.status(),
+            message: result.message,
+        });
+        self.checks
+            .sort_by(|left, right| left.name.cmp(&right.name));
+        self
+    }
+
     /// Render the fixed status JSON shape.
     ///
     /// The object has `status`, `http_status` and `checks`. Each check has
@@ -662,6 +688,20 @@ mod tests {
         assert_eq!(report.status(), Status::Unhealthy);
         let names: Vec<&str> = report.checks().iter().map(Check::name).collect();
         assert_eq!(names, vec!["a-database", "m-queue", "z-cache"]);
+    }
+
+    #[test]
+    fn an_extra_check_keeps_name_order_and_uses_the_worst_status() {
+        let health = Health::new();
+        health.register("database", CheckResult::healthy).unwrap();
+        let drained = health
+            .readiness()
+            .with_check("draining", CheckResult::degraded("server is draining"));
+        assert_eq!(drained.status(), Status::Degraded);
+        assert_eq!(drained.http_status(), 503);
+        let names: Vec<&str> = drained.checks().iter().map(Check::name).collect();
+        assert_eq!(names, vec!["database", "draining"]);
+        assert!(drained.to_json().contains("\"draining\""));
     }
 
     #[test]

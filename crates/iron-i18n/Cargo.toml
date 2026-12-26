@@ -12,5 +12,5 @@ name = "iron_i18n"
 path = "src/lib.rs"
 
 [dependencies]
-iron-foundation = { version = "0.1.0", path = "../iron-foundation" }
+iron-foundation = { version = "1.0.0", path = "../iron-foundation" }
 serde_json.workspace = true

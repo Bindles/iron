@@ -65,4 +65,20 @@ fn app() -> axum::Router {
     application.into_router()
 }
 
-hotreload_axum::export!(app());
+hotreload_axum::export!(
+    app(),
+    manifest = hotreload_axum::hotreload::WorkerManifest {
+        schema_version: hotreload_axum::hotreload::MANIFEST_SCHEMA_VERSION,
+        routes: vec![
+            hotreload_axum::hotreload::ManifestRoute::new("GET", "/"),
+            hotreload_axum::hotreload::ManifestRoute::new("GET", "/health"),
+        ],
+        health: Some(hotreload_axum::hotreload::ManifestHealth::get("/health")),
+        migrations: Vec::new(),
+        capabilities: hotreload_axum::hotreload::ManifestCapabilities {
+            stream: true,
+            styles: true,
+            ..Default::default()
+        },
+    }
+);

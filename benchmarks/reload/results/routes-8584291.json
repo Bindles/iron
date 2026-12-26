@@ -1,0 +1,317 @@
+{
+  "schema": 1,
+  "app": "examples/reference",
+  "measured_at": "2026-12-18T19:15:26.770Z",
+  "commit": "8584291790964eb3d88eb8177c23d282d5f245c1",
+  "branch": "auth/mail-templates",
+  "dirty": false,
+  "dirty_files": [],
+  "machine": {
+    "os": "Windows_NT_10.0.26300",
+    "version": "Windows 11 Home",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz",
+    "logical_cores": 12,
+    "memory_gib": 15.7
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "runtime": "bun 1.4.2"
+  },
+  "workload": {
+    "app": "examples/reference",
+    "route": "GET /about (404 before, 200 after add) and GET /",
+    "save_target": "examples/reference/src/routes.rs: add/remove app.get::<HomeController>(\"/about\", \"index\")",
+    "reload_command": "iron dev --refresh",
+    "timing_env": "IRON_DEV_TIMING=1",
+    "watcher_poll_ms": 40,
+    "database": "fresh temporary SQLite file per run",
+    "reload_model": "thin-plugin host: guarded routes hot slice compiled with rustc --emit=obj and mapped into the host; controller actions stay on the cached hot slice; one models/mod.rs edit at the end runs the full plugin fallback for comparison"
+  },
+  "methodology": {
+    "start_event": "start of the atomic save of routes.rs",
+    "detect_end": "watcher prints `Restarting: Rust source changed`",
+    "rebuild_end": "`Built in <n> ms` printed after the hot rebuild succeeds",
+    "swap_warm_first_request_end": "`Ready in <n> ms` printed after the host activates the new generation",
+    "request_end": "first GET /about on loopback with the expected status (200 after add, 404 after remove)",
+    "hot_path_evidence": "`[iron dev timing] routes hot rebuild:` line seen from the detect line onward (scanned through the first request with a short grace window for stderr delivery order)",
+    "total": "detect + rebuild + swap + request stage times"
+  },
+  "checks": {
+    "route_hot_path": {
+      "passed": true,
+      "hot_path_trials": 7,
+      "total_trials": 7,
+      "page_intact_in_all_trials": true,
+      "route_toggles": [
+        {
+          "edit": "add /about",
+          "expected_about_status": 200
+        },
+        {
+          "edit": "remove /about",
+          "expected_about_status": 404
+        },
+        {
+          "edit": "add /about",
+          "expected_about_status": 200
+        },
+        {
+          "edit": "remove /about",
+          "expected_about_status": 404
+        },
+        {
+          "edit": "add /about",
+          "expected_about_status": 200
+        },
+        {
+          "edit": "remove /about",
+          "expected_about_status": 404
+        },
+        {
+          "edit": "add /about",
+          "expected_about_status": 200
+        }
+      ]
+    }
+  },
+  "warmup": {
+    "add": {
+      "edit": "add /about",
+      "expected_about_status": 200,
+      "hot_path": true,
+      "hot_compile_ms": 188.1,
+      "detect_ms": 9,
+      "rebuild_ms": 189.4,
+      "swap_warm_first_request_ms": 6,
+      "request_ms": 5,
+      "total_ms": 209.4,
+      "page_intact": true,
+      "generation": 2
+    },
+    "remove": {
+      "edit": "remove /about",
+      "expected_about_status": 404,
+      "hot_path": true,
+      "hot_compile_ms": 175.5,
+      "detect_ms": 8,
+      "rebuild_ms": 176.6,
+      "swap_warm_first_request_ms": 6,
+      "request_ms": 5,
+      "total_ms": 195.6,
+      "page_intact": true,
+      "generation": 3
+    }
+  },
+  "measurements": {
+    "detect_ms": {
+      "budget_ms": null,
+      "median_ms": 3,
+      "min_ms": 2,
+      "max_ms": 9,
+      "within_budget": null,
+      "trials_ms": [
+        3,
+        7,
+        2,
+        9,
+        2,
+        8,
+        3
+      ]
+    },
+    "rebuild_ms": {
+      "budget_ms": null,
+      "median_ms": 176.9,
+      "min_ms": 171.5,
+      "max_ms": 179.2,
+      "within_budget": null,
+      "trials_ms": [
+        176,
+        171.5,
+        176.9,
+        175.3,
+        179,
+        177.6,
+        179.2
+      ]
+    },
+    "swap_warm_first_request_ms": {
+      "budget_ms": null,
+      "median_ms": 6.2,
+      "min_ms": 5.6,
+      "max_ms": 7.2,
+      "within_budget": null,
+      "trials_ms": [
+        6.8,
+        5.9,
+        6.7,
+        5.6,
+        7.2,
+        5.6,
+        6.2
+      ]
+    },
+    "hot_compile_ms": {
+      "budget_ms": null,
+      "median_ms": 175.8,
+      "min_ms": 170.2,
+      "max_ms": 178,
+      "within_budget": null,
+      "trials_ms": [
+        174.8,
+        170.2,
+        175.8,
+        174.2,
+        177.8,
+        176.4,
+        178
+      ]
+    },
+    "request_ms": {
+      "budget_ms": null,
+      "median_ms": 4,
+      "min_ms": 2,
+      "max_ms": 5,
+      "within_budget": null,
+      "trials_ms": [
+        5,
+        4,
+        5,
+        3,
+        3,
+        2,
+        4
+      ]
+    },
+    "total_ms": {
+      "budget_ms": null,
+      "median_ms": 191.2,
+      "min_ms": 188.4,
+      "max_ms": 193.2,
+      "within_budget": null,
+      "trials_ms": [
+        190.8,
+        188.4,
+        190.6,
+        192.9,
+        191.2,
+        193.2,
+        192.4
+      ]
+    }
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "edit": "add /about",
+      "expected_about_status": 200,
+      "hot_path": true,
+      "hot_compile_ms": 174.8,
+      "detect_ms": 3,
+      "rebuild_ms": 176,
+      "swap_warm_first_request_ms": 6.8,
+      "request_ms": 5,
+      "total_ms": 190.8,
+      "page_intact": true,
+      "generation": 4
+    },
+    {
+      "trial": 2,
+      "edit": "remove /about",
+      "expected_about_status": 404,
+      "hot_path": true,
+      "hot_compile_ms": 170.2,
+      "detect_ms": 7,
+      "rebuild_ms": 171.5,
+      "swap_warm_first_request_ms": 5.9,
+      "request_ms": 4,
+      "total_ms": 188.4,
+      "page_intact": true,
+      "generation": 5
+    },
+    {
+      "trial": 3,
+      "edit": "add /about",
+      "expected_about_status": 200,
+      "hot_path": true,
+      "hot_compile_ms": 175.8,
+      "detect_ms": 2,
+      "rebuild_ms": 176.9,
+      "swap_warm_first_request_ms": 6.7,
+      "request_ms": 5,
+      "total_ms": 190.6,
+      "page_intact": true,
+      "generation": 6
+    },
+    {
+      "trial": 4,
+      "edit": "remove /about",
+      "expected_about_status": 404,
+      "hot_path": true,
+      "hot_compile_ms": 174.2,
+      "detect_ms": 9,
+      "rebuild_ms": 175.3,
+      "swap_warm_first_request_ms": 5.6,
+      "request_ms": 3,
+      "total_ms": 192.9,
+      "page_intact": true,
+      "generation": 7
+    },
+    {
+      "trial": 5,
+      "edit": "add /about",
+      "expected_about_status": 200,
+      "hot_path": true,
+      "hot_compile_ms": 177.8,
+      "detect_ms": 2,
+      "rebuild_ms": 179,
+      "swap_warm_first_request_ms": 7.2,
+      "request_ms": 3,
+      "total_ms": 191.2,
+      "page_intact": true,
+      "generation": 8
+    },
+    {
+      "trial": 6,
+      "edit": "remove /about",
+      "expected_about_status": 404,
+      "hot_path": true,
+      "hot_compile_ms": 176.4,
+      "detect_ms": 8,
+      "rebuild_ms": 177.6,
+      "swap_warm_first_request_ms": 5.6,
+      "request_ms": 2,
+      "total_ms": 193.2,
+      "page_intact": true,
+      "generation": 9
+    },
+    {
+      "trial": 7,
+      "edit": "add /about",
+      "expected_about_status": 200,
+      "hot_path": true,
+      "hot_compile_ms": 178,
+      "detect_ms": 3,
+      "rebuild_ms": 179.2,
+      "swap_warm_first_request_ms": 6.2,
+      "request_ms": 4,
+      "total_ms": 192.4,
+      "page_intact": true,
+      "generation": 10
+    }
+  ],
+  "full_plugin_fallback": {
+    "edit": "models/mod.rs comment (full plugin fallback)",
+    "hot_path": false,
+    "detect_ms": 8,
+    "rebuild_ms": 484.1,
+    "swap_warm_first_request_ms": 4.4,
+    "total_ms": 496.5,
+    "page_intact": true,
+    "about_status": 200,
+    "generation": 11
+  }
+}

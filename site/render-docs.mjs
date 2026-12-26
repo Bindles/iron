@@ -18,11 +18,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   docs,
+  llmsTxt,
   robots,
   rewriteLinks,
   siteUrl,
   sitemap,
 } from "./docs-registry.mjs";
+import { lintMarkdown } from "./markdown-lint.mjs";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
@@ -160,7 +162,7 @@ ${pager.join("\n")}
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>
@@ -176,10 +178,28 @@ const prepareHtml = (html) =>
       '<a href="$1" target="_blank" rel="noreferrer"',
     );
 
+const sources = new Map();
+let sourceProblems = 0;
+for (const page of docs) {
+  const source = await readFile(join(root, page.source), "utf8");
+  sources.set(page.key, source);
+  if (page.plainText) continue;
+  for (const problem of lintMarkdown(source, page.source)) {
+    console.error(problem);
+    sourceProblems += 1;
+  }
+}
+if (sourceProblems > 0) {
+  console.error(
+    `\n${sourceProblems} documentation source problem(s); fix the Markdown before rendering.`,
+  );
+  process.exit(1);
+}
+
 let stale = 0;
 
 for (const page of docs) {
-  const source = await readFile(join(root, page.source), "utf8");
+  const source = sources.get(page.key);
   let article;
   let toc = "";
 
@@ -221,11 +241,12 @@ for (const page of docs) {
   }
 }
 
-// robots.txt and sitemap.xml come from the same registry, so a new page is
-// listed for search engines without a second edit.
+// robots.txt, sitemap.xml and llms.txt come from the same registry, so a new
+// page is listed for search engines and agents without a second edit.
 for (const [name, output] of [
   ["robots.txt", robots()],
   ["sitemap.xml", sitemap()],
+  ["llms.txt", llmsTxt()],
 ]) {
   const outputPath = join(siteDir, "public", name);
   if (check) {
@@ -245,5 +266,5 @@ if (check) {
     console.error(`\n${stale} generated file(s) are stale; run bun run docs.`);
     process.exit(1);
   }
-  console.log("documentation pages and sitemap are current");
+  console.log("documentation pages, sitemap and llms.txt are current");
 }

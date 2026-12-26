@@ -12,6 +12,7 @@
 //! | a worker calling `perform_now` | [`Queue::perform_one`] |
 //! | the `:inline` test adapter | [`InlineAdapter`] |
 //! | a durable queue | [`FileAdapter`] |
+//! | `config/initializers/schedule.rb` + a worker | [`iron_schedule::Scheduler`] with [`ScheduledJobHook`] |
 //!
 //! ```ignore
 //! struct Welcome {
@@ -61,6 +62,18 @@
 //! [`Adapter::enqueue_serialized`]; the trait's in-process method still moves
 //! a boxed value, so the two paths stay explicit rather than pretending a
 //! job's captured state is serialisable.
+//!
+//! ## Scheduler hook
+//!
+//! `iron-jobs` does not own cron syntax or leadership; `iron-schedule` is its
+//! own battery. [`ScheduledJobHook`] connects the two: it implements
+//! `iron_schedule::JobHook` and enqueues a [`ScheduledJob`] with
+//! [`Queue::enqueue_serialized`]. With [`FileAdapter`], the scheduler's cursor
+//! and the waiting job both survive a restart. The scheduler applies its
+//! explicit missed-run policy and reports every skipped, coalesced or run
+//! occurrence in its tick report; the hook never hides a missed run. A job
+//! that was already enqueued is at least once if the process crashes after the
+//! hook returns and before the scheduler saves its cursor.
 
 mod adapter;
 mod file;
@@ -69,6 +82,7 @@ mod job;
 mod memory;
 mod queue;
 mod run;
+mod schedule;
 
 pub use adapter::{Adapter, PerformFuture};
 pub use file::FileAdapter;
@@ -76,3 +90,4 @@ pub use inline::InlineAdapter;
 pub use job::{Job, JobCodec, Outcome};
 pub use memory::MemoryAdapter;
 pub use queue::Queue;
+pub use schedule::{ScheduledJob, ScheduledJobHook};

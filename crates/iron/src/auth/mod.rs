@@ -24,9 +24,10 @@
 //! | `confirmable` | [`Auth::confirm`](crate::auth::Auth::confirm), [`Auth::resend_confirmation`](crate::auth::Auth::resend_confirmation) |
 //! | `lockable` | failed attempts, lockout, [`Auth::unlock`](crate::auth::Auth::unlock) |
 //! | `timeoutable` | [`AuthConfig::timeout`](crate::auth::AuthConfig::timeout) |
-//! | `omniauthable` | optional Google one-click flow (`oauth` feature) |
+//! | `omniauthable` | optional Google, GitHub and Microsoft OAuth flow (`oauth` feature) |
 //! | `two_factor_authenticatable` | `begin_totp`, `confirm_totp`, `sign_in_totp`, recovery codes |
-//! | account editing | `change_email`, `change_password`, `disconnect_google` |
+//! | passkeys (modern addition) | optional WebAuthn enroll, sign-in and step-up (`passkey` feature) |
+//! | account editing | `change_email`, `change_password`, `delete_account`, `disconnect_google` |
 //!
 //! Hashed API tokens are a separate bearer credential for non-browser clients.
 //! Issue one with [`Auth::issue_api_token`](crate::auth::Auth::issue_api_token),
@@ -80,15 +81,15 @@
 //!
 //! ## What is not here
 //!
-//! There is no WebAuthn/passkey integration in this module, no
-//! multi-provider OAuth table and no administrator UI. The separate
-//! `iron-auth-passkey` crate holds the WebAuthn ceremonies; no route here mounts
-//! it. Google one-click auth is an optional first-class flow,
-//! off by default. Those are separate products, not defaults. TOTP covers one
-//! authenticator factor and recovery codes; SMS, push and hardware keys are
-//! not part of it. The [`Auth`](crate::auth::Auth) service and
-//! [`PublicUser`](crate::auth::PublicUser) are public, so an application can
-//! build on them without changing this module.
+//! There is no discoverable username-less passkey flow, no generic OpenID
+//! Connect provider beyond the built-in OAuth seam and no administrator UI.
+//! WebAuthn passkeys are optional behind the `passkey` feature and use the
+//! separate `iron-auth-passkey` crate with a pluggable credential store. OAuth
+//! sign-in is optional behind the `oauth` feature. TOTP covers one
+//! authenticator factor and recovery codes; SMS and push are not part of it.
+//! The [`Auth`](crate::auth::Auth) service and
+//! [`PublicUser`](crate::auth::PublicUser) are public, so an application can build on
+//! them without changing this module.
 
 mod audit;
 mod config;
@@ -101,6 +102,9 @@ mod migration;
 mod oauth;
 #[cfg(all(test, feature = "oauth"))]
 mod page;
+#[cfg(feature = "passkey")]
+mod passkey;
+mod require_sign_in;
 mod service;
 mod store;
 #[cfg(test)]
@@ -116,14 +120,29 @@ pub use iron_auth_core::{
 
 pub use audit::IronAuditSink;
 
+#[cfg(feature = "passkey")]
+pub use config::PasskeySettings;
 pub use config::{AuthConfig, TotpConfig};
 pub use error::AuthError;
 pub use guard::{bearer_token, RequestGuard};
 pub use http::router;
-pub use mailer::{Email, Mailer, MemoryMailer};
-pub use migration::{migration, migrations};
+pub use iron_auth_core::{
+    AuthModules, EmailFormat, EmailRuleError, EmailRules, PasskeyBackend, PasskeyChallenge,
+    PasskeyFactorSummary, PasskeySummary,
+};
+#[cfg(feature = "passkey")]
+pub use iron_auth_passkey::{
+    MemoryPasskeyStore, PasskeyConfig, PasskeyError, PasskeyRecord, PasskeyService, PasskeyStore,
+    PasskeyUser,
+};
+pub use mailer::{Email, Mailer, MemoryMailer, NoopMailer};
+pub use migration::{migration, migrations, scoped_migrations};
 #[cfg(feature = "oauth")]
-pub use oauth::{GoogleApi, GoogleOAuth, GoogleProfile};
+pub use oauth::{
+    GitHubOAuth, GoogleApi, GoogleOAuth, GoogleProfile, MicrosoftOAuth, OAuthApi, OAuthClient,
+    OAuthProfile, OAuthProvider,
+};
+pub use require_sign_in::RequireSignIn;
 pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use store::IronStore;
 pub use totp::totp_code;

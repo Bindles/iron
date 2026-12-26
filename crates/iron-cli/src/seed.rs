@@ -7,15 +7,23 @@
 use std::path::Path;
 
 /// `iron db:seed` — apply pending migrations and load the application's seeds.
-pub fn db_seed() -> Result<u8, String> {
-    db_seed_in(Path::new("."), None)
+pub fn db_seed(json: bool) -> Result<u8, String> {
+    db_seed_at(Path::new("."), None, json)
 }
 
 /// The seed runner, rooted at `root`.
 ///
 /// `target_dir` overrides `CARGO_TARGET_DIR` for the child cargo command; the
 /// tests use it to keep generated-app builds inside their temporary directory.
+#[cfg(test)]
 pub(crate) fn db_seed_in(root: &Path, target_dir: Option<&Path>) -> Result<u8, String> {
+    db_seed_at(root, target_dir, false)
+}
+
+/// The seed runner with the `--json` switch: in JSON mode the progress line is
+/// suppressed and child output goes to stderr, so stdout carries only the
+/// error envelope on failure.
+fn db_seed_at(root: &Path, target_dir: Option<&Path>, json: bool) -> Result<u8, String> {
     let main = root.join("src/main.rs");
     if !main.exists() {
         return Err("no src/main.rs here; run `iron db:seed` inside an application".to_string());
@@ -30,13 +38,24 @@ pub(crate) fn db_seed_in(root: &Path, target_dir: Option<&Path>) -> Result<u8, S
         );
     }
 
-    println!("Running `cargo run -- seed`");
+    if !json {
+        println!("Running `cargo run -- seed`");
+    }
     let mut command = std::process::Command::new("cargo");
     command
         .args(["run", "--quiet", "--", "seed"])
         .current_dir(root);
     if let Some(target_dir) = target_dir {
         command.env("CARGO_TARGET_DIR", target_dir);
+    }
+    if json {
+        use std::io::Write;
+        let output = command
+            .output()
+            .map_err(|error| format!("could not run cargo: {error}"))?;
+        let _ = std::io::stderr().write_all(&output.stdout);
+        let _ = std::io::stderr().write_all(&output.stderr);
+        return Ok(output.status.code().unwrap_or(1).clamp(0, 255) as u8);
     }
     let status = command
         .status()

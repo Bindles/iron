@@ -1,4 +1,4 @@
-//! Flags host adapter routes for fixture spec v3.
+//! Flags host adapter routes for fixture spec v3 and v4.
 //!
 //! The routes define, list and evaluate flags in the host-owned flag store
 //! shared with `Application::flags` and expose the core `iron_flags`

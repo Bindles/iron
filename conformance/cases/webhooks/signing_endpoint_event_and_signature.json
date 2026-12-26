@@ -1,0 +1,288 @@
+{
+  "schema": 1,
+  "id": "webhooks.signing.endpoint_event_and_signature",
+  "feature": "webhooks.signing",
+  "level": "core",
+  "notes": "Endpoints and events validate through iron_webhooks, stay in the host-owned memory maps, reject duplicates, list by id, and sign a deterministic HMAC-SHA256 header over the event timestamp and UTF-8 payload. The existing /webhooks/test sink still answers.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": { "status": 200, "body": { "json": { "endpoints": [] } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_empty", "url": "https://example.test/hook", "secret": "" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a webhook secret is empty" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_bad", "url": "ftp://example.test/hook", "secret": "s3cret" }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": { "error": "a webhook endpoint must be an absolute http or https URL" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret", "extra": true }
+      },
+      "then": { "status": 400, "body": { "json": { "error": "unknown field `extra`" } } }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "endpoint": { "id": "ep_1", "url": "https://example.test/hook" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/other", "secret": "s3cret" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "endpoint `ep_1` already exists" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "endpoints": [{ "id": "ep_1", "url": "https://example.test/hook" }]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/endpoints/ep_1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "endpoint": { "id": "ep_1", "url": "https://example.test/hook" }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/endpoints/ghost",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "endpoint `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_bad", "topic": "", "payload": "{}" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "a webhook id or topic is empty" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{\"id\":1}" }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "event": {
+              "id": "evt_1",
+              "topic": "post.created",
+              "payload": "{\"id\":1}",
+              "created_at_ms": 1767225600000
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{}" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "event `evt_1` already exists" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "events": [
+              {
+                "id": "evt_1",
+                "topic": "post.created",
+                "payload": "{\"id\":1}",
+                "created_at_ms": 1767225600000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/events/evt_1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "event": {
+              "id": "evt_1",
+              "topic": "post.created",
+              "payload": "{\"id\":1}",
+              "created_at_ms": 1767225600000
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/events/ghost",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "event `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/sign",
+        "headers": { "Accept": "application/json" },
+        "json": { "endpoint_id": "ep_1", "event_id": "evt_1" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "header": "t=1767225600000,v1=aa89362190bb46ef87a57e73ff8428c73cef02f959215712333099fc1159a163",
+            "timestamp_ms": 1767225600000
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/sign",
+        "headers": { "Accept": "application/json" },
+        "json": { "endpoint_id": "ghost", "event_id": "evt_1" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "endpoint `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/sign",
+        "headers": { "Accept": "application/json" },
+        "json": { "endpoint_id": "ep_1", "event_id": "ghost" }
+      },
+      "then": {
+        "status": 404,
+        "body": { "json": { "error": "event `ghost` does not exist" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/test",
+        "headers": { "Accept": "application/json" },
+        "json": { "event": "ping" }
+      },
+      "then": { "status": 200, "body": { "json": { "received": true } } }
+    }
+  ]
+}

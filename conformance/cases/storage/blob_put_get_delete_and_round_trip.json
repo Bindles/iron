@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "id": "storage.blob.put_get_delete_and_round_trip",
+  "feature": "storage.blob",
+  "level": "core",
+  "notes": "The local disk storage adapter stores raw blobs under safe storage keys, reports filename/content type/byte size/FNV-1a checksum, replaces existing keys, returns the stored bytes with the stored Content-Type, maps missing keys to the ActiveStorage::FileNotFoundError text, pins the wildcard route 405 Allow order (PUT,GET,HEAD,DELETE), and returns 404 for the bare /storage/blobs path because a wildcard needs one or more non-empty segments.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Content-Type": "text/plain", "Accept": "application/json" },
+        "body": "hello storage"
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "adapter": "disk",
+            "blob": {
+              "key": "reports/2026/hello.txt",
+              "filename": "hello.txt",
+              "content_type": "text/plain",
+              "byte_size": 13,
+              "checksum": "2af83e1b2bc5ec9a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Accept": "text/plain" }
+      },
+      "then": {
+        "status": 200,
+        "headers": { "content-type": "text/plain" },
+        "body": { "text": "hello storage" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Content-Type": "text/markdown", "Accept": "application/json" },
+        "body": "hello again"
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "adapter": "disk",
+            "blob": {
+              "key": "reports/2026/hello.txt",
+              "filename": "hello.txt",
+              "content_type": "text/markdown",
+              "byte_size": 11,
+              "checksum": "9fe98c6bd0f6ab73"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/reports/2026/hello.txt"
+      },
+      "then": {
+        "status": 200,
+        "headers": { "content-type": "text/markdown" },
+        "body": { "text": "hello again" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/reports/2026/missing.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": {
+            "error": "ActiveStorage::FileNotFoundError: no blob is stored under `reports/2026/missing.txt`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/storage/blobs/uploads/raw.bin",
+        "headers": { "Accept": "application/json" },
+        "body": "raw default"
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "adapter": "disk",
+            "blob": {
+              "key": "uploads/raw.bin",
+              "filename": "raw.bin",
+              "content_type": "application/octet-stream",
+              "byte_size": 11,
+              "checksum": "5f1f96be694b0134"
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/uploads/raw.bin"
+      },
+      "then": {
+        "status": 200,
+        "headers": { "content-type": "application/octet-stream" },
+        "body": { "text": "raw default" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "removed": true, "key": "reports/2026/hello.txt" }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": {
+            "error": "ActiveStorage::FileNotFoundError: no blob is stored under `reports/2026/hello.txt`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/storage/blobs/reports/2026/hello.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": {
+            "error": "ActiveStorage::FileNotFoundError: no blob is stored under `reports/2026/hello.txt`"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/storage/blobs/uploads/raw.bin",
+        "headers": { "Accept": "text/plain" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "text": "raw default" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PATCH",
+        "path": "/storage/blobs/k",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 405,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "allow": "PUT,GET,HEAD,DELETE"
+        },
+        "body": { "json": { "error": "method not allowed" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/storage/blobs",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": { "json": { "error": "not found" } }
+      }
+    }
+  ]
+}

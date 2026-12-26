@@ -8,6 +8,7 @@ pub(crate) fn account(
     csrf: &str,
     error: Option<&str>,
 ) -> String {
+    let error_text = error.unwrap_or("");
     let error = error
         .map(|error| {
             format!(
@@ -39,7 +40,7 @@ pub(crate) fn account(
     let password_note = if user.password_set {
         String::new()
     } else {
-        r#"<p class="muted">This account has no password yet. Set one here so you can sign in without Google.</p>"#.to_string()
+        r#"<p class="muted">This account has no password yet. Set one here so you can sign in without an OAuth provider.</p>"#.to_string()
     };
     let min = config.minimum_password_length;
     let password_form = format!(
@@ -58,39 +59,89 @@ pub(crate) fn account(
         )
     } else {
         format!(
-            r#"<p class="muted">Authenticator-app codes add a second step after your password, a magic link or Google.</p><form method="post" action="{}">{}<button type="submit">Set up two-factor authentication</button></form>"#,
+            r#"<p class="muted">Authenticator-app codes add a second step after your password, a magic link or OAuth.</p><form method="post" action="{}">{}<button type="submit">Set up two-factor authentication</button></form>"#,
             escape_html(&config.path("/account/totp/start")),
             csrf_field(csrf),
         )
     };
-    #[allow(unused_mut)]
-    let mut google = String::new();
-    #[cfg(feature = "oauth")]
-    if config.google.is_some() {
-        if user.google_connected {
-            google = r#"<p class="muted">Google connected.</p>"#.to_string();
+    let mut provider_sections = String::new();
+    for provider in config.enabled_oauth_providers() {
+        let name = provider.as_str();
+        let display = provider.display_name();
+        let body = if user.oauth_provider == name {
+            let mut body = format!(r#"<p class="muted">{display} connected.</p>"#);
             if user.password_set {
-                google.push_str(&format!(
-                    r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Disconnect Google</button></form>"#,
-                    escape_html(&config.path("/account/google/disconnect")),
+                body.push_str(&format!(
+                    r#"<form method="post" action="{}">{}<button type="submit" class="secondary">Disconnect {display}</button></form>"#,
+                    escape_html(&config.path(&format!("/account/{name}/disconnect"))),
                     csrf_field(csrf),
                 ));
             }
+            body
         } else {
-            google = link(&config.path("/oauth/google/start"), "Connect Google");
-        }
+            link(
+                &config.path(&format!("/oauth/{name}/start")),
+                &format!("Connect {display}"),
+            )
+        };
+        provider_sections.push_str(&format!("<h2>{display}</h2>{body}"));
     }
-    page(
-        config,
+    let email_section = if config.modules.registerable {
+        let password_section = if config.modules.database_authenticatable {
+            format!("<h2>Password</h2>{password_note}{password_form}")
+        } else {
+            String::new()
+        };
+        format!("<h2>Email</h2>{email_form}{password_section}")
+    } else {
+        String::new()
+    };
+    let totp_section = if config.modules.two_factor_authenticatable {
+        format!("<h2>Two-factor authentication</h2>{totp}")
+    } else {
+        String::new()
+    };
+    let delete_section = if config.modules.registerable && user.password_set {
+        format!(
+            r#"<h2>Delete account</h2><p class="muted">This removes your account and all its credentials. This cannot be undone.</p><form method="post" action="{}">{}<label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label><button type="submit" class="secondary">Delete account</button></form>"#,
+            escape_html(&config.path("/account/delete")),
+            csrf_field(csrf)
+        )
+    } else {
+        String::new()
+    };
+    let logout_url = config.path("/logout");
+    let action = logout_url.clone();
+    let content = format!(
+        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}{email_section}{totp_section}{provider_sections}{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+        escape_html(&user.email),
+        escape_html(&action),
+        csrf_field(csrf),
+        link(&config.after_sign_in_path, "Continue")
+    );
+    let core_config = iron_auth_core::AuthConfig {
+        app_name: config.app_name.clone(),
+        scope: config.scope.clone(),
+        views_dir: config.views_dir.clone(),
+        ..iron_auth_core::AuthConfig::default()
+    };
+    if let Some(rendered) = iron_auth_core::render_auth_page_override(
+        &core_config,
+        "account",
         "Your account",
-        &format!(
-            "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}<h2>Email</h2>{email_form}<h2>Password</h2>{password_note}{password_form}<h2>Two-factor authentication</h2>{totp}<h2>Google</h2>{google}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
-            escape_html(&user.email),
-            escape_html(&config.path("/logout")),
-            csrf_field(csrf),
-            link(&config.after_sign_in_path, "Continue")
-        ),
-    )
+        &content,
+        &[
+            ("email", &user.email),
+            ("csrf_token", csrf),
+            ("error", error_text),
+            ("delete_account_url", &config.path("/account/delete")),
+            ("logout_url", &logout_url),
+            ("continue_url", &config.after_sign_in_path),
+        ],
+    ) {
+        return rendered;
+    }
+    page(config, "Your account", &content)
 }
 
 fn password_input(label: &str, name: &str, autocomplete: &str, extra: &str) -> String {

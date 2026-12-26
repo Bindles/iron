@@ -71,7 +71,11 @@ impl<T> std::fmt::Debug for AuthMailer<T> {
 #[async_trait]
 impl<T: Transport + 'static> Mailer for AuthMailer<T> {
     async fn deliver(&self, email: Email) -> Result<()> {
-        let mail = Mail::new(self.from.clone(), [email.to], email.subject).with_text(email.body);
+        let mut mail =
+            Mail::new(self.from.clone(), [email.to], email.subject).with_text(email.body);
+        if let Some(html) = email.html {
+            mail = mail.with_html(html);
+        }
         self.transport.deliver(&mail).await
     }
 }
@@ -90,6 +94,7 @@ mod tests {
                 to: "ada@example.com".to_string(),
                 subject: "Reset your password".to_string(),
                 body: "Use this link: https://example.com/reset?token=abc".to_string(),
+                html: None,
                 purpose: "reset_password".to_string(),
             })
             .await
@@ -99,5 +104,31 @@ mod tests {
         assert_eq!(deliveries[0].to(), &["ada@example.com".to_string()]);
         assert_eq!(deliveries[0].subject(), "Reset your password");
         assert!(deliveries[0].text().unwrap().contains("token=abc"));
+        assert_eq!(deliveries[0].html(), None);
+    }
+
+    #[tokio::test]
+    async fn auth_messages_forward_both_bodies() {
+        let transport = MemoryTransport::new();
+        let mailer = AuthMailer::new(transport, "Notes <notes@example.com>");
+        mailer
+            .deliver(Email {
+                to: "ada@example.com".to_string(),
+                subject: "Reset your password".to_string(),
+                body: "Use this link: https://example.com/reset?token=abc".to_string(),
+                html: Some("<p>Use this link: <a href=\"https://example.com/reset?token=abc\">reset</a></p>".to_string()),
+                purpose: "reset_password".to_string(),
+            })
+            .await
+            .unwrap();
+        let deliveries = mailer.transport().deliveries();
+        assert_eq!(deliveries.len(), 1);
+        assert!(deliveries[0].text().unwrap().contains("token=abc"));
+        assert!(deliveries[0].html().unwrap().contains("<a href="));
+        let message = deliveries[0].to_message().unwrap();
+        assert!(message.contains("Content-Type: multipart/alternative"));
+        assert!(message.contains("Content-Type: text/plain"));
+        assert!(message.contains("Content-Type: text/html"));
+        assert!(message.contains("token=abc"));
     }
 }

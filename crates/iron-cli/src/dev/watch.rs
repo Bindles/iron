@@ -77,7 +77,7 @@ mod imp {
             if let Some(handle) = open(root, false) {
                 handles.push(handle);
             }
-            for folder in ["src", "config", "views", "public"] {
+            for folder in ["src", "config", "views", "public", "core"] {
                 let path = root.join(folder);
                 if path.is_dir() {
                     if let Some(handle) = open(&path, true) {
@@ -103,8 +103,7 @@ mod imp {
             if result == WAIT_FAILED {
                 return false;
             }
-            if result >= WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + count {
-                let index = (result - WAIT_OBJECT_0) as usize;
+            if let Some(index) = signaled_index(result, count) {
                 let Some(handle) = self.handles.get(index) else {
                     return false;
                 };
@@ -116,6 +115,17 @@ mod imp {
         }
     }
 
+    /// The watched handle index a `WaitForMultipleObjects` result names, when
+    /// it names one of the `count` handles. `WAIT_OBJECT_0` is 0, so the lower
+    /// bound is always satisfied.
+    fn signaled_index(result: u32, count: u32) -> Option<usize> {
+        if result < WAIT_OBJECT_0 + count {
+            Some((result - WAIT_OBJECT_0) as usize)
+        } else {
+            None
+        }
+    }
+
     impl Drop for Watch {
         fn drop(&mut self) {
             for handle in &self.handles {
@@ -123,6 +133,56 @@ mod imp {
                     FindCloseChangeNotification(*handle);
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn signaled_index_accepts_only_the_watched_handles() {
+            assert_eq!(signaled_index(WAIT_OBJECT_0, 3), Some(0));
+            assert_eq!(signaled_index(WAIT_OBJECT_0 + 2, 3), Some(2));
+            assert_eq!(signaled_index(WAIT_OBJECT_0 + 3, 3), None);
+            assert_eq!(signaled_index(WAIT_FAILED, 3), None);
+            assert_eq!(signaled_index(WAIT_OBJECT_0, 0), None);
+        }
+
+        #[test]
+        fn the_native_watch_signals_a_changed_file_and_rearms() {
+            let root = std::env::temp_dir().join(format!(
+                "iron-dev-watch-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or(0)
+            ));
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            let mut watch = Watch::new(&root).expect("native watch handles");
+            let file = root.join("src/main.rs");
+
+            std::fs::write(&file, "one").unwrap();
+            let started = std::time::Instant::now();
+            assert!(watch.wait(Duration::from_secs(5)));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "a file write must signal the native watch, took {:?}",
+                started.elapsed()
+            );
+
+            std::fs::write(&file, "two").unwrap();
+            let started = std::time::Instant::now();
+            assert!(watch.wait(Duration::from_secs(5)));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "a second write must signal the re-armed watch, took {:?}",
+                started.elapsed()
+            );
+
+            drop(watch);
+            let _ = std::fs::remove_dir_all(&root);
         }
     }
 }

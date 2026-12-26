@@ -290,6 +290,29 @@ HOT_RELOAD_EXPORT hot_reload_buffer_t hot_reload_dispatch(const uint8_t *request
     return result;
 }
 
+static const char WORKER_MANIFEST[] =
+    "{\"schema_version\":1,"
+    "\"routes\":[{\"method\":\"GET\",\"path\":\"/\"},"
+    "{\"method\":\"POST\",\"path\":\"/echo\"}],"
+    "\"health\":{\"method\":\"GET\",\"path\":\"/\"},"
+    "\"migrations\":[\"c_worker_base\"],"
+    "\"capabilities\":{\"stream\":false,\"styles\":false,\"cancellation\":false}}";
+
+HOT_RELOAD_EXPORT hot_reload_buffer_t hot_reload_manifest(void) {
+    size_t len = sizeof(WORKER_MANIFEST) - 1;
+    uint8_t *bytes = (uint8_t *)malloc(len);
+    hot_reload_buffer_t buffer;
+    if (bytes == NULL) {
+        return empty_buffer(HOT_RELOAD_STATUS_BAD_RESPONSE);
+    }
+    memcpy(bytes, WORKER_MANIFEST, len);
+    buffer.ptr = bytes;
+    buffer.len = len;
+    buffer.cap = len;
+    buffer.status = HOT_RELOAD_STATUS_OK;
+    return buffer;
+}
+
 HOT_RELOAD_EXPORT void hot_reload_free(hot_reload_buffer_t buffer) {
     free(buffer.ptr);
 }

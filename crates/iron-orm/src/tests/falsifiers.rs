@@ -10,9 +10,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-use crate::error::{Error, Result};
-use crate::orm::testing::{seed, CountingAdapter, Post};
-use crate::orm::{Database, Model, Validate, Validation};
+use crate::testing::{seed, CountingAdapter, Post};
+use crate::{Database, Model, Validate, Validation};
+use crate::{Error, Result};
 
 /// Set by the test-only `Validate` impl below. It is the observation P2's
 /// falsifier needs: if `save` decides to validate, this becomes true.

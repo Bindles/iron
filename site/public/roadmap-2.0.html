@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roadmap to 2.0 — iron</title>
+  <meta name="description" content="The revised iron 2.0 roadmap: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/roadmap-2.0">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/design/card-board/card-board.css">
+</head>
+<body class="cb-page">
+  <a class="cb-skip" href="#app">Skip to content</a>
+
+  <header class="cb-topbar">
+    <a class="cb-brand" href="/" aria-label="iron home">
+      <span class="cb-brand-mark" aria-hidden="true"></span>
+      iron · roadmap
+    </a>
+    <nav class="cb-nav" aria-label="Roadmap pages">
+      <a href="/tasks">Roadmap 1.0</a>
+      <a href="/roadmap-2.0" aria-current="page">Roadmap 2.0</a>
+      <a href="/docs/roadmap-2">Plan</a>
+      <a href="/docs/release-blog">Release blog</a>
+      <a href="/docs/readme">Docs</a>
+      <a href="/design/card-board/">Card board</a>
+    </nav>
+  </header>
+
+  <main id="app" aria-label="Roadmap to 2.0"></main>
+
+  <noscript>
+    <p style="padding: 24px">This board needs JavaScript to render the cards. The plan is readable at <a href="/docs/roadmap-2">/docs/roadmap-2</a>.</p>
+  </noscript>
+
+  <script type="module">
+    import { createCardBoard } from "/design/card-board/card-board.js";
+
+    const app = document.getElementById("app");
+    try {
+      const response = await fetch("/design/card-board/roadmap-2.0.json");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      createCardBoard(app, data);
+    } catch (error) {
+      app.replaceChildren();
+      const message = document.createElement("p");
+      message.style.padding = "24px";
+      message.textContent = "Serve this folder over HTTP to load the board data. " + error.message;
+      app.append(message);
+    }
+  </script>
+</body>
+</html>

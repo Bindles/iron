@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.0, measured: what shipped and what 2.0 must prove — iron</title>
+  <meta name="description" content="The 1.0 close board at 36 of 38, pass 15 hot-reload measurements on the Windows reference host, the two external cards left open and the smaller, capped 2.0 wave plan.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/release-blog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="1.0, measured: what shipped and what 2.0 must prove — iron">
+  <meta property="og:description" content="The 1.0 close board at 36 of 38, pass 15 hot-reload measurements on the Windows reference host, the two external cards left open and the smaller, capped 2.0 wave plan.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/release-blog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog" aria-current="page" class="is-active">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#the-10-board-is-36-of-38">The 1.0 board is 36 of 38</a></li>
+              <li><a href="#hot-reload-measured-on-one-reference-host">Hot reload, measured on one reference host</a></li>
+              <li><a href="#the-20-plan-got-smaller-on-purpose">The 2.0 plan got smaller on purpose</a></li>
+              <li><a href="#where-to-look">Where to look</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Blog · 1.0 and 2.0</p>
+<h1 id="10-measured-what-shipped-and-what-20-must-prove">1.0, measured: what shipped and what 2.0 must prove</h1>
+<p>iron reached 1.0.0 on 18 December 2026. The tag is local to this checkout, the
+release notes name what was checked, and the evidence is in the tree. This
+post records the state of the 1.0 board, the latest hot-reload measurements, and
+why the 2.0 plan got smaller instead of bigger.</p>
+<h2 id="the-10-board-is-36-of-38">The 1.0 board is 36 of 38</h2>
+<p>The 1.0 card board has 38 cards across hot reload, the Devise-shaped auth layer
+and doctrine evidence. <strong>36 cards are shipped (95%).</strong></p>
+<p>The two open cards are not implementation work:</p>
+<ul>
+<li><strong>H17 Adoption pack</strong> needs two external projects using hot reload with a
+working config and CI. The guide, migration table and checklist are written;
+no external adopter exists in this workspace.</li>
+<li><strong>D10 External security review</strong> needs an independent reviewer. Internal
+review rounds are recorded in <code>SECURITY_REVIEW.md</code>; the external criterion
+remains open.</li>
+</ul>
+<p>D8, the 1.0 freeze, is shipped: workspace version <code>1.0.0</code>, <code>VERSIONING.md</code>,
+<code>CHANGELOG.md</code>, <code>UPGRADING.md</code>, regenerated docs, and 83 of 83 shared
+conformance cases passing on iron and the Go host with the same <code>cases_hash</code>.
+The board at <code>/tasks</code> loads the same <code>roadmap-1.0.json</code> as the card-board demo,
+and the displayed counts and progress are computed from the card list.</p>
+<p>The full workspace test count (3,971 passing tests and doc examples in 145
+suites) is from 14 December 2026. The 1.0.0 freeze did not re-run that full
+suite; it re-ran the Go port, the shared conformance suite and the docs checks
+on 18 December. Those limits are in D8&#39;s evidence, not hidden in a footnote.</p>
+<h2 id="hot-reload-measured-on-one-reference-host">Hot reload, measured on one reference host</h2>
+<p>The reload budget is 270 ms from save to screen: 40 ms detect, 200 ms rebuild,
+10 ms swap/warm and 20 ms paint. Pass 15 produced these clean runs on the
+Windows reference host, all local and not CI:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Controller gate, <code>109abf9</code></td>
+<td>detect 4.0, rebuild 2.1, swap/warm 1.6, paint 10.0 ms; <strong>total 30.3 ms</strong></td>
+</tr>
+<tr>
+<td>Route edit, <code>0511ae3</code> (code <code>109abf9</code>)</td>
+<td>detect 3.0, rebuild 137.6, swap 1.4, request 4.0 ms; <strong>total 148.0 ms</strong> against 531.8 ms full-plugin fallback</td>
+</tr>
+<tr>
+<td>Soak, <code>1a95111</code> (code <code>109abf9</code>)</td>
+<td>nine phases pass; 15 unloaded controller reloads median 150 ms (rebuild 133.0 ms); 3,635 concurrent requests through 15 mixed reloads with 0 bad responses; +1.38 MiB working / +1.48 MiB private</td>
+</tr>
+<tr>
+<td>Pass 16 soak, <code>8b7d1d1</code></td>
+<td>ten phases pass; 15 unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile 149.8 ms); failed edit 884 ms with no full-plugin retry and 241 ms recovery on the prestarted worker; route add/remove 161/147 ms; 3,095 concurrent requests (0 bad) through 8 hot compiles (201.8 ms loaded vs 149.8 ms unloaded) and 7 literal patches; host+worker memory +3.62 / +2.49 MiB; idle stop/restart passed with the page still 200</td>
+</tr>
+<tr>
+<td>Pass 16 route edit, <code>8b7d1d1</code></td>
+<td>detect 3.0, rebuild 139.1 (compile 138.0), swap 1.4, request 4.0 ms; <strong>total 147.5 ms</strong> against 545.9 ms full-plugin fallback</td>
+</tr>
+</tbody></table></div>
+<p>The controller median is a literal-patch median. Trial 1 is a length-changing
+controller edit on the persistent rustc worker (180.3 ms rebuild in this run);
+trials 2-7 are same-length string literal edits on the guarded literal fast
+path (1.7-2.6 ms rebuild, 0.2-0.4 ms patch). General controller compiles run
+warm on the worker at about 130-157 ms, down from the earlier 180-210 ms
+fresh-rustc floor. Pass 16 (<code>8b7d1d1</code>) extends hot slices to every simple
+controller with shared slots, accepts decoded escaped and raw <code>str</code> literals,
+reports failed controller compiles without a full-plugin retry, defaults
+workers to above-normal priority (loaded/unloaded compile ratio 1.35 versus
+1.42 at normal in the clean comparison), stops idle workers after five minutes,
+and samples host plus both workers. Raw trial rows and outliers are in
+<code>benchmarks/reload/results/109abf9.json</code>, <code>routes-0511ae3.json</code>,
+<code>soak-1a95111.json</code>, <code>soak-8b7d1d1.json</code>, <code>soak-normal-8b7d1d1.json</code> and
+<code>routes-8b7d1d1.json</code>.</p>
+<p>Pass 15 cut host activation, not the compiler: the PE loader binary-searches
+the sorted export table, and route payloads omit unchanged action objects once
+action slots are current. Swap/warm fell from 3.5 ms at <code>7a2b60d</code> to 1.6 ms,
+and route swap fell from 6.1 ms to 1.4 ms. Compile-flag probes for hot slices
+did not show a clean win and were rejected, so the tree keeps five codegen
+units and the compile rebuild is unchanged. The CLI marks action slots current
+only after the host confirms activation and resets the flag on any error or
+fallback.</p>
+<p>What is still open is CI proof. The generated-project browser gate is green in
+CI (run 42, id <code>50109386153</code>, commit <code>34cf2eb</code>). The new live reload-budget job
+runs on GitHub&#39;s <code>windows-latest</code> host and closes card A2-08 on its first green
+run. It has not run yet, so the roadmap says so.</p>
+<h2 id="the-20-plan-got-smaller-on-purpose">The 2.0 plan got smaller on purpose</h2>
+<p>The first 2.0 draft had 21 cards in four weekly lanes. A plan that leaves 18
+open cards across four weeks is a wish list, not a queue. The revised
+<a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a> has <strong>19 cards in three capped waves</strong>:</p>
+<ul>
+<li><strong>Now (4 cards):</strong> A2-03 agent pack, A2-04 shared trace cases, A2-06 passkey
+browser ceremony, A2-08 close the reload CI gate.</li>
+<li><strong>Next (5 cards):</strong> A2-07 bounded shutdown and drain, A2-09 HTTP metrics seam,
+A2-12 read-only dev MCP bridge, A2-13 <code>iron certify --json</code>, A2-15
+<code>devise_for :admins</code> shared case.</li>
+<li><strong>Later (5 active cards):</strong> A2-10 shared storage cases, A2-11 ORM constraints
+and callbacks, A2-17 deploy init and smoke, A2-19 Go trace core and reload
+spike, A2-21 release provenance and 2.0 docs.</li>
+<li><strong>Blocked (2 cards):</strong> A2-05 canonical Go scopes and A2-20 Go passkeys wait
+on the separate <code>Bindles/ironauth</code> repository.</li>
+<li><strong>Shipped (3 cards):</strong> A2-01 <code>iron describe --json</code>, A2-02 stable CLI error
+envelope, A2-16 route table as data.</li>
+</ul>
+<p>Two cuts did most of the work. A2-14 (ORM after-commit callbacks) merged into
+A2-11 so uniqueness, validation contexts and callbacks share one owner and one
+integration pass. A2-18 (disk-spooled uploads) moved out of 2.0: streaming
+request bodies and the 8 MiB buffered cap already ship, so disk spooling is
+post-2.0 hardening. Dependencies were corrected too: A2-01 and A2-02 no longer
+depend on later cards, A2-10 follows A2-04, and A2-21 follows A2-13.</p>
+<p>The 2.0 goal itself is unchanged: one executable contract, two certified
+runtimes, and an agent-native production lifecycle. The rule that keeps the
+plan honest is also the rule that keeps it efficient: a card ships only when
+its named check passes on the integrated tree, and blocked cards do not take a
+wave slot.</p>
+<h2 id="where-to-look">Where to look</h2>
+<ul>
+<li><a href="/docs/roadmap-2"><code>ROADMAP_2.0.md</code></a> — the revised plan and evidence.</li>
+<li><a href="https://iron-docs-hom6sa.freebuff.site/roadmap-2.0" target="_blank" rel="noreferrer">Roadmap to 2.0</a> — the rendered
+board from <code>roadmap-2.0.json</code>.</li>
+<li><a href="https://iron-docs-hom6sa.freebuff.site/tasks" target="_blank" rel="noreferrer">Roadmap to 1.0</a> — the 38-card close board.</li>
+<li><code>HOT_RELOAD.md</code> — the reload manual and limits.</li>
+<li><a href="/docs/readme"><code>README.md</code></a> — the full 1.0.0 manual.</li>
+</ul>
+<p>The short version: 1.0 is tagged, the reload budget is met locally and waits
+for its first live CI run, two external 1.0 cards stay open, and 2.0 is a
+smaller, sequenced plan with two fewer cards and one honest blocked lane.</p>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/auth-build-log"><span>Previous</span>Build log</a>
+<a class="doc-pager-next" href="/docs/auth-demo"><span>Next</span>Try auth →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

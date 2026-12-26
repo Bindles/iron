@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "id": "media.upload.metadata_and_retrieval",
+  "feature": "media.upload",
+  "level": "core",
+  "notes": "The default upload policy lists the allowed content types in sorted order. Uploads validate through iron_media, derive stable storage keys, normalize content types and checksums, store metadata idempotently, and list by key.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/policy",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "policy": {
+              "max_bytes": 20971520,
+              "allowed": [
+                "application/pdf",
+                "image/avif",
+                "image/gif",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "text/csv",
+                "text/plain"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "Cat Photo.PNG",
+          "content_type": "image/png",
+          "size": 5,
+          "data": "hello"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/assets/media/image/caad98d6482634ec-cat-photo.png",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/image/caad98d6482634ec-cat-photo.png",
+              "file_name": "Cat Photo.PNG",
+              "content_type": "image/png",
+              "size": 5,
+              "kind": "image",
+              "variants": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "file_name": "docs/report.txt",
+          "content_type": "text/plain; charset=utf-8",
+          "size": 11,
+          "data": "hello world",
+          "checksum": " AbCdEf0123 "
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "asset": {
+              "key": "media/document/1f203a2a22a80992-report.txt",
+              "file_name": "report.txt",
+              "content_type": "text/plain",
+              "size": 11,
+              "kind": "document",
+              "checksum": "abcdef0123",
+              "variants": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/assets",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "assets": [
+              {
+                "key": "media/document/1f203a2a22a80992-report.txt",
+                "file_name": "report.txt",
+                "content_type": "text/plain",
+                "size": 11,
+                "kind": "document",
+                "checksum": "abcdef0123",
+                "variants": []
+              },
+              {
+                "key": "media/image/caad98d6482634ec-cat-photo.png",
+                "file_name": "Cat Photo.PNG",
+                "content_type": "image/png",
+                "size": 5,
+                "kind": "image",
+                "variants": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/media/assets/media/image/nope.png",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 404,
+        "body": {
+          "json": { "error": "asset `media/image/nope.png` does not exist" }
+        }
+      }
+    }
+  ]
+}

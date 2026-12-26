@@ -6,12 +6,12 @@
   <title>Hot reload for the Rust ecosystem — iron</title>
   <meta name="description" content="The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/hot-reload">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/hot-reload">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Hot reload for the Rust ecosystem — iron">
   <meta property="og:description" content="The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/hot-reload">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/hot-reload">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload" aria-current="page" class="is-active">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -229,6 +301,10 @@ checklist, read <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_AD
 <td><code>hotreload-cli</code></td>
 <td>the <code>hotreload</code> server: build, watch and serve any worker without a bespoke host</td>
 </tr>
+<tr>
+<td><code>hotreload-testkit</code></td>
+<td>dev-only test helpers: temp projects, worker start/ready/stop, browserless HTTP client and fake manifest</td>
+</tr>
 </tbody></table></div>
 <p>The flagship demo is <code>examples/hot-reload</code>: a host
 package and a guest package. A raw Tower/Hyper worker lives at
@@ -246,12 +322,16 @@ never rebound.</p>
 </code></pre>
 <p>It watches the worker&#39;s <code>src/</code> and manifest by default, builds the first
 generation before binding <code>127.0.0.1:3000</code>, and swaps later builds. <code>--bind</code>,
-<code>--release</code>, <code>--open</code>, <code>--poll</code>, repeatable <code>--watch</code> paths and repeatable
-<code>--refresh</code> paths cover the usual development cases. <code>--refresh</code> is for
-templates and assets: it wakes the browser without rebuilding the worker. The host does not know which
-framework produced the worker: Axum, iron and any handler compiled against the
-protocol are the same required symbols, with the stream call when the worker
-opts into v2.</p>
+<code>--release</code>, <code>--open</code>, <code>--poll</code>, repeatable <code>--watch</code> paths, repeatable
+<code>--refresh</code> asset paths, repeatable <code>--markup</code> template paths and repeatable
+<code>--css</code> stylesheet paths cover the usual development cases. <code>--markup</code> calls
+<code>status.markup()</code> and sends the changed paths, so an edit patches the live DOM
+and keeps page state; <code>--refresh</code> stays an asset reload (<code>status.bump()</code>) and
+reloads the page; <code>--css</code> uses the stylesheet lane. A path may appear in only
+one of <code>--watch</code>, <code>--refresh</code>, <code>--markup</code> and <code>--css</code>; overlapping flags are
+refused. The host does not know which framework produced the worker: Axum, iron
+and any handler compiled against the protocol are the same required symbols,
+with the stream call when the worker opts into v2.</p>
 <p>For an externally built worker, including a C library, use <code>--library</code> and
 watch the artifact (or the source tree an external build writes from):</p>
 <pre><code class="language-bash">cargo run -p hotreload-cli -- \
@@ -265,27 +345,207 @@ rewrite the file in place while an old generation is loaded.
 Point <code>--watch</code> at the artifact, not only at the source: an external build may
 write the source before it writes the library, and the artifact is the thing
 the host can actually load.</p>
+<h3 id="shared-test-kit-dev-only">Shared test kit (dev-only)</h3>
+<p><code>hotreload-testkit</code> is the small shared test kit for
+worker, cabi and Axum integration tests. It has no regular dependencies, is
+<code>publish = false</code>, and is used only through <code>[dev-dependencies]</code>; it is not
+linked into the shipped host or worker binaries.</p>
+<p>Its public surface is deliberately small:</p>
+<ul>
+<li><code>TempProject</code> creates a unique temporary folder with <code>new(label)</code>, writes
+files with <code>write(relative, contents)</code>, builds a small Rust fixture with
+<code>compile_cdylib(crate_name, source)</code> or <code>compile_bin(crate_name, source)</code>, and
+removes the folder on <code>Drop</code>.</li>
+<li><code>Worker</code> starts a child program with <code>Worker::start(program, args)</code> on a free
+loopback port passed in <code>PORT</code> and <code>HOTRELOAD_TEST_PORT</code>. <code>port()</code>, <code>url()</code>, <code>client()</code>,
+<code>wait_ready(path, timeout)</code>, <code>log()</code> and <code>stop()</code> cover the process life
+cycle. <code>wait_ready</code> fails with a clear message that names the worker, port,
+path, timeout, last attempt and captured log. <code>stop()</code> kills, reaps and joins
+the log readers; calling it twice is allowed, and <code>Drop</code> calls it.</li>
+<li><code>HttpClient</code> and <code>HttpResponse</code> are a tiny blocking HTTP/1.1 client for
+browserless tests: <code>get(path)</code> and <code>post(path, content_type, body)</code>, with
+<code>status()</code>, <code>body()</code>, <code>text()</code> and <code>header(name)</code>. <code>with_timeout</code> changes the
+default 5 second timeout.</li>
+<li><code>FakeManifest</code> builds a small schema version 1 worker manifest JSON block with
+<code>route(method, path)</code>, <code>health(path)</code>, <code>migration(name)</code> and
+<code>capability(name, enabled)</code>; <code>json()</code> returns the JSON.</li>
+<li><code>free_port()</code> picks an unused loopback port, and <code>wait_ready(port, path, timeout)</code> is the same ready wait for tests that run a server in-process.</li>
+</ul>
+<p>The kit has its own tests in <code>crates/hotreload-testkit/tests/kit.rs</code>; run
+<code>cargo test -p hotreload-testkit</code>. The cabi and Axum tests use it for temp
+projects, fixture builds, port selection, ready waits and HTTP checks.</p>
+<h3 id="safeguards-for-reloads">Safeguards for reloads</h3>
+<p>The simple command above keeps its default load-and-swap behavior. The
+generic host and <code>Reloader</code> also carry the framework-neutral safeguards from
+the hotspike experiment. Each one is opt-in or default-safe:</p>
+<ul>
+<li><strong>Health-gated swap.</strong> <code>--health-path /health</code> enables a read-only gate on
+the candidate&#39;s own handler before publication; <code>--health-method GET|HEAD</code>
+(default <code>GET</code>), <code>--health-timeout-ms</code> (default <code>2000</code>) and
+<code>--health-retries</code> (default <code>0</code>) control it. Only 2xx passes. A timeout, a
+transport error, a non-2xx response or a refused promotion is fail-closed:
+the old generation keeps serving, the candidate is unloaded, and the journal
+records <code>quarantined</code> with the failing path. The startup generation is not
+gated. When the candidate&#39;s manifest declares a health probe, that probe is
+used instead of <code>--health-path</code>; the host timeout and retry settings still
+apply. In Rust, use <code>ReloadPolicy::with_health(HealthGate::...)</code> with
+<code>Reloader::open_with_policy</code>.</li>
+<li><strong>Canary promote and rollback.</strong> <code>--canary</code> loads a rebuilt artifact as a
+candidate instead of swapping it. Normal traffic stays on the primary; only a
+request carrying <code>X-HotReload-Canary: 1</code> (or <code>X-Hotspike-Canary: 1|true</code>)
+reaches the canary. <code>POST /__hotreload/canary/promote</code> rechecks the health gate
+when configured and promotes on success; a failed check keeps the candidate
+ready and leaves the primary serving. <code>POST /__hotreload/canary/rollback</code>
+discards the candidate and lets its in-flight requests finish before unload.
+Both return JSON and 409 when there is no canary or promotion fails. In Rust,
+use <code>Reloaded::Canary</code>, <code>promote_canary()</code> and <code>rollback_canary()</code>.</li>
+<li><strong>Test window and automatic rollback.</strong> <code>--test-window</code> (or
+<code>TestWindowPolicy</code> / <code>ReloadPolicy::with_test_window</code>) keeps the previous
+generation ready after a swap while normal traffic goes to the new
+generation. <code>--test-window-ms</code> bounds the window by time,
+<code>--test-window-requests</code> bounds it by request count, and both can be used
+together; <code>--test-window</code> alone uses 5 s and 3 requests. A caught worker
+panic, another worker error or an HTTP 5xx response never rolls back before
+<code>--test-window-failures</code> is reached (default 1). The first failure at the
+threshold atomically restores the previous generation, marks the candidate
+quarantined in the journal, records the reason and increments <code>rollbacks</code>
+and <code>test_window_rollbacks</code>. On success expiry the old generation is
+released through the normal unload/drain path; in-flight requests and
+streams keep their generation pinned until they finish. A stream 5xx head
+triggers rollback without waiting for the body to end, and canary promotion
+starts the same window after the health check. The panic contract covers
+panics caught by the worker boundary; a foreign abort still needs the
+restart supervisor.</li>
+<li><strong>Worker manifest.</strong> A worker may export the optional <code>hot_reload_manifest</code>
+symbol returning versioned UTF-8 JSON in a <code>hot_reload_buffer_t</code>. The schema
+has <code>schema_version: 1</code>, <code>routes</code> (<code>{&quot;method&quot;,&quot;path&quot;}</code> entries),
+<code>health</code> (<code>{&quot;method&quot;,&quot;path&quot;}</code>; GET or HEAD only, GET default), <code>migrations</code>
+(names in order) and <code>capabilities</code> (boolean flags with reserved <code>stream</code>,
+<code>styles</code> and <code>cancellation</code>). Rust workers can use <code>export_manifest!</code>,
+<code>hotreload::guest::manifest_buffer</code>, or the <code>manifest = ...</code> arm of
+<code>export_handler!</code> and <code>hotreload_axum::export!</code>. The host validates the
+manifest once after warm; a malformed manifest refuses the load with a named
+error (for example <code>worker manifest: duplicate route GET /a</code>), calls
+<code>hot_reload_shutdown</code> when present, and keeps the previous generation
+serving. Workers without the symbol keep the old behavior and the legacy
+<code>hot_reload_routes</code> export remains a fallback when no manifest is present.</li>
+<li><strong>Route warnings.</strong> When a manifest is present its <code>METHOD /path</code> routes are
+the route table; otherwise the legacy <code>hot_reload_routes</code> lines are used.
+The loader sorts and deduplicates the lines and records a stable FNV-1a
+fingerprint. Status shows <code>route_count</code>, <code>route_fingerprint</code>, <code>route_changed</code>,
+<code>routes_added</code> and <code>routes_removed</code>; a changed table prints a warning, and
+removed routes are named. A worker with neither export records no fingerprint
+and is never failed for it.</li>
+<li><strong>Client route scoping.</strong> <code>LiveReload::with_route_provider</code> fills
+<code>status.paths</code> on startup and after successful swaps with the manifest route
+paths, and uses those paths for unscoped markup refreshes. The browser&#39;s
+existing <code>skipForRoute</code> check then scopes patches for every adapter. An
+explicit <code>markup_paths</code>/<code>markup_styles_paths</code> call still wins.</li>
+<li><strong>Reload journal.</strong> <code>GET /__hotreload/status</code> merges the non-conflicting
+versioned journal fields (<code>schema_version: 1</code>) into the live-refresh status,
+keeps the browser&#39;s own <code>generation</code> field, and includes the complete journal
+as <code>journal</code>; <code>GET /__hotreload/journal</code> returns the journal alone.
+<code>hotreload status [--url http://127.0.0.1:3000] [--json]</code> prints the same
+journal. Fields cover <code>generation</code>, <code>state</code> (<code>serving</code>, <code>building</code>,
+<code>loading</code>, <code>testing</code>, <code>canary_ready</code>, <code>quarantined</code>, <code>failed</code>,
+<code>restart_required</code>), <code>failure_reason</code> (also exposed as <code>last_error</code>), health
+result and counters, route fingerprint and diff, canary state, test window
+state (<code>test_window_active</code>, <code>test_window_state</code>, <code>test_window_healthy</code>,
+configured and seen request/failure/panic/5xx counts, deadline and
+<code>test_window_rollbacks</code>), loaded/live/pinned generations and cap, in-flight
+requests, drain bounds, warnings and <code>drain_state</code> (<code>clear</code>, <code>draining</code>,
+<code>warning</code>, <code>restart_required</code>), <code>pinned_since_unix_ms</code>, manifest fields
+(<code>manifest_present</code>, <code>manifest_schema_version</code>, <code>capabilities</code>,
+<code>route_paths</code>), migration fields (<code>migrations_applied</code>, <code>migrations</code>) from the
+primary manifest, and a bounded recent event list. The CLI starts the browser
+generation counter at the reload journal&#39;s first generation so both advance
+together on a swap or promotion. The generation kept for an active test
+window shows in <code>live_generations</code> but is not counted as draining until the
+window passes.</li>
+<li><strong>Drain bound and in-flight accounting.</strong> Requests and stream dispatches
+increment <code>in_flight</code> and pin the generation they started on until they
+finish. <code>--drain-warn-ms</code> (default <code>10000</code>) warns once when old generations
+remain pinned; <code>--drain-kill-ms</code> (default <code>120000</code>, <code>0</code> disables) makes the
+host exit with code <code>75</code> (temporary failure/restart) instead of hanging
+forever. <code>Reloader::check_drain(now_ms)</code> returns <code>Clear</code>, <code>Continue</code>, <code>Warn</code>
+or <code>Kill</code> for custom supervisors.</li>
+<li><strong>Generation cap.</strong> <code>--max-generations N</code> caps loaded generations,
+including startup, canary loads, quarantined candidates and failed loads
+(counting conservatively). The default is <code>128</code> on Linux and macOS and <code>0</code>
+(unlimited) elsewhere. Status shows <code>loaded_generations</code> and
+<code>max_generations</code>. Reaching the cap refuses the next load before it maps a
+new image, records <code>restart_required</code>, and exits the CLI with code <code>75</code> so a
+supervisor can restart it; the last good primary still serves until exit.</li>
+</ul>
+<p>The journal JSON schema is additive: consumers should ignore unknown fields.
+The status extension is attached through <code>LiveReload::with_status_extension</code>
+so the Axum live-refresh layer stays independent of the reloader. A request
+that is already in flight during a timeout may keep its candidate mapped until
+the worker call returns, so <code>live_generations</code> can briefly include that
+quarantined image before it drops to the primary count.</p>
 <h3 id="browser-refresh-and-build-feedback-for-every-worker-served-by-the-cli">Browser refresh and build feedback, for every worker served by the CLI</h3>
-<p>The generic CLI host injects one client into HTML responses. The client opens
-an EventSource on <code>/__hotreload/events</code>, and the host pushes the build state.
-A successful generation swap or a <code>--refresh</code> change reloads the page. A
-failed build leaves the old page and old generation alone, so the browser never
-refreshes into a compile error. The compiler error appears in an overlay
-instead, and the old page keeps serving. JSON, worker event streams, compressed
-and empty responses are untouched. A page with a Content-Security-Policy is
-refreshed without disabling it: when the policy already allows both the client
-and the two host connections, it is left byte-for-byte unchanged. Otherwise
-the only additions are one SHA-256 hash for exactly that client and one
-<code>connect-src</code> path each for the push stream and its fallback status poll, and
-only where the existing policy lacks them. It never adds <code>&#39;unsafe-inline&#39;</code> to a
-stricter policy, a host wildcard or a whole origin. A CSP that contains a comma
-(a policy list, or a URL with a comma) and a sandbox without both
-<code>allow-scripts</code> and <code>allow-same-origin</code> are left alone, so those pages need a
-manual refresh. HTML with no <code>Content-Length</code>, such as a chunked streaming
-page, is also left alone. The worker implements nothing, and the page does not
-need a framework integration. If EventSource is unavailable or keeps failing,
-the client falls back to the 500 ms status poll.</p>
-<p>The four host routes are reserved:</p>
+<p>The generic CLI host injects one client into HTML responses, including
+chunked HTML with no <code>Content-Length</code> (buffered up to a configurable cap, 8
+MiB by default through <code>LiveReload::with_max_html_bytes</code>). The client opens an
+EventSource on <code>/__hotreload/events</code>; the host sends a heartbeat every 10
+seconds, and the client treats 25 seconds of silence on an open stream as
+stale, closes it and falls back to the 500 ms status poll behind a buffering
+proxy. The host pushes the build state.</p>
+<p>Every served page carries its generation and a clean-baseline stamp, and the
+status carries <code>paths</code>, the changed URL route patterns, so unaffected pages
+skip the HTML fetch entirely (<code>/about</code> ignores a home-view edit). A generation
+change does one of five things:</p>
+<ul>
+<li><code>markup</code>: fetch the new page and patch changed text nodes and attributes in
+place, including <code>&lt;template&gt;</code> content and inline <code>&lt;style&gt;</code> text when the
+element count and attributes match. Child lists also use a keyed diff:
+elements with <code>data-key</code> or a non-empty <code>id</code> can be inserted, removed or
+  reordered without a reload, including a nested conditional block. Existing
+nodes keep their identity, focus, selection, form values and scroll
+position, and the open EventSource stays connected. Identical markup on a
+clean baseline is a no-op, so other open tabs do not reload; if the baseline
+fetch crossed an edit and is not known clean, identical markup reloads
+safely instead.</li>
+<li><code>markup-style</code>: swap stylesheet links, then patch markup. Reload only if the
+style lane cannot apply.</li>
+<li><code>style</code>: rewrite same-origin stylesheet links with the new generation
+instead of reloading. Cross-origin, SRI and shadow-root stylesheets fall
+back to a reload.</li>
+<li><code>asset</code>: reload the page (public assets, generic CLI <code>--refresh</code>).</li>
+<li><code>build</code>: fetch and patch; reload when a script, <code>&lt;head&gt;</code> or DOM shape changed.</li>
+</ul>
+<p>Before a full reload the client stores safe form values, focus and text
+selection by stable selector (a field with <code>id</code> or <code>name</code>), plus the scroll
+position, and restores them after load. Password, file and hidden inputs are
+skipped and never stored. A failed build leaves the old page and old
+generation alone, so the browser never refreshes into a compile error. The
+compiler error appears in an overlay instead, and the old page keeps serving.
+JSON, worker event streams, compressed and empty responses are untouched.</p>
+<p>A page with a Content-Security-Policy is refreshed without disabling it: when
+the policy already allows both the client and the host connections, it is left
+byte-for-byte unchanged. Otherwise the only additions are one SHA-256 hash for
+exactly that client, one hash for the overlay stylesheet&#39;s <code>&lt;style&gt;</code> element
+(never <code>&#39;unsafe-inline&#39;</code>), and one <code>connect-src</code> path each for the push
+stream, the fallback status poll and the report endpoint, and only where the
+existing policy lacks them. When the policy already allows inline styles, the
+overlay hash is not added and the policy stays unchanged. It never adds
+<code>&#39;unsafe-inline&#39;</code> to a stricter policy, a host wildcard or a whole origin. A
+CSP that contains a comma (a policy list, or a URL with a comma) and a sandbox
+without both <code>allow-scripts</code> and <code>allow-same-origin</code> are left alone, so those
+pages need a manual refresh. When the policy also blocks the page&#39;s own
+baseline fetch, a style-safe change cannot be diffed and falls back to a full
+reload with the <code>no-baseline</code> reason. The worker implements nothing, and the
+page does not need a framework integration. If EventSource is unavailable or
+keeps failing, the client falls back to the 500 ms status poll.</p>
+<p>Every fallback reload reports a reason code to <code>POST /__hotreload/report</code>:
+<code>fetch-failed</code>, <code>no-baseline</code>, <code>redirect</code>, <code>non-html</code>, <code>head-changed</code>,
+<code>script-changed</code>, <code>shape-changed</code>, <code>template-changed</code>, <code>asset</code>,
+<code>inline-style-csp</code>, <code>stylesheet-unpatchable</code>, the baseline-race codes and
+<code>server-restarted</code>. The endpoint accepts at
+most 1024 bytes and answers <code>Cache-Control: no-store</code>. The last report appears
+as <code>last_reload: {reason, generation, reload_id, tag}</code> in the status JSON and
+as <code>Browser reload: &lt;reason&gt; (generation N) [&lt;tag&gt;]</code> in the <code>iron dev</code> log.</p>
+<p>The six host routes are reserved:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -309,15 +569,35 @@ the client falls back to the 500 ms status poll.</p>
 <td><code>GET /__hotreload.js</code></td>
 <td>the refresh client, <code>Cache-Control: no-store</code></td>
 </tr>
+<tr>
+<td><code>POST /__hotreload/report</code></td>
+<td>last browser reload reason, capped at 1024 bytes, <code>Cache-Control: no-store</code></td>
+</tr>
+<tr>
+<td><code>GET /__hotreload/trace</code></td>
+<td>capped in-memory trace ring as JSON; also writes the configured trace file, <code>Cache-Control: no-store</code>. <code>?save=1</code> returns an attachment named <code>hotreload-trace-r&lt;id&gt;.json</code> and writes <code>&lt;stem&gt;-r&lt;id&gt;&lt;ext&gt;</code> when a trace file is configured</td>
+</tr>
 </tbody></table></div>
 <p>The status object is stable:</p>
-<pre><code class="language-json">{&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;}
+<pre><code class="language-json">{&quot;session&quot;:&quot;1234-18f2a0c3d4e-1&quot;,&quot;generation&quot;:3,&quot;building&quot;:false,&quot;error&quot;:null,&quot;runtime_error&quot;:null,&quot;last_build_ms&quot;:412,&quot;mode&quot;:&quot;reload&quot;,&quot;change&quot;:&quot;markup&quot;,&quot;paths&quot;:[&quot;/&quot;],&quot;trace_tag&quot;:&quot;r3:g3:markup:6&quot;,&quot;last_reload&quot;:{&quot;reason&quot;:&quot;head-changed&quot;,&quot;generation&quot;:2,&quot;reload_id&quot;:2,&quot;tag&quot;:&quot;r2:g2:report:5&quot;}}
 </code></pre>
-<p><code>generation</code> changes only after a successful swap, a refresh-path change or a
-stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>; <code>styles</code> asks the client to
-rewrite same-origin stylesheet links with the new generation instead of
-reloading. A full reload also restores the scroll position through
-<code>sessionStorage</code>. <code>building</code> is true while Cargo or the loader is working.
+<p><code>session</code> is an opaque id for one <code>LiveReload</code> host process. <code>generation</code>
+restarts at zero in a new process, so it is comparable only within one
+session. If an open page sees a new session in a status frame, it waits while
+<code>building</code> is true and then reloads once with reason <code>server-restarted</code>, so
+the page is produced by the new server even when the numeric generation is the
+same as or lower than the old one. A reconnect to the same session keeps the
+normal generation checks. <code>generation</code> changes only after a successful swap,
+a refresh-path change or a stylesheet refresh. <code>mode</code> is <code>reload</code> or <code>styles</code>. <code>change</code> says what caused
+it: <code>build</code> for a successful swap, <code>asset</code> for a generic refresh such as a
+non-CSS public file, <code>markup</code> for an <code>iron dev</code> template edit, <code>markup-style</code>
+for a template and stylesheet edit in one scan, and <code>style</code> for a stylesheet
+refresh. <code>paths</code> holds the URL route patterns of the changed views (<code>/about</code>,
+<code>/posts/:id</code>); an empty list means all pages may have changed. The client
+patches markup in place for <code>markup</code> and <code>build</code>, swaps styles then patches for
+<code>markup-style</code>; <code>asset</code> reloads the page, and <code>style</code> asks it to rewrite
+same-origin stylesheet links with the new generation instead of reloading.
+<code>building</code> is true while Cargo or the loader is working.
 <code>error</code> is the
 compiler or loader message, capped at 16 KiB, or <code>null</code>. <code>last_build_ms</code> is the
 last successful build time. <code>runtime_error</code> is a runtime failure captured by
@@ -329,14 +609,387 @@ successful build swaps in a new generation. The overlay writes the error with <c
 a compiler message cannot inject HTML, and it has Copy, Dismiss and Escape
 controls. A page whose Content-Security-Policy forbids scripts or a same-origin
 context (a sandbox without <code>allow-scripts</code> and <code>allow-same-origin</code>) still gets
-no script and no overlay; that is deliberate. A strict policy that allows the
-hashed client can block the overlay&#39;s inline styling, so the error text may
-appear unstyled; the page still refreshes after a successful build.</p>
+no script and no overlay; that is deliberate. The overlay and badge rules live
+in one injected <code>&lt;style&gt;</code> element whose hash the CSP gains, so a strict policy
+that allows the hashed client shows a styled overlay with working Copy and
+Dismiss buttons while the policy never gains <code>&#39;unsafe-inline&#39;</code>; when inline
+styles are already allowed the policy stays unchanged.</p>
+<p>A reload runs as a cancellable four-stage transaction and streams its stages
+as they happen: <code>read</code> (fetch the served HTML), <code>transform</code> (parse, validate
+the document and head plan, and dry-run the live patch on a clone), <code>write</code>
+(apply the patch to the live DOM), and <code>swap</code> (commit the baseline and
+generation stamp). The progress badge shows the current stage with a Cancel
+button, and the client dispatches <code>hotreload:progress</code> events with
+<code>{id, generation, stage, state, tag}</code> for each <code>start</code>, <code>done</code>, <code>cancelled</code> or
+<code>failed</code> transition. <code>window.__hotreloadCancelReload()</code> cancels the active
+reload and <code>window.__hotreloadReloadState()</code> returns its current stage or
+<code>null</code>.</p>
+<p>The Cancel button, <code>pagehide</code> and <code>beforeunload</code> abort the in-flight fetch and
+resolve the transaction as <code>cancelled</code> with its stage name. A cancel during
+<code>read</code> or <code>transform</code> stops before <code>write</code>, so the live DOM, baseline, form
+state and scroll stay untouched. <code>write</code> and <code>swap</code> are one synchronous
+commit window: a cancel that arrives after <code>write</code> starts is refused, so a
+late cancel cannot leave a half-written page or run a second commit. A fresh
+reload after a cancel starts from the old baseline and applies its patch
+once; two cancels in a row are idempotent and the second returns <code>false</code>. When
+a browser closes the EventSource stream, the host removes that subscriber as
+soon as the response body is dropped instead of keeping it until the next
+status publish.</p>
+<h3 id="platform-support-and-the-unload-check">Platform support and the unload check</h3>
+<p>The per-OS pieces live in one small module, <code>crates/hotreload/src/platform.rs</code>:
+the library handle, mapped-image probe, file deletion rule, staged-name path
+rule, watcher change time and linker choices. The rest of <code>hotreload</code> has no
+OS <code>cfg</code> forks.</p>
+<p>A retired generation is checked before the next load. Dropping the library
+handle unloads it and checks whether the staged path is still mapped. If it is,
+the staged file stays and its path is recorded. The next reload refuses with
+<code>LoadError::StillMapped</code> and names the path; when the image is gone the check
+clears and removes the staged file. Windows uses <code>GetModuleHandleW</code>; Linux reads
+<code>/proc/self/maps</code>; macOS asks dyld (<code>_dyld_image_count</code> and
+<code>_dyld_get_image_name</code>).</p>
+<p>The browser reload fast path (<code>read</code>, <code>transform</code>, <code>write</code>, <code>swap</code>, cancel rules
+and progress events) is one shared <code>live.js</code> file with no OS branch. The host
+routes and the <code>iron dev</code> proxy inject the same client on every OS.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Windows</th>
+<th>Linux</th>
+<th>macOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hotreload</code> loader, reloader, kit platform tests</td>
+<td>tested locally; real unload, file lock and path tests pass</td>
+<td>library and tests compile-checked with <code>cargo check --target x86_64-unknown-linux-gnu</code>; not run on a Linux host here</td>
+<td>library and tests compile-checked with <code>cargo check --target x86_64-apple-darwin</code>; not run on a macOS host here</td>
+</tr>
+<tr>
+<td>Real unload check</td>
+<td>tested with <code>GetModuleHandleW</code> and a reloader swap</td>
+<td><code>/proc/self/maps</code> path; untested on a Linux host here</td>
+<td>dyld path; untested on a macOS host here</td>
+</tr>
+<tr>
+<td>File locking while mapped</td>
+<td>loaded DLL blocks deletion; tested</td>
+<td>unlink works while mapped; untested here</td>
+<td>unlink works while mapped; untested here</td>
+</tr>
+<tr>
+<td>Still-mapped refusal (<code>LoadError::StillMapped</code>)</td>
+<td>simulated handle and real unload tests pass</td>
+<td>simulated handle test compiles; not run here</td>
+<td>simulated handle test compiles; not run here</td>
+</tr>
+<tr>
+<td>Browser fast reload (stages, cancel, progress)</td>
+<td>shared <code>live.js</code>; Bun tests pass locally</td>
+<td>same shared file and tests; not run on a Linux host here</td>
+<td>same shared file and tests; not run on a macOS host here</td>
+</tr>
+<tr>
+<td><code>iron dev</code> thin plugin / hot slices (PE)</td>
+<td>Windows GNU path</td>
+<td>not available; normal replay and process swap</td>
+<td>not available; normal replay and process swap</td>
+</tr>
+</tbody></table></div>
 <p>This is a one-way Server-Sent Events stream, not a WebSocket: it matches the
 direction of the data, the browser reconnects by itself, and the worker still
 implements nothing. The fallback poll sends one small request every 500 ms only
 when EventSource is absent or failing. The generation swap itself is atomic;
 the refresh is a developer convenience and never runs in a production host.</p>
+<h4 id="browser-client-state-machine-and-seeded-fuzzer">Browser client state machine and seeded fuzzer</h4>
+<p><code>crates/hotreload-axum/src/live.js</code> defines the client lifecycle in one place:
+<code>LIVE_STATES</code>, <code>LIVE_EVENTS</code>, <code>LIVE_TRANSITIONS</code> and <code>nextLiveState</code>. The
+states are <code>idle</code>, <code>connecting</code>, <code>streaming</code>, <code>dropping</code>, <code>reloading</code>,
+<code>cancelled</code> and <code>applied</code>. <code>idle</code> accepts only <code>connect</code>. The event table
+covers open/status/change frames, style-only changes, stale-generation
+changes, complete/cancel, stream drop, poll fallback (<code>poll-status</code>,
+<code>poll-change</code>, <code>poll-timer</code>), stylesheet load cleanup, and late events from a
+closed socket (<code>late-open</code>, <code>late-change</code>). Events that do not apply to a
+state have an explicit self-loop; <code>reloading</code> moves to <code>cancelled</code> on <code>cancel</code>
+and to <code>applied</code> on <code>complete</code>. The shipped browser code reports its actual
+state through <code>window.__hotreloadClientState()</code>.</p>
+<p><code>crates/hotreload-axum/tests/live_fuzz.test.mjs</code> runs the real browser branch
+of <code>live.js</code> in a Bun VM with a small fake DOM, EventSource, timers and fetch.
+Each seed fires a random sequence of events at both the model and the shipped
+client and compares the real state with the model state after every step. It
+also checks these invariants after every step: one socket, no duplicate applied
+patch generation, DOM node count at or below the 64-node window cap, the draft
+input keeps its node and text, and <code>seen</code>, baseline, document generation and
+reload sequence numbers never move backwards. The default run is seeds 1 to
+120 with 48 steps each (<code>HOTRELOAD_FUZZ_SEEDS</code> and <code>HOTRELOAD_FUZZ_STEPS</code>
+override that for a longer local run); it finishes in about a second.</p>
+<p>Seeds and findings:</p>
+<ul>
+<li><strong>Stale generation accepted (seed 1):</strong> <code>change:1, status:building, stale-change:0</code> rolled <code>seen</code> back from 1 to 0 and started an older reload;
+minimized sequence <code>change:1, stale-change:0</code>. <code>apply()</code> now ignores a
+numeric generation below <code>seen</code>, so delayed SSE frames and older poll
+responses cannot regress the baseline or document. Regression test:
+<code>fuzz sequence change:1, stale-change:0 ignores the older generation</code>.</li>
+<li><strong>Closed socket handlers kept running after fallback (seeds 2, 3, 4, 5, 7,
+8):</strong> after <code>drop:error</code> the old EventSource could still run <code>onopen</code>
+(<code>late-open</code>) or deliver a frame (<code>late-change</code>), reviving <code>streaming</code> or
+starting a reload while the client was in <code>dropping</code>; minimized sequences
+<code>drop:error, late-open</code> and <code>drop:error, late-change:1</code>. The EventSource
+watchdog, <code>onopen</code>, <code>onmessage</code> and <code>onerror</code> now ignore events when
+<code>source !== eventSource</code>. Regression tests:
+<code>fuzz sequence drop:error, late-open keeps the dropped stream dropped</code> and
+<code>fuzz sequence drop:error, late-change:1 ignores the closed socket</code>.</li>
+<li><strong>Server restart reset the generation (R19):</strong> after a long outage the
+client fell back to polling, but the new server started again at generation
+1 (or 0 while building). An equal generation looked already seen, and a
+lower one was dropped as stale, so an open page kept its old document. The
+status now carries a <code>session</code> id; <code>apply()</code> holds a new session while the
+server builds and then reloads once with reason <code>server-restarted</code>. Tests
+drive the same states through the VM harness without real sleeps:
+<code>long outage: polling sees a new server session and reloads once the new app is ready</code> and <code>short outage: a reconnected stream with a new server session reloads with the same generation</code>.</li>
+<li><strong>Two tabs share one broadcast (R20):</strong> every tab opens its own EventSource
+to the same server endpoint, and the server broadcasts each change to all
+subscribers. One shared broadcast is right: an edit must reach every open
+tab. Each tab keeps its own baseline, DOM patch, form focus and selection,
+so a template or style edit lands once in each tab and an asset or Rust edit
+reloads each tab once. The trace ring is server-wide and records one report
+per reloading tab. A browser report now sends <code>reload_id: 0</code> so the server
+tags it with the generation reload id; a stale client transaction id used
+to make two tabs&#39; reports share an old <code>r1</code> on a later generation. Gate step
+<code>two-tabs-same-app</code> covers template, style and asset edits with two tabs;
+the VM test <code>a full reload after a DOM patch reports reload_id 0 so the server tags the generation</code> checks the report payload.</li>
+</ul>
+<p>After the R11 fixes the 120-seed default run and a wider local run of 300 seeds
+by 80 steps passed with every invariant holding. The browser gate step
+<code>fuzz-replay-drop-late-change</code> in <code>scripts/browser-gate.mjs</code> replays the
+shortest failing socket sequence: it drops the fake EventSource with
+<code>drop:error</code>, holds the fallback poll, sends <code>late-change</code> on the closed socket,
+and checks that the client stays in <code>dropping</code>, keeps the page and marker
+alive, and never fetches the page again.</p>
+<h4 id="trace-tags-the-trace-ring-and-replay">Trace tags, the trace ring and replay</h4>
+<p>Every reload and stream event carries a short tag:
+<code>r&lt;reload_id&gt;:g&lt;generation&gt;:&lt;stage&gt;:&lt;counter&gt;</code>. The client adds <code>tag</code> to every
+<code>hotreload:progress</code> event; its counter is monotonic for the page session and
+the reload id and generation come from the transaction. A new generation
+starts a new server-side reload id, and all status events of that generation
+(publish, initial stream snapshot, heartbeat, report) share it. A browser
+report sends <code>reload_id: 0</code>; the server fills in the generation reload id, so
+each tab&#39;s report lands in the trace ring under the same generation id. Every
+status JSON frame carries the newest tag as <code>trace_tag</code>. The server log lines in
+<code>iron dev</code> and <code>hotreload</code> carry the newest tag, for example
+<code>[r2:g2:report:5]</code> or <code>[r3:g3:success:7]</code>, so the client progress tags, the
+server log and the trace ring can be followed end to end.</p>
+<p>The host keeps a bounded in-memory trace ring per <code>LiveReload</code> session. It
+holds the last 64 events (<code>TRACE_RING_CAP</code>); each entry has <code>counter</code>,
+<code>reload_id</code>, <code>generation</code>, <code>stage</code>, <code>event</code> and <code>tag</code>. The counter never
+resets and the oldest event is dropped when the ring is full. No disk write
+happens by default. <code>GET /__hotreload/trace</code> returns the ring as JSON with
+schema 1; when the host was given a trace file, the same request writes the
+ring there. The flag is opt-in:</p>
+<ul>
+<li><code>iron dev --refresh --trace-file .iron/trace.json</code></li>
+<li><code>hotreload --manifest worker/Cargo.toml --package worker --trace-file trace.json</code></li>
+</ul>
+<p>Ask a running host for its trace with <code>GET /__hotreload/trace</code> or
+<code>hotreload trace [--url http://127.0.0.1:3000] [--out saved.json]</code>. The
+<code>hotreload trace</code> command fetches the ring and optionally saves it locally;
+<code>--out</code> writes only the capped document.</p>
+<p>The browser dev helper shows a <strong>Save trace</strong> button when the page has a trace
+(the status carries <code>trace_tag</code>). The button is in the bottom-left trace pill
+and on the error overlay, and <code>window.__hotreloadSaveTrace()</code> does the same
+thing from a test or the console. One click fetches the current trace and
+saves it as <code>hotreload-trace-r&lt;reload_id&gt;.json</code>, where the reload id is the
+newest one in the trace. The request also uses <code>GET /__hotreload/trace?save=1</code>:
+the response has <code>Content-Disposition: attachment</code> with that name, and if the
+host has a <code>--trace-file</code> path, the ring is written beside it as
+<code>&lt;stem&gt;-r&lt;reload_id&gt;&lt;ext&gt;</code> (for example <code>.iron/trace.json</code> becomes
+<code>.iron/trace-r3.json</code>). If the ring is empty, the button says <code>No trace</code>.</p>
+<p>Privacy and size: the ring stores only the numeric ids, the static stage and
+event labels, the counter and the tag. It never stores error text, message
+bodies, headers, query strings, form values or tokens. A typical short trace
+of 10 events is about 1 KiB (measured 1041 bytes with scalar tags); one event
+is about 100 bytes. The full ring and the saved file are capped at 4 KiB
+(<code>TRACE_FILE_CAP_BYTES</code>), so a long session keeps only the newest events that
+fit under the cap while <code>next_counter</code> records the last counter. The two
+fixtures are 318 and 344 bytes.</p>
+<p>The replay tool takes a saved trace file or a trace URL directly, replays it
+against the exported client state model, prints the state at each step, and
+prints a short summary at the end: event count, stages seen, first and last
+tag, final state and whether it ended in a bad state (<code>dropping</code> or
+<code>cancelled</code>, or a failed replay):</p>
+<pre><code>node scripts/hotreload-trace-replay.mjs crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json
+trace: r11-stale-generation
+initial: connecting
+1. change gen 1 [r1:g1:change:1]: connecting -&gt; reloading
+2. stale-change gen 0 [r1:g0:change:2]: reloading -&gt; reloading
+final: reloading
+summary: events=2 stages=change,stale-change firstTag=r1:g1:change:1 lastTag=r1:g0:change:2 final=reloading bad=no
+</code></pre>
+<p>The two small R11 regression traces are
+<code>crates/hotreload-axum/tests/fixtures/trace-r11-stale-generation.json</code> and
+<code>trace-r11-late-socket.json</code>. Replaying the second one prints:</p>
+<pre><code>trace: r11-late-socket
+initial: connecting
+1. drop [r1:g0:drop:1]: connecting -&gt; dropping
+2. late-open [r1:g0:open:2]: dropping -&gt; dropping
+3. late-change gen 1 [r1:g0:change:3]: dropping -&gt; dropping
+final: dropping
+summary: events=3 stages=drop,late-open,late-change firstTag=r1:g0:drop:1 lastTag=r1:g0:change:3 final=dropping bad=yes
+</code></pre>
+<p>A real server trace from a full asset reload starts in <code>connecting</code>, maps the
+initial stream event to <code>streaming</code>, treats the asset change as a completed
+reload, ends the reported reload and reopens the new page stream. It can be
+passed as a URL or a saved file:</p>
+<pre><code>node scripts/hotreload-trace-replay.mjs http://127.0.0.1:3000/__hotreload/trace
+trace: ring-reload
+initial: connecting
+1. open gen 0 [r0:g0:initial:1]: connecting -&gt; streaming
+2. status gen 0 [r0:g0:sync:2]: streaming -&gt; streaming
+3. change+complete gen 1 [r1:g1:asset:3]: streaming -&gt; applied
+4. complete+open gen 1 [r1:g1:report:4]: applied -&gt; streaming
+5. open gen 1 [r1:g1:initial:5]: streaming -&gt; streaming
+final: streaming
+summary: events=5 stages=initial,sync,asset,report firstTag=r0:g0:initial:1 lastTag=r1:g1:initial:5 final=streaming bad=no
+</code></pre>
+<p>If an event has a missing or broken tag, replay still runs and prints a
+<code>bad tag:</code> line that names the event, for example
+<code>bad tag: event 2 (stale-change): missing tag</code>; the summary still prints at
+the end. The browser gate step <code>trace-save-replay</code> opens a page, forces one
+asset reload, clicks <strong>Save trace</strong>, replays the saved file and fails if the
+replay final state is not the same as the live client state.</p>
+<p>The first trace shows the fixed stale-generation state (<code>reloading</code>, not a
+regression to the older generation) and the second shows the fixed closed
+socket state (<code>dropping</code> for both late handlers). The tool also reads a trace file as a JSON string and exports
+<code>replayTrace()</code>, <code>loadTrace()</code>, <code>formatReplay()</code>, <code>formatSummary()</code>,
+<code>eventTypeOf()</code> and <code>parseTraceTag()</code> from
+<code>scripts/hotreload-trace-replay.mjs</code>, so tests can call it directly without a
+shell. It exits non-zero when the model forbids a transition, the URL cannot
+be read, or the final state does not match <code>expected_final</code>. Tests:
+<code>bun test crates/hotreload-axum/tests/trace_replay.test.mjs</code>; the server ring
+and tag order tests live in <code>crates/hotreload-axum/src/trace.rs</code> and
+<code>trace_ring_orders_tags_and_writes_the_capped_file_on_request</code> in <code>live.rs</code>;
+the URL, summary and bad-tag tests are in <code>trace_replay.test.mjs</code>.</p>
+<h4 id="state-preserving-markup-patch-from-open-rattle">State-preserving markup patch from Open Rattle</h4>
+<p>The refresh client takes its markup patch design from Open Rattle
+(<a href="https://github.com/openrattleorg/rattle" target="_blank" rel="noreferrer"><code>openrattleorg/rattle</code></a>), the open
+community fork of Rattle. Its <code>app serve</code> hot reload is in
+<a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rs" target="_blank" rel="noreferrer"><code>stack/app/src/watch.rs</code></a>
+and
+<a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/src/run.rs" target="_blank" rel="noreferrer"><code>stack/app/src/run.rs</code></a>,
+with a headless browser proof in <a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/test.py" target="_blank" rel="noreferrer"><code>stack/app/test.py</code></a>
+merged in <a href="https://github.com/openrattleorg/rattle/pull/825" target="_blank" rel="noreferrer">PR #825</a> (commit
+<code>6ff5c40</code>, 2026-12-20). Rattle polls its app folder, sends <code>style</code>, <code>markup</code>
+or <code>reload</code> Server-Sent Events, and patches a changed page only where the old
+and new markup differ, so a counter&#39;s clicks and script-set window values
+survive a text edit. A structural edit reloads the page.</p>
+<p>Iron&#39;s client uses the same baseline-diff idea with its existing status
+stream: it keeps the HTML it was served, patches only changed text nodes and
+attributes, and leaves script-created text and attributes in place. Its keyed
+child diff also patches safe shape changes in place: an element with <code>data-key</code>
+or a non-empty <code>id</code> can be inserted, removed or reordered, and the children of
+matched elements are reconciled recursively so nested conditional blocks work.
+Text and comment nodes are anchored to the preceding element, so whitespace
+around one inserted keyed element does not move the text inside other
+elements. Unkeyed elements match by tag and ordinal and keep their tag counts:
+adding, removing or renaming an unkeyed element, a duplicate key inside one
+parent, a key that changes element name, or a script-added live DOM shape is
+ambiguous and returns <code>shape-changed</code>, which reloads the page. A changed or
+newly inserted script returns <code>script-changed</code>; a template without a content
+fragment still returns <code>template-changed</code> when its markup differs. Style-only
+swaps and the stylesheet load/removal order are unchanged. The
+status adds <code>change</code> kinds (<code>markup</code>, <code>markup-style</code>, <code>style</code>, <code>asset</code>,
+<code>build</code>), mirroring Rattle&#39;s split between markup, style and reload events:
+<code>iron dev</code> sends <code>markup</code> for a view edit, <code>markup-style</code> when a view and
+stylesheet changed in one scan, and <code>asset</code> for a non-CSS public file, so an
+asset edit reloads even when the HTML is identical. Markup patches now also
+cover <code>&lt;template&gt;</code> content, inline <code>&lt;style&gt;</code> text (when element count and
+attributes match), form/focus/selection restoration across full reloads, and
+route-scoped <code>paths</code> so unaffected pages skip the HTML fetch. A script change
+(Rattle leaves an inline script untouched), a <code>&lt;head&gt;</code> change, a DOM shape
+mismatch, a redirect, a non-HTML response or a failed baseline/new fetch still
+reloads with a named reason. Comparing only the baseline and new <code>&lt;head&gt;</code> means
+a prior stylesheet swap does not force a reload on the next template edit.
+Iron keeps its own content watcher, one JSON status stream, configurable HTML
+cap (8 MiB default) with chunked HTML injection, compiler and runtime overlays
+and CSP handling rather than Rattle&#39;s 250 ms polling watcher, per-kind SSE
+events and 4 MiB response cap. <code>scripts/browser-gate.mjs</code> checks every lane in
+Chromium, Firefox and WebKit, including cancelling a streamed reload mid-read
+and a fresh reload after the cancel, <code>scripts/hotreload-cli-gate.mjs</code> checks
+the generic CLI <code>--markup</code> and <code>--refresh</code> lanes, and the pure tree patch and
+reload transaction have <code>bun test crates/hotreload-axum/tests/live_client.test.mjs</code>.</p>
+<h4 id="pure-decision-tables-and-rattle-contracts-2026-12-26">Pure decision tables and Rattle contracts (2026-12-26)</h4>
+<p>The Rattle pivot notes ask for decisions to be stated as contracts that can
+be checked, not only tested on examples. <code>hotreload_axum::decisions</code>
+(<code>crates/hotreload-axum/src/decisions.rs</code>) carries the client&#39;s decision
+tables as total, panic-free Rust functions, each with fixed <code>Requires</code>,
+<code>Ensures</code>, <code>Panics</code>, <code>Effects</code> and <code>Termination</code> rustdoc sections:</p>
+<ul>
+<li><code>RELOAD_REASONS</code> and <code>ReloadReason</code> are the single 18-code list; the host
+validates reported reasons against the same list the client fixture checks.</li>
+<li><code>change_plan(change, options)</code> returns <code>styles</code>, <code>markup-style</code>, <code>markup</code>,
+<code>skip</code> or a reload reason. Order: style-unavailable, route skip (for
+<code>markup-style</code> it yields <code>styles</code>, for <code>markup</code> it yields <code>skip</code>, for
+<code>build</code> it is ignored), <code>no-dom</code>, <code>no-baseline</code>, the baseline reason, then
+the in-place action. Unknown changes reload with <code>unknown-change</code>; <code>asset</code>
+reloads with <code>asset</code>.</li>
+<li><code>route_matches(pathname, pattern)</code> ignores trailing slashes and empty
+segments, matches literals and <code>:name</code> segments, and treats <code>*name</code> as the
+rest of the path. A pattern without a leading <code>/</code> matches nothing.</li>
+<li><code>baseline_generation_reason(baseline, current)</code> returns
+<code>no-baseline-stamp</code> when either stamp is missing, <code>baseline-race</code> when both
+are present and unequal, and <code>None</code> when they agree.</li>
+<li><code>response_reason(ok, content_type, final_url, page_url)</code> returns
+<code>fetch-failed</code>, <code>non-html</code>, <code>redirected</code> or <code>None</code>. It checks the
+lowercased content type for <code>text/html</code>, treats an empty final URL as the
+page URL, resolves root-relative final URLs against the page, and compares
+origin, path and query string.</li>
+<li><code>document_patch_decision(facts)</code> checks missing document, root node change,
+inline-style CSP, the head plan reason, then <code>after_generation &lt; seen</code>
+(<code>baseline-race</code>), in that fixed order.</li>
+<li><code>bound_report_generation(reported, current)</code> returns the smaller value, so
+a report can never record a generation ahead of the server. <code>accept_report</code>
+now uses it for <code>last_reload.generation</code>.</li>
+</ul>
+<p>The shipped client uses the same document order: <code>documentPatchDecision(facts)</code>
+is exported, and <code>documentPatchReason</code> builds the facts and delegates to it.
+<code>live.rs</code> uses <code>decisions::RELOAD_REASONS</code> instead of its own copy.</p>
+<p><code>crates/hotreload-axum/tests/decisions_cases.json</code> is the shared fixture for
+the reason list, change plan, route match, baseline stamp, response check and
+document patch. <code>tests/decisions.rs</code> checks the Rust functions against it,
+<code>tests/decisions.test.mjs</code> checks the shipped <code>live.js</code> functions, and
+<code>tests/decisions_mutations.rs</code> requires the fixture to reject a deliberate
+mutant for each rule (ignored style guard, ignored route skip, build
+honouring route skip, unknown change becoming markup, ignored baseline
+reason, swapped check order, literal params, wildcard gaps, trailing
+slashes, missing stamps, reversed baseline race, accepted non-HTML or
+redirects, style guard without a style change, and a report bound returning
+the reported value). The <code>Refresh client patch</code> CI job and the Windows
+hot-reload job run <code>decisions.test.mjs</code>.</p>
+<p>Limits: the DOM patch application stays in JavaScript; these tables cover
+the checks before any DOM work. The Rust URL check is a small same-origin
+comparison helper for absolute URLs and root-relative paths, not a full
+WHATWG URL parser.</p>
+<h4 id="template-and-stylesheet-reload-target-2026-12-26">Template and stylesheet reload target (2026-12-26)</h4>
+<p><code>benchmarks/reload/assets.mjs</code> measures the template and stylesheet lanes on
+<code>examples/reference</code> the same way as the route data benchmark: atomic save,
+the watcher line, then the first <code>GET /</code> or <code>GET /app.css</code> with the new bytes,
+with no <code>Restarting:</code>, <code>Built in</code> or <code>Ready in</code> line. The watcher&#39;s
+save-burst settle window is now two quiet 10 ms rescans (20 ms stable, capped
+at 12 rescans), down from five 20 ms rescans (100 ms), so one template or
+stylesheet edit lands inside the 50 ms target while a template and stylesheet
+saved in one burst stay in one <code>markup-style</code> generation. Clean run at
+<code>4b8ff859</code> (Windows, i5-11400, seven trials per lane): template median
+<strong>30 ms</strong> (detect 26, request 5, range 30-32), style median <strong>42 ms</strong> (detect
+38, request 3, range 40-44), combined median <strong>36 ms</strong> (range 30-44). Template
+edits report <code>change=markup</code> with <code>paths: [&quot;/&quot;]</code>; style edits report
+<code>change=style</code> and <code>mode=styles</code>. Raw file:
+<code>benchmarks/results/2026-12-26-windows-template-css-reload.json</code>.</p>
+<p>Route-scoped view notices now also read <code>routes.iron</code> data routes: <code>root</code>,
+<code>get</code> and <code>resources</code> map to view paths; non-GET routes and <code>redirect</code> render
+no conventional view; <code>register_controller::&lt;...&gt;()</code> calls in <code>src/routes.rs</code>
+add no route. If the compiled route file uses unmodelled constructs or the
+data file cannot be parsed, the notice stays unscoped instead of naming a
+wrong path.</p>
 <h4 id="iron-dev-reload-loop"><code>iron dev</code> reload loop</h4>
 <p><code>iron dev</code> runs the application as a child process and rebuilds it through
 Cargo. Its development build asks for a fast linker on the app binary only:
@@ -389,25 +1042,122 @@ connections and injects the refresh client; the client uses the status&#39;s
 <code>runtime_error</code> field for the runtime overlay described above. <code>iron doctor</code>
 prints a checklist of the project, port, database, migrations, reload inputs
 and declared batteries for the current directory.</p>
-<p>On the reference app at <code>0ed78dc</code> (clean seven-trial run) the median stages
-were detect 8.0 ms, rebuild 173.7 ms, swap/warm 3.5 ms and paint 27.0 ms
-(total 211.3 ms, inside the 270 ms total budget; rebuild is inside its 200 ms
-budget and paint remains over 20 ms); the text reached the DOM in a median
-4.0 ms. Source-only edits on Windows GNU use the persistent thin-plugin host.
+<p>On the reference app at <code>109abf9</code> (clean seven-trial run) the median stages
+were detect 4.0 ms, rebuild 2.1 ms, swap/warm 1.6 ms and paint 10.0 ms
+(total 30.3 ms; all four stages and the total are inside budget, and the gate
+passes). Trial 1 was a length-changing controller edit on the persistent rustc
+worker (rebuild 180.3 ms, compile 178.4 ms; shared-host outlier); trials 2-7
+were same-length literal edits on the guarded literal fast path (rebuild
+1.7-2.6 ms, literal patch 0.2-0.4 ms each). Detect raw trials were 3-10 ms
+plus two shared-host outliers at 53 and 67 ms; the median is 4.0 ms. Host
+activation fell in pass 15: binary-search PE export lookup cut controller
+swap/warm from 3.5 ms at <code>7a2b60d</code> to 1.6 ms, and route payload action
+omission cut route swap from 6.1 ms to 1.4 ms at <code>0511ae3</code>. Hot-slice compile
+rebuild is unchanged after rejected codegen-unit, incremental-off and
+<code>mir-opt-level</code> probes. The previous clean run at <code>7a2b60d</code> measured
+8.0 / 1.6 / 3.5 / 15.0 ms (total 29.0 ms); before it <code>8584291</code> measured
+8.0 / 1.7 / 3.9 / 15.0 ms (total 29.4 ms); before it <code>9665c00</code> measured
+8.0 / 1.6 / 4.0 / 15.0 ms (total 29.1 ms; trial 1 176.1 ms rustc rebuild);
+before it <code>0d491d0</code> measured 8.0 / 1.6 / 3.9 / 17.0 ms (total 30.5 ms);
+<code>58874fa</code> measured 2.0 / 187.1 / 4.1 / 14.0 ms (total 210.8 ms); <code>fcfd795</code>
+measured 195.7 ms. The median rebuild is the literal-patch median; non-literal
+controller edits run warm on the worker at about 130-150 ms (soak unloaded
+controller rebuild median 133.0 ms at <code>1a95111</code>), down from the roughly
+180-210 ms fresh-rustc floor (soak 181.4 ms at <code>9665c00</code>). Paint is measured with a 0 ms timer after the first animation-frame
+callback following the <code>#edition</code> change (after that frame&#39;s renderer paint;
+display presentation is not observable from the page); the previous
+two-animation-frame definition stays as a diagnostic (25.0 ms, raw 20-38 ms;
+32.0 ms at <code>7a2b60d</code>; 30.0 ms at <code>8584291</code>; 31.0 ms at <code>9665c00</code>; 31.0 ms at <code>0d491d0</code>; 30.0 ms at <code>58874fa</code>; 24.0 ms at <code>fcfd795</code>). The text reached the DOM in a median 4.0 ms (raw 4-5). Source-only edits on
+Windows GNU use the persistent thin-plugin host.
 A controller-only edit takes the guarded hot-slice fast path: setup prebuilds
 a scaffold DLL and an incremental cache, the edit is checked against a <code>src/</code>
-snapshot (only the single simple controller changed; same type, struct layout
-and action signatures), <code>#[iron::controller]</code> is expanded into action-wrapper
-functions (<code>__iron_hot_action_N</code>) plus an inherent impl, and compiled to objects
-with <code>opt-level=0</code> and <code>codegen-units=5</code>. A watcher thread reads the object
+snapshot (only simple controller files under <code>src/controllers</code> changed; each
+keeps its type, struct layout and action signatures and shares fixed action
+slots up to 256 across controllers; controllers outside the simple shape stay
+compiled in the base crate and are re-exported), <code>#[iron::controller]</code> is
+expanded into action-wrapper functions (<code>__iron_hot_action_N</code>) plus an
+inherent impl, and compiled to objects with <code>opt-level=0</code> and
+<code>codegen-units=5</code>; a routes-only edit (<code>src/routes.rs</code>) compiles the route table
+as a second hot slice (<code>__iron_hot_routes</code>) on the persistent route worker. A
+<code>routes.iron</code> data edit skips rustc entirely: the host parses the file and
+swaps the route table (see the route data paragraph below). The host
+owns the dispatch slot tables and exports <code>__iron_hot_slot</code> and
+<code>__iron_hot_routes_slot</code>; a routes activation carries the route objects and,
+only when action slots are not current, the cached action objects, so
+controller actions survive the route swap. Once action slots are current, a
+routes payload omits action objects and the host keeps the active slots. Hot
+compiles use a pruned <code>-L</code> search path (one flat hard-link directory of
+dependency metadata plus the direct, proc-macro and native directories;
+scratch probe 142.7 vs 171.5 ms median). On Windows x86_64 controller and
+route hot compiles each reuse a persistent rustc worker: each isolated <code>iron</code>
+child loads the toolchain&#39;s <code>rustc_driver-&lt;hash&gt;.dll</code> once, walks the PE export
+table for <code>rustc_driver_impl::run_compiler</code>, and calls that export again for
+each edit through a handcrafted no-op <code>Callbacks</code> vtable. The warm args, cwd
+and environment are fixed per worker and checked before each compile, and
+worker control variables are removed before rustc sees the environment. A
+compile error aborts that worker (rustc unwinds across the driver DLL), so
+that edit uses normal captured rustc replay. For a controller edit a
+replacement worker starts during the fallback and is kept if the build failed
+so the next controller edit is warm; a route compile failure retires the hot
+plan and recovers via the full plugin, and skips spawning a replacement.
+Missing DLL/export, unsupported platforms, non-Unicode
+arguments, worker crashes or a 30 s timeout fall back to normal rustc, and a
+spurious worker failure whose normal compile succeeds disables that worker for
+the session. The driver vtable and symbol shape are compiler internals, so the
+workers are best effort and each warm self-test compile must produce objects
+before it is trusted. This removes repeated rustc startup and driver page-in:
+steady controller compiles drop from ~180-200 ms to ~120-130 ms (soak rebuild
+median 125.5 ms, reload median 137 ms; clean run trial 1 rebuild 120.6 ms), and
+the route slice uses its own worker (clean baseline at <code>8584291</code>: rebuild
+176.9 ms, hot compile 175.8 ms) to reach rebuild 130.2 ms / reload 142.9 ms
+median at <code>7a2b60d</code>; the clean route run at <code>0511ae3</code> (code <code>109abf9</code>)
+measured rebuild 137.6 ms / reload 148.0 ms with swap 1.4 ms (soak route
+rebuild 149.2/156.3 ms at <code>1a95111</code>).
+The host resolves imported hot-object symbols by binary-searching the sorted
+PE export name table, which cut the symbol phase from 2.4-3.8 ms to
+0.2-0.3 ms per image in the interleaved scratch probe. Keeping both workers
+resident means two compiler DLL child processes; the soak at <code>8b7d1d1</code>
+sampled host and both workers (controller +2.42 / +0.97 MiB, routes and host
+in the combined +3.62 / +2.49 MiB over 30 generations) and idle workers stop
+after 300 s by default (<code>IRON_DEV_WORKER_IDLE_MS</code>). A watcher thread reads the object
 files while rustc closes them; the CLI preflights them as COFF against host
 exports and runtime symbols, and the host maps them directly into executable
 memory (sections, relocations, import slots, jump thunks, <code>.pdata</code> registration)
-and patches the scaffold&#39;s <code>__iron_hot_slot_N</code> dispatch slots; hot edits no
-longer spawn <code>rust-lld</code>. Other edits use the full plugin path (<code>--emit=obj</code>,
-<code>codegen-units=11</code>, fast-isel, <code>opt-level=1</code>) with <code>rust-lld</code> writing bytes to
-a named pipe and the host manual PE loader (with a <code>LoadLibraryW</code> fallback). A
-hot compile failure retries the full plugin before reporting a build failure;
+and patches the slots; hot edits no longer spawn <code>rust-lld</code>. Before invoking
+rustc on a controller edit, the literal guard accepts same-length decoded
+string literals inside a direct <code>const NAME: &amp;str = &quot;...&quot;;</code> initializer whose
+constant is passed only as a bare runtime argument; every other source byte,
+including comments and whitespace, must be identical. It rejects byte/C
+strings, raw source CR/LF, length changes, other const/static items, const
+functions/blocks, <code>match</code>/<code>if let</code>/<code>while let</code>, attributes, local macros and
+method/index uses so compile-time uses cannot freeze an old value.
+The CLI object patch then requires each old literal to occur exactly once
+across allocatable COFF section raw data, in <code>.rdata</code>, with exactly one
+matching <code>ADDR64</code> descriptor (zero-offset section-base symbol, addend equal to
+the hit offset and equal descriptor length), rejects overlap between payload
+and descriptor spans, and patches the cached action objects before packing the
+same <code>IRONHOT1</code> payload. Any guard or object-check failure falls back to the
+normal rustc hot slice. The host caches
+the mapped scaffold image after the first hot activation and reuses it for
+later hot reloads; the library stays in <code>Host.libraries</code> for the host
+lifetime. It sets the route slot before the scaffold build, restores the
+previous route slot through a drop guard on any build or prepare failure, and
+validates and writes action slots only after build and prepare succeed,
+immediately before the generation swap.
+<code>Router::register_with&lt;C&gt;</code> is a small generic wrapper around the non-generic
+<code>register_handler</code> core, so route-slice compiles are not duplicated per
+controller type. Every simple controller listed in <code>src/controllers/mod.rs</code>
+gets a fixed slot range (up to 256 actions total) and hot compiles with the
+others;
+controllers outside the simple shape stay compiled in the base crate and are
+re-exported so routes still name them. Other edits use the full plugin path
+(<code>--emit=obj</code>, <code>codegen-units=11</code>, fast-isel, <code>opt-level=1</code>) with <code>rust-lld</code>
+writing bytes to a named pipe and the host manual PE loader (with a
+<code>LoadLibraryW</code> fallback). A route hot compile failure retries the full plugin;
+a failed controller hot compile reports the real compiler error without a
+full-plugin retry while keeping the hot plan and prestarted replacement worker,
+restores the generated controller file from the last good baseline, and treats
+a source revert to that baseline as unchanged;
 parse or preflight failures fall back to the full plugin as well. If the host
 rejects a hot activation after preflight (mapping, allocation or slot failure),
 the old generation stays serving while the CLI rebuilds and activates the full
@@ -419,29 +1169,133 @@ hot/full plugin builds. Hot-slice activation sends <code>skip-prepare|</code> an
 <code>prepare</code> (services stay alive); full/initial activations run <code>prepare</code> on a
 fresh Tokio runtime. Invalid, missing or corrupt inputs keep the old generation;
 link or setup failures fall back to the full plugin or replay/restart. Previous
-clean runs: <code>53309e0</code> 228.6 ms, <code>77b751f</code> 245.0 ms, <code>895e6b2</code> 260.7 ms,
+clean runs: <code>109abf9</code> 30.3 ms (literal-patch median; trial 1 worker total 195.9 ms, max 195.9 ms), <code>7a2b60d</code> 29.0 ms (literal-patch median; trial 1 worker total 199.0 ms, max 199.0 ms), <code>8584291</code> 29.4 ms (literal-patch median; trial 1 worker total 145.1 ms, max 145.1 ms), <code>9665c00</code> 29.1 ms (literal-patch median; trial 1 rustc total 263.0 ms, max 263.0 ms), <code>0d491d0</code> 30.5 ms (trial 1 rustc total 198.1 ms), <code>58874fa</code> 210.8 ms, <code>fcfd795</code> 195.7 ms, <code>b2cb2bd</code> 211.5 ms, <code>38125f3</code> 228.6 ms (two-frame paint), <code>d967367</code> 244.6 ms, <code>53309e0</code> 228.6 ms,
+<code>77b751f</code> 245.0 ms, <code>895e6b2</code> 260.7 ms,
 <code>0a9f515</code> 462.7 ms,
 <code>6d73d5a</code> 479.9 ms, <code>cf6cbc4</code> 1,192.6 ms, <code>57b302c</code> 1,207.4 ms, <code>ca6e32a</code>
 1,841.5 ms and <code>a9e9a51</code> 2,327.1 ms. <code>PERFORMANCE_BUDGET.md</code> and
-<code>benchmarks/reload/README.md</code> record the method, trials and limits. The refresh client swaps the body of a
-script-free page in place (so the EventSource stays open and the page keeps its
-scroll) and falls back to a full reload for pages with application scripts, a
-changed <code>&lt;head&gt;</code>, a redirected or non-HTML response, or a failed fetch. Paint is
-measured two animation frames after <code>#edition</code> changes, a 17-33 ms floor at
-60 Hz even when the DOM update takes 5 ms. The swap stage is now ~1 ms because
-the DLL is loaded from pipe bytes without a fresh file scan and the hot slice
-skips <code>prepare</code>; supervising a child restart previously paid a ~230-250 ms
-first-execution scan of each linked executable. The hot slice handles one simple
-controller; a controller edit outside its guard falls back to the full plugin
-and disables the hot path for that session. Later generations reuse the host&#39;s
+<code>benchmarks/reload/README.md</code> record the method, trials and limits. The refresh client patches changed text and attributes into the live page in place (so the EventSource stays open, the page keeps its scroll and page scripts keep their state) and falls back to a full reload for a changed script, a changed <code>&lt;head&gt;</code>, a different DOM shape, a redirected or non-HTML response, or a failed fetch. Paint is
+measured with a 0 ms timer after the first animation frame following the
+<code>#edition</code> change (after that frame&#39;s renderer paint; 10.0 ms median at
+<code>109abf9</code>, 15.0 ms at <code>7a2b60d</code>, 15.0 ms at <code>8584291</code>, 15.0 ms at <code>9665c00</code>, 17.0 ms at <code>0d491d0</code>, 14.0 ms at <code>58874fa</code>, 9.0 ms at <code>fcfd795</code>); the earlier two-animation-frame definition, a 17-33 ms floor at
+60 Hz even when the DOM update takes 5 ms, stays as the diagnostic
+<code>paint_two_frames_ms</code> (25.0 ms at <code>109abf9</code>, 32.0 ms at <code>7a2b60d</code>, 30.0 ms at <code>8584291</code>, 31.0 ms at <code>9665c00</code>, 31.0 ms at <code>0d491d0</code>, 30.0 ms at <code>58874fa</code>, 24.0 ms at <code>fcfd795</code>). The swap stage is a few milliseconds
+(1.6 ms median at <code>109abf9</code>; 3.5 ms at <code>7a2b60d</code>; 3.9 ms at <code>8584291</code>; 4.0 ms at <code>9665c00</code>; 3.9 ms at <code>0d491d0</code>; 4.1 ms at <code>58874fa</code>; 4.0 ms at <code>fcfd795</code>; 4.1 ms at <code>b2cb2bd</code>; 4.2 ms at <code>38125f3</code>; 3.5 ms at <code>0ed78dc</code>) because the DLL is loaded from
+pipe bytes without a fresh file scan and the hot slice skips <code>prepare</code>; supervising a child restart previously paid a ~230-250 ms
+first-execution scan of each linked executable. The hot slice handles every
+simple controller under <code>src/controllers</code> and <code>src/routes.rs</code>; an edit outside
+those guards (models, lib.rs, unsupported controllers, manifest or templates)
+falls back to the full plugin and disables the hot path for that session.
+Action and route slots are process-wide: a request already in flight on an old
+generation that has not reached its action yet can dispatch through the newest
+slots, while requests already inside an action finish on the mapped old code.
+Controller and route workers are persistent child processes; both stop after
+<code>IRON_DEV_WORKER_IDLE_MS</code> idle (default 300000 ms) and the next edit starts a
+new worker. The soak samples both workers and the host: at <code>8b7d1d1</code> workers
+held about 146 MB working set together, the 30-generation combined delta was
++3.62 MiB working / +2.49 MiB private, and with a 10 s idle timeout both
+workers stopped with <code>GET /</code> still at 200 and the next controller edit started
+a new worker in 225 ms. A routes-only edit at <code>8b7d1d1</code> measured total 147.5 ms
+median (detect 3.0, rebuild 139.1 with hot compile 138.0, swap 1.4, request
+4.0 ms) against 545.9 ms for the full plugin fallback
+(<code>benchmarks/reload/results/routes-8b7d1d1.json</code>,
+<a href="/docs/reload-routes"><code>benchmarks/reload/ROUTES.md</code></a>); the pass 15 run
+at <code>0511ae3</code> (code <code>109abf9</code>) measured 148.0 ms against 531.8 ms; at <code>7a2b60d</code>
+it measured 142.9 ms total (rebuild 130.2, swap 6.1) against 500.1 ms, so
+swap fell 6.1 -&gt; 1.4 ms while rebuild stayed in the rustc range. The prior
+clean run at <code>8584291</code> measured 191.2 ms (rebuild 176.9) against 496.5 ms, at
+<code>9665c00</code> it measured 199.5 ms against 481.3 ms, the run at
+<code>0d491d0</code> measured 201.6 ms against 501.6 ms, the run at
+<code>b75d0ca</code> measured 206.1 ms against 505.9 ms, the run at
+<code>3d6be46</code> measured 202.8 ms against 500.1 ms and the run at <code>9998387</code>
+measured 253.7 ms against 554.2 ms. The route benchmark tolerates
+separate stdout/stderr pipe delivery order when it reads the stderr hot timing
+line without inflating request timing. Later generations reuse the host&#39;s
 <code>AppServices</code> and run <code>routes::draw</code> plus <code>migrations::all</code>, so setup done
 directly in <code>build()</code> beyond those services is not re-run; the host&#39;s
 hand-rolled HTTP parser still returns 501 for chunked request bodies.</p>
-<h4 id="reload-speed-experiments-2026-12-16">Reload speed experiments (2026-12-16)</h4>
+<h4 id="reload-speed-experiments-2026-12-16-updated-2026-12-18">Reload speed experiments (2026-12-16, updated 2026-12-18)</h4>
 <p>Several faster-sounding paths were measured on this Windows host; direct
 rustc replay, the thin-plugin host and the pass 5 hot slice were adopted:</p>
 <ul>
-<li><strong>Guarded controller slice, object plugins, pipe bytes and manual PE loading
+<li><p><strong>Host activation export search and route payload trim (adopted in pass
+15).</strong> The PE loader&#39;s manual symbol lookup scanned every export name of
+each loaded image. <code>pe_loader::manual_symbol</code> now binary-searches the
+sorted export name table; an interleaved scratch probe dropped the symbol
+phase from 2.4-3.8 ms to 0.2-0.3 ms per image and controller host load+build
+from 2.7-3.9 ms to 0.6-0.9 ms. Route payloads also omit cached action
+objects when the host action slots already hold the current actions, so a
+routes edit maps only the route image; the route host load+build probe fell
+from 1.2-1.4 ms to 0.6-0.8 ms. Clean controller run at <code>109abf9</code>:
+4.0 / 2.1 / 1.6 / 10.0 ms, total 30.3 ms (trial 1 180.3 ms worker rebuild
+was a shared-host outlier; soak controller rebuild median 133.0 ms; detect
+outliers 53 and 67 ms); swap/warm fell from 3.5 ms at <code>7a2b60d</code> to 1.6 ms.
+Clean route run at <code>0511ae3</code> (code <code>109abf9</code>): detect 3.0, rebuild 137.6,
+swap 1.4, request 4.0, total 148.0 ms against 531.8 ms fallback; swap fell
+from 6.1 ms at <code>7a2b60d</code>. Clean soak at <code>1a95111</code> passed all nine phases:
+15 unloaded controller reloads median 150 ms (reload raw 132-209; rebuild
+133.0 ms, raw 127.2-150.7), 15 literal reloads median 6 ms (reload raw
+5-63; rebuild 1.7 ms, patch 0.2 ms), 3,635 concurrent
+requests through 15 mixed reloads with 0 bad responses and 14 editions,
+failed-build recovery 240 ms, rapid saves converged in 245 ms, route
+add/remove 153/161 ms, controller then route add/remove 130/144/144 ms with
+<code>about_served_edition</code> true, 30 generations on one host pid with +1.38 MiB
+working / +1.48 MiB private, and duplicate-route recovery 533 ms.</p>
+</li>
+<li><p><strong>Hot-slice compile flag probes (not adopted in pass 15).</strong>
+<code>codegen-units=3</code> beat <code>cgu5</code> only on comment-only route edits (79-89 vs
+103-107 ms); on real <code>/about</code> add/remove edits it measured 135.1 ms median
+against 133.8 ms for <code>cgu5</code>, and controller edits 132.2 ms against 131.0 ms,
+so the tree keeps five units. <code>cgu2</code> was mixed; <code>cgu11</code> measured controller
+181.0 vs 137.8 ms and route 199.4 vs 103.4 ms; <code>cgu1</code> and
+<code>-C mir-opt-level=0</code> failed the hot path and fell back; incremental off
+measured controller 142.6 vs 137.8 ms and route 198.9 vs 103.4 ms. General
+hot-slice compile rebuild is unchanged; the gate passes via literal patch
+trials 2-7 (1.7-2.6 ms).</p>
+</li>
+<li><p><strong>Persistent rustc workers (adopted in pass 12 for controllers, pass 13
+for routes).</strong> The controller hot slice and route hot slice each reuse an
+isolated <code>iron</code> child that loads <code>rustc_driver-&lt;hash&gt;.dll</code> once and calls its
+exported <code>run_compiler</code> again for each edit through a handcrafted no-op
+<code>Callbacks</code> vtable. Compile errors abort that worker, so that edit falls back
+to normal captured rustc while a controller replacement worker starts;
+missing or unsupported worker setups fall back to normal rustc. Profiling
+real route edits on the route slice showed rustc compile was almost the whole
+rebuild (committed clean baseline at <code>8584291</code>: seven-trial route rebuild
+median 176.9 ms, hot compile 175.8 ms), so a second worker now serves
+routes. Route compile errors retire the hot plan for the session and recover
+via the full plugin (481 ms in the <code>7a2b60d</code> soak) and skip spawning a
+replacement worker. Clean controller run at <code>7a2b60d</code> measured
+8.0 / 1.6 / 3.5 / 15.0 ms medians, total 29.0 ms (trial 1 120.6 ms rebuild
+on the worker, compile 118.9 ms; trials 2-7 1.5-1.7 ms literal patches); the
+7a2b60d soak recorded 15 unloaded controller reloads at 137 ms median
+(rebuild 125.5 ms). Clean route run at <code>7a2b60d</code> measured 142.9 ms total
+(rebuild 130.2, hot compile 129.1) against 500.1 ms fallback, down from
+191.2 ms (rebuild 176.9) at <code>8584291</code> and 199.5 ms at <code>9665c00</code>. The workers
+are Windows x86_64 only, each keeps the driver resident in its own child,
+and both stop after 300 s idle by default (<code>IRON_DEV_WORKER_IDLE_MS</code>). At
+<code>8b7d1d1</code> the soak measured the controller worker at about 85 MB working /
+34 MB private and the route worker at about 61 MB working / 9 MB private
+(combined delta +3.62 / +2.49 MiB over 30 generations, same PIDs), with a
+10 s idle timeout both stopped while <code>GET /</code> stayed 200, and the next edit
+restarted a worker in 225 ms (compile 163.8 ms; 194.0 ms recovery rebuild at
+<code>7a2b60d</code>).</p>
+</li>
+<li><p><strong>Same-length literal fast path (adopted in pass 10, hardened in pass 11).</strong> A guarded
+literal-only source diff and cached-object <code>.rdata</code> patch avoid rustc for
+same-length plain string-literal controller edits in direct const declarations
+passed only as bare runtime arguments (no compile-time-sensitive uses). Clean
+controller run at <code>9665c00</code> measured 8.0 / 1.6 / 4.0 / 15.0 ms medians, total
+29.1 ms (trial 1 176.1 ms rustc rebuild; trials 2-7 1.5-2.1 ms literal patches);
+the nine-phase local soak passed (5,189 concurrent requests over 8 hot
+compiles and 7 literal patches, 0 bad, failed-build and duplicate-route
+recovery, 30 generations +1.66 MiB working / +2.21 MiB private).
+At <code>9665c00</code> non-literal controller compiles still paid the fresh-rustc floor
+(roughly 180-210 ms); the persistent worker added in pass 12 now brings warm
+controller compiles to about 120-130 ms on Windows x86_64, while routes and
+worker fallbacks still use rustc.</p>
+</li>
+<li><p><strong>Guarded controller slice, object plugins, pipe bytes and manual PE loading
 (adopted in pass 5).</strong> A six-contender tournament in scratch produced:
 <code>hot-slice-2</code> (guarded controller-only slice, save→HTTP 244.8 ms median:
 guard 2.0, compile 168.8, link 52.0, skip-prepare activation 16.9, GET
@@ -464,12 +1318,31 @@ paint still over individual budgets). The next pass at <code>53309e0</code> mapp
 hot-slice objects directly in the host (rebuild 187.0 ms); after the
 host-rejection fallback fix at <code>0ed78dc</code> the final clean run measured detect
 8.0, rebuild 173.7, swap/warm 3.5, paint 27.0 ms (total 211.3 ms; rebuild now
-inside 200 ms, paint still over 20 ms). The hot guard rejects non-controller
-edits, struct-layout changes, signature changes and unsupported controller
-shapes; those use the full plugin path. A hot compile failure retries the
+inside 200 ms, paint still over 20 ms). Pass 7 at <code>38125f3</code> added the pruned
+<code>-L</code> search path and host-owned slots for controller and route-table hot
+slices: clean run detect 9.0, rebuild 182.1, swap/warm 4.2, paint 32.0 ms
+(total 228.6 ms; rebuild, swap/warm and total inside budget, paint over).
+Pass 8 at <code>fcfd795</code> (probe change from <code>b2cb2bd</code>) measures paint with a
+0 ms timer after the first animation frame following the DOM change (renderer
+paint; display presentation is not observable from the page; the two-frame
+value stays as a diagnostic), decouples the official paint wait from the
+diagnostic with edition-tagged probe stamps, describes the thin host in
+result metadata, and adds the CI recorded-results job (<code>gate.mjs --latest</code>
+plus <code>gate.test.mjs</code>; the live CI benchmark and gate landed later on
+<code>windows-latest</code> GNU for card A2-08): clean run detect 2.0, rebuild
+181.0, swap/warm 4.0, paint
+9.0 ms (two-frame diagnostic 24.0 ms), total 195.7 ms; all budgets met and
+the gate passes. A changed-source compile probe rejected <code>codegen-units=1</code>
+for hot slices (221.1 vs 189.4 ms controller, 278.1 vs 239.8 ms routes, 7
+samples each) and cgu 6/8/11/16 gave no controller-slice win; incremental
+helped routes (239.8 vs 272.0 ms) and was near neutral on the controller
+slice (189.4 vs 192.6 ms), so it stays.
+The hot guard rejects other files, struct-layout changes, signature changes
+and unsupported controller shapes; those use the full plugin path. A hot compile failure retries the
 full plugin (only real compiler errors fail the build); a hot link failure
-falls back to the full plugin.</li>
-<li><strong>Direct rustc replay and app debug override (adopted).</strong> A real-edit cargo
+falls back to the full plugin.</p>
+</li>
+<li><p><strong>Direct rustc replay and app debug override (adopted).</strong> A real-edit cargo
 rebuild had a 1,620 ms median; <code>profile.dev.package.reference.debug=0</code> alone
 measured 1,509 ms, and replaying the captured exact lib+bin invocations
 measured 1,120 ms baseline and 1,022 ms with debug=0. Per-unit baseline:
@@ -477,8 +1350,9 @@ reference lib ~599 ms, bin ~478 ms, cargo overhead ~450-550 ms. Exact
 <code>--json</code>/error-format arguments plus cwd and env kept the incremental cache;
 dropping <code>CARGO_MAKEFLAGS</code> was safe. Shipped in <code>iron dev</code> with cargo
 fallback; harness rebuild fell from 1,568.3 ms at <code>ca6e32a</code> to 915.6 ms at
-<code>cf6cbc4</code> (937.1 ms pre-hardening at <code>57b302c</code>).</li>
-<li><strong>Thin-plugin host (adopted in pass 4).</strong> A persistent host is compiled once
+<code>cf6cbc4</code> (937.1 ms pre-hardening at <code>57b302c</code>).</p>
+</li>
+<li><p><strong>Thin-plugin host (adopted in pass 4).</strong> A persistent host is compiled once
 from the captured binary invocation and exports the statically linked
 framework and app symbols. Each source edit copies app sources plus a
 generated entrypoint, compiles with the captured library arguments (contender
@@ -494,45 +1368,52 @@ Old DLLs stay mapped; setup/link failures and non-Windows hosts fall back to
 replay/restart, while compile errors keep the old generation. Later
 generations reuse the host&#39;s <code>AppServices</code> and run <code>routes::draw</code> plus
 <code>migrations::all</code>; setup done directly in the app&#39;s <code>build()</code> beyond those
-services is not re-run, a documented limitation.</li>
-<li><strong>Tournament (four scratch contenders, serial judge).</strong> A thin runtime flags
+services is not re-run, a documented limitation.</p>
+</li>
+<li><p><strong>Tournament (four scratch contenders, serial judge).</strong> A thin runtime flags
 478.8 ms total (adopted); B direct cached-link exe 756.3 ms (build 515.8 +
 swap 238.0, not adopted); C hot-slice controller plugin 263.4 ms (compile
 173.3 + link 61.5 + activate 24.6, not adopted: requires a base scaffold,
 only controller/route edits with matching struct layout and stable app API,
 and new imports regenerate the import library ~0.6–1.1 s); D native watcher
 9.2 ms vs 30.5 ms poll and paint/control study (watcher adopted: 3.0 ms harness
-detect; HTTP transport and paint rewrites dropped as noise-level).</li>
-<li><strong>Nightly Cranelift and parallel frontend.</strong> Nightly 1.102.0 with
+detect; HTTP transport and paint rewrites dropped as noise-level).</p>
+</li>
+<li><p><strong>Nightly Cranelift and parallel frontend.</strong> Nightly 1.102.0 with
 <code>-Zcodegen-backend=cranelift</code> measured a steady reference rebuild of about
 1.40-1.41 s against about 1.62 s for the stable stripped binary; <code>cargo check</code> alone is about 0.62 s, so codegen is only part of the rebuild.
 <code>-Zthreads=8</code> and <code>-C prefer-dynamic</code> gave no incremental gain, and
 Cranelift&#39;s Windows unwinding/dylib support is incomplete. Not worth a
-nightly toolchain requirement.</li>
-<li><strong>In-process <code>cdylib</code> swap.</strong> A prototype worker built the reference app as
+nightly toolchain requirement.</p>
+</li>
+<li><p><strong>In-process <code>cdylib</code> swap.</strong> A prototype worker built the reference app as
 a 10.1 MB cdylib (<code>cargo rustc --lib -- -C linker=rust-lld -C strip=symbols</code>): incremental build 1.8 s median, fresh-content first
 <code>dlopen</code> 249.5 ms median (1.0 ms cached), start to first HTTP 200 11.9 ms,
 stop 0.9 ms. A freshly built DLL pays the same ~250 ms Windows first-load
-scan as a fresh exe, so the swap is no faster and the build is slower.</li>
-<li><strong>Fresh image scan probes.</strong> A fresh 5 MB hello exe took ~89 ms to start
+scan as a fresh exe, so the swap is no faster and the build is slower.</p>
+</li>
+<li><p><strong>Fresh image scan probes.</strong> A fresh 5 MB hello exe took ~89 ms to start
 (15 ms cached); a stripped 10 MB copy of the reference app still took
 ~250-300 ms on first run; a fresh 5 MB DLL took ~55 ms (1 ms cached). The
 scan follows code content/complexity, not debug info or path. Without an
 administrator-created Dev Drive or a Defender exclusion, the ~230 ms swap
-floor stays.</li>
-<li><strong>Paint prototypes.</strong> On a synthetic page, headless Chromium measured a
+floor stays.</p>
+</li>
+<li><p><strong>Paint prototypes.</strong> On a synthetic page, headless Chromium measured a
 double-rAF of ~38 ms for a full reload, ~22 ms for fetch + DOM swap and
 ~23 ms for SSE-pushed HTML; FCP was ~9 ms. Chromium flags that uncap rAF
 shrink the probe to single-digit ms but do not change the real frame
 cadence, so the harness keeps default headless pacing. The real harness
 picked fetch + in-place body swap (paint 36.0 → 26.0 ms in that pass, 29.0 ms
-now; DOM update 4.0 ms).</li>
-<li><strong>Published function-level hot patchers.</strong> Dioxus <code>subsecond</code>
+now; DOM update 4.0 ms).</p>
+</li>
+<li><p><strong>Published function-level hot patchers.</strong> Dioxus <code>subsecond</code>
 (jump-table patch libraries), <code>rustd</code>, <code>blaze</code> and <code>Relax</code> report much
 faster edits on Linux/macOS, but their Windows support is MSVC-only or
 untested, and workspace-crate patching is limited or experimental. None is
 verified on Windows GNU, so <code>iron dev</code> stays on the guarded thin-plugin path
-with full-plugin and replay/restart fallbacks.</li>
+with full-plugin and replay/restart fallbacks.</p>
+</li>
 </ul>
 <p>A template or asset change should not rebuild Rust. Give the host a separate
 refresh path:</p>
@@ -637,6 +1518,26 @@ atomic replace. The artifact is mapped and demand-paged, so it is not 19.4 MiB
 resident; the 6.8 MiB is the host&#39;s working set. The served path stays nearly
 flat because the shutdown hook reclaims a generation before unload. Read <code>last_build_ms</code> from <code>/__hotreload/status</code> for your own worker; the swap number
 is not the whole reload.</p>
+<p>A route-table generation change can avoid rebuilding the router.
+<code>hotreload_axum::routes::{RouteTable, swappable}</code> builds one stable router
+around a live table; <code>guest::route_handlers</code> registers it and
+<code>guest::swap_route_table</code> replaces the table, dropping the old one when its last
+request finishes. On the iron side, <code>Application::swap_route_table</code> swaps the
+table into a built router, and the thin dev host uses it for full-plugin as well
+as hot-slice activations. Benches at <code>591f998b</code>: iron route table swap 1,302.1
+ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap 118.3 ns/op vs
+router rebuild 25,521.0 ns/op.</p>
+<p>Routes can also be loaded from a text file instead of compiled Rust.
+<code>Router::register_controller</code> registers a controller handler without adding
+routes, <code>Router::route_table_from_data</code> builds a fallible table from
+<code>routes.iron</code> text (<code>root</code>, verb routes, <code>resources</code>, <code>redirect</code>) and
+<code>Application::apply_routes_data</code> swaps it into the live router; a bad file
+leaves the old table serving. <code>iron dev</code> watches <code>routes.iron</code> at the app
+root and loads it into the thin host with no compiler, link or plugin
+generation. Benches at <code>3073d93d</code>: route data apply 16,878.5 ns/op in
+process; reload benchmark total 5.5 ms median (detect 2.0, load/swap 0.5,
+request 3.0) against 313.9 ms for the full-plugin fallback
+(<code>benchmarks/results/2026-12-26-windows-routes-data-reload.json</code>).</p>
 <p>Staging itself has a separate microbenchmark:</p>
 <pre><code class="language-bash">cargo bench -p hotreload-cabi --bench stage
 </code></pre>
@@ -790,18 +1691,23 @@ feedback with <code>hotreload-axum::LiveReload</code>:</p>
 let live = LiveReload::new();
 let app = live.clone().wrap(app);
 // After a successful reload or template refresh:
-live.bump();
+live.markup();
 </code></pre>
 <p><code>wrap</code> adds <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
-<code>/__hotreload/events</code>, <code>/__hotreload.js</code> and the HTML injection. It uses the
-same conservative rules: no HEAD, non-HTML, compressed, empty, unknown-length
-or oversized bodies. A CSP header or meta tag is parsed rather than skipped:
-an already-permissive policy is unchanged, and a stricter one gains only the
-client hash and narrow paths for the push stream and its fallback poll. The CLI
-builds its router and wraps it with the same <code>LiveReload</code> layer, so a guard or
-status fix lands once. A custom host calls <code>begin</code>, <code>success</code> and <code>failure</code>
-around its own rebuild, <code>bump</code> after a template refresh, or <code>styles</code> after a
-stylesheet-only change, and gets the same overlay as the CLI.</p>
+<code>/__hotreload/events</code>, <code>/__hotreload.js</code>, <code>POST /__hotreload/report</code>,
+<code>GET /__hotreload/trace</code> and the HTML injection. It uses the same conservative rules: no HEAD, non-HTML,
+compressed or empty bodies; chunked HTML is buffered up to the configurable
+cap (8 MiB by default, <code>LiveReload::with_max_html_bytes</code>). A CSP header or
+meta tag is parsed rather than skipped: an already-permissive policy is
+unchanged, and a stricter one gains only a client hash, an overlay style hash
+(only when inline styles are not already allowed) and narrow paths for the
+push stream, status poll and report endpoint, never <code>&#39;unsafe-inline&#39;</code> or a
+wildcard. The CLI builds its router and wraps it with the same <code>LiveReload</code>
+layer, so a guard or status fix lands once. A custom host calls <code>begin</code>,
+<code>success</code> and <code>failure</code> around its own rebuild, <code>markup</code> or <code>markup_paths</code>
+after a template refresh, <code>markup_styles</code> for a template plus stylesheet edit,
+<code>bump</code> after an asset refresh, or <code>styles</code> after a stylesheet-only change, and
+gets the same overlay as the CLI.</p>
 <h2 id="axum-quick-start">Axum quick start</h2>
 <h3 id="1-worker-crate">1. Worker crate</h3>
 <pre><code class="language-toml">[lib]
@@ -941,9 +1847,11 @@ the policy is edited only where it does not already allow the client and both
 host connections, and then only by one hash for that exact client and narrow
 paths for the push stream and its fallback poll. The
 refresh client is host-side, so a new adapter gets it when served by the CLI.
-<code>iron dev --refresh</code> uses the same <code>LiveReload</code> handle in front of the supervised
-child: the child gets a private loopback port, and the public address belongs to
-the proxy. Without the flag there is no proxy and no injection. Worker SSE and <code>101</code>
+<code>iron dev --refresh</code> uses the same <code>LiveReload</code> handle in front of the child:
+source-only edits on Windows GNU use the persistent thin-plugin host (hot
+objects mapped in-process), while other edits use the supervised child restart
+and the child gets a private loopback port; the public address belongs to the
+proxy. Without the flag there is no proxy and no injection. Worker SSE and <code>101</code>
 server-push responses now cross the boundary; Axum&#39;s <code>WebSocketUpgrade</code>
 extractor is not bridged. Streamed request bodies, full-duplex WebSocket
 messages, and host-owned auth rate-limit state are still separate contracts;
@@ -974,7 +1882,7 @@ none of those are hidden behind the current feature.</p>
 </tr>
 <tr>
 <td>Browser state</td>
-<td>scroll restore on a full reload; a style swap keeps form state and scroll</td>
+<td>scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes, keyed inserted/removed/reordered nodes, focus, selection, form values, scroll and page script state</td>
 <td>landed</td>
 </tr>
 <tr>
@@ -984,7 +1892,7 @@ none of those are hidden behind the current feature.</p>
 </tr>
 <tr>
 <td>iron dev</td>
-<td>optional refresh proxy for the supervised child process; style-only refresh lane</td>
+<td>optional refresh proxy in front of the thin-plugin host (source-only edits) or supervised child restart fallback; style-only refresh lane</td>
 <td>landed</td>
 </tr>
 <tr>
@@ -1009,11 +1917,15 @@ router tests; the framework lanes do not change the ABI. That is what lets the
 work land in parallel without a flag day.</p>
 <p>Acceptance criteria for the landed lanes:</p>
 <ul>
-<li>A successful swap or <code>--refresh</code> change increments the generation exactly
-once and reloads an open HTML page.</li>
-<li>A stylesheet-only change increments the generation once with <code>mode: styles</code>;
-same-origin stylesheet links swap, the page does not reload, and form state
-and scroll survive. A page with no usable stylesheet falls back to a reload.</li>
+<li>A successful swap or refresh change increments the generation exactly once
+and updates or reloads an open HTML page. A template edit patches changed
+markup in place and keeps page script state; keyed insert, remove, reorder
+and nested conditional edits also patch in place without duplicate nodes;
+a public asset or generic <code>--refresh</code> change reloads.</li>
+<li>A stylesheet-only change increments the generation once with <code>mode: styles</code>
+and <code>change: style</code>; same-origin stylesheet links swap, the page does not
+reload, and form state and scroll survive. A page with no usable stylesheet
+falls back to a reload.</li>
 <li>A failed build keeps the old generation and shows the compiler error in the
 overlay; the page does not reload.</li>
 <li>A CSP page that already allows the client and both host connections is
@@ -1023,15 +1935,15 @@ two host paths it actually lacks.</li>
 policy, a <code>HEAD</code> request, a compressed body, a <code>204</code> and a non-HTML body are
 byte-for-byte untouched.</li>
 <li>A custom Axum host can call <code>LiveReload::wrap</code>, <code>begin</code>, <code>success</code>,
-<code>failure</code>, <code>bump</code> and <code>styles</code> without the CLI.</li>
+<code>failure</code>, <code>bump</code>, <code>markup</code> and <code>styles</code> without the CLI.</li>
 <li>The status JSON is valid, escaped, capped at 16 KiB of error text and carries
-<code>mode</code>.</li>
+<code>mode</code> and <code>change</code>.</li>
 <li><code>iron dev --refresh</code> forwards the path to the child and injects the client;
 without the flag the child response has no script. A <code>.css</code> change reaches
 the style lane; a <code>.css</code> plus <code>.js</code> change in one scan reloads the page.</li>
-<li>A template or non-CSS <code>public/</code> change bumps the generation without a restart;
-the page reloads and the child keeps serving. A stylesheet change swaps
-styles instead.</li>
+<li>A template change bumps the generation without a restart and patches markup
+in place; a non-CSS <code>public/</code> change reloads the page and the child keeps
+serving. A stylesheet change swaps styles instead.</li>
 <li>A repeatable <code>cargo bench</code> reports swap p50, p95 and resident memory; the
 command, machine and numbers are in this file. The swap-only path is flat in
 memory; a generation that serves a request costs about 0.1 KiB while it is
@@ -1066,13 +1978,17 @@ supervised full restart, not a library swap. See the
 <a href="https://laravel.com/rust/docs/installation" target="_blank" rel="noreferrer">installation guide</a>.</p>
 <p>iron has two models, and they answer different problems:</p>
 <ul>
-<li><code>iron dev</code> is the supervised restart: it rebuilds the child process on Rust,
-manifest, config and <code>.env</code> changes, loads <code>.env</code> into the child (an existing
-process variable wins), and reloads templates in place. With <code>--refresh</code> it
-also puts a loopback proxy in front of the child, so a template edit or a
-successful restart reloads the page, and a stylesheet edit swaps styles
-without reloading. Under <code>--refresh</code> the old child keeps serving while the new
-child builds and starts on a fresh loopback port; the proxy switches only
+<li><code>iron dev</code> rebuilds and restarts the child process on manifest, config,
+<code>.env</code> and other Rust changes, loads <code>.env</code> into the child (an existing
+process variable wins), and reloads templates in place. On Windows GNU,
+source-only edits to simple controllers under <code>src/controllers</code> or <code>routes.rs</code>
+instead use the persistent thin-plugin host: the guarded hot slice maps objects in the
+host, so those edits swap in-process without a child restart. A <code>routes.iron</code>
+edit loads through the host&#39;s route data lane with no compile. With <code>--refresh</code>
+it also puts a loopback proxy in front, so a template edit or a successful
+reload refreshes the page, and a stylesheet edit swaps styles without
+reloading. Under the restart fallback the old child keeps serving while the
+new child builds and starts on a fresh loopback port; the proxy switches only
 after the new child answers, and a failed build keeps the old child with the
 error in the overlay. Plain <code>iron dev</code> still builds before stopping the old
 child and keeps it on a failed build, but a successful swap stops it before
@@ -1117,7 +2033,7 @@ without a bespoke reload loop.</p>
 <tr>
 <td><code>hotreload-cli</code></td>
 <td>framework users</td>
-<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code></td>
+<td><code>--manifest</code>, <code>--package</code>, <code>--library</code>, <code>--watch</code>, <code>--refresh</code>, <code>--markup</code>, <code>--css</code>, <code>--bind</code>, <code>--open</code>, <code>--poll</code>, <code>--health-*</code>, <code>--canary</code>, <code>--max-generations</code>, <code>--drain-*-ms</code>, and <code>status</code>; default simple reload unchanged</td>
 </tr>
 <tr>
 <td><code>hotreload-tower</code> (planned)</td>
@@ -1152,13 +2068,17 @@ response after a reload.</li>
 <ul>
 <li><code>iron dev --refresh</code> is the proxy over the child process, wrapped with
 <code>LiveReload</code>; the child gets a private loopback port and no separate refresh
-path. (Landed.)</li>
-<li>Put <code>hotreload</code> in the generated project and document one command for the
-browser, Rust and template loop. (Next.)</li>
+path. <code>iron new</code> documents it as the one command for the browser, Rust and
+template loop: the generated <code>AGENTS.md</code> block lists <code>iron dev [--refresh]</code>.
+(Landed.)</li>
 <li>Gate: a generated application shows the overlay on a compile error, refreshes
 after a template edit, swaps styles after a CSS edit and swaps code after a
-Rust edit, with no manual browser step. The proxy, style lane and
-path-forwarding tests landed; the generated-project gate is still open.</li>
+Rust edit, with no manual browser step. <code>scripts/browser-gate.mjs</code> runs this
+gate against a fresh <code>iron new</code> app; <code>.github/workflows/browser-gate.yml</code> runs
+it as <code>Generated project reloads</code> on Chromium, Firefox and WebKit. Browser
+gate run <code>51644620519</code> passed all six jobs at <code>79c6699e</code> (Firefox passed on
+rerun after one <code>shape-changed-reload</code> failure on attempt 1; see
+<code>ROADMAP.md</code>).</li>
 </ul>
 <h3 id="phase-4-ecosystem-proof">Phase 4: ecosystem proof</h3>
 <ul>
@@ -1176,17 +2096,17 @@ C. A framework with no fixture is described as untested.</li>
 compatible Rust compiler is not required.</li>
 <li>The C ABI and protocol are the stable seam. <code>LiveReload</code> routes and status
 fields are a host API; a breaking change gets a new major version.</li>
-<li>The four reserved paths stay <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
-<code>/__hotreload/events</code> and <code>/__hotreload.js</code>.</li>
+<li>The six reserved paths stay <code>/__hotreload/state</code>, <code>/__hotreload/status</code>,
+<code>/__hotreload/events</code>, <code>/__hotreload/report</code>, <code>/__hotreload/trace</code> and
+<code>/__hotreload.js</code>.</li>
 <li>Development only: the loader trusts the worker and is not a sandbox.</li>
 <li>MSRV is 1.89, matching the workspace.</li>
 </ul>
 <h3 id="what-this-plan-does-not-promise">What this plan does not promise</h3>
-<p>No publish date. No green generated-project browser gate until its CI run
-passes. No
-zero-growth claim for a generation that serves a request until the worker
-shutdown path drops its handler and runtime. No streamed request bodies and no
-full-duplex WebSocket messages yet. Those are gates, not footnotes.</p>
+<p>No publish date. No zero-growth claim for a generation that serves a request
+until the worker shutdown path drops its handler and runtime. No streamed
+request bodies and no full-duplex WebSocket messages yet. Those are gates, not
+footnotes.</p>
 <h2 id="the-development-loop-measured">The development loop, measured</h2>
 <p>Four things happen around a swap:</p>
 <ul>
@@ -1231,6 +2151,31 @@ falls back to a copy. The test
 <code>cdylib</code>, replaces the source path, and then serves the old request from the
 staged link. The <code>hotreload</code> job in <code>ci.yml</code> runs the staging tests and this
 replacement test on Ubuntu and macOS, where the Unix rule applies.</p>
+</li>
+<li><p><strong>Artifact identity and in-place rewrite detection.</strong> Each artifact has a
+fixed content identity: <code>hotreload-content-hash-v1</code>, the same fixed
+<code>feed</code>/seed/prime/mix primitive and 128 KiB block boundary the watcher uses.
+The streaming hasher keeps input chunk boundaries out of the result and does
+not use <code>std::hash::DefaultHasher</code>, so the same bytes get the same value
+across Rust versions and platforms. The identity text is <code>&lt;hash&gt;:&lt;length&gt;</code>
+(sixteen lowercase hex digits, a colon, decimal bytes). Staging snapshots
+size, mtime, ctime, device and inode before and after staging on Unix; on
+Windows, where <code>std</code> has no stable inode or change time, it snapshots size,
+mtime and creation time. The source snapshot is checked again on load. A
+same-size in-place rewrite changes <code>ctime</code> on Unix (and a replacement changes
+the inode); Windows also denies an in-place write to a loaded DLL. On Windows
+the loader also compares the staged bytes with the recorded hash before and
+after opening, which covers a same-size rewrite inside one filesystem clock
+tick that the size, mtime and creation time cannot show. A mismatch removes
+the staged name and returns the named <code>artifact-changed-in-place</code> error
+instead of loading unknown bytes. The hard link remains the fast path;
+the copy fallback verifies the source snapshot after copying and owns its
+bytes, so a later builder rewrite cannot change the staged copy. The status
+and journal expose <code>artifact_hash_algorithm</code>, <code>artifact_identity</code> and
+<code>canary_artifact_identity</code>; the host also sends <code>X-HotReload-Artifact</code> on
+responses when it provides the identity. The tests cover a stable stage,
+changed size, changed mtime, same-size rewrite, inode/file replacement and a
+copy fallback that shares no mutable bytes.</p>
 </li>
 <li><p><strong>Warm and reclaim.</strong> A worker may export <code>hot_reload_warm</code> and
 <code>hot_reload_shutdown</code>. The Axum <code>export!</code> macro emits both; the loader warms
@@ -1345,6 +2290,24 @@ call, and WebSocket client messages are not carried to the worker. Those need a
 second, bidirectional call; they are not claimed here.</p>
 <h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
 <ul>
+<li><strong>Literal fast path is narrow.</strong> It applies only to same-length plain string
+literals without escapes or raw CR/LF in direct <code>const NAME: &amp;str = &quot;...&quot;;</code>
+initializers whose constant is passed only as a bare runtime argument, with
+byte-identical source outside them and no other const/static items, const
+functions/blocks, patterns, attributes, local macros or method/index uses. Code,
+signature, type, length, escape, raw/byte/C string, compile-time-sensitive,
+comment and whitespace edits still run rustc; general controller compiles
+use the persistent worker at roughly 120-130 ms on Windows x86_64 and fall
+back to fresh rustc at roughly 180-210 ms if the worker cannot run. Routes
+use a second persistent worker at roughly 130 ms rebuild and fall back to
+fresh rustc when that worker cannot run; route compile errors abort the
+worker and still retire the hot plan for the session (full-plugin recovery).
+Two resident workers keep two compiler DLL child processes alive (soak at
+<code>8b7d1d1</code>: controller about 85 MB working / 34 MB private, routes about
+61 MB working / 9 MB private; combined 30-generation delta +3.62 / +2.49 MiB)
+and stop after 300 s idle by default (<code>IRON_DEV_WORKER_IDLE_MS</code>), restarting
+on the next edit; the soak at <code>8b7d1d1</code> recorded a 10 s idle stop/restart
+with the page still served.</li>
 <li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents
 mistakes between compatible builds; it is not a sandbox and does not stop a
 malicious library.</li>
@@ -1357,10 +2320,15 @@ creates its handler and current-thread runtime on first use. <code>export!</code
 <code>hot_reload_shutdown</code>; the loader calls it before unload, which drops the
 worker and stops the runtime. A hand-written worker that exports no hook
 keeps whatever its own statics hold until the library is unloaded.</li>
-<li><strong>An in-place artifact rewrite breaks the Unix snapshot.</strong> The staged name
-and the build output are one file. A builder that truncates or overwrites
-that path changes the loaded image on Unix. Cargo and the other supported
-builders replace the path; an external <code>--library</code> builder must do the same.</li>
+<li><strong>An in-place artifact rewrite is refused.</strong> The staged name and the build
+output are one file. Cargo and the other supported builders replace the path;
+an external <code>--library</code> builder must do the same. Staging snapshots the source
+before and after linking and checks it again before and after the load; a
+changed size, mtime, <code>ctime</code>, inode/device or Windows creation time removes
+the staged name and returns <code>artifact-changed-in-place</code>. A loader can still
+run a builder that replaces the source path normally: the staged link keeps
+the old image. The copy fallback has separate bytes, so it is immune to later
+builder writes.</li>
 <li><strong>A killed host can leave staged links.</strong> A generation removes its staged
 name when it drops. A process killed before the drop does not sweep
 <code>%TEMP%/hotreload-generations</code> at the next start, so names can stay behind.
@@ -1442,7 +2410,7 @@ application, not a generic ABI.</li>
 
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/auth-blog"><span>Previous</span>Auth blog</a>
-<a class="doc-pager-next" href="/docs/doctrine"><span>Next</span>Doctrine →</a>
+<a class="doc-pager-next" href="/docs/reload-routes"><span>Next</span>Routes spike →</a>
         </nav>
       </article>
     </div>
@@ -1457,7 +2425,7 @@ application, not a generic ABI.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

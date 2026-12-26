@@ -54,6 +54,9 @@ impl Auth {
     /// Create a pending secret and return its `otpauth://` URI. The factor is
     /// not active until [`Auth::confirm_totp`] verifies a code.
     pub async fn begin_totp(&self, user_id: i64) -> AuthResult<(String, String)> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(user) = self
             .find_by_id(user_id)
             .await
@@ -77,8 +80,8 @@ impl Auth {
             user_id,
             secret: secret.clone(),
             enabled_at: String::new(),
-            created_at: crate::time::now(),
-            updated_at: crate::time::now(),
+            created_at: crate::time::format(self.now_unix()),
+            updated_at: crate::time::format(self.now_unix()),
             last_used_step: None,
         };
         self.inner
@@ -92,6 +95,9 @@ impl Auth {
     /// Turn the second factor on and return the only plaintext copy of the
     /// recovery codes.
     pub async fn confirm_totp(&self, user_id: i64, code: &str) -> AuthResult<Vec<String>> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -106,12 +112,7 @@ impl Auth {
                 "Two-factor authentication is already on.",
             ));
         }
-        if !totp_verify(
-            &row.secret,
-            code,
-            crate::time::now_unix(),
-            &self.inner.config.totp,
-        ) {
+        if !totp_verify(&row.secret, code, self.now_unix(), &self.inner.config.totp) {
             return Err(AuthError::field(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "That code is not valid.",
@@ -127,9 +128,9 @@ impl Auth {
                 id: row.id,
                 user_id,
                 secret: row.secret,
-                enabled_at: crate::time::now(),
+                enabled_at: crate::time::format(self.now_unix()),
                 created_at: row.created_at,
-                updated_at: crate::time::now(),
+                updated_at: crate::time::format(self.now_unix()),
                 last_used_step: row.last_used_step,
             })
             .await
@@ -145,6 +146,9 @@ impl Auth {
     /// Turn the second factor off with a current authenticator or recovery
     /// code.
     pub async fn disable_totp(&self, user_id: i64, code: &str) -> AuthResult<()> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
@@ -177,7 +181,7 @@ impl Auth {
                 secret: String::new(),
                 enabled_at: String::new(),
                 created_at: row.created_at,
-                updated_at: crate::time::now(),
+                updated_at: crate::time::format(self.now_unix()),
                 // The row is inert until a new secret is confirmed, and a new
                 // secret must not inherit an old code's step.
                 last_used_step: None,
@@ -199,6 +203,9 @@ impl Auth {
         user_id: i64,
         code: &str,
     ) -> AuthResult<Vec<String>> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(row) = self.find_totp(user_id).await? else {
             return Err(AuthError::new(
                 StatusCode::CONFLICT,
@@ -232,8 +239,11 @@ impl Auth {
         ip: Option<&str>,
         session: &mut dyn Session,
     ) -> AuthResult<SignIn> {
+        if !self.inner.config.modules.two_factor_authenticatable {
+            return Err(AuthError::new(StatusCode::NOT_FOUND, "Not found."));
+        }
         let Some(id) = session
-            .get(SESSION_TOTP_USER_ID)
+            .get(&self.totp_key(SESSION_TOTP_USER_ID))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<i64>().ok())
@@ -241,24 +251,23 @@ impl Auth {
             return Err(totp_expired());
         };
         let started = session
-            .get(SESSION_TOTP_STARTED)
+            .get(&self.totp_key(SESSION_TOTP_STARTED))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<i64>().ok());
         let version = session
-            .get(SESSION_TOTP_VERSION)
+            .get(&self.totp_key(SESSION_TOTP_VERSION))
             .await
             .map_err(AuthError::from_session)?
             .unwrap_or_default();
         if started.is_none_or(|started| {
-            crate::time::now_unix() - started
-                > self.inner.config.totp.challenge_ttl.as_secs() as i64
+            self.now_unix() - started > self.inner.config.totp.challenge_ttl.as_secs() as i64
         }) {
             self.clear_totp_challenge(session).await?;
             return Err(totp_expired());
         }
         if let Some(bound) = session
-            .get(SESSION_TOTP_IP)
+            .get(&self.totp_key(SESSION_TOTP_IP))
             .await
             .map_err(AuthError::from_session)?
             .filter(|ip| !ip.is_empty())
@@ -280,19 +289,22 @@ impl Auth {
             self.clear_totp_challenge(session).await?;
             return Err(totp_expired());
         }
-        if user.locked() && !lock_expired(&user, self.inner.config.unlock_in) {
+        if self.inner.config.modules.lockable
+            && user.locked()
+            && !lock_expired(&user, self.inner.config.unlock_in, self.now_unix())
+        {
             self.clear_totp_challenge(session).await?;
             return Err(AuthError::locked());
         }
         let method = session
-            .get(SESSION_TOTP_METHOD)
+            .get(&self.totp_key(SESSION_TOTP_METHOD))
             .await
             .map_err(AuthError::from_session)?
             .as_deref()
             .and_then(crate::decision::AuthenticationMethod::parse)
             .unwrap_or(crate::decision::AuthenticationMethod::Password);
         let remember = session
-            .get(SESSION_TOTP_REMEMBER)
+            .get(&self.totp_key(SESSION_TOTP_REMEMBER))
             .await
             .map_err(AuthError::from_session)?
             .as_deref()
@@ -329,15 +341,8 @@ impl Auth {
                         .with_metadata("reason", "recovery_code"),
                 )
                 .await;
-                self.notify_security(
-                    &user,
-                    "A recovery code was used",
-                    &format!(
-                        "A recovery code signed in to your {} account. Every other session, remember cookie, API token and one-time link was revoked. If you did not do this, reset your password and regenerate your recovery codes.",
-                        self.inner.config.app_name
-                    ),
-                )
-                .await;
+                self.notify_security(&user, crate::mail_templates::SecurityNotice::RecoveryCode)
+                    .await;
                 let sign_in = self
                     .complete_sign_in_as(
                         user,
@@ -362,7 +367,7 @@ impl Auth {
             TotpCheck::Rejected => {}
         }
         let attempts = session
-            .get(SESSION_TOTP_ATTEMPTS)
+            .get(&self.totp_key(SESSION_TOTP_ATTEMPTS))
             .await
             .map_err(AuthError::from_session)?
             .and_then(|value| value.parse::<u32>().ok())
@@ -376,7 +381,7 @@ impl Auth {
             ));
         }
         session
-            .set(SESSION_TOTP_ATTEMPTS, attempts.to_string())
+            .set(&self.totp_key(SESSION_TOTP_ATTEMPTS), attempts.to_string())
             .await
             .map_err(AuthError::from_session)?;
         Err(AuthError::field(
@@ -396,37 +401,66 @@ impl Auth {
         session: &mut dyn Session,
     ) -> AuthResult<()> {
         self.clear_totp_challenge(session).await?;
+        // Rotate the session id but restore every signed-in scope's envelope.
+        let scope = self.config().scope.clone();
+        let mut envelope = crate::session_envelope::read(session)
+            .await
+            .map_err(AuthError::from_session)?;
         session
             .regenerate()
             .await
             .map_err(AuthError::from_session)?;
+        // Rotation gives the host session a fresh CSRF token. Keep any
+        // already-signed-in acting scope in sync with it; other scopes keep
+        // their own tokens and entries.
+        let fresh_csrf = session.csrf_token().to_string();
+        if !fresh_csrf.is_empty() {
+            if let Some(entry) = envelope.get_mut(&scope) {
+                entry.csrf = fresh_csrf;
+            }
+        }
+        crate::session_envelope::write(session, &envelope)
+            .await
+            .map_err(|error| AuthError::internal(format!("auth session envelope: {error}")))?;
         let id = user.id.unwrap_or_default();
         session
-            .set(SESSION_TOTP_USER_ID, id.to_string())
+            .set(&self.totp_key(SESSION_TOTP_USER_ID), id.to_string())
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_VERSION, user.session_version.to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_VERSION),
+                user.session_version.to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_STARTED, crate::time::now_unix().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_STARTED),
+                self.now_unix().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_REMEMBER, remember.to_string())
+            .set(&self.totp_key(SESSION_TOTP_REMEMBER), remember.to_string())
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_METHOD, method.as_str().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_METHOD),
+                method.as_str().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_IP, ip.unwrap_or_default().to_string())
+            .set(
+                &self.totp_key(SESSION_TOTP_IP),
+                ip.unwrap_or_default().to_string(),
+            )
             .await
             .map_err(AuthError::from_session)?;
         session
-            .set(SESSION_TOTP_ATTEMPTS, "0".to_string())
+            .set(&self.totp_key(SESSION_TOTP_ATTEMPTS), "0".to_string())
             .await
             .map_err(AuthError::from_session)?;
         Ok(())
@@ -442,21 +476,24 @@ impl Auth {
             SESSION_TOTP_IP,
             SESSION_TOTP_ATTEMPTS,
         ] {
-            session.remove(key).await.map_err(AuthError::from_session)?;
+            session
+                .remove(&self.totp_key(key))
+                .await
+                .map_err(AuthError::from_session)?;
         }
         Ok(())
     }
 
     pub(crate) async fn has_totp_challenge(&self, session: &dyn Session) -> AuthResult<bool> {
         Ok(session
-            .get(SESSION_TOTP_USER_ID)
+            .get(&self.totp_key(SESSION_TOTP_USER_ID))
             .await
             .map_err(AuthError::from_session)?
             .is_some())
     }
 
     async fn store_recovery_tokens(&self, user_id: i64, hashes: &[String]) -> AuthResult<()> {
-        let expires_at = crate::time::format(crate::time::now_unix() + 100 * 365 * 24 * 60 * 60);
+        let expires_at = crate::time::format(self.now_unix() + 100 * 365 * 24 * 60 * 60);
         let tokens = hashes
             .iter()
             .map(|hash| {
@@ -486,12 +523,9 @@ impl Auth {
         secret: &str,
         code: &str,
     ) -> AuthResult<TotpCheck> {
-        if let Some(step) = totp_verified_step(
-            secret,
-            code,
-            crate::time::now_unix(),
-            &self.inner.config.totp,
-        ) {
+        if let Some(step) =
+            totp_verified_step(secret, code, self.now_unix(), &self.inner.config.totp)
+        {
             return Ok(if self.consume_totp_step(user_id, step).await? {
                 TotpCheck::StepAccepted
             } else {

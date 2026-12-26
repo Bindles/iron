@@ -1,0 +1,16 @@
+[package]
+name = "auth-actix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "A five-minute Actix Web auth demo built on iron-auth-actix."
+repository.workspace = true
+publish = false
+
+[dependencies]
+iron-auth-core = { path = "../../crates/iron-auth-core" }
+iron-auth-actix = { path = "../../crates/iron-auth-actix" }
+actix-web = { version = "4", default-features = false, features = ["macros"] }
+actix-session = { version = "0.12", features = ["memory-session"] }

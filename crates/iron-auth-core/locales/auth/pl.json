@@ -1,0 +1,42 @@
+{
+  "auth": {
+    "mail": {
+      "action_note": "Jeśli ta wiadomość nie została przez Ciebie zamówiona, zignoruj ją.",
+      "reset_password": {
+        "subject": "Zresetuj hasło",
+        "lead": "Użyj tego linku, aby ustawić nowe hasło dla aplikacji %{app}:",
+        "admin_lead": "Administrator rozpoczął reset hasła dla aplikacji %{app}:",
+        "action": "Ustaw nowe hasło"
+      },
+      "confirmation": {
+        "subject": "Potwierdź swój adres e-mail",
+        "lead": "Potwierdź swój adres e-mail, używając tego linku dla aplikacji %{app}:",
+        "action": "Potwierdź adres e-mail"
+      },
+      "unlock": {
+        "subject": "Odblokuj swoje konto",
+        "lead": "Użyj tego linku, aby odblokować konto w aplikacji %{app}:",
+        "action": "Odblokuj konto"
+      },
+      "magic_link": {
+        "subject": "Zaloguj się na swoje konto",
+        "lead": "Użyj tego linku, aby zalogować się do aplikacji %{app}:",
+        "action": "Zaloguj się"
+      },
+      "security": {
+        "admin_reset": {
+          "subject": "Administrator rozpoczął reset hasła",
+          "body": "Administrator rozpoczął reset hasła do Twojego konta w aplikacji %{app}. Stare hasło nie działa. Jeśli się tego nie spodziewasz, skontaktuj się z właścicielem aplikacji."
+        },
+        "password_reset": {
+          "subject": "Twoje hasło zostało zresetowane",
+          "body": "Hasło do Twojego konta w aplikacji %{app} zostało zresetowane. Unieważniono wszystkie inne sesje, tokeny API i jednorazowe linki. Jeśli to nie była Twoja decyzja, skontaktuj się z właścicielem aplikacji."
+        },
+        "recovery_code": {
+          "subject": "Użyto kodu odzyskiwania",
+          "body": "Kod odzyskiwania posłużył do zalogowania się na Twoje konto w aplikacji %{app}. Unieważniono wszystkie inne sesje, pliki cookie „zapamiętaj mnie”, tokeny API i jednorazowe linki. Jeśli to nie była Twoja decyzja, zresetuj hasło i wygeneruj nowe kody odzyskiwania."
+        }
+      }
+    }
+  }
+}

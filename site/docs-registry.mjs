@@ -8,7 +8,7 @@
 //   bun run docs        # write site/public/docs
 //   bun run check:docs  # fail when the committed HTML is stale
 //   bun run check:links # crawl the published site
-export const siteUrl = "https://iron.freebuff.site";
+export const siteUrl = "https://iron-docs-hom6sa.freebuff.site";
 export const repoUrl = "https://github.com/Bindles/iron";
 export const repoBranch = "main";
 
@@ -18,10 +18,150 @@ const pages = [
     url: "/docs/readme",
     label: "README",
     small: "The manual",
-    kicker: "Documentation · README · v0.1.0",
+    kicker: "Documentation · README · v1.0.0",
     title: "The iron manual — iron",
     description:
       "The complete manual for iron: resource routing, controllers, the ActiveRecord-shaped ORM, migrations, ERB views, sessions, flash, CSRF, the CLI, testing and what is not implemented.",
+  },
+  {
+    source: "ROADMAP.md",
+    url: "/docs/roadmap",
+    label: "Roadmap",
+    small: "Live status and rounds",
+    kicker: "Documentation · Roadmap · Current state",
+    title: "iron roadmap and current state — iron",
+    description:
+      "The living iron roadmap: what iron is now, the finished rounds including the admin sign-in guard and app name, the next open card, and the rule that every finished round updates ROADMAP.md and LOCAL_NOTES.md.",
+  },
+  {
+    source: "ROADMAP_2.0.md",
+    url: "/docs/roadmap-2",
+    label: "Roadmap 2.0",
+    small: "The next horizon",
+    kicker: "Documentation · Roadmap · 2.0",
+    title: "Iron 2.0 — one executable contract, two runtimes, agent-native by default — iron",
+    description:
+      "The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.",
+  },
+  {
+    source: "docs/BROWSER-GATE.md",
+    url: "/docs/browser-gate",
+    label: "Browser gates",
+    small: "Hand checks in the browser",
+    kicker: "Documentation · Quality · Browser gates",
+    title: "Browser gates — iron",
+    description:
+      "Hand checks of generated apps in the Freebuff Local browser: the new-user path, admin CRUD, auth scopes, validation pages, the admin sign-in guard and the app name.",
+  },
+  {
+    source: "METRICS.md",
+    url: "/docs/metrics",
+    label: "Metrics and drain",
+    small: "Production seams",
+    kicker: "Documentation · Production · Metrics and drain",
+    title: "HTTP metrics and bounded shutdown — iron",
+    description:
+      "The dependency-free HTTP metrics seam with an optional OTel-shaped bridge, plus the bounded shutdown drain: configurable 30-second default, /ready 503 during drain, /health up and forced exit at the budget.",
+  },
+  {
+    source: "DEPLOY.md",
+    url: "/docs/deploy",
+    label: "Deploy and smoke",
+    small: "Docker and checks",
+    kicker: "Documentation · Production · Deploy",
+    title: "Deploy an Iron app — iron",
+    description:
+      "iron deploy:init writes a Dockerfile, .dockerignore and health-checked deploy.json (a core app gets IRON_CORE_DATA set); iron smoke builds and boots the app on a loopback port and checks /health, /ready, one route and, for a core app, GET /<segment> with its revision header, with no cloud credentials.",
+  },
+  {
+    source: "DEV_MCP.md",
+    url: "/docs/dev-mcp",
+    label: "Dev MCP bridge",
+    small: "Read-only loopback",
+    kicker: "Documentation · Agent · Dev MCP",
+    title: "Read-only MCP bridge in iron dev — iron",
+    description:
+      "The loopback-only read-only MCP bridge in iron dev: get_reload_status, get_errors, get_core_state, get_request_trace, list_routes, check_route, get_core_openapi and preview_core_edit, with port selection, JSON-RPC transport, Host guard, tool shapes and the core state contract.",
+  },
+  {
+    source: "CORE_STUDIO.md",
+    url: "/docs/core-studio",
+    label: "Core Studio",
+    small: "UP/Ruby → Rust",
+    kicker: "Documentation · Core Studio · Vertical slice",
+    title: "Iron Core Studio — iron",
+    description:
+      "Iron Core Studio: edit an app of one to three units in UP, Ruby, Python or Rust, validate with presence and length rules and update and destroy guards, sync, verify over HTTP, print OpenAPI and hot-reload with iron dev. Exact or refuse, no AI in the translation path, read-only MCP.",
+  },
+  {
+    source: "CORE_STUDIO_BLOG.md",
+    url: "/docs/core-studio-blog",
+    label: "Core Studio blog",
+    small: "The story",
+    kicker: "Documentation · Blog · Core Studio",
+    title: "Edit in Ruby, run in Rust: the Core Studio story — iron",
+    description:
+      "Why the first core slice pairs a four-form tree with Iron Rust, iron dev and a read-only MCP bridge, the adopt-rule bug the audit caught, and what the slice refuses to claim.",
+  },
+  {
+    source: "examples/core-studio/README.md",
+    url: "/docs/core-studio-demo",
+    label: "Core Studio demo",
+    small: "The example",
+    kicker: "Documentation · Core Studio · Demo",
+    title: "Run the Core Studio example — iron",
+    description:
+      "Run the Core Studio proof app: files, iron core sync --check/--dry-run/--from, iron core restore, the Ruby, Python and Rust views, iron core verify, OpenAPI and script output, the durable store, the iron dev loop, MCP tools and the smoke test.",
+  },
+  {
+    source: "CORE_STUDIO_2.md",
+    url: "/docs/core-studio-2",
+    label: "Core Studio 2",
+    small: "Phase 2 plan",
+    kicker: "Documentation · Core Studio · Phase 2",
+    title: "Core Studio Phase 2 — from a slice to a small product — iron",
+    description:
+      "The Core Studio Phase 2 plan and closure record: durable JSON store, update guard, validation breadth, multiple resources, deploy shape, HTTP behavior replay and minimal rollback (CS-01 to CS-08 shipped 2026-12-21: `iron core restore <revision>`, revision history, fresh store reads and a bounded store lock), with exit tests, waves, non-goals and open limits.",
+  },
+  {
+    source: "CORE_STUDIO_3.md",
+    url: "/docs/core-studio-3",
+    label: "Core Studio 3",
+    small: "Phase 3 closure",
+    kicker: "Documentation · Core Studio · Phase 3",
+    title: "Core Studio Phase 3 — relations, SQLite, HTML, graduation and release hardening — iron",
+    description:
+      "The Core Studio Phase 3 closure record: relations and nested routes, query filters and sorts, unique and range validation with custom messages, the SQLite store, opt-in HTML views, Ruby and Python behavior parity, whole-app graduation with iron core graduate, and the release hardening scripts, workflows and container path.",
+  },
+  {
+    source: "GO_RELOAD_SPIKE.md",
+    url: "/docs/go-reload-spike",
+    label: "Go reload spike",
+    small: "A2-19 evidence",
+    kicker: "Documentation · Go · Reload spike",
+    title: "Go request/trace parity cards and reload spike — iron",
+    description:
+      "The measured A2-19 spike comparing restart with readiness-gated handoff, the canonical gohotreload brief review, proposed Go HTTP/trace parity cards and the go/no-go. Spike only; no implementation claim.",
+  },
+  {
+    source: "conformance/README.md",
+    url: "/docs/conformance-kit",
+    label: "Conformance kit",
+    small: "Shared cases",
+    kicker: "Documentation · Contract · Conformance kit",
+    title: "The shared conformance kit — iron",
+    description:
+      "How the shared conformance kit works: case files, fixture spec, iron and Go runners, report schema and the rule that both hosts pass the same cases with one cases_hash.",
+  },
+  {
+    source: "release/README.md",
+    url: "/docs/provenance",
+    label: "Release provenance",
+    small: "Unsigned hashes",
+    kicker: "Documentation · Release · Provenance",
+    title: "Release provenance — iron",
+    description:
+      "Unsigned in-repo release provenance: SHA-256 checksums of source inputs, reproduce and check commands, and the boundary that no Sigstore, GPG or external attestation is claimed.",
   },
   {
     source: "AUTH.md",
@@ -84,6 +224,16 @@ const pages = [
       "The daily creation record for the multi-framework auth product: what changed, what passed, what is next and what is not checked.",
   },
   {
+    source: "BLOG_1_0.md",
+    url: "/docs/release-blog",
+    label: "Release blog",
+    small: "1.0 measured",
+    kicker: "Documentation · Blog · 1.0 and 2.0",
+    title: "1.0, measured: what shipped and what 2.0 must prove — iron",
+    description:
+      "The 1.0 close board at 36 of 38, pass 15 hot-reload measurements on the Windows reference host, the two external cards left open and the smaller, capped 2.0 wave plan.",
+  },
+  {
     source: "AUTH_DEMO.md",
     url: "/docs/auth-demo",
     label: "Try auth",
@@ -124,11 +274,21 @@ const pages = [
       "The framework-neutral hotreload crates: a stable C ABI and versioned HTTP envelope, Axum adapter, iron integration, Laravel-Rust adapter path, state limits and the extracted ABI/build/watch primitives.",
   },
   {
+    source: "benchmarks/reload/ROUTES.md",
+    url: "/docs/reload-routes",
+    label: "Routes spike",
+    small: "A2-16 evidence",
+    kicker: "Documentation · Hot reload · Route hot slice",
+    title: "Route-table hot slice (A2-16) — iron",
+    description:
+      "The measured route-table hot slice: routes.rs edits reload in 148.0 ms against 531.8 ms full-plugin fallback at 0511ae3, with the method, checks and limits.",
+  },
+  {
     source: "DOCTRINE.md",
     url: "/docs/doctrine",
     label: "Doctrine",
     small: "The argument",
-    kicker: "Documentation · Doctrine · v0.1.0",
+    kicker: "Documentation · Doctrine · v1.0.0",
     title: "The iron doctrine — iron",
     description:
       "The ten principles iron optimises for, the decision hierarchy, the promise ledger with evidence and falsifiers, the six-question porting test, the measured performance model, the security contract, the non-goals and what done means.",
@@ -212,6 +372,26 @@ const pages = [
     title: "Upgrading iron — iron",
     description:
       "Every source-compatibility change since 0.1, with the migration for each and the reasoning behind it.",
+  },
+  {
+    source: "VERSIONING.md",
+    url: "/docs/versioning",
+    label: "Versioning",
+    small: "SemVer and MSRV",
+    kicker: "Documentation · Versioning · v1.0.0",
+    title: "Versioning and compatibility — iron",
+    description:
+      "The iron versioning contract: SemVer 2.0 for the public surface, the declared MSRV, additive changes, deprecation windows and what counts as a breaking change.",
+  },
+  {
+    source: "CHANGELOG.md",
+    url: "/docs/changelog",
+    label: "Changelog",
+    small: "Release notes",
+    kicker: "Documentation · Changelog",
+    title: "Changelog — iron",
+    description:
+      "Every notable iron change, including the 1.0.0 freeze, auth mail, conformance waves and hot-reload passes, with the open items named.",
   },
   {
     source: "examples/blog/README.md",
@@ -337,15 +517,16 @@ export const docs = pages.map((page) => {
 
 // Every page is crawled, so a page that renders but is unreachable still
 // fails the link check.
-export const crawlStarts = docs.map((doc) => doc.url);
-
 // Public pages that are not built from a Markdown source.
 const staticPaths = [
   "/tasks",
+  "/roadmap-2.0",
   "/iron-core/",
   "/design/card-board/",
   "/design/card-board/palette",
 ];
+
+export const crawlStarts = [...docs.map((doc) => doc.url), ...staticPaths];
 
 // Every public page, in reading order, for search engines. The home page and
 // the manual come first, then the static pages.
@@ -373,23 +554,59 @@ export const robots = () =>
     "",
   ].join("\n");
 
+// The compact documentation map for coding agents, published at /llms.txt.
+// It comes from the same registry as the pages, so a new page is listed here
+// without a second edit.
+export const llmsTxt = () =>
+  [
+    "# iron",
+    "",
+    "> Rails' conventions for Rust web applications on tokio and axum. Version 1.0.0 plus unreleased Iron 2.0 and hot-reload work.",
+    "",
+    "A compact map of the published iron documentation for coding agents and other tools. Each link names one page and what it covers.",
+    "",
+    "## Docs",
+    "",
+    ...docs.map(
+      (doc) =>
+        `- [${doc.label} — ${doc.small}](${siteUrl}${doc.url}): ${doc.description
+          .replace(/\s+/g, " ")
+          .trim()}`,
+    ),
+    "",
+    "## Project",
+    "",
+    `- [Repository](${repoUrl})`,
+    `- [Sitemap](${siteUrl}/sitemap.xml)`,
+    "",
+  ].join("\n");
+
 const bySource = new Map(docs.map((doc) => [doc.source, doc]));
 
 // Documents that stay in the repository. A link to one goes to GitHub,
 // because the site has no page for it.
 const githubSources = new Set([
+  "AGENTS.md",
+  "scripts/README.md",
+  "TESTING.md",
+  "site/DEPLOY.md",
   "AUTH_GOOGLE_SETUP.md",
   "go/GOOGLE_SETUP.md",
+  "RELEASE.md",
   "benchmarks/README.md",
   "benchmarks/reload/README.md",
   "I18N.md",
-  "conformance/README.md",
   "LIMITATIONS.md",
   "DOCTRINE_TASKS.md",
   "HOT_RELOAD_ADOPTION.md",
   "SUBDOCTRINE.md",
   "KANBAN.md",
   "CONFORMANCE.md",
+  "conformance/orm/README.md",
+  "go/conformance/README.md",
+  "go/spike/main.go",
+  "go/spike/spike_test.go",
+  "go/spike/results.json",
   "TRACE.md",
   "AUTH_SCOPES.md",
   "GO-PARITY.md",
@@ -402,6 +619,40 @@ const githubSources = new Set([
 // pointed at the README section before the auth manual page existed.
 const linkOverrides = [
   { from: "AUTH.md", under: "go", to: "/docs/readme#authentication" },
+  {
+    from: "site/public/design/card-board/roadmap-1.0.json",
+    to: "/design/card-board/roadmap-1.0.json",
+  },
+  {
+    from: "site/public/design/card-board/roadmap-2.0.json",
+    to: "/design/card-board/roadmap-2.0.json",
+  },
+  { from: "site/public/tasks.html", to: "/tasks" },
+  { from: "go", to: "/docs/go" },
+  {
+    from: "agent2agent/BOARD.md",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/agent2agent/BOARD.md",
+  },
+  {
+    from: "benchmarks/reload/results/soak-8b7d1d1.json",
+    to: "/docs/hot-reload",
+  },
+  {
+    from: "benchmarks/reload/results/routes-8b7d1d1.json",
+    to: "/docs/reload-routes",
+  },
+  {
+    from: "go/spike/main.go",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/main.go",
+  },
+  {
+    from: "go/spike/spike_test.go",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/spike_test.go",
+  },
+  {
+    from: "go/spike/results.json",
+    to: "https://github.com/Bindles/iron/blob/feat/iron-core-roundtrip/go/spike/results.json",
+  },
 ];
 
 // A link whose label is the file path in code ticks names a file, not a page,

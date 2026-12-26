@@ -1,0 +1,1022 @@
+{
+  "schema": 1,
+  "id": "jobs.scheduler.hook_failure_and_leader",
+  "feature": "jobs.scheduler",
+  "level": "core",
+  "notes": "A failed hook stays at the cursor and keeps later occurrences due: RunAll stops at the first failure, reports the hook error and retries the same occurrence on the next tick, then succeeds through the backlog. After reset, leader gating reports the owner and fencing token, renews or takes over an expired lease, reports NotLeader with the holder while a competing fixture lease is active without running hooks or saving state, takes over with the next fencing token after release, and disables gating with DELETE /scheduler/leader.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/jobs",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "name": "fragile",
+          "cron": "0 * * * *",
+          "missed_run": "run_all",
+          "hook": "fail_once"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "name": "fragile",
+              "cron": "0 * * * *",
+              "missed_run": "run_all",
+              "timezone": {
+                "name": "UTC",
+                "standard_offset_seconds": 0
+              },
+              "hook": "fail_once",
+              "state": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767227400
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767227400,
+            "leadership": null,
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767234600
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767234600,
+            "leadership": null,
+            "jobs": [
+              {
+                "job": "fragile",
+                "policy": "run_all",
+                "due": [
+                  1767229200
+                ],
+                "runs": [
+                  {
+                    "scheduled_for": 1767229200,
+                    "ran_at": 1767234600,
+                    "outcome": "failed",
+                    "error": "scheduler hook failed"
+                  }
+                ],
+                "skipped": [],
+                "coalesced": [],
+                "next_run": 1767229200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767236400
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767236400,
+            "leadership": null,
+            "jobs": [
+              {
+                "job": "fragile",
+                "policy": "run_all",
+                "due": [
+                  1767229200,
+                  1767232800,
+                  1767236400
+                ],
+                "runs": [
+                  {
+                    "scheduled_for": 1767229200,
+                    "ran_at": 1767236400,
+                    "outcome": "succeeded",
+                    "error": null
+                  },
+                  {
+                    "scheduled_for": 1767232800,
+                    "ran_at": 1767236400,
+                    "outcome": "succeeded",
+                    "error": null
+                  },
+                  {
+                    "scheduled_for": 1767236400,
+                    "ran_at": 1767236400,
+                    "outcome": "succeeded",
+                    "error": null
+                  }
+                ],
+                "skipped": [],
+                "coalesced": [],
+                "next_run": 1767240000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/scheduler/jobs",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "name": "fragile",
+                "cron": "0 * * * *",
+                "missed_run": "run_all",
+                "timezone": {
+                  "name": "UTC",
+                  "standard_offset_seconds": 0
+                },
+                "hook": "fail_once",
+                "state": {
+                  "next_run": 1767240000,
+                  "last_run": 1767236400,
+                  "runs": 4,
+                  "failures": 1,
+                  "skipped": 0,
+                  "coalesced": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "fragile",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767229200,
+                  "ran_at": 1767236400,
+                  "coalesced": []
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "fragile",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767232800,
+                  "ran_at": 1767236400,
+                  "coalesced": []
+                },
+                "attempts": 0
+              },
+              {
+                "id": 3,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "fragile",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767236400,
+                  "ran_at": 1767236400,
+                  "coalesced": []
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              },
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              },
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              }
+            ],
+            "remaining": 0
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/reset",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/scheduler/jobs",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/jobs",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "name": "ledger",
+          "cron": "0 * * * *",
+          "missed_run": "run_once"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "job": {
+              "name": "ledger",
+              "cron": "0 * * * *",
+              "missed_run": "run_once",
+              "timezone": {
+                "name": "UTC",
+                "standard_offset_seconds": 0
+              },
+              "hook": "queue",
+              "state": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/scheduler/leader",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "owner": "worker-a",
+          "ttl_seconds": 0
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`ttl_seconds` must be an integer from 1 to 86400"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/scheduler/leader",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "owner": "",
+          "ttl_seconds": 300
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": {
+          "json": {
+            "error": "`owner` must be a non-empty string of at most 64 bytes"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "PUT",
+        "path": "/scheduler/leader",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "owner": "worker-a",
+          "ttl_seconds": 300
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "leader": {
+              "owner": "worker-a",
+              "ttl_seconds": 300
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767227400
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767227400,
+            "leadership": {
+              "leader": {
+                "owner": "worker-a",
+                "fencing_token": 1,
+                "expires_at": 1767227700
+              }
+            },
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767231000
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767231000,
+            "leadership": {
+              "leader": {
+                "owner": "worker-a",
+                "fencing_token": 2,
+                "expires_at": 1767231300
+              }
+            },
+            "jobs": [
+              {
+                "job": "ledger",
+                "policy": "run_once",
+                "due": [
+                  1767229200
+                ],
+                "runs": [
+                  {
+                    "scheduled_for": 1767229200,
+                    "ran_at": 1767231000,
+                    "outcome": "succeeded",
+                    "error": null
+                  }
+                ],
+                "skipped": [],
+                "coalesced": [],
+                "next_run": 1767232800
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/clock",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "at": "2026-01-01T02:00:00Z"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": "2026-01-01T02:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/lease/acquire",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "owner": "worker-b",
+          "ttl_seconds": 300
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "acquired": true,
+            "owner": "worker-b",
+            "fencing_token": 3,
+            "expires_at": 1767233100
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/lease/acquire",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "owner": "worker-c",
+          "ttl_seconds": 300
+        }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": {
+            "error": "the lease is already held"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767232800
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767232800,
+            "leadership": {
+              "not_leader": {
+                "holder": "worker-b",
+                "expires_at": 1767233100
+              }
+            },
+            "jobs": []
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767229200,
+                  "ran_at": 1767231000,
+                  "coalesced": []
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/scheduler/lease",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "released": true
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/scheduler/lease",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 409,
+        "body": {
+          "json": {
+            "error": "no fixture lease is held"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767232800
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767232800,
+            "leadership": {
+              "leader": {
+                "owner": "worker-a",
+                "fencing_token": 4,
+                "expires_at": 1767233100
+              }
+            },
+            "jobs": [
+              {
+                "job": "ledger",
+                "policy": "run_once",
+                "due": [
+                  1767232800
+                ],
+                "runs": [
+                  {
+                    "scheduled_for": 1767232800,
+                    "ran_at": 1767232800,
+                    "outcome": "succeeded",
+                    "error": null
+                  }
+                ],
+                "skipped": [],
+                "coalesced": [],
+                "next_run": 1767236400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767229200,
+                  "ran_at": 1767231000,
+                  "coalesced": []
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767232800,
+                  "ran_at": 1767232800,
+                  "coalesced": []
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/scheduler/jobs",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "name": "ledger",
+                "cron": "0 * * * *",
+                "missed_run": "run_once",
+                "timezone": {
+                  "name": "UTC",
+                  "standard_offset_seconds": 0
+                },
+                "hook": "queue",
+                "state": {
+                  "next_run": 1767236400,
+                  "last_run": 1767232800,
+                  "runs": 2,
+                  "failures": 0,
+                  "skipped": 0,
+                  "coalesced": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "DELETE",
+        "path": "/scheduler/leader",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "leader": null
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/scheduler/tick",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {
+          "now": 1767236400
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "now": 1767236400,
+            "leadership": null,
+            "jobs": [
+              {
+                "job": "ledger",
+                "policy": "run_once",
+                "due": [
+                  1767236400
+                ],
+                "runs": [
+                  {
+                    "scheduled_for": 1767236400,
+                    "ran_at": 1767236400,
+                    "outcome": "succeeded",
+                    "error": null
+                  }
+                ],
+                "skipped": [],
+                "coalesced": [],
+                "next_run": 1767240000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": [
+              {
+                "id": 1,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767229200,
+                  "ran_at": 1767231000,
+                  "coalesced": []
+                },
+                "attempts": 0
+              },
+              {
+                "id": 2,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767232800,
+                  "ran_at": 1767232800,
+                  "coalesced": []
+                },
+                "attempts": 0
+              },
+              {
+                "id": 3,
+                "queue": "default",
+                "kind": "scheduled",
+                "payload": {
+                  "job": "ledger",
+                  "schedule": "0 * * * *",
+                  "timezone": "UTC",
+                  "scheduled_for": 1767236400,
+                  "ran_at": 1767236400,
+                  "coalesced": []
+                },
+                "attempts": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/jobs/queue/run",
+        "headers": {
+          "Accept": "application/json"
+        },
+        "json": {}
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "outcomes": [
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              },
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              },
+              {
+                "status": "succeeded",
+                "queue": "default",
+                "attempts": 1,
+                "error": null
+              }
+            ],
+            "remaining": 0
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/jobs/queue",
+        "headers": {
+          "Accept": "application/json"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "jobs": []
+          }
+        }
+      }
+    }
+  ]
+}

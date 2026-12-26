@@ -13,9 +13,20 @@
 // reason in `PERF_BUDGET_OVERRIDE` or pass `--override`.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import os from "node:os";
+
+const FIXTURE_BENCH = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "benchmarks",
+  "frameworks",
+  "fixture",
+  "iron-budget.mjs",
+);
 
 const BUDGETS = {
   routedNs: 5_000,
@@ -29,6 +40,24 @@ const BUDGETS = {
   loadP50Us: 500,
   loadP99Us: 2_000,
   loadWorkingMib: 64,
+  // Release CLI executable (target/release/iron.exe on Windows). The baseline
+  // at 77481805 was 10,420,736 bytes; 7,815,552 is 75% of that, the Research
+  // 2027 "-25%" target. The 2026-12-26 Windows build is 6,828,032 bytes after
+  // the ORM move (6,827,520 at the budget gate; 6,849,536 at the binary-size
+  // pass).
+  binaryBytes: 7_815_552,
+  // Cold start and DB-backed fixture latency of the iron fixture server
+  // (`crud-auth-upload-v1`). The 2026-12-13 frameworks run measured 46.657 ms
+  // cold start, 0.623 ms browse p50 and 0.585 ms read p50. Five Windows runs
+  // on 2026-12-26 (benchmarks/results/2026-12-26-windows-fixture-budget*) gave
+  // cold-start medians 62.5-124.0 ms (clean median 89.5), browse p50
+  // 0.90-1.56 ms and read p50 0.70-1.36 ms; one run had two 580-890 ms
+  // cold-start outliers that the five-trial median ignored. Ceilings are 250 ms
+  // (about 2x the slowest run median) and 3 ms each (about 2x the slowest
+  // browse p50, 5x the 2026-12-13 clean figure).
+  coldStartMs: 250,
+  fixtureBrowseP50Ms: 3,
+  fixtureReadP50Ms: 3,
 };
 
 const LOAD = {
@@ -50,8 +79,13 @@ options:
   --alloc-file PATH       read saved allocation-bench output
   --auth-file PATH        read saved auth-bench output
   --load-file PATH        read saved load-bench JSON
+  --binary PATH           release CLI binary to size (default: target/release/iron[.exe])
+  --fixture-file PATH     read saved fixture-budget JSON
+  --fixture-bin PATH      fixture server binary for the fixture budget
   --skip-auth             do not run or check auth
   --skip-load             do not run or check the load test
+  --skip-binary           do not size the release CLI binary
+  --skip-fixture          do not run or check the DB-backed fixture budgets
   --baseline PATH         compare against a saved budget JSON
   --max-regression N      baseline tolerance in percent (default: 5)
   --override REASON       accept a failure, with the reason recorded
@@ -72,8 +106,13 @@ function parseArgs(argv) {
     allocFile: null,
     authFile: null,
     loadFile: null,
+    binary: null,
+    fixtureFile: null,
+    fixtureBin: null,
     skipAuth: false,
     skipLoad: false,
+    skipBinary: false,
+    skipFixture: false,
     baseline: null,
     maxRegression: 5,
     override: process.env.PERF_BUDGET_OVERRIDE?.trim() || "",
@@ -115,6 +154,21 @@ function parseArgs(argv) {
         break;
       case "--skip-load":
         options.skipLoad = true;
+        break;
+      case "--binary":
+        options.binary = take(arg);
+        break;
+      case "--skip-binary":
+        options.skipBinary = true;
+        break;
+      case "--fixture-file":
+        options.fixtureFile = take(arg);
+        break;
+      case "--fixture-bin":
+        options.fixtureBin = take(arg);
+        break;
+      case "--skip-fixture":
+        options.skipFixture = true;
         break;
       case "--baseline":
         options.baseline = take(arg);
@@ -196,6 +250,65 @@ function runLoad(smoke) {
   } finally {
     rmSync(path, { force: true });
   }
+}
+
+function runFixture(options) {
+  const path = join(os.tmpdir(), `iron-fixture-budget-${process.pid}-${Date.now()}.json`);
+  const args = [FIXTURE_BENCH, "--json", path];
+  if (options.fixtureBin) {
+    args.push("--bin", options.fixtureBin);
+  }
+  const result = spawnSync(process.execPath, args, {
+    encoding: "utf8",
+    env: { ...process.env },
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`the DB-backed fixture budget exited with ${result.status}`);
+  }
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+function parseFixture(document) {
+  const cold = document.cold_start_ms?.median;
+  const browse = document.workloads?.browse?.p50_ms;
+  const read = document.workloads?.read?.p50_ms;
+  if (![cold, browse, read].every((value) => typeof value === "number" && Number.isFinite(value))) {
+    throw new Error("the fixture result is missing cold_start_ms.median or a browse/read p50");
+  }
+  return {
+    binary_bytes: document.binary_bytes ?? null,
+    cold_start_ms: cold,
+    cold_start_trials: document.cold_start_ms.trials ?? [],
+    browse_p50_ms: browse,
+    read_p50_ms: read,
+    browse_p99_ms: document.workloads.browse.p99_ms ?? null,
+    read_p99_ms: document.workloads.read.p99_ms ?? null,
+  };
+}
+
+function readBinary(path) {
+  const target =
+    path ?? join("target", "release", process.platform === "win32" ? "iron.exe" : "iron");
+  let bytes;
+  try {
+    bytes = statSync(target).size;
+  } catch (error) {
+    throw new Error(
+      `could not read the release CLI binary ${target}: ${error.message}; ` +
+        "build it with cargo build --release -p iron-cli --locked, or pass --skip-binary",
+    );
+  }
+  const sha256 = createHash("sha256").update(readFileSync(target)).digest("hex");
+  return { path: target, bytes, sha256 };
 }
 
 function row(text, name, pattern) {
@@ -318,6 +431,14 @@ function main() {
       : options.loadFile
         ? parseLoad(JSON.parse(readFileSync(options.loadFile, "utf8")))
         : parseLoad(runLoad(options.smoke));
+  const binary = options.skipBinary ? null : readBinary(options.binary);
+  const fixture = options.skipFixture
+    ? null
+    : parseFixture(
+        options.fixtureFile
+          ? JSON.parse(readFileSync(options.fixtureFile, "utf8"))
+          : runFixture(options),
+      );
   const baseline = options.baseline ? readBaseline(options.baseline) : null;
 
   const checks = [
@@ -354,6 +475,18 @@ function main() {
       options.maxRegression,
     ),
   ];
+  if (binary) {
+    checks.push(
+      check(
+        "CLI release binary",
+        binary.bytes,
+        "bytes",
+        BUDGETS.binaryBytes,
+        undefined,
+        options.maxRegression,
+      ),
+    );
+  }
   if (auth) {
     checks.push(
       check(
@@ -370,6 +503,34 @@ function main() {
         "us",
         BUDGETS.authApiTokenUs,
         baseline?.auth?.api_token_us,
+        options.maxRegression,
+      ),
+    );
+  }
+  if (fixture) {
+    checks.push(
+      check(
+        "cold start (DB fixture)",
+        fixture.cold_start_ms,
+        "ms",
+        BUDGETS.coldStartMs,
+        baseline?.fixture?.cold_start_ms,
+        options.maxRegression,
+      ),
+      check(
+        "DB fixture browse p50",
+        fixture.browse_p50_ms,
+        "ms",
+        BUDGETS.fixtureBrowseP50Ms,
+        baseline?.fixture?.browse_p50_ms,
+        options.maxRegression,
+      ),
+      check(
+        "DB fixture read p50",
+        fixture.read_p50_ms,
+        "ms",
+        BUDGETS.fixtureReadP50Ms,
+        baseline?.fixture?.read_p50_ms,
         options.maxRegression,
       ),
     );
@@ -448,6 +609,8 @@ function main() {
   }
   if (!load) console.log("\nload budget: skipped");
   if (!auth) console.log("auth budget: skipped");
+  if (!binary) console.log("binary budget: skipped");
+  if (!fixture) console.log("fixture budget: skipped");
 
   if (!enforcing) {
     console.log("\nsmoke run: budget result is informational");
@@ -479,7 +642,7 @@ function main() {
           baseline: options.baseline,
           max_regression_percent: options.baseline ? options.maxRegression : null,
           budgets: BUDGETS,
-          measured: { request, alloc, auth, load },
+          measured: { request, alloc, auth, load, binary, fixture },
           checks,
           passed: failed.length === 0,
         },

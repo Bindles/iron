@@ -20,6 +20,7 @@ pub mod models;
 pub mod routes;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use iron::prelude::*;
 
@@ -66,12 +67,24 @@ pub fn build_sqlite_in_memory() -> Result<Application> {
 
 /// Build the application with an in-memory database, for tests.
 pub fn build_in_memory(environment: Environment) -> Result<Application> {
-    let config = Config::new("blog")
+    build_with(memory_config(environment))
+}
+
+/// Build the in-memory demo with an explicit auth policy and mailer, for tests.
+pub fn build_in_memory_with_mailer(
+    environment: Environment,
+    auth: AuthConfig,
+    mailer: Arc<dyn iron::auth::Mailer>,
+) -> Result<Application> {
+    build_with_mailer(memory_config(environment), auth, mailer)
+}
+
+fn memory_config(environment: Environment) -> Config {
+    Config::new("blog")
         .with_environment(environment)
         .with_views(root().join("views"))
         .with_public(root().join("public"))
-        .with_storage_path(temporary_storage_root("memory"));
-    build_with(config)
+        .with_storage_path(temporary_storage_root("memory"))
 }
 
 /// A fresh directory for uploaded files, so a test never writes into the
@@ -93,13 +106,39 @@ pub fn build_with(config: Config) -> Result<Application> {
     // The admin's guard reads this service's session user. The blog is the
     // demonstration application, so it installs the framework's auth; the
     // `iron-admin` crate itself does not depend on auth.
-    app.install_auth(AuthConfig {
+    app.install_auth(auth_config())?;
+    wire(&mut app);
+    Ok(app)
+}
+
+/// Wire routes and migrations with an explicit auth policy and mailer.
+///
+/// Start from [`auth_config`] so the app name and paths match the demo, then
+/// change fields such as `locale`. A deployment passes `iron_mail::AuthMailer`
+/// over SMTP; the integration suite passes the same bridge over
+/// `iron_mail::TestTransport`.
+pub fn build_with_mailer(
+    config: Config,
+    auth: AuthConfig,
+    mailer: Arc<dyn iron::auth::Mailer>,
+) -> Result<Application> {
+    let mut app = Application::with_config(config)?;
+    app.install_auth_with_mailer(auth, mailer)?;
+    wire(&mut app);
+    Ok(app)
+}
+
+/// The blog's default auth policy: the `blog` app name and framework defaults.
+pub fn auth_config() -> AuthConfig {
+    AuthConfig {
         app_name: "blog".to_string(),
         ..Default::default()
-    })?;
+    }
+}
+
+fn wire(app: &mut Application) {
     app.add_migrations(migrations::all());
-    routes::draw(&mut app);
-    Ok(app)
+    routes::draw(app);
 }
 
 /// Apply migrations, seed the admin account and insert sample content once.

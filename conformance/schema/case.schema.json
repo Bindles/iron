@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://iron.freebuff.site/schema/conformance/case.schema.json",
+  "$id": "https://iron-docs-hom6sa.freebuff.site/schema/conformance/case.schema.json",
   "title": "iron conformance case (schema 1)",
   "description": "One shared conformance case file. Mirrors CONFORMANCE.md section 4. Unknown fields are rejected at every defined object level, except keys that start with x-. Semantic rules that JSON Schema cannot express: capture.match must be a valid regular expression with exactly one capture group and must match one value; results are compared by the runner.",
   "type": "object",

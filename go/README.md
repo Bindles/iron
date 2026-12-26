@@ -143,11 +143,14 @@ when the client sends `Accept: application/json`, or sends a JSON body with
 The handler:
 
 - loads the session and the current user on every request;
-- resumes a remembered browser from its hashed remember token;
 - verifies CSRF on every state-changing route;
+- resumes a remembered browser from its hashed remember token after CSRF
+  validation;
 - can also apply Go 1.25's fetch-metadata check with
   `Config.CrossOriginProtection`; it is off by default;
-- commits the session and remember cookie after the action;
+- commits the session and remember cookie after the action; a sign-in,
+  registration, reset, magic link or Google callback replaces or clears the
+  cookie, and logout clears it;
 - sets `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY` and a restrictive CSP.
 
@@ -163,7 +166,7 @@ The HTTP layer is a thin adapter over these methods. `ctx` is a
 a.Register(ctx, email, password, confirmation) (PublicUser, error)
 a.SignIn(ctx, email, password, remember, ip, sess) (*SignIn, error)
 a.CurrentUser(ctx, sess) (*PublicUser, error)
-a.Resume(ctx, rememberToken, sess) (*PublicUser, error)
+a.Resume(ctx, rememberToken, sess) (*Resumed, error)
 a.SignOut(ctx, user, sess) error
 a.RequestPasswordReset(ctx, email) error
 a.ResetPassword(ctx, token, password, confirmation, sess) (PublicUser, error)
@@ -178,9 +181,16 @@ a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 ```
 
 `SignIn` returns the user and, when `remember` is true, a raw remember token
-exactly once. Only its SHA-256 digest is stored. `SignOut` destroys the session
-and revokes every remember token for the account. `RevokeRemember` disposes of
-one token without ending the session.
+exactly once. Only its SHA-256 digest is stored. `Resume` consumes the
+presented remember token, rotates it to a single replacement token, starts the
+session, and returns `*Resumed` with the user and the new raw token exactly
+once; the old token can no longer resume. The HTTP handler sends the rotated
+cookie on the response that resumed. A sign-in, registration, reset, magic
+link or Google callback revokes the rotated token before it replaces or clears
+the cookie, and a failed resume leaves the presented cookie untouched so it
+cannot clear a concurrent winner's fresh cookie. `SignOut` destroys the session and revokes
+every remember token for the account. `RevokeRemember` disposes of one token
+without ending the session.
 
 Errors are `*auth.Error` values with an HTTP `Status`, a user-facing `Message`
 and optional field errors:
@@ -406,9 +416,10 @@ human through the console and verify the callback.
 - CSRF on every state-changing route, in the form body or `X-CSRF-Token`.
   Comparison is constant-time.
 - One-time tokens are random, expiring, single-use and stored as SHA-256
-  digests. Remember tokens are hashed, reusable until expiry, and revoked by
-  sign-out, password reset and lockout. Issuing a new remember token revokes
-  the account's previous one, so only the most recent device stays remembered.
+  digests. Remember tokens are hashed, single-use and rotated on resume, and
+  revoked by sign-out, password reset and lockout. Issuing a new remember token
+  revokes the account's previous one, so only the most recent device stays
+  remembered.
 - Generic credential errors, dummy-hash verification for unknown emails, and
   generic reset/confirmation/unlock/magic responses. Google's stable subject is
   the identity; an anonymous Google callback never adopts a password account

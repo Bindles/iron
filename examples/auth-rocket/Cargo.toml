@@ -1,0 +1,15 @@
+[package]
+name = "auth-rocket"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "A five-minute Rocket auth demo built on iron-auth-rocket."
+repository.workspace = true
+publish = false
+
+[dependencies]
+iron-auth-core = { path = "../../crates/iron-auth-core" }
+iron-auth-rocket = { path = "../../crates/iron-auth-rocket" }
+rocket = { version = "0.5", features = ["secrets"] }

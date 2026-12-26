@@ -35,6 +35,14 @@ pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// The route data file, relative to the application root.
+pub const ROUTES_DATA: &str = "routes.iron";
+
+/// The path of the route data file, so a route edit loads without compiling.
+pub fn routes_data_path() -> PathBuf {
+    root().join(ROUTES_DATA)
+}
+
 /// Build the configuration from the environment with reference defaults.
 ///
 /// `PORT`, `HOST`, `IRON_ENV` and `IRON_DATABASE` work as in any iron app. When
@@ -58,11 +66,73 @@ pub fn build() -> Result<Application> {
     build_with(config())
 }
 
-/// Wire the routes and migrations into any configuration.
+/// The passkey relying-party origin for this server.
+///
+/// The built-in pages link to the passkey routes and the WebAuthn ceremony
+/// checks the exact browser origin. The default is the loopback origin for
+/// `config.server_port`; `REFERENCE_ORIGIN` overrides it for another host.
+fn passkey_origin(port: u16) -> String {
+    std::env::var("REFERENCE_ORIGIN")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| format!("http://localhost:{port}"))
+}
+
+/// The relying-party id derived from an origin, or `REFERENCE_PASSKEY_RP_ID`.
+fn passkey_rp_id(origin: &str) -> String {
+    if let Some(value) = std::env::var("REFERENCE_PASSKEY_RP_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
+        return value;
+    }
+    let rest = origin
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(origin);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    if let Some(stripped) = authority.strip_prefix('[') {
+        return stripped
+            .split(']')
+            .next()
+            .filter(|host| !host.is_empty())
+            .unwrap_or("localhost")
+            .to_string();
+    }
+    authority
+        .split(':')
+        .next()
+        .filter(|host| !host.is_empty())
+        .unwrap_or("localhost")
+        .to_string()
+}
+
+/// Wire the routes, auth scopes and migrations into any configuration.
+///
+/// Two auth scopes are installed: the default `user` scope on `/auth` and an
+/// `admin` scope on `/admin/auth`. Each has its own tables, cookie pair and
+/// sign-in state; signing out of one leaves the other signed in. The `user`
+/// scope enables the passkey ceremony on `/auth/passkeys`.
 pub fn build_with(config: Config) -> Result<Application> {
+    let origin = passkey_origin(config.server_port);
+    let rp_id = passkey_rp_id(&origin);
     let mut app = Application::with_config(config)?;
     routes::draw(&mut app);
     app.add_migrations(migrations::all());
+    let mut user = iron::auth::AuthConfig::default();
+    user.app_name = APP_NAME.to_string();
+    user.base_url = origin.clone();
+    user.passkey = Some(iron::auth::PasskeySettings::new(
+        rp_id,
+        origin.clone(),
+        APP_NAME,
+    ));
+    app.install_auth(user)?;
+    let mut admin = iron::auth::AuthConfig::for_scope("admin")?;
+    admin.app_name = APP_NAME.to_string();
+    admin.base_url = origin;
+    admin.after_sign_in_path = "/admin".to_string();
+    app.install_auth_in("admin", admin, std::sync::Arc::new(iron::auth::NoopMailer))?;
     Ok(app)
 }
 

@@ -17,7 +17,9 @@ The preview covers:
 The adapter also routes password reset, confirmation, unlock, magic links, TOTP,
 account editing and Google. The demo injects no mailer and no Google provider,
 so it shows those pages without sending mail or contacting Google. It
-does **not** cover SQL stores, Actix-web, Poem or Rocket. The iron adapter over
+does **not** cover SQL stores; the Actix, Poem and Rocket browser-route
+adapters live in `iron-auth-actix`, `iron-auth-poem` and `iron-auth-rocket`.
+The iron adapter over
 `IronStore` shares the same HTTP contract and now runs the full core behind
 `iron::auth`; its 45 old tests pass unchanged. Those later phases are in
 [the product map](AUTH_MULTI_FRAMEWORK.md).
@@ -226,7 +228,8 @@ The demo uses `secure_cookies = false` because it runs on plain localhost. Set
 ## What this does not do
 
 - It does not persist users, tokens or sessions across a restart.
-- It does not ship a SQL store. SQLx is Phase 2 work.
+- It does not ship a SQL store; the separate `iron-auth-sqlx` crate provides
+  SQLite, PostgreSQL and MySQL stores and their migrations.
 - The demo sends no email. Reset, confirmation, unlock and magic-link routes
   exist and work when `Auth::new_with_mailer` gets a real `Mailer`; the demo
   uses the default discarding mailer.
@@ -262,5 +265,6 @@ session bridge, form, JSON and query parsing, and response mapping. Run
 
 Phase 1 is complete: the core, the Axum adapter, the core-backed `iron::auth`
 service, the Axum/iron HTTP parity harness and the external API fixture are in
-the tree. SQLx stores and the remaining hosts stay in Phase 2 and Phase 3, as
-the map says.
+the tree. The SQLx stores are now in `iron-auth-sqlx`; the remaining hosts
+(Actix, Poem and Rocket) are in the tree too. See [AUTH_CRATES.md](AUTH_CRATES.md)
+for the full crate map.

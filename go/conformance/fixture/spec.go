@@ -2,7 +2,8 @@
 // the shared auth and ORM cases.
 //
 // The fixture follows CONFORMANCE.md section 6 and conformance/fixture/spec.json
-// fixture spec v3 for the http, model and clock capabilities. The Go auth port
+// fixture spec v11 for the http, model, clock, mail, trace, audit, flags, tenancy,
+// webhooks, media, storage and jobs capabilities. The Go auth port
 // is mounted at /auth and the /posts pipeline uses the same model rules.
 package fixture
 
@@ -16,7 +17,7 @@ import (
 
 const (
 	// SpecVersion is the fixture spec version reported in the handshake.
-	SpecVersion = 3
+	SpecVersion = 11
 	// ProtocolVersion is the fixture protocol version.
 	ProtocolVersion = 1
 	// Seed is the fixed handshake seed.
@@ -27,6 +28,14 @@ const (
 	HostVersion = "0.1.0"
 	// DefaultClockAt is the clock start restored by reset.
 	DefaultClockAt = "2026-01-01T00:00:00Z"
+	// AuthMaximumAttempts is the fixture lockout threshold from spec.json auth.
+	AuthMaximumAttempts = 2
+	// AuthThrottleAttempts is the account login throttle budget from spec.json auth.
+	AuthThrottleAttempts = 2
+	// AuthTrustProxyHeaders matches spec.json auth trust_proxy_headers.
+	AuthTrustProxyHeaders = true
+	// AuthConfirmable is the default email-confirmation mode from spec.json auth.
+	AuthConfirmable = false
 )
 
 // ReferenceDef is a foreign key reference from a column to a table column.
@@ -100,6 +109,8 @@ type RuleDef struct {
 	Message string
 	Pattern string
 	Table   string
+	Scope   []string
+	On      []string
 }
 
 var tables = []TableDef{
@@ -246,6 +257,10 @@ var validations = map[string][]RuleDef{
 		{Field: "title", Rule: "required", Message: "can't be blank"},
 		{Field: "user_id", Rule: "required", Message: "can't be blank"},
 		{Field: "user_id", Rule: "exists", Table: "users", Message: "must exist"},
+		{Field: "body", Rule: "required", On: []string{"create"}, Message: "can't be blank"},
+		{Field: "body", Rule: "required", On: []string{"update"}, Message: "must not be blank on update"},
+		{Field: "body", Rule: "required", On: []string{"publish"}, Message: "must be present to publish"},
+		{Field: "title", Rule: "unique", Scope: []string{"user_id"}, On: []string{"scoped"}, Message: "has already been taken"},
 	},
 	"Comment": {
 		{Field: "body", Rule: "required", Message: "can't be blank"},
@@ -322,7 +337,7 @@ func tableForModel(model ModelDef) (*TableDef, error) {
 }
 
 func defaultCapabilities() []string {
-	return []string{"http", "model", "clock", "audit", "flags"}
+	return []string{"http", "model", "clock", "mail", "jobs", "trace", "audit", "flags", "tenancy", "webhooks", "media", "storage"}
 }
 
 var isoUTCRegexp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)

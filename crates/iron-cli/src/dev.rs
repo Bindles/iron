@@ -9,6 +9,9 @@
 //! ## What is watched
 //!
 //! * `src/**/*.rs` — a restart.
+//! * `routes.iron` — not a restart: the route data file is parsed and swapped
+//!   into the live route table without compiling. A bad file is rejected and
+//!   the previous routes keep serving.
 //! * `Cargo.toml` — a restart, because a dependency or feature changed.
 //! * `config/**` — a restart, because settings are read at boot.
 //! * `.env` — a restart. Its values are loaded into the child's environment,
@@ -16,19 +19,30 @@
 //!   A variable already set in the parent environment wins over the file, as
 //!   it does with a conventional dotenv loader. Laravel Rust watches its
 //!   environment file for the same reason.
-//! * `views/**` — reported, but not a restart: `iron::view::ViewEngine`
-//!   re-reads a template when it changes.
+//! * `views/**` — not a restart: `iron::view::ViewEngine` re-reads a template
+//!   when it changes. With `--refresh`, a view change is sent as a markup
+//!   notice scoped to the URL paths whose GET route renders that view; a view
+//!   plus stylesheet change in one scan is one `markup-style` generation.
 //! * `public/**` — not a restart. A stylesheet change is sent as a style
 //!   refresh, so an open page swaps styles in place; any other file is served
-//!   from disk and a page reload shows it.
+//!   from disk and a page reload shows it. The proxy sends `no-store` for HTML
+//!   and public files, so a reload never runs stale code.
+//! * `core/**` — a core sync (see [`crate::core`]). `core/app.up` wins over a
+//!   changed view; one changed view is used as the input. The sync rewrites
+//!   `src/generated_core.rs` and `src/routes.rs` only when the tree changed, and
+//!   the normal Rust restart below then rebuilds the app. A comment-only edit
+//!   changes the revision but not the runtime, so the child keeps serving.
 //!
 //! ## Browser refresh
 //!
 //! `iron dev --refresh` starts the loopback proxy in [`refresh`]. It forwards
 //! each request to the child and adds the same live-refresh client as
-//! `hotreload-axum::LiveReload`: a template edit reloads the page, a stylesheet
-//! edit swaps styles in place, and a Rust edit reloads it after the new child
-//! is running. The old child keeps serving while the new one builds and starts
+//! `hotreload-axum::LiveReload`: a template edit patches changed markup in place
+//! (keeping script state) and unaffected pages skip the HTML fetch, a stylesheet
+//! edit swaps styles in place, a template plus stylesheet edit swaps links and
+//! patches markup in one generation, a public asset edit reloads the page, and
+//! a Rust edit reloads it after the new child is running. A full reload reports
+//! its reason code to the host and the watcher logs it. The old child keeps serving while the new one builds and starts
 //! on a fresh loopback port; the proxy moves new requests only after the new
 //! child answers. A failed build leaves the old child serving and shows the
 //! compiler error in the overlay instead.
@@ -41,6 +55,15 @@
 //! stopping the old child and keeps it on a failed build, but a successful swap
 //! must stop the old child before the new one can bind the same port; the
 //! zero-gap old-generation promise belongs to the `--refresh` proxy path.
+//!
+//! ## Read-only MCP bridge
+//!
+//! Every `iron dev` run also starts a loopback-only MCP bridge on `127.0.0.1`
+//! (see [`mcp`] and `DEV_MCP.md`). It reads live reload status, build and
+//! runtime errors, the core state, the request trace ring, routes and route
+//! checks. It never
+//! uses the application's public bind address and has no write tools.
+//! `IRON_MCP_PORT` overrides its port; the default is the application port + 1.
 //!
 //! ## Process handling
 //!
@@ -66,22 +89,31 @@ mod hot_mapper;
 mod hot_object;
 mod hot_preflight;
 mod hot_slice;
+mod mcp;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod pe_loader;
 mod process;
 mod refresh;
 mod replay;
+mod rustc_worker;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod rustc_worker_pe;
 mod thin;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod thin_host;
 mod watch;
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::core::{self, CoreChange, CoreState, SyncReport};
 
 /// How often the watched tree is re-read. The reload budget allows 40 ms to
 /// detect a save, so the scan must run at least that often.
@@ -89,6 +121,9 @@ const POLL: Duration = Duration::from_millis(40);
 
 /// How long a freshly spawned child may take to answer its first HTTP probe.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The route data file at the application root, watched for a data-only reload.
+const ROUTES_DATA_FILE: &str = "routes.iron";
 
 /// Whether cargo started this executable as the `iron dev` rustc wrapper.
 pub fn is_rustc_wrapper_requested() -> bool {
@@ -100,12 +135,23 @@ pub fn run_rustc_wrapper() -> ! {
     replay::run_wrapper()
 }
 
+/// Whether this executable was started as the persistent hot-slice rustc
+/// worker.
+pub fn is_rustc_worker_requested() -> bool {
+    rustc_worker::is_requested()
+}
+
+/// Run the persistent hot-slice rustc worker loop.
+pub fn run_rustc_worker() -> ! {
+    rustc_worker::run_worker()
+}
+
 /// Run `iron dev` in the current application.
 ///
 /// This function does not return a successful status: the watcher runs until
 /// the process is interrupted, or it returns an error it cannot recover from
 /// (no `Cargo.toml`, no `src/main.rs`, an application that cannot be spawned).
-pub fn run(refresh: bool) -> Result<u8, String> {
+pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
     let root = Path::new(".");
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|error| {
         format!("could not read Cargo.toml ({error}); run `iron dev` inside an application")
@@ -115,12 +161,19 @@ pub fn run(refresh: bool) -> Result<u8, String> {
     }
     let package = package_name(&manifest)
         .ok_or_else(|| "Cargo.toml has no [package] name; cannot find the binary".to_string())?;
+    let mut status = hotreload_axum::LiveReload::new();
+    if let Some(path) = trace_file {
+        status = status.with_trace_file(path);
+    }
+    let app_port = refresh::configured_port(root).unwrap_or(3000);
+    let trace_port = Arc::new(AtomicU16::new(0));
 
     let proxy = if refresh {
         let public = refresh::proxy_bind(root)?;
-        let proxy = refresh::start_proxy(&public)?;
+        let proxy =
+            refresh::start_proxy_with_status(&public, status.clone(), Some(root.join("public")))?;
         println!(
-            "Browser auto-refresh: {} (templates reload; styles swap in place)",
+            "Browser auto-refresh: {} (templates patch markup in place; styles swap in place)",
             proxy.url()
         );
         Some(proxy)
@@ -128,19 +181,51 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         None
     };
 
-    println!("iron dev — watching src/, views/, public/, config/, .env and Cargo.toml");
-    println!("templates reload without a restart; Rust, config, .env and Cargo.toml changes restart the app");
+    println!("iron dev — watching src/, views/, public/, config/, core/, .env and Cargo.toml");
+    println!("templates patch markup without a restart; Rust, config, .env and Cargo.toml changes restart the app");
+    let core_state = Arc::new(Mutex::new(CoreState::new(root)));
+    let mut core_snapshot = startup_core(root, &core_state);
+    let _mcp = start_dev_mcp(
+        root,
+        status.clone(),
+        Arc::clone(&trace_port),
+        Arc::clone(&core_state),
+        mcp::preferred_port(app_port),
+    )?;
 
     let mut stamp = ChangeStamp::scan(root);
     println!("Watching {} Rust file(s)", stamp.rust.files());
     let mut child: Option<Running> = None;
-    build_and_start(root, &package, proxy.as_ref(), &mut child, false);
+    let generation = status.generation();
+    build_and_start(
+        root,
+        &package,
+        proxy.as_ref(),
+        &status,
+        &trace_port,
+        &mut child,
+        false,
+    );
+    mark_serving_if_built(&status, &core_state, generation);
     let mut watch = watch::WindowsWatch::new(root);
+    let mut last_reported_reload: Option<(String, u64)> = None;
 
     loop {
+        if let Some(report) = status.last_reload() {
+            let key = (report.reason.clone(), report.generation);
+            if last_reported_reload.as_ref() != Some(&key) {
+                println!(
+                    "Browser reload: {} (generation {}) [{}]",
+                    report.reason, report.generation, report.tag
+                );
+                last_reported_reload = Some(key);
+            }
+        }
         if let Some(running) = child.as_mut() {
-            if let Some(status) = running.try_wait()? {
-                report_exit(status);
+            running.expire_idle_workers();
+            if let Some(exit) = running.try_wait()? {
+                report_exit(exit);
+                trace_port.store(0, Ordering::Release);
                 child = None;
             }
         }
@@ -154,32 +239,262 @@ pub fn run(refresh: bool) -> Result<u8, String> {
         if !watch_ok {
             watch = None;
         }
+        // Core edits come first: a sync can rewrite src/generated_core.rs and
+        // src/routes.rs, and the Rust scan below must see those writes.
+        let mut next_core = core::snapshot(root);
+        let mut synced: Option<SyncReport> = None;
+        if next_core != core_snapshot {
+            // A watched write can be mid-flight (truncate then write). Wait for
+            // the core/ files to settle so we do not parse a partial file.
+            next_core = settle_core_snapshot(
+                next_core,
+                || core::snapshot(root),
+                || std::thread::sleep(BURST_STEP),
+            );
+        }
+        if next_core != core_snapshot {
+            let change = core::apply_change(root, &core_snapshot, &next_core);
+            // Consume the sync's own writes so the next scan does not treat
+            // regenerated views as user edits.
+            core_snapshot = core::snapshot(root);
+            match change {
+                CoreChange::Noop => {}
+                CoreChange::Refused(refusal) => {
+                    println!("Core edit refused: {}", refusal.display());
+                    core_state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .record_refused(&refusal);
+                }
+                CoreChange::Synced(report) => {
+                    println!(
+                        "Core synced from {} (revision {})",
+                        report.source, report.revision
+                    );
+                    if !report.superseded_views.is_empty() {
+                        println!(
+                            "Core: core/app.up won over view edits ({}); views rebuilt from core/app.up",
+                            report.superseded_views.join(", ")
+                        );
+                    }
+                    synced = Some(*report);
+                }
+            }
+        }
         let next = ChangeStamp::scan(root);
+        let next = if next != stamp
+            && !restart_needed(&stamp, &next)
+            && !stamp.routes_data_only_changed(&next)
+        {
+            // Editors often save several files in a burst. Wait for a quiet
+            // window before choosing a lane, so a template plus stylesheet
+            // edit becomes one `markup-style` generation instead of two scans.
+            settle_save_burst(
+                next,
+                || ChangeStamp::scan(root),
+                || std::thread::sleep(BURST_STEP),
+            )
+        } else {
+            next
+        };
+        let rebuild_pending = restart_needed(&stamp, &next);
+        if let Some(report) = synced {
+            // Adopt the running child as serving the new revision only when
+            // the sync left the runtime alone and no rebuild is pending (for
+            // example generated files rewritten by a separate `iron core
+            // sync`). `record_synced` also requires a child that served the
+            // previous good revision, so a failed build or rebuild never
+            // adopts anything.
+            core_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .record_synced(&report, !rebuild_pending);
+            if report.runtime_changed || rebuild_pending {
+                println!("Core runtime changed; rebuilding the app");
+            } else {
+                println!("Core runtime unchanged; the running app stays");
+            }
+        }
 
-        if restart_needed(&stamp, &next) {
+        if rebuild_pending {
             let reason = restart_reason(&stamp, &next).unwrap_or("watched files changed");
             println!("Restarting: {reason}");
             let rust_only = stamp.rust_only_changed(&next);
             stamp = next;
-            build_and_start(root, &package, proxy.as_ref(), &mut child, rust_only);
+            let generation = status.generation();
+            build_and_start(
+                root,
+                &package,
+                proxy.as_ref(),
+                &status,
+                &trace_port,
+                &mut child,
+                rust_only,
+            );
+            mark_serving_if_built(&status, &core_state, generation);
             continue;
         }
-        if views_changed(&stamp, &next) || assets_changed(&stamp, &next) {
-            if let Some(proxy) = &proxy {
-                proxy.status.bump();
-                println!("Template or public asset changed; the page reloads.");
-            } else {
-                println!("Template or public asset changed; reload the page to see it.");
+        if routes_data_changed(&stamp, &next) {
+            println!("Restarting: route data changed");
+            let reload_started = Instant::now();
+            let path = root.join(ROUTES_DATA_FILE);
+            let mut handled = false;
+            match std::fs::read_to_string(&path) {
+                Ok(source) => {
+                    if let Some(running) = child.as_mut() {
+                        if let Some(host) = running.thin.as_mut() {
+                            handled = true;
+                            match thin::activate_routes_data(host, &source) {
+                                Ok(_routes) => {
+                                    let elapsed = reload_started.elapsed();
+                                    println!("Routes loaded in {:.1} ms", millis(elapsed));
+                                    status.success(elapsed);
+                                }
+                                Err(error) => {
+                                    status.failure(error.clone());
+                                    eprintln!("{error}");
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    handled = true;
+                    let message = format!("could not read {}: {error}", path.display());
+                    status.failure(message.clone());
+                    eprintln!("{message}");
+                }
             }
-        } else if styles_changed(&stamp, &next) {
-            if let Some(proxy) = &proxy {
-                proxy.status.styles();
-                println!("Stylesheet changed; the page updates its styles without a reload.");
+            if !handled {
+                // No live thin host: restart the child so it reads the new
+                // data file at boot. The old child keeps serving on failure.
+                let generation = status.generation();
+                build_and_start(
+                    root,
+                    &package,
+                    proxy.as_ref(),
+                    &status,
+                    &trace_port,
+                    &mut child,
+                    false,
+                );
+                mark_serving_if_built(&status, &core_state, generation);
+            }
+            stamp = next;
+            continue;
+        }
+        let views = views_changed(&stamp, &next);
+        let assets = assets_changed(&stamp, &next);
+        let styles = styles_changed(&stamp, &next);
+        let view_paths = if views {
+            changed_view_paths(root, &stamp, &next)
+        } else {
+            Vec::new()
+        };
+        if assets {
+            // A non-CSS asset has no markup patch and can change anything the
+            // page runs, so a full reload is the safe lane even when a view or
+            // stylesheet changed in the same scan.
+            status.bump();
+            let tag = status.last_trace_tag().unwrap_or_default();
+            if proxy.is_some() {
+                println!("[{tag}] Public asset changed; the page reloads.");
             } else {
-                println!("Stylesheet changed; reload the page to see it.");
+                println!("[{tag}] Public asset changed; reload the page to see it.");
+            }
+        } else if views && styles {
+            // One generation swaps stylesheet links first and then patches
+            // markup, so a template plus stylesheet edit keeps page state.
+            status.markup_styles_paths(view_paths);
+            let tag = status.last_trace_tag().unwrap_or_default();
+            if proxy.is_some() {
+                println!(
+                    "[{tag}] Template and stylesheet changed; the page swaps styles and patches changed markup in place."
+                );
+            } else {
+                println!("[{tag}] Template and stylesheet changed; reload the page to see them.");
+            }
+        } else if views {
+            status.markup_paths(view_paths);
+            let tag = status.last_trace_tag().unwrap_or_default();
+            if proxy.is_some() {
+                println!("[{tag}] Template changed; the page patches changed markup in place.");
+            } else {
+                println!("[{tag}] Template changed; reload the page to see it.");
+            }
+        } else if styles {
+            status.styles();
+            let tag = status.last_trace_tag().unwrap_or_default();
+            if proxy.is_some() {
+                println!(
+                    "[{tag}] Stylesheet changed; the page updates its styles without a reload."
+                );
+            } else {
+                println!("[{tag}] Stylesheet changed; reload the page to see it.");
             }
         }
         stamp = next;
+    }
+}
+
+/// Start the read-only MCP bridge used by every `iron dev` session.
+///
+/// The bridge binds `127.0.0.1` only. It shares the reload status, the current
+/// loopback child port and the core state with the dev loop, and it stays
+/// alive until `iron dev` exits (dropping it stops the bridge thread).
+fn start_dev_mcp(
+    root: &Path,
+    status: hotreload_axum::LiveReload,
+    trace_port: Arc<AtomicU16>,
+    core: Arc<Mutex<CoreState>>,
+    preferred_port: u16,
+) -> Result<mcp::McpServer, String> {
+    let server =
+        mcp::McpServer::start(root.to_path_buf(), status, trace_port, core, preferred_port)
+            .map_err(|error| format!("could not start the read-only dev MCP bridge: {error}"))?;
+    println!("MCP (read-only): {}", server.url());
+    Ok(server)
+}
+
+/// Run the startup core sync and record its result. Returns the `core/`
+/// snapshot that later scans compare with.
+fn startup_core(root: &Path, core_state: &Arc<Mutex<CoreState>>) -> core::Snapshot {
+    let mut state = core_state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match core::startup(root) {
+        None => {}
+        Some(Ok(report)) => {
+            if report.runtime_changed {
+                println!(
+                    "Core: refreshed generated files from core/app.up (revision {})",
+                    report.revision
+                );
+            }
+            state.record_synced(&report, true);
+        }
+        Some(Err(refusal)) => {
+            eprintln!("Core refused: {}", refusal.display());
+            state.record_refused(&refusal);
+        }
+    }
+    drop(state);
+    core::snapshot(root)
+}
+
+/// Record the new generation as serving when a build produced one. A failed
+/// build leaves the previous serving revision in place.
+fn mark_serving_if_built(
+    status: &hotreload_axum::LiveReload,
+    core_state: &Arc<Mutex<CoreState>>,
+    before: u64,
+) {
+    let after = status.generation();
+    if after > before {
+        core_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .mark_serving(after);
     }
 }
 
@@ -197,17 +512,17 @@ fn build_and_start(
     root: &Path,
     package: &str,
     proxy: Option<&refresh::Proxy>,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
     child: &mut Option<Running>,
     rust_only: bool,
 ) {
-    if let Some(proxy) = proxy {
-        proxy.status.begin();
-    }
+    status.begin();
     let started = Instant::now();
     // A live thin host replaces its plugin in place for source-only edits.
     // The old host keeps serving during compile, link and activation.
     if rust_only {
-        if let (Some(proxy), Some(running)) = (proxy, child.as_mut()) {
+        if let (Some(_proxy), Some(running)) = (proxy, child.as_mut()) {
             if let Some(host) = running.thin.as_mut() {
                 match host.rebuild() {
                     thin::BuildOutcome::Built(dll) => {
@@ -235,28 +550,33 @@ fn build_and_start(
                                     activation = thin::activate(host, &full_dll);
                                 }
                                 thin::BuildOutcome::Failed(error) => {
-                                    proxy.status.failure(error.clone());
+                                    status.failure(error.clone());
                                     eprintln!("{error}");
                                     return;
                                 }
-                                thin::BuildOutcome::Unavailable => {}
+                                thin::BuildOutcome::Unavailable | thin::BuildOutcome::Unchanged => {
+                                }
                             }
                         }
                         match activation {
                             Ok(()) => {
                                 println!("Ready in {:.1} ms", millis(ready_started.elapsed()));
-                                proxy.status.success(build_elapsed);
+                                status.success(build_elapsed);
                             }
                             Err(error) => {
-                                proxy.status.failure(error.clone());
+                                status.failure(error.clone());
                                 eprintln!("{error}");
                             }
                         }
                         return;
                     }
                     thin::BuildOutcome::Failed(error) => {
-                        proxy.status.failure(error.clone());
+                        status.failure(error.clone());
                         eprintln!("{error}");
+                        return;
+                    }
+                    thin::BuildOutcome::Unchanged => {
+                        status.success(std::time::Duration::ZERO);
                         return;
                     }
                     thin::BuildOutcome::Unavailable => {}
@@ -285,11 +605,11 @@ fn build_and_start(
                     && (rust_only || child.is_none());
                 if can_start_thin {
                     if let Some(host) = thin::setup(root, package).unwrap_or(None) {
-                        match activate_thin(root, package, proxy, host) {
+                        match activate_thin(root, package, proxy, host, status, trace_port) {
                             Ok((running, ready)) => {
                                 println!("Running {}", running.child.id());
                                 println!("Ready in {:.1} ms", millis(ready));
-                                proxy.status.success(build_elapsed);
+                                status.success(build_elapsed);
                                 let previous = child.take();
                                 *child = Some(running);
                                 if let Some(mut previous) = previous {
@@ -306,15 +626,13 @@ fn build_and_start(
                     }
                 }
             }
-            match activate(root, package, proxy, child) {
+            match activate(root, package, proxy, child, status, trace_port) {
                 Ok((running, ready, previous)) => {
                     println!("Running {}", running.child.id());
                     if let Some(ready) = ready {
                         println!("Ready in {:.1} ms", millis(ready));
                     }
-                    if let Some(proxy) = proxy {
-                        proxy.status.success(build_elapsed);
-                    }
+                    status.success(build_elapsed);
                     // The proxy already points at the new child, so the old
                     // child can stop after the new generation is published.
                     if let Some(mut previous) = previous {
@@ -330,17 +648,13 @@ fn build_and_start(
                     *child = Some(running);
                 }
                 Err(error) => {
-                    if let Some(proxy) = proxy {
-                        proxy.status.failure(error.clone());
-                    }
+                    status.failure(error.clone());
                     eprintln!("{error}");
                 }
             }
         }
         Err(error) => {
-            if let Some(proxy) = proxy {
-                proxy.status.failure(error.clone());
-            }
+            status.failure(error.clone());
             eprintln!("{error}");
         }
     }
@@ -358,12 +672,14 @@ fn activate(
     package: &str,
     proxy: Option<&refresh::Proxy>,
     old: &mut Option<Running>,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
 ) -> Result<(Running, Option<Duration>, Option<Running>), String> {
     if let Some(proxy) = proxy {
         let ready_started = Instant::now();
         let port = proxy.reserve_child_port()?;
         let reserved = ready_started.elapsed();
-        let mut new_child = spawn(root, package, Some(port), Some(proxy.status.clone()))?;
+        let mut new_child = spawn(root, package, Some(port), Some((*status).clone()))?;
         let spawned = ready_started.elapsed();
         let readiness =
             process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
@@ -386,6 +702,7 @@ fn activate(
         }
         let ready = ready_started.elapsed();
         proxy.set_child_port(port);
+        trace_port.store(port, Ordering::Release);
         let previous = old.take();
         if timing_enabled() {
             eprintln!(
@@ -401,7 +718,9 @@ fn activate(
         if let Some(mut running) = old.take() {
             running.stop();
         }
-        let child = spawn(root, package, None, None)?;
+        let child = spawn(root, package, None, Some((*status).clone()))?;
+        let port = refresh::configured_port(root).unwrap_or(3000);
+        trace_port.store(port, Ordering::Release);
         Ok((child, None, None))
     }
 }
@@ -414,11 +733,13 @@ fn activate_thin(
     package: &str,
     proxy: &refresh::Proxy,
     mut host: thin::Host,
+    status: &hotreload_axum::LiveReload,
+    trace_port: &Arc<AtomicU16>,
 ) -> Result<(Running, Duration), String> {
     let ready_started = Instant::now();
     let port = proxy.reserve_child_port()?;
     host.port = port;
-    let mut new_child = spawn_thin_host(root, package, host, port, Some(proxy.status.clone()))?;
+    let mut new_child = spawn_thin_host(root, package, host, port, Some((*status).clone()))?;
     let readiness =
         process::wait_until_ready(port, READY_TIMEOUT, || child_exited(new_child.try_wait()));
     match readiness {
@@ -439,6 +760,7 @@ fn activate_thin(
     }
     let ready = ready_started.elapsed();
     proxy.set_child_port(port);
+    trace_port.store(port, Ordering::Release);
     Ok((new_child, ready))
 }
 
@@ -818,6 +1140,12 @@ struct Running {
 }
 
 impl Running {
+    fn expire_idle_workers(&mut self) {
+        if let Some(host) = self.thin.as_mut() {
+            host.expire_idle_workers();
+        }
+    }
+
     fn try_wait(&mut self) -> Result<Option<ExitStatus>, String> {
         self.child
             .try_wait()
@@ -858,6 +1186,8 @@ fn report_exit(status: ExitStatus) {
 pub struct Fingerprint {
     hash: u64,
     files: usize,
+    /// Per-file content hashes by relative path, for view-to-route scoping.
+    hashes: BTreeMap<String, u64>,
 }
 
 impl Fingerprint {
@@ -870,6 +1200,7 @@ impl Fingerprint {
         Fingerprint {
             hash: 0xcbf2_9ce4_8422_2325,
             files: 0,
+            hashes: BTreeMap::new(),
         }
     }
 }
@@ -881,6 +1212,7 @@ pub struct ChangeStamp {
     manifest: Fingerprint,
     config: Fingerprint,
     env: Fingerprint,
+    routes_data: Fingerprint,
     views: Fingerprint,
     styles: Fingerprint,
     assets: Fingerprint,
@@ -903,11 +1235,44 @@ impl ChangeStamp {
             manifest: fingerprint_file(&root.join("Cargo.toml")),
             config: fingerprint_dir(&root.join("config"), None),
             env: fingerprint_file(&root.join(".env")),
-            views: fingerprint_dir(&root.join("views"), None),
+            routes_data: fingerprint_file(&root.join(ROUTES_DATA_FILE)),
+            views: fingerprint_views(&root.join("views")),
             styles,
             assets,
         }
     }
+}
+
+/// Fingerprint `views/` with keys relative to the views root, so a changed
+/// file can be mapped to the route that renders it.
+fn fingerprint_views(root: &Path) -> Fingerprint {
+    let mut fingerprint = Fingerprint::empty();
+    let mut pending = vec![root.to_path_buf()];
+    let mut buffer = Vec::new();
+    while let Some(directory) = pending.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(_) => continue,
+            };
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() {
+                let key = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                fingerprint.mix_keyed(&key, &path, &mut buffer);
+            }
+        }
+    }
+    fingerprint
 }
 
 /// Fingerprint `public/` in one walk, splitting stylesheets from other assets.
@@ -964,6 +1329,67 @@ pub fn restart_needed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     restart_reason(old, new).is_some()
 }
 
+const BURST_STEP: Duration = Duration::from_millis(10);
+const BURST_QUIET_STEPS: u32 = 2;
+const BURST_MAX_STEPS: u32 = 12;
+
+/// Hold a non-restart change until the saved files stop moving: two quiet
+/// rescans of 10 ms (20 ms stable), capped at 12 rescans (120 ms) while
+/// files keep changing. This keeps a template and stylesheet saved in one
+/// burst in the same generation and keeps a single template or stylesheet
+/// update inside the 50 ms template/CSS target.
+fn settle_save_burst(
+    first: ChangeStamp,
+    mut scan: impl FnMut() -> ChangeStamp,
+    mut pause: impl FnMut(),
+) -> ChangeStamp {
+    let mut current = first;
+    let mut quiet = 0;
+    for _ in 0..BURST_MAX_STEPS {
+        pause();
+        let settled = scan();
+        if settled == current {
+            quiet += 1;
+            if quiet >= BURST_QUIET_STEPS {
+                break;
+            }
+        } else {
+            current = settled;
+            quiet = 0;
+        }
+    }
+    current
+}
+
+/// Hold a core change until the `core/` files stop moving. Editors and
+/// `std::fs::write` can expose a mid-write window (truncate then write); on
+/// Windows the watcher can wake the loop inside that window and the snapshot
+/// would read an empty or partial file. The same quiet/cap policy as
+/// template bursts keeps a real edit responsive while avoiding a spurious
+/// refusal.
+fn settle_core_snapshot(
+    first: core::Snapshot,
+    mut scan: impl FnMut() -> core::Snapshot,
+    mut pause: impl FnMut(),
+) -> core::Snapshot {
+    let mut current = first;
+    let mut quiet = 0;
+    for _ in 0..BURST_MAX_STEPS {
+        pause();
+        let settled = scan();
+        if settled == current {
+            quiet += 1;
+            if quiet >= BURST_QUIET_STEPS {
+                break;
+            }
+        } else {
+            current = settled;
+            quiet = 0;
+        }
+    }
+    current
+}
+
 /// Whether only `src/**/*.rs` changed, so the captured rustc calls can be
 /// replayed instead of starting cargo again.
 impl ChangeStamp {
@@ -972,7 +1398,26 @@ impl ChangeStamp {
             && self.manifest == new.manifest
             && self.config == new.config
             && self.env == new.env
+            && self.routes_data == new.routes_data
     }
+
+    /// Whether only `routes.iron` changed, so the data load skips the
+    /// markup/style save-burst wait and swaps immediately.
+    pub fn routes_data_only_changed(&self, new: &ChangeStamp) -> bool {
+        self.routes_data != new.routes_data
+            && self.rust == new.rust
+            && self.manifest == new.manifest
+            && self.config == new.config
+            && self.env == new.env
+            && self.views == new.views
+            && self.styles == new.styles
+            && self.assets == new.assets
+    }
+}
+
+/// Whether the route data file changed, for a reload without a compile.
+pub fn routes_data_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
+    old.routes_data != new.routes_data
 }
 
 /// Whether a template changed under `views/`.
@@ -988,6 +1433,410 @@ pub fn assets_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
 /// Whether a stylesheet changed under `public/`.
 pub fn styles_changed(old: &ChangeStamp, new: &ChangeStamp) -> bool {
     old.styles != new.styles
+}
+
+/// Map every changed view file to the URL pathnames whose GET route renders
+/// it, using the conventional `views/<controller>/<action>` layout and a
+/// static scan of `src/routes.rs`.
+///
+/// An empty result means "may affect any page": layouts, partials, files that
+/// do not follow the convention, routes built with a construct this scan does
+/// not understand, or a view with no matching GET route all fall back to an
+/// unscoped notice, so an affected page is never skipped.
+fn changed_view_paths(root: &Path, old: &ChangeStamp, new: &ChangeStamp) -> Vec<String> {
+    let mut changed: Vec<&str> = Vec::new();
+    for (key, hash) in &new.views.hashes {
+        if old.views.hashes.get(key) != Some(hash) {
+            changed.push(key.as_str());
+        }
+    }
+    for key in old.views.hashes.keys() {
+        if !new.views.hashes.contains_key(key) {
+            changed.push(key.as_str());
+        }
+    }
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    // Compiled constructs this scan does not model fall back to all pages,
+    // so a data route file can never narrow a scope on its own when the
+    // compiled route file uses unmodelled constructs.
+    let mut routes = match std::fs::read_to_string(root.join("src/routes.rs")) {
+        Ok(source) => match view_routes(&source) {
+            Some(routes) => routes,
+            None => return Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    };
+    if let Ok(source) = std::fs::read_to_string(root.join(ROUTES_DATA_FILE)) {
+        let Some(data) = data_view_routes(&source) else {
+            return Vec::new();
+        };
+        routes.extend(data);
+    }
+    if routes.is_empty() {
+        return Vec::new();
+    }
+    let mut paths: Vec<String> = Vec::new();
+    for key in changed {
+        let Some((controller, action)) = view_route_key(key) else {
+            return Vec::new();
+        };
+        let mut matched = false;
+        for route in &routes {
+            if route.controller == controller && route.action == action {
+                matched = true;
+                if !paths.iter().any(|path| path == &route.path) {
+                    paths.push(route.path.clone());
+                }
+            }
+        }
+        if !matched {
+            return Vec::new();
+        }
+    }
+    if paths.is_empty() || paths.len() >= 64 {
+        return Vec::new();
+    }
+    paths
+}
+
+/// Turn `home/about.html.erb` into `("home", "about")`. Layouts, partials and
+/// files outside the convention are unscoped.
+fn view_route_key(key: &str) -> Option<(String, String)> {
+    let key = key.replace('\\', "/");
+    let (controller, file) = key.rsplit_once('/')?;
+    if controller.is_empty() || controller == "layouts" || file.starts_with('_') {
+        return None;
+    }
+    let action = file.split('.').next().unwrap_or_default();
+    if action.is_empty() || !file.contains('.') {
+        return None;
+    }
+    Some((controller.to_string(), action.to_string()))
+}
+
+/// One GET route that renders a conventional view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ViewRoute {
+    controller: String,
+    action: String,
+    path: String,
+}
+
+/// Static route scan for view scoping. Returns `None` when the source uses a
+/// route construct this scan does not model, so the caller falls back to an
+/// unscoped notice instead of naming the wrong path.
+fn view_routes(source: &str) -> Option<Vec<ViewRoute>> {
+    let mut routes = Vec::new();
+    for raw in source.lines() {
+        let line = raw.trim();
+        if line.starts_with("//") || line.is_empty() {
+            continue;
+        }
+        if line.contains("namespace(")
+            || line.contains("scope(")
+            || line.contains("nested")
+            || line.contains("_with_defaults")
+            || line.contains("shallow")
+        {
+            return None;
+        }
+        let mut rest = line;
+        while let Some(generic) = rest.find("::<") {
+            let before = &rest[..generic];
+            let method_start = before
+                .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                .map_or(0, |index| index + 1);
+            let method = &before[method_start..];
+            let after_generic = &rest[generic + 3..];
+            let Some(generic_end) = after_generic.find('>') else {
+                break;
+            };
+            let controller_type = &after_generic[..generic_end];
+            let after = &after_generic[generic_end + 1..];
+            let Some(open_relative) = after.find('(') else {
+                break;
+            };
+            let open = generic + 3 + generic_end + 1 + open_relative;
+            let Some(close) = route_closing_paren(rest, open) else {
+                break;
+            };
+            let args = quoted_args(&rest[open + 1..close]);
+            rest = &rest[close + 1..];
+            // Views live under the controller's own directory, which can
+            // differ from the URL resource name (BlogPostsController with
+            // `resources("posts")` renders `views/blog_posts/`).
+            let view_controller = controller_view_name(controller_type);
+            match method {
+                "root" => {
+                    if let Some(action) = args.first() {
+                        routes.push(ViewRoute {
+                            controller: view_controller.clone(),
+                            action: action.clone(),
+                            path: "/".to_string(),
+                        });
+                    }
+                }
+                "get" | "get_named" => {
+                    if let (Some(path), Some(action)) = (args.first(), args.get(1)) {
+                        routes.push(ViewRoute {
+                            controller: view_controller.clone(),
+                            action: action.clone(),
+                            path: path.clone(),
+                        });
+                    }
+                }
+                "resources" | "resources_only" | "resources_except" => {
+                    let Some(resource) = args.first() else {
+                        continue;
+                    };
+                    let name = resource.trim_matches('/').to_string();
+                    let includes = |action: &str| match method {
+                        "resources" => true,
+                        "resources_only" => args[1..].iter().any(|only| only == action),
+                        _ => !args[1..].iter().any(|except| except == action),
+                    };
+                    for (action, suffix) in [
+                        ("index", ""),
+                        ("new", "/new"),
+                        ("show", "/:id"),
+                        ("edit", "/:id/edit"),
+                    ] {
+                        if includes(action) {
+                            routes.push(ViewRoute {
+                                controller: view_controller.clone(),
+                                action: action.to_string(),
+                                path: format!("/{name}{suffix}"),
+                            });
+                        }
+                    }
+                }
+                "member" | "member_route" => {
+                    if args.len() >= 3 {
+                        let resource = args[0].trim_matches('/');
+                        routes.push(ViewRoute {
+                            controller: view_controller.clone(),
+                            action: args[2].clone(),
+                            path: format!("/{resource}/:id/{}", args[1].trim_matches('/')),
+                        });
+                    }
+                }
+                "collection" | "collection_route" => {
+                    if args.len() >= 3 {
+                        let resource = args[0].trim_matches('/');
+                        routes.push(ViewRoute {
+                            controller: view_controller.clone(),
+                            action: args[2].clone(),
+                            path: format!("/{resource}/{}", args[1].trim_matches('/')),
+                        });
+                    }
+                }
+                // A controller registration adds no route; the data file does.
+                "register_controller" => {}
+                // POST/PUT/PATCH/DELETE routes do not render a browser page.
+                "post" | "put" | "patch" | "delete" => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(routes)
+}
+
+/// Scan `routes.iron` data for GET routes that render a conventional view.
+///
+/// Mirrors the data grammar in `iron::route_data`: `root`, `get` and
+/// `resources` map to view-scoped paths; other verbs and `redirect` do not
+/// render a conventional view. Returns `None` for a source this scan cannot
+/// model, so the caller falls back to an unscoped notice instead of naming
+/// the wrong path.
+fn data_view_routes(source: &str) -> Option<Vec<ViewRoute>> {
+    let mut routes = Vec::new();
+    for raw in source.lines() {
+        let line = strip_data_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let verb = tokens.first()?.to_ascii_lowercase();
+        match verb.as_str() {
+            "root" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+                routes.push(ViewRoute {
+                    controller: controller_view_name(tokens[1]),
+                    action: tokens[2].to_string(),
+                    path: "/".to_string(),
+                });
+            }
+            "get" => {
+                let valid = tokens.len() == 4
+                    || (tokens.len() == 6 && tokens[4].eq_ignore_ascii_case("as"));
+                if !valid {
+                    return None;
+                }
+                routes.push(ViewRoute {
+                    controller: controller_view_name(tokens[2]),
+                    action: tokens[3].to_string(),
+                    path: normalize_data_path(tokens[1])?,
+                });
+            }
+            "resources" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+                let name = tokens[1].trim_matches('/');
+                if name.is_empty() {
+                    return None;
+                }
+                let controller = controller_view_name(tokens[2]);
+                for (action, suffix) in [
+                    ("index", ""),
+                    ("new", "/new"),
+                    ("show", "/:id"),
+                    ("edit", "/:id/edit"),
+                ] {
+                    routes.push(ViewRoute {
+                        controller: controller.clone(),
+                        action: action.to_string(),
+                        path: format!("/{name}{suffix}"),
+                    });
+                }
+            }
+            "post" | "put" | "patch" | "delete" | "head" | "options" => {
+                let valid = tokens.len() == 4
+                    || (tokens.len() == 6 && tokens[4].eq_ignore_ascii_case("as"));
+                if !valid {
+                    return None;
+                }
+            }
+            "redirect" => {
+                if tokens.len() != 3 {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(routes)
+}
+
+fn strip_data_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == b'#' && (index == 0 || bytes[index - 1].is_ascii_whitespace()) {
+            return &line[..index];
+        }
+    }
+    line
+}
+
+/// A data route path with one leading slash and no trailing slash, matching
+/// `iron::route_data`.
+fn normalize_data_path(path: &str) -> Option<String> {
+    let mut normalized = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    if normalized.len() > 1 && normalized.ends_with('/') {
+        normalized.pop();
+    }
+    let segments: Vec<&str> = normalized.split('/').collect();
+    if let Some(index) = segments.iter().position(|segment| segment.starts_with('*')) {
+        if index + 1 != segments.len() {
+            return None;
+        }
+    }
+    Some(normalized)
+}
+
+/// `HomeController` or `crate::controllers::AdminPostsController` to the view
+/// directory name (`home`, `admin_posts`).
+fn controller_view_name(type_name: &str) -> String {
+    let base = type_name.rsplit("::").next().unwrap_or(type_name);
+    let base = base.split('<').next().unwrap_or(base).trim();
+    let chars: Vec<char> = base.chars().collect();
+    let mut snake = String::new();
+    for (index, ch) in chars.iter().enumerate() {
+        if ch.is_uppercase() {
+            let previous_lower_or_digit =
+                index > 0 && (chars[index - 1].is_lowercase() || chars[index - 1].is_ascii_digit());
+            let next_lower = index + 1 < chars.len() && chars[index + 1].is_lowercase();
+            if index > 0
+                && (previous_lower_or_digit || (chars[index - 1].is_uppercase() && next_lower))
+            {
+                snake.push('_');
+            }
+            snake.extend(ch.to_lowercase());
+        } else {
+            snake.push(*ch);
+        }
+    }
+    snake
+        .strip_suffix("_controller")
+        .unwrap_or(&snake)
+        .to_string()
+}
+
+fn route_closing_paren(input: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, ch) in input.char_indices() {
+        if index < open {
+            continue;
+        }
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn quoted_args(input: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '"' {
+            continue;
+        }
+        let mut value = String::new();
+        let mut escaped = false;
+        for inner in chars.by_ref() {
+            if escaped {
+                value.push(inner);
+                escaped = false;
+            } else if inner == '\\' {
+                escaped = true;
+            } else if inner == '"' {
+                break;
+            } else {
+                value.push(inner);
+            }
+        }
+        args.push(value);
+    }
+    args
 }
 
 fn fingerprint_dir(root: &Path, extension: Option<&str>) -> Fingerprint {
@@ -1034,20 +1883,33 @@ const HASH_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 impl Fingerprint {
     fn mix(&mut self, path: &Path, buffer: &mut Vec<u8>) {
+        let key = path.to_string_lossy().into_owned();
+        self.mix_keyed(&key, path, buffer);
+    }
+
+    fn mix_keyed(&mut self, key: &str, path: &Path, buffer: &mut Vec<u8>) {
         // The mix is fixed in this source, so a fingerprint does not drift
         // between compiler versions, and it is not a security token.
         let mut hash = self.hash;
-        feed(&mut hash, path.to_string_lossy().as_bytes());
+        feed(&mut hash, key.as_bytes());
         feed(&mut hash, b"\0");
         buffer.clear();
-        match std::fs::File::open(path).and_then(|mut file| file.read_to_end(buffer)) {
-            Ok(_) => feed(&mut hash, buffer),
+        let readable = std::fs::File::open(path)
+            .and_then(|mut file| file.read_to_end(buffer))
+            .is_ok();
+        let mut file_hash = 0xcbf2_9ce4_8422_2325u64;
+        if readable {
+            feed(&mut hash, buffer);
+            feed(&mut file_hash, buffer);
+        } else {
             // An unreadable file still changes when it is replaced by a
             // readable one; mixing its name and a marker is enough.
-            Err(_) => feed(&mut hash, b"<unreadable>"),
+            feed(&mut hash, b"<unreadable>");
+            feed(&mut file_hash, b"<unreadable>");
         }
         self.hash = hash;
         self.files += 1;
+        self.hashes.insert(key.to_string(), file_hash);
     }
 }
 
@@ -1311,6 +2173,328 @@ mod tests {
     }
 
     #[test]
+    fn a_view_change_is_scoped_to_the_routes_that_render_it() {
+        let temp = Temp::new("view-scope");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "use crate::controllers::{HomeController, PostsController};\npub fn draw(app: &mut Application) {\n    app.root::<HomeController>(\"index\");\n    app.get::<HomeController>(\"/about\", \"about\");\n    app.get_named::<HomeController>(\"/contact\", \"contact\", \"contact\");\n    app.resources::<PostsController>(\"posts\");\n}\n",
+        );
+        temp.write("views/home/index.html.erb", "<h1>one</h1>");
+        temp.write("views/home/about.html.erb", "<p>about</p>");
+        temp.write("views/home/contact.html.erb", "<p>contact</p>");
+        temp.write("views/layouts/application.html.erb", "<html></html>");
+        temp.write("views/home/_form.html.erb", "<form></form>");
+        temp.write("views/posts/page.html.erb", "<div>unrouted</div>");
+        temp.write("views/posts/index.html.erb", "<ul></ul>");
+        temp.write("views/posts/show.html.erb", "<article></article>");
+        let base = ChangeStamp::scan(&temp.0);
+
+        temp.write("views/home/about.html.erb", "<p>about two</p>");
+        let about = ChangeStamp::scan(&temp.0);
+        assert!(views_changed(&base, &about) && !restart_needed(&base, &about));
+        assert_eq!(changed_view_paths(&temp.0, &base, &about), ["/about"]);
+
+        temp.write("views/home/index.html.erb", "<h1>two</h1>");
+        let both = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &about, &both), ["/"]);
+        assert_eq!(changed_view_paths(&temp.0, &base, &both), ["/about", "/"]);
+
+        temp.write(
+            "views/layouts/application.html.erb",
+            "<html lang=\"en\"></html>",
+        );
+        let layout = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &both, &layout),
+            Vec::<String>::new(),
+            "a layout affects every page"
+        );
+
+        temp.write("views/home/_form.html.erb", "<form><p></p></form>");
+        let partial = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &layout, &partial),
+            Vec::<String>::new(),
+            "a partial is not scoped"
+        );
+
+        temp.write("views/posts/page.html.erb", "<div>two</div>");
+        let unrouted = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &partial, &unrouted),
+            Vec::<String>::new(),
+            "a view with no GET route is not scoped"
+        );
+
+        temp.write("views/posts/show.html.erb", "<article>two</article>");
+        let show = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &unrouted, &show),
+            ["/posts/:id"],
+            "a resource show page keeps its URL pattern"
+        );
+
+        temp.write("views/posts/index.html.erb", "<ul><li></li></ul>");
+        let posts_index = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &show, &posts_index), ["/posts"]);
+    }
+
+    #[test]
+    fn resource_routes_map_views_by_controller_directory_not_resource_name() {
+        let temp = Temp::new("resource-view-scope");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "use crate::controllers::BlogPostsController;\npub fn draw(app: &mut Application) {\n    app.resources::<BlogPostsController>(\"posts\");\n    app.member::<BlogPostsController>(\"posts\", \"preview\", \"preview\");\n    app.collection::<BlogPostsController>(\"posts\", \"archive\", \"archive\");\n}\n",
+        );
+        temp.write("views/blog_posts/index.html.erb", "<ul></ul>");
+        temp.write("views/blog_posts/show.html.erb", "<article></article>");
+        temp.write("views/blog_posts/preview.html.erb", "<p>preview</p>");
+        temp.write("views/blog_posts/archive.html.erb", "<p>archive</p>");
+        temp.write("views/posts/index.html.erb", "<ul>wrong dir</ul>");
+        let base = ChangeStamp::scan(&temp.0);
+
+        temp.write("views/blog_posts/show.html.erb", "<article>two</article>");
+        let show = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &show), ["/posts/:id"]);
+
+        temp.write("views/blog_posts/preview.html.erb", "<p>preview two</p>");
+        let preview = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &show, &preview),
+            ["/posts/:id/preview"]
+        );
+
+        temp.write("views/blog_posts/archive.html.erb", "<p>archive two</p>");
+        let archive = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &preview, &archive),
+            ["/posts/archive"]
+        );
+
+        temp.write("views/posts/index.html.erb", "<ul>wrong dir two</ul>");
+        let wrong = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &archive, &wrong),
+            Vec::<String>::new(),
+            "the resource name is not the controller's view directory"
+        );
+    }
+
+    #[test]
+    fn unsupported_route_constructs_fall_back_to_an_unscoped_view_notice() {
+        let temp = Temp::new("view-scope-fallback");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "pub fn draw(app: &mut Application) {\n    app.scope(\"/admin\", |app| {\n        app.get::<AdminController>(\"/users\", \"index\");\n    });\n}\n",
+        );
+        temp.write("views/admin/users/index.html.erb", "one");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write("views/admin/users/index.html.erb", "two");
+        let after = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &before, &after),
+            Vec::<String>::new(),
+            "an unmodelled scope must not name the wrong path"
+        );
+
+        std::fs::remove_file(temp.0.join("src/routes.rs")).unwrap();
+        assert_eq!(
+            changed_view_paths(&temp.0, &before, &after),
+            Vec::<String>::new(),
+            "a missing route table falls back to all pages"
+        );
+    }
+
+    #[test]
+    fn route_data_views_are_scoped_like_compiled_routes() {
+        let temp = Temp::new("data-scope");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "pub fn draw(app: &mut Application) {\n    app.register_controller::<HomeController>();\n    app.apply_routes_data(include_str!(\"../routes.iron\"));\n}\n",
+        );
+        temp.write(
+            "routes.iron",
+            "# data routes\nroot HomeController index\nget /about HomeController index\nget /contact HomeController contact as contact\nresources posts PostsController\npost /notes NotesController create\nredirect /old /new\n",
+        );
+        temp.write("views/home/index.html.erb", "<h1>one</h1>");
+        temp.write("views/home/contact.html.erb", "<p>contact</p>");
+        temp.write("views/posts/index.html.erb", "<ul></ul>");
+        temp.write("views/posts/show.html.erb", "<article></article>");
+        temp.write("views/layouts/application.html.erb", "<html></html>");
+        let base = ChangeStamp::scan(&temp.0);
+
+        temp.write("views/home/index.html.erb", "<h1>two</h1>");
+        let index = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &index), ["/", "/about"]);
+
+        temp.write("views/home/contact.html.erb", "<p>contact two</p>");
+        let contact = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &index, &contact), ["/contact"]);
+
+        temp.write("views/posts/show.html.erb", "<article>two</article>");
+        let show = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &contact, &show), ["/posts/:id"]);
+
+        temp.write("views/posts/index.html.erb", "<ul><li></li></ul>");
+        let posts_index = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &show, &posts_index), ["/posts"]);
+
+        temp.write(
+            "views/layouts/application.html.erb",
+            "<html lang=\"en\"></html>",
+        );
+        let layout = ChangeStamp::scan(&temp.0);
+        assert_eq!(
+            changed_view_paths(&temp.0, &posts_index, &layout),
+            Vec::<String>::new(),
+            "a layout affects every page"
+        );
+    }
+
+    #[test]
+    fn route_data_scoping_falls_back_when_data_is_unmodelled() {
+        assert_eq!(
+            data_view_routes("post /notes NotesController create\nredirect /old /new\n"),
+            Some(Vec::new()),
+            "non-GET routes render no conventional view"
+        );
+        assert_eq!(
+            data_view_routes("GET /about/ HomeController index\n").expect("get")[0].path,
+            "/about"
+        );
+        assert_eq!(data_view_routes("root HomeController\n"), None);
+        assert_eq!(data_view_routes("nonsense HomeController index\n"), None);
+
+        let temp = Temp::new("data-scope-bad");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("routes.iron", "root HomeController index\n");
+        temp.write("views/home/index.html.erb", "one");
+        let base = ChangeStamp::scan(&temp.0);
+        temp.write("views/home/index.html.erb", "two");
+        let changed = ChangeStamp::scan(&temp.0);
+        assert_eq!(changed_view_paths(&temp.0, &base, &changed), ["/"]);
+
+        temp.write(
+            "routes.iron",
+            "root HomeController index\nnonsense command here\n",
+        );
+        assert_eq!(
+            changed_view_paths(&temp.0, &base, &changed),
+            Vec::<String>::new(),
+            "an unknown data command must not scope narrowly"
+        );
+    }
+
+    #[test]
+    fn controller_type_names_map_to_view_directories() {
+        assert_eq!(controller_view_name("HomeController"), "home");
+        assert_eq!(
+            controller_view_name("crate::controllers::PostsController"),
+            "posts"
+        );
+        assert_eq!(controller_view_name("AdminUsersController"), "admin_users");
+        assert_eq!(
+            controller_view_name("crate::admin::HTTPServerController"),
+            "http_server"
+        );
+    }
+
+    #[test]
+    fn a_template_and_stylesheet_edit_is_one_combined_generation() {
+        let temp = Temp::new("markup-style");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write(
+            "src/routes.rs",
+            "pub fn draw(app: &mut Application) {\n    app.root::<HomeController>(\"index\");\n}\n",
+        );
+        temp.write("views/home/index.html.erb", "one");
+        temp.write("public/app.css", "body { color: red; }");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write("views/home/index.html.erb", "two");
+        temp.write("public/app.css", "body { color: blue; }");
+        let after = ChangeStamp::scan(&temp.0);
+        assert!(views_changed(&before, &after));
+        assert!(styles_changed(&before, &after));
+        assert!(!assets_changed(&before, &after));
+        assert!(!restart_needed(&before, &after));
+
+        let status = hotreload_axum::LiveReload::new();
+        status.markup_styles_paths(changed_view_paths(&temp.0, &before, &after));
+        let value: serde_json::Value = serde_json::from_str(&status.status_json()).unwrap();
+        assert_eq!(value["change"], "markup-style");
+        assert_eq!(value["generation"], 1);
+        assert_eq!(value["mode"], "reload");
+        assert_eq!(value["paths"], serde_json::json!(["/"]));
+
+        temp.write("public/gate-asset.txt", "asset");
+        let with_asset = ChangeStamp::scan(&temp.0);
+        assert!(assets_changed(&after, &with_asset));
+        status.bump();
+        let value: serde_json::Value = serde_json::from_str(&status.status_json()).unwrap();
+        assert_eq!(value["change"], "asset");
+        assert_eq!(value["paths"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_late_second_save_in_a_burst_joins_the_first_generation() {
+        let temp = Temp::new("burst");
+        temp.write("views/home/index.html.erb", "one");
+        temp.write("public/app.css", "body { color: red; }");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write("views/home/index.html.erb", "two");
+        let view_only = ChangeStamp::scan(&temp.0);
+        temp.write("public/app.css", "body { color: blue; }");
+        let both = ChangeStamp::scan(&temp.0);
+        let mut scans = 0;
+        let settled = settle_save_burst(
+            view_only.clone(),
+            || {
+                scans += 1;
+                if scans == 1 {
+                    view_only.clone()
+                } else {
+                    both.clone()
+                }
+            },
+            || {},
+        );
+        assert_eq!(scans, 2 + BURST_QUIET_STEPS);
+        assert!(views_changed(&before, &settled));
+        assert!(styles_changed(&before, &settled));
+    }
+
+    #[test]
+    fn a_mid_write_core_snapshot_settles_to_the_final_state() {
+        let temp = Temp::new("core-burst");
+        temp.write("core/app.up", "version \"0\"\n");
+        let before = core::snapshot(&temp.0);
+        temp.write("core/app.up", "");
+        let mid_write = core::snapshot(&temp.0);
+        temp.write("core/app.up", "version \"0\"\n\n# changed\n");
+        let final_state = core::snapshot(&temp.0);
+        let mut scans = 0;
+        let settled = settle_core_snapshot(
+            mid_write.clone(),
+            || {
+                scans += 1;
+                if scans == 1 {
+                    mid_write.clone()
+                } else {
+                    final_state.clone()
+                }
+            },
+            || {},
+        );
+        assert_eq!(scans, 2 + BURST_QUIET_STEPS);
+        assert_ne!(settled, before);
+        assert_eq!(settled, final_state);
+    }
+
+    #[test]
     fn only_rust_changes_use_the_replay_path() {
         let temp = Temp::new("rust-only");
         temp.write(
@@ -1334,6 +2518,22 @@ mod tests {
         temp.write("config/app.toml", "x = 1");
         let after_config = ChangeStamp::scan(&temp.0);
         assert!(!after_manifest.rust_only_changed(&after_config));
+    }
+
+    #[test]
+    fn route_data_changes_load_without_a_restart() {
+        let temp = Temp::new("route-data");
+        temp.write("src/main.rs", "fn main() {}");
+        temp.write("routes.iron", "root HomeController index\n");
+        let before = ChangeStamp::scan(&temp.0);
+        temp.write(
+            "routes.iron",
+            "root HomeController index\nget /about HomeController index\n",
+        );
+        let after = ChangeStamp::scan(&temp.0);
+        assert!(routes_data_changed(&before, &after));
+        assert!(!restart_needed(&before, &after));
+        assert!(!before.rust_only_changed(&after));
     }
 
     #[test]

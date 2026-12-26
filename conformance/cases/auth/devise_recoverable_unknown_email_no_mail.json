@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "auth.recoverable.unknown_email_no_mail",
+  "feature": "auth.recoverable",
+  "level": "core",
+  "source": "devise:test/integration/recoverable_test.rb#when in paranoid mode and with an invalid e-mail, asking to reset a password should display a message that does not indicates that the e-mail does not exists in the database",
+  "notes": "Ported from the Devise recoverable paranoid-mode test. A reset request for an unknown address answers with the same generic message as a known address and sends no mail.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/password/forgot",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": { "email": "nobody@example.com" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "message": "If that address has an account, a reset link is on its way."
+          }
+        },
+        "mail": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iron 2.0 — one executable contract, two runtimes, agent-native by default — iron</title>
+  <meta name="description" content="The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.">
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/roadmap-2">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="iron">
+  <meta property="og:title" content="Iron 2.0 — one executable contract, two runtimes, agent-native by default — iron">
+  <meta property="og:description" content="The revised iron 2.0 plan: 19 cards in three capped waves toward one executable contract, two certified runtimes and an agent-native production lifecycle, with current evidence and named blockers.">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/roadmap-2">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="iron home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#auth">Auth</a>
+      <a href="/#wager">The wager</a>
+      <a href="/#promises">Promises</a>
+      <a href="/#works">What works</a>
+      <a href="/#architecture">Architecture</a>
+      <a href="/#doctrine">Doctrine</a>
+      <a href="/docs/hosts">Hosts</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>README</span>
+            <small>The manual</small>
+          </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2" aria-current="page" class="is-active">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
+          <a href="/docs/auth">
+            <span>Auth manual</span>
+            <small>The complete layer</small>
+          </a>
+          <a href="/docs/auth-crates">
+            <span>Auth crates</span>
+            <small>The design</small>
+          </a>
+          <a href="/docs/auth-axum">
+            <span>Axum adapter</span>
+            <small>Phase 1 preview</small>
+          </a>
+          <a href="/docs/auth-multi-framework">
+            <span>Multi-framework</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/auth-multi-framework-blog">
+            <span>Kickoff blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/auth-build-log">
+            <span>Build log</span>
+            <small>Daily record</small>
+          </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
+          <a href="/docs/auth-demo">
+            <span>Try auth</span>
+            <small>Five-minute demo</small>
+          </a>
+          <a href="/docs/auth-ports">
+            <span>Rust vs Go</span>
+            <small>Two ports</small>
+          </a>
+          <a href="/docs/auth-blog">
+            <span>Auth blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/hot-reload">
+            <span>Hot reload</span>
+            <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
+          </a>
+          <a href="/docs/doctrine">
+            <span>Doctrine</span>
+            <small>The argument</small>
+          </a>
+          <a href="/docs/batteries">
+            <span>Batteries</span>
+            <small>The map</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Porting</span>
+            <small>The backlog</small>
+          </a>
+          <a href="/docs/cache">
+            <span>Caching</span>
+            <small>Post-1.0 battery</small>
+          </a>
+          <a href="/docs/hosts">
+            <span>Host adapters</span>
+            <small>Twelve surfaces</small>
+          </a>
+          <a href="/docs/hosts-blog">
+            <span>Hosts blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/falsifiers">
+            <span>Falsifiers</span>
+            <small>The tests</small>
+          </a>
+          <a href="/docs/audit">
+            <span>Audit</span>
+            <small>The review</small>
+          </a>
+          <a href="/docs/upgrading">
+            <span>Upgrading</span>
+            <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Demo</span>
+            <small>The blog</small>
+          </a>
+          <a href="/docs/go">
+            <span>Go port</span>
+            <small>The port</small>
+          </a>
+          <a href="/docs/go-tutorial">
+            <span>Go tutorial</span>
+            <small>First 15 minutes</small>
+          </a>
+          <a href="/docs/go-guides">
+            <span>Go guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/go-postgres">
+            <span>Go sessions</span>
+            <small>PostgreSQL</small>
+          </a>
+          <a href="/docs/go-porting">
+            <span>Go creation</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/go-blog">
+            <span>Go blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#what-changed-in-this-revision">What changed in this revision</a></li>
+              <li><a href="#the-20-goal">The 2.0 goal</a></li>
+              <li><a href="#what-10-certified-the-starting-line">What 1.0 certified (the starting line)</a></li>
+              <li><a href="#research-inputs-december-2026">Research inputs (December 2026)</a></li>
+              <li><a href="#efficiency-rules">Efficiency rules</a></li>
+              <li><a href="#waves">Waves</a></li>
+              <li><a href="#known-blockers-do-not-fake-these">Known blockers (do not fake these)</a></li>
+              <li><a href="#how-progress-is-reported">How progress is reported</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Roadmap · 2.0</p>
+<h1 id="iron-20--one-executable-contract-two-runtimes-agent-native-by-default">Iron 2.0 — one executable contract, two runtimes, agent-native by default</h1>
+<p>Status: revised plan, 2026-12-18, written after the 1.0.0 freeze. Board data:
+<a href="/design/card-board/roadmap-2.0.json"><code>site/public/design/card-board/roadmap-2.0.json</code></a>;
+rendered board: <code>/roadmap-2.0</code>. This file is the &quot;why&quot; and the wave plan; the
+JSON board is the same cards in the card-board schema. Research inputs are
+dated December 2026 and marked as inputs, not as vendor commitments.</p>
+<h2 id="what-changed-in-this-revision">What changed in this revision</h2>
+<p>The first draft had 21 cards in four weekly lanes. This revision cuts it to
+<strong>19 cards in three capped waves</strong>, with no change to the 2.0 goal:</p>
+<ul>
+<li><strong>A2-14 is merged into A2-11.</strong> Uniqueness, validation contexts and
+after-commit callbacks now have one ORM owner and one integration pass.</li>
+<li><strong>A2-18 (disk-spooled uploads) is deferred out of 2.0.</strong> Buffered routes keep
+the 8 MiB cap and streaming bodies already exist. It is production hardening
+after 2.0, not a 2.0 gate.</li>
+<li><strong>Three waves replace four weeks:</strong> at that revision, Now (4 cards), Next
+(5 cards), Later (5 active cards) plus Blocked (2) and Shipped (3). Blocked
+cards do not consume a wave slot; current lane counts are in the 2026-12-20
+status below.</li>
+<li><strong>Dependencies are corrected.</strong> A2-01 and A2-02 no longer depend on later
+cards; A2-10 follows A2-04; A2-21 follows A2-13; shipped prerequisites are
+marked <code>(shipped)</code>.</li>
+<li><strong>Evidence is current to reload pass 16.</strong> Local Windows reference-host runs
+pass at <code>109abf9</code> (controller gate), <code>8b7d1d1</code> (route edit 147.5 ms and
+ten-phase soak) and <code>1a95111</code> (prior nine-phase soak). The live reload-budget CI
+job passed on 2026-12-20 (CI run <code>50629977150</code>, job <code>156226328109</code>), and again at commit <code>ef7e5fc</code> (CI run <code>50632354673</code>, job <code>156233818414</code>; 11 gate tests, total 25.4 ms vs 270 ms, both safety checks).</li>
+</ul>
+<p><strong>Status on 2026-12-20 (updated):</strong> 16 of 19 cards are shipped on the integrated
+  tree; A2-05 is in review and A2-20 stays blocked. A2-06 and A2-08 closed on
+  2026-12-20 after green live GitHub Actions runs at commit <code>f4d513c</code>: Passkey
+  ceremony run <code>50629977190</code> (job <code>156226327986</code>, <code>ubuntu-24.04</code>: register,
+  enroll, sign-out and passkey sign-in passed) and CI run <code>50629977150</code> (Reload
+  gate job <code>156226328109</code>, <code>windows-latest</code>: 11 gate tests, live medians detect
+  1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs 270 ms,
+  both safety checks, <code>reload-live</code> artifact uploaded). Both also passed at
+  commit <code>ef7e5fc</code>: Passkey ceremony run <code>50632354672</code> (job <code>156233818302</code>) and
+  CI run <code>50632354673</code> (Reload gate job <code>156233818414</code>: 11 gate tests, total
+  25.4 ms vs 270 ms, both safety checks, <code>reload-live</code> artifact uploaded). All
+  seven pull-request workflows passed at commit <code>ef7e5fc</code>. A2-19 is spike
+  complete and its in-repo follow-up cards GO-04, GO-05 and GO-06 shipped on
+  2026-12-20; the card stays open because the canonical <code>Bindles/gohotreload</code>
+  brief was not available (HTTP 404, rechecked 2026-12-20). <strong>A2-05 is in review
+  on canonical <code>Bindles/ironauth</code> PR #1</strong> (<a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">pull
+  1</a>, branch <code>feat/scopes</code>, head
+  <code>63afe8a</code>, five commits from base <code>main</code> <code>d58f4f5</code>):
+  the branch adds scoped auth, <code>auth.scopes</code> vectors and drift sync, default
+  <code>MinPasswordLength</code> 15 and one-use TOTP replay, plus <code>f06bc1b</code> scoped
+  benchmarks and throttle tests, <code>da15527</code> docs and <code>63afe8a</code> doc/comment fixes. Locally on Go 1.27.5
+  Windows amd64, <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, the
+  drift test against this workspace&#39;s vectors and <code>go test ./conformance</code> pass;
+  docs/site checks pass (full Go suite at <code>f06bc1b</code>, focused scoped test at
+  <code>63afe8a</code>); PR check <code>test</code> is green at <code>63afe8a</code>. The PR is open
+  and mergeable, <strong>not merged</strong>, and <code>go/v1.0.0</code> is <strong>not tagged</strong>, so the card
+  is not shipped. GSC-24 (Go tests plus Rust per-mount test
+  <code>t12_scoped_throttle_budgets_are_per_mount</code> in <code>crates/iron-auth-core/tests/scopes.rs</code>)
+  and GSC-27 (benchmarks recorded in canonical <code>PERFORMANCE.md</code>) are done on the branch. Remaining GSC items:
+  GSC-25 shared session backend is an explicit non-goal (in-memory session store
+  only), GSC-28 has new SQLite/Postgres migration/rollback notes but no SQL
+  adapter test, GSC-29 legacy in-repo Go copy decision not made and GSC-30
+  merge/tag/board closeout pending. <strong>A2-20</strong> stays blocked on the A2-05 merge/tag and on an owner
+  decision to change <code>DECISIONS.md</code> ADR-001, which keeps passkeys out of scope
+  for 1.x. The shared kit passes <strong>100/100</strong> cases (<strong>99/99 core</strong>) on iron and
+  in-repo Go under fixture spec <strong>v11</strong>, with the same <code>cases_hash</code>
+  <code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code>. AUTH-14
+  added timeoutable as the 15th Devise-sourced auth case (Rust <code>Auth::with_clock</code>
+  host clock seam and the <code>Config.Now</code>-driven Go fixture) and positive
+  confirmation as the 16th (fixture control route, confirmation mail token
+  capture and sign-in after confirmation).
+  Evidence per card is below and in <code>site/public/design/card-board/roadmap-2.0.json</code>;
+  the dated log is in <code>BATTERIES.md</code>.</p>
+<p><strong>2026-12-21 Core Studio slice, Phase 2 complete:</strong> the Iron Core Studio
+vertical slice is in this working tree beside 2.0, with all Phase 2 cards
+CS-01 to CS-08 shipped: <code>crates/up</code> (<code>iron-up</code>: one tree with exact UP, Ruby,
+Python and Rust printings and <code>Rust-only: </code> refusals; one to three units; zero to
+two validation rules including <code>length</code>; an optional update guard and a destroy
+guard per unit), <code>iron core sync</code> (with <code>--check</code>, <code>--dry-run</code>, <code>--from</code>),
+<code>iron core restore &lt;revision&gt;</code> (last 5 synced revisions in
+<code>.iron/core-history/</code>, listed in <code>get_core_state.history</code>),
+<code>iron core verify --base URL</code>, <code>iron core openapi</code>, <code>iron core script</code>,
+<code>src/generated_core.rs</code> and <code>iron:core</code> routes-block emission, per-unit stores
+behind <code>IRON_CORE_DATA</code> that reload on every use with a lock file and a bounded
+2 s lock wait on writes, the <code>core/</code> loop in <code>iron dev</code>, the eight-tool
+read-only MCP bridge (adds <code>get_core_openapi</code> and <code>preview_core_edit</code>),
+<code>iron new --core</code>, core detection in <code>iron deploy:init</code> and <code>iron smoke</code>
+(core smoke also runs the full <code>iron core verify</code> script), and
+<code>examples/core-studio/</code> (blog app, revision <code>13a449ecf83c</code>, three checked-in
+views). Focused checks on 2026-12-21: <code>cargo test -p iron-up</code> (44 pass),
+<code>cargo test -p core-studio</code> (10 pass), <code>cargo test -p iron-cli --bin iron</code>
+(322 pass, 34 core tests, 14 MCP tests), <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass, including a real <code>iron core restore</code>),
+<code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass), <code>cargo test -p iron-cli --test deploy_smoke</code> (3 pass), <code>iron smoke</code> in <code>examples/core-studio</code>
+(5 checks), <code>iron core verify --base URL</code> (22 steps match) and <code>sh examples/core-studio/smoke.sh</code> (pass). The
+slice is not one of the 19 2.0 cards; its manual is
+<a href="/docs/core-studio"><code>CORE_STUDIO.md</code></a>, the story is
+<a href="/docs/core-studio-blog"><code>CORE_STUDIO_BLOG.md</code></a> and the Phase 2 cards are in
+<a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
+<h2 id="the-20-goal">The 2.0 goal</h2>
+<p><strong>By 2.0, iron is one executable contract with two certified runtimes and an
+agent-native production lifecycle.</strong> Not a promise that more features exist;
+a promise that a feature is <em>certified the same way</em> in Rust and Go, that an
+agent can discover and drive it without screenshots, and that a generated app
+has the production shape a 2026 team expects on day one.</p>
+<p>Five pillars, each with a test that fails today:</p>
+<ol>
+<li><strong>One executable contract.</strong> The shared conformance kit is the product
+contract. It grows from 83 cases (1.0) to cover HTTP routing, request
+traces, storage, the agent surface and conformance reports. A feature
+table entry may say <code>pass</code> only when both hosts pass the same case files
+with the same <code>cases_hash</code>.</li>
+<li><strong>Two certified runtimes.</strong> Rust/Axum is the reference; Go/<code>net/http</code> is a
+certified peer, not a second implementation with a README claim. The
+canonical <code>Bindles/ironauth</code> repo closes GSC-00..GSC-30 and tags a Go
+release; the Go host runner grows from auth/ORM/audit/flags/tenancy/
+webhooks/media/jobs to traces, storage, HTTP and scoped auth in one kit.</li>
+<li><strong>Agent-native by default.</strong> A generated app is readable and drivable by a
+coding agent with no hidden state: <code>iron describe --json</code>, a stable CLI
+error envelope, a managed <code>AGENTS.md</code> block, <code>/llms.txt</code>, a read-only dev
+MCP bridge, and <code>iron certify --json</code> that returns the conformance report an
+agent can trust.</li>
+<li><strong>Production lifecycle by default.</strong> Graceful shutdown is bounded and
+visible (<code>/ready</code> flips to 503 during drain), HTTP metrics/traces have a
+stable seam without forcing an OTel dependency, the reload budget is a CI
+gate instead of a table, and <code>iron deploy:init</code> + <code>iron smoke</code> generate and
+verify a deployable shape.</li>
+<li><strong>Auth depth on both runtimes.</strong> Passkeys have a real browser ceremony test,
+scoped auth is in the canonical Go module, and the remaining Devise/Rails
+gaps (admin mounts, ORM constraints and validation contexts, after-commit
+callbacks) are closed by shared cases, not by prose.</li>
+</ol>
+<p><strong>What 2.0 is not:</strong> a rewrite of <code>iron::orm</code>, an all-in-one cloud platform, a
+second ORM dialect, or a claim that hot reload is a cross-language standard.
+Hot reload is already a 1.0 strength; 2.0 keeps it measured and makes the rest
+of the lifecycle meet its standard.</p>
+<h2 id="what-10-certified-the-starting-line">What 1.0 certified (the starting line)</h2>
+<ul>
+<li>Rust workspace at <code>1.0.0</code>, versioning rules in <code>VERSIONING.md</code>, MSRV 1.89,
+local annotated tag <code>v1.0.0</code> on the release commit (not pushed).</li>
+<li>83 shared conformance cases (82 core) pass on iron and the Go host with
+<code>cases_hash</code> <code>3b6db8b7b37837e31140b378b9ea3cfbc29730da9fc27565a67ce6e02dd47004</code>.</li>
+<li>Auth: scoped auth on iron and the in-repo <code>go/</code> copy (legacy vector and
+shared <code>auth.scopes</code> case); 18 auth cases in the shared kit; passkey routes
+exist behind the optional feature.</li>
+<li>Hot reload, local Windows reference-host runs (not CI):<ul>
+<li>controller gate at <code>109abf9</code>: detect 4.0, rebuild 2.1, swap/warm 1.6,
+paint 10.0 ms, total <strong>30.3 ms</strong> (trial 1 shared-host outlier 180.3 ms;
+trials 2-7 literal patches 1.7-2.6 ms; detect outliers 53 and 67 ms); all
+five gate rows and both safety checks pass;</li>
+<li>route hot slice at <code>8b7d1d1</code>: rebuild 139.1 (compile 138.0), swap 1.4,
+request 4.0 ms, total <strong>147.5 ms</strong> against 545.9 ms full-plugin fallback;
+pass 15 at <code>0511ae3</code> measured 148.0 ms against 531.8 ms;</li>
+<li>ten-phase soak at <code>8b7d1d1</code> (default above-normal worker priority): 15
+unloaded controller reloads median 157 ms (rebuild 152.0 ms, compile
+149.8 ms), 15 literal patches median 6 ms, failed controller edit 884 ms
+with no full-plugin retry and 241 ms recovery on the prestarted worker,
+route add/remove 161/147 ms, 3,095 concurrent requests through 15 mixed
+reloads with 0 bad responses, host+worker combined memory delta +3.62 /
++2.49 MiB with both workers sampled, idle workers stopped and restarted at
+10 s while the page stayed up; normal-priority clean comparison in
+<code>soak-normal-8b7d1d1.json</code>; prior nine-phase soak at <code>1a95111</code> (code
+<code>109abf9</code>) recorded 15 unloaded reloads median 150 ms (rebuild 133.0 ms),
+3,635 concurrent requests and +1.38 / +1.48 MiB host memory.</li>
+<li>The earlier generated-project browser gate is green in CI (run 42, id
+<code>50109386153</code>, commit <code>34cf2eb</code>). The live reload-budget job (<code>reload</code> in
+<code>.github/workflows/ci.yml</code>) passed on 2026-12-20 at commit <code>f4d513c</code> (CI
+run <code>50629977150</code>, job <code>156226328109</code>: 11 gate tests, live medians detect
+1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 ms, total 12.9 ms vs
+270 ms; both safety checks; <code>reload-live</code> artifact uploaded), closing
+A2-08.</li>
+</ul>
+</li>
+<li>Honest opens carried into 2.0: external adopters (H17), external security
+review (D10), live S3 (I-25), canonical <code>Bindles/ironauth</code> GSC cards,
+<code>devise_for :admins</code>, ORM breadth and shared storage/trace cases.</li>
+</ul>
+<h2 id="research-inputs-december-2026">Research inputs (December 2026)</h2>
+<p>Used to frame the waves; re-check before committing to a card.</p>
+<ul>
+<li><strong>Auth:</strong> WebAuthn Level 3 became a W3C Recommendation on 25 August 2026;
+OAuth 2.1 was still a draft (draft-17, 31 October 2026); OWASP ASVS 5.0
+(May 2025) is the current application-security baseline. Passkeys are
+mainstream, so &quot;routes exist&quot; is no longer enough: the browser ceremony
+needs a reproducible test.</li>
+<li><strong>The 2026 generated-app bar:</strong> Rails 8 ships Kamal/Solid/Turbo defaults;
+Laravel 13 has an AI SDK; Django 6 has Tasks; Phoenix 1.8 has <code>AGENTS.md</code> and
+magic-link auth; Loco 1.0 (July 2026) is the Rust comparison point. A
+generator that stops at CRUD is behind the bar.</li>
+<li><strong>Agent-native patterns:</strong> Next.js exposes <code>/_next/mcp</code> and a managed
+<code>AGENTS.md</code>; Laravel Boost ships MCP tooling; Nx is JSON-first for agents.
+The differentiator is a <em>certified</em> contract an agent can query, not only an
+MCP server.</li>
+<li><strong>Production shape:</strong> Kubernetes sends SIGTERM and waits 30 s by default;
+OpenTelemetry Rust has stable metrics and logs with traces in beta
+(late 2025–2026); PostgreSQL 19 shipped 19 November 2026; S3 supports
+conditional writes; SLSA 1.2 and Sigstore-style provenance are the supply
+chain baseline.</li>
+<li><strong>Go runtime (1.25–1.27):</strong> <code>http.CrossOriginProtection</code> (1.25), <code>json/v2</code>
+GA (1.27), <code>ServeMux</code> redirect 301→307 (1.26), <code>testing/synctest</code> and
+<code>crypto/mldsa</code>. Go hot reload in the ecosystem is restart-based (air,
+reflex) or readiness-gated proxy handoff (go-dev); <code>yaegi</code> is experimental
+and <code>plugin</code> is Linux/macOS only. <code>gohotreload</code> cannot copy iron&#39;s
+in-process hot slice without solving that; treat it as a measured spike.</li>
+<li><strong>Hot reload leaders:</strong> Dioxus 0.7 Subsecond is the closest Rust peer; no
+cross-language hot-reload standard exists. The versioned protocol is still
+an adoption opportunity.</li>
+</ul>
+<h2 id="efficiency-rules">Efficiency rules</h2>
+<ol>
+<li><strong>At most five active cards per wave.</strong> Blocked cards do not take a slot;
+a card that fails its check is fixed or split, not duplicated.</li>
+<li><strong>Disjoint files, contract first.</strong> One owner per file. If both runtimes are
+affected, the shared conformance case lands before either host adapter.</li>
+<li><strong>One integration and verification pass between waves.</strong> A card is shipped
+only when its named check passes on the integrated tree.</li>
+<li><strong>No new library or feature outside the named test.</strong> OTel stays optional;
+no database-level constraint engine is smuggled into the ORM cards.</li>
+<li><strong>No claim without a command, commit and result file.</strong> CI-only claims wait
+for a green CI run.</li>
+</ol>
+<h2 id="waves">Waves</h2>
+<h3 id="now--close-the-10-seams-and-go-scopes-in-review-4-shipped-1-in-review">Now — close the 1.0 seams and Go scopes in review (4 shipped, 1 in review)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>What ships</th>
+<th>Done when / evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A2-03 Agent pack</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td><code>iron new</code> writes a managed <code>AGENTS.md</code> block with commands, architecture and the conformance rule; <code>iron agents sync</code> refreshes only that block; the site publishes <code>/llms.txt</code> with the doc map.</td>
+<td><code>crates/iron-cli/src/agents.rs</code> + CLI wiring; 6 agent tests pass, generated-app snapshot passes, real CLI smoke passed, idempotent sync preserves outside edits and refuses broken markers, site docs check passes.</td>
+</tr>
+<tr>
+<td>A2-04 Shared trace cases</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td>Three shared trace cases under <code>conformance/cases/trace/</code> (request id echoed, status/bytes recorded, reset clears the ring) for iron and Go.</td>
+<td>Landed under spec v7 and carried to v11 (six trace cases today after GO-05/GO-06); both runners pass 100/100 all (99/99 core) with one <code>cases_hash</code>.</td>
+</tr>
+<tr>
+<td>A2-06 Passkey browser ceremony</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td>Playwright CDP virtual-authenticator test that enrolls and signs in with a passkey on the reference app; README truth-up.</td>
+<td><code>scripts/passkey-ceremony.mjs</code> + <code>.github/workflows/passkey-ceremony.yml</code> + reference wiring; local Chromium 1187 / Playwright 1.55.0 run passed enroll, sign-out and passkey sign-in; <code>cargo test -p reference</code> (3) and passkey routes (8) pass. Live CI: Passkey ceremony run <code>50629977190</code> (job <code>156226327986</code>) passed on <code>ubuntu-24.04</code> at commit <code>f4d513c</code> on 2026-12-20 (register password account, enroll passkey, sign out and sign in with passkey all passed; run completed in 4m44s).</td>
+</tr>
+<tr>
+<td>A2-08 Reload budget CI gate</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">S</td>
+<td>Live CI job in <code>.github/workflows/ci.yml</code> runs <code>gate.test.mjs</code>, checks the latest recorded clean run and runs <code>gate.mjs --run</code> on <code>windows-latest</code>.</td>
+<td>Local 2026-12-20: 11 gate tests pass and <code>gate.mjs --latest</code> passes at 30.3 ms vs 270 ms; prior pass 15/16 local runs pass. Live CI: CI run <code>50629977150</code> (Reload gate job <code>156226328109</code>) passed on <code>windows-latest</code> at commit <code>f4d513c</code> on 2026-12-20 with 11 gate tests, <code>gate.mjs --latest</code> at 30.3 ms, live 7-trial medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms, both safety checks (24 old-generation 200 responses during build with 0 failures; failed build kept generation 2), and the <code>reload-live</code> artifact uploaded.</td>
+</tr>
+<tr>
+<td>A2-05 Go scopes in canonical <code>ironauth</code></td>
+<td><strong>In review: PR #1 open; not merged or tagged</strong></td>
+<td align="right">L</td>
+<td>Port the in-repo Go scoped auth to <code>Bindles/ironauth</code> (GSC-00..GSC-30), sync <code>auth.scopes</code> vectors, run its suite and tag <code>go/v1.0.0</code> when parity holds. PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch <code>feat/scopes</code> (head <code>63afe8a</code>, five commits from base <code>d58f4f5</code>: <code>3fed8a0</code>, <code>04e59f5</code>, <code>f06bc1b</code>, <code>da15527</code>, <code>63afe8a</code>) adds the scoped <code>auth.v2</code> envelope, registry/collision checks, per-scope CSRF/cookies/sign-out/links/OAuth/TOTP challenge keys, legacy migration, <code>MinPasswordLength</code> 15 and one-use TOTP replay (<code>Store.ConsumeTOTPStep</code>, <code>User.TOTPLastUsedStep</code>, atomic memory compare-and-set). <code>f06bc1b</code> adds two-scope benchmarks and throttle-isolation tests; <code>da15527</code> records benchmark medians in canonical <code>PERFORMANCE.md</code>, states per-scope/per-mount throttle parity in <code>PARITY.md</code>, and adds SQLite/Postgres rollback and upgrade notes in <code>GUIDES.md</code>.</td>
+<td>Canonical Go 1.27.5 local checks pass: <code>go vet ./...</code>, <code>go test ./...</code>, <code>go test -race ./...</code>, <code>go test ./conformance</code> (includes <code>scopes-sign-in-and-logout-isolation</code>) and <code>TestFixtureMatchesRustCheckout</code> against this workspace&#39;s vectors; canonical docs/site checks pass; PR check <code>test</code> is green at <code>63afe8a</code> (PR open, mergeable clean). Benchmark medians at <code>f06bc1b</code>: <code>CurrentUser</code> 2,741 ns/op (3,184 B/op, 44 allocs/op), two-scope <code>ScopedCurrentUser</code> 3,880 ns/op (3,888 B/op, 63 allocs/op), envelope read 3,652, parse 3,701, encode 1,707 ns/op; no speedup is claimed. GSC-24 and GSC-27 are done on the branch. Still open: PR not merged, <code>go/v1.0.0</code> not tagged; GSC-25 explicit non-goal (in-memory sessions only), GSC-28 has new SQL notes but no SQL adapter test, GSC-29 legacy in-repo Go copy decision and GSC-30 closeout.</td>
+</tr>
+</tbody></table></div>
+<h3 id="next--lifecycle-dev-loop-and-auth-depth-5-shipped">Next — lifecycle, dev loop and auth depth (5 shipped)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A2-07 Bounded shutdown and drain</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td><code>Config::drain_timeout</code> default 30 s + builder + <code>IRON_DRAIN_TIMEOUT_SECONDS</code>; <code>DrainState</code> + <code>serve_with_shutdown_and_drain</code>; <code>/ready</code> 503 adds draining check, <code>/health</code> stays 200, forced abort at budget. <code>crates/iron/tests/drain.rs</code> (2 real-socket tests) and <code>server::</code> 40 tests pass; documented in <code>METRICS.md</code>.</td>
+</tr>
+<tr>
+<td>A2-09 HTTP metrics seam</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td>Dependency-free <code>iron::metrics</code> seam with <code>MemoryRecorder</code>, optional <code>metrics-otel</code> feature with no OTel crate; request method, route, status and duration recorded once at router edge. Real-router test + unit tests pass; default and feature-on checks pass; OTel stability table in <code>METRICS.md</code>.</td>
+</tr>
+<tr>
+<td>A2-12 Dev MCP bridge (read-only)</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">L</td>
+<td>Loopback-only bridge in <code>iron dev</code> with six read-only tools (<code>get_core_state</code> and the <code>get_errors</code> core entry were added by the Core Studio slice), Host guard, <code>IRON_MCP_PORT</code> / app-port+1 fallback; <code>DEV_MCP.md</code> and <code>CORE_STUDIO.md</code> document shapes and errors. One shared route contract: <code>crates/iron-conformance/src/route_check.rs</code> owns the route table and matcher for the Rust fixture and bridge, checked against fixture spec v11 and the shared <code>http.route_check</code> case. <code>cargo test -p iron-cli --bin iron mcp</code> (12 pass), <code>cargo test -p iron-conformance route_check</code> (2 pass), <code>cargo test -p iron-cli --test dev_mcp_process</code> (1 pass; six-tool list and <code>core_unavailable</code> for an app without <code>core/</code>) and <code>cargo test -p iron-cli --test dev_core_process</code> (3 pass; real <code>iron dev</code> core startup sync, view edit, refusal and recovery in a probe app, and a real <code>examples/core-studio</code> app copy serving changed HTTP behavior after a view edit) pass.</td>
+</tr>
+<tr>
+<td>A2-13 <code>iron certify --json</code></td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td><code>crates/iron-cli/src/certify.rs</code> returns schema-1 report, verdict and next actions; <code>--report</code> writes the same JSON; exit 0 on pass, 1 on seeded failure, setup errors use the stable envelope. 6 certify tests pass including schema check; real fixture run passed under spec 9.</td>
+</tr>
+<tr>
+<td>A2-15 <code>devise_for :admins</code> shared case</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">S</td>
+<td><code>conformance/cases/auth/devise_for_admins_scopes.json</code> covers <code>/auth</code> + <code>/admin/auth</code> register, sign-in, isolated sign-out and cross-scope CSRF refusal; passes on iron and in-repo Go with the same <code>cases_hash</code>; <code>AUTH_SCOPES.md</code> / AUTH-14 notes updated.</td>
+</tr>
+</tbody></table></div>
+<h3 id="later--storage-orm-depth-production-shape-go-spike-and-docs-4-shipped-1-open">Later — storage, ORM depth, production shape, Go spike and docs (4 shipped, 1 open)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Status</th>
+<th align="right">Effort</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A2-10 Shared storage cases</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td>Three cases under <code>conformance/cases/storage/</code> (put/get/delete + round trip, signed URL verify/expiry, local adapter round trip/reset) with Rust and Go disk adapters; fixture spec bumped v8 and carried to v11; both hosts pass 100/100 all (99/99 core) with the same hash. Live S3 stays open.</td>
+</tr>
+<tr>
+<td>A2-11 ORM constraints and callbacks</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">L</td>
+<td><code>ValidationContext</code>, scoped <code>Database::validate_uniqueness</code> builder, <code>Model::after_commit</code>/<code>after_rollback</code> + derive attributes; hooks defer to outermost commit, merge savepoints and use decoded snapshots. <code>crates/iron/tests/orm_constraints.rs</code> 10 tests pass on memory and SQLite; shared cases <code>orm.validation_contexts_scoped_uniqueness</code> and <code>orm.transaction_callbacks</code> pass on both hosts; O-02 notes and scorecard updated. Wider Rails suite stays partial.</td>
+</tr>
+<tr>
+<td>A2-17 <code>iron deploy:init</code> and <code>iron smoke</code></td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">L</td>
+<td><code>deploy:init</code> writes <code>Dockerfile</code>, <code>.dockerignore</code>, health-checked <code>deploy.json</code>; <code>smoke</code> builds, boots on loopback with temp database and checks <code>/</code>, <code>/health</code>, <code>/ready</code> and one route. <code>deploy_smoke</code> 2 tests pass (74.65 s), including a real generated app with a scaffolded distinct <code>GET /posts</code> route; no cloud credentials. Docker is unavailable here, so the image build is unverified.</td>
+</tr>
+<tr>
+<td>A2-19 Go request/trace core + reload spike</td>
+<td><strong>Open: GO-04..GO-06 shipped in-repo; spike complete, canonical brief unavailable</strong></td>
+<td align="right">XL</td>
+<td>GO-04 (Go HTTP request core), GO-05 (Go trace middleware) and GO-06 (shared HTTP/trace negative cases) shipped in <code>go/host</code> on 2026-12-20 with four shared cases; both real conformance CLIs pass 100/100 (99/99 core, same <code>cases_hash</code> <code>6d07ad78f78f5d4839f611cd9ec49e55a81f0ea6247becaea95486328f911deb</code>); <code>go test ./...</code>, <code>go vet ./...</code>, <code>cargo test -p iron-conformance</code>, <code>cargo test -p conformance-fixture</code> and the <code>mount_with_fallback_router</code> test pass; shared <code>http.host_semantics</code> pins exact <code>Allow</code> order for <code>/posts/:id</code>, and the storage blob shared case pins <code>/storage/blobs/*</code> order plus bare-wildcard 404; direct Go and Rust fixture tests pin <code>Allow</code> ordering, bare-wildcard 404, HEAD trace bytes and the table jobs routes; the Go fixture&#39;s single route registry owns handlers and trace metadata and is checked against every route in <code>spec.json</code> (<code>trace.go</code> derives labels from it; 405 traces keep the route label when the table sets one, with router fallback labels; direct Go and Rust fixture tests pin <code>/auth</code> roots and the JSON 404 response on trailing-slash paths), and <code>go/host</code> tests cover explicit auth roots, <code>Recorder.AddBytes</code> and the zero-value 50-entry ring bound. <code>GO_RELOAD_SPIKE.md</code> + <code>go/spike/</code> measure 7 trials: restart median failed window 70.430 ms and 3,109 failed requests; readiness-gated handoff 65.508 ms first new-generation request and 0 failed requests across 5,143 load requests; 7/7 held in-flight POST completed, drain 7/7 clean. Verdict: go for process handoff; no-go for shared-library/in-process Go hot slicing for 2.0. Canonical <code>Bindles/gohotreload</code> returned HTTP 404, so only the in-repo brief was reviewed; the card stays open until the canonical brief is reviewed and the external library benchmarked. GO-RELOAD-01 stays open; GO-RELOAD-02 parked.</td>
+</tr>
+<tr>
+<td>A2-21 Release provenance and 2.0 docs</td>
+<td><strong>Shipped 2026-12-20</strong></td>
+<td align="right">M</td>
+<td>Docs truth-up and new docs pages/<code>/llms.txt</code> are done; <code>bun run check:docs</code> passes (43 pages). Source provenance: <code>scripts/release-provenance.mjs</code> hashes the full tracked+untracked non-ignored source snapshot with commit/dirty/toolchain metadata and verifies hashes plus HEAD. Built artifacts: <code>scripts/release-artifacts.mjs</code> regenerates the CycloneDX SBOM with <code>scripts/sbom.mjs</code> and records checksums for <code>target/release/iron.exe</code> and <code>target/sbom.cdx.json</code> (474 components) in <code>release/built-artifacts.json</code> and <code>release/BUILT_ARTIFACTS.sha256</code>; <code>--check</code> verifies required fields, artifact names/kinds, size, SHA-256, the recorded commit or one records-only follow-up commit, <code>dirty: false</code> and a clean working tree outside generated records, and rustc host, and rejects <code>--check --build</code>. Generated release records are excluded from the source snapshot and do not count as dirty source files; both records are generated on a clean source commit (<code>dirty: false</code>) and committed as a records-only follow-up, and both <code>--check</code> commands pass on the branch HEAD. Both records are unsigned (<code>signed: false</code>) with no Sigstore/GPG/external claim. Crate tarballs are not covered, and reproducible-build proof and external signing stay open and are marked so in <code>release/README.md</code> and <code>RELEASE.md</code>.</td>
+</tr>
+</tbody></table></div>
+<h3 id="blocked--waiting-outside-this-workspace-1-card">Blocked — waiting outside this workspace (1 card)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th align="right">Effort</th>
+<th>What ships</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A2-20 Go passkeys parity — depends on A2-05, A2-06</td>
+<td align="right">L</td>
+<td>Bring passkey enroll/sign-in ceremony parity to the canonical Go module behind the same case files as Rust. <strong>Blocked on A2-05 merge/tag and an owner decision.</strong></td>
+<td>Shared passkey cases pass on both hosts; no partial claim. Canonical <code>DECISIONS.md</code> ADR-001 keeps WebAuthn/passkeys out of scope for 1.x, so this card needs that decision changed first; A2-05 is open PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a>, not merged or tagged.</td>
+</tr>
+</tbody></table></div>
+<h3 id="shipped-16-cards">Shipped (16 cards)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Card</th>
+<th align="right">Effort</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A2-01 <code>iron describe --json</code></td>
+<td align="right">M</td>
+<td>Validates against the schema, matches the reference snapshot and lists all 9 routes of a generated app; landed in <code>d41b6ce</code>.</td>
+</tr>
+<tr>
+<td>A2-02 Stable CLI error envelope</td>
+<td align="right">S</td>
+<td>Schema-1 envelope for usage, runtime, delegated cargo, doctor and trace failures; unit and integration tests pass in <code>crates/iron-cli</code>.</td>
+</tr>
+<tr>
+<td>A2-03 Agent pack</td>
+<td align="right">M</td>
+<td>Managed <code>AGENTS.md</code> block, <code>iron agents sync</code>, <code>/llms.txt</code>; snapshot and idempotency tests pass; docs check passes.</td>
+</tr>
+<tr>
+<td>A2-04 Shared trace cases</td>
+<td align="right">M</td>
+<td>Three trace cases under <code>conformance/cases/trace/</code> (six trace cases today after GO-05/GO-06) pass on iron and Go under spec v11 (100/100 all, 99/99 core, same hash).</td>
+</tr>
+<tr>
+<td>A2-07 Bounded shutdown and drain</td>
+<td align="right">M</td>
+<td>30 s default drain, <code>/ready</code> 503, <code>/health</code> 200, forced exit at budget; real-socket tests pass; config docs added.</td>
+</tr>
+<tr>
+<td>A2-09 HTTP metrics seam</td>
+<td align="right">M</td>
+<td>Dependency-free metrics seam, optional OTel bridge with no OTel dependency; real-router test passes; stability docs added.</td>
+</tr>
+<tr>
+<td>A2-10 Shared storage cases</td>
+<td align="right">M</td>
+<td>Three storage cases and disk adapters on both fixtures under spec v8/v11; both hosts pass 100/100 all (99/99 core) with one hash. Live S3 stays open.</td>
+</tr>
+<tr>
+<td>A2-11 ORM constraints and callbacks</td>
+<td align="right">L</td>
+<td>Scoped uniqueness, validation contexts, after-commit/rollback hooks; 10 direct memory/SQLite tests and two shared cases pass; O-02 notes updated.</td>
+</tr>
+<tr>
+<td>A2-13 <code>iron certify --json</code></td>
+<td align="right">M</td>
+<td>Schema-1 report plus verdict/next actions for the workspace fixture through the iron host adapter; pass exit 0, seeded failure exit 1; schema assertion tests pass.</td>
+</tr>
+<tr>
+<td>A2-15 <code>devise_for :admins</code> shared case</td>
+<td align="right">S</td>
+<td>Two-scope admin case passes on iron and Go under spec v11; AUTH-14 notes updated, and the positive confirmation shared case now passes as the 16th Devise-sourced auth case.</td>
+</tr>
+<tr>
+<td>A2-16 Route table as data</td>
+<td align="right">L</td>
+<td>Route hot slice and <code>benchmarks/reload/routes.mjs</code>; pass 16 route run at <code>8b7d1d1</code> measured 147.5 ms vs 545.9 ms fallback, 7/7 hot; pass 15 at <code>0511ae3</code> measured 148.0 ms vs 531.8 ms; local Windows run, not CI. Details in <code>benchmarks/reload/ROUTES.md</code>.</td>
+</tr>
+<tr>
+<td>A2-17 <code>iron deploy:init</code> and <code>iron smoke</code></td>
+<td align="right">L</td>
+<td>Deploy files with health check; generated-app smoke passed locally (74.65 s, scaffolded <code>GET /posts</code>), no cloud credentials. Docker image build unverified.</td>
+</tr>
+<tr>
+<td>A2-06 Passkey browser ceremony</td>
+<td align="right">M</td>
+<td>Live CI Passkey ceremony run <code>50629977190</code> (job <code>156226327986</code>) passed at commit <code>f4d513c</code> on 2026-12-20: register, enroll, sign-out and passkey sign-in passed on <code>ubuntu-24.04</code> with Playwright 1.55.0 Chromium; local Chromium 1187 run also passed.</td>
+</tr>
+<tr>
+<td>A2-08 Reload budget CI gate</td>
+<td align="right">S</td>
+<td>Live CI Reload gate job <code>156226328109</code> in run <code>50629977150</code> passed at commit <code>f4d513c</code> on 2026-12-20: 11 gate tests, <code>gate.mjs --latest</code> 30.3 ms, live medians detect 1.0 / rebuild 1.3 / swap+warm 1.5 / paint 10.0 / total 12.9 ms vs 270 ms, both safety checks, <code>reload-live</code> artifact; local gate tests 11 pass.</td>
+</tr>
+<tr>
+<td>A2-12 Read-only dev MCP bridge</td>
+<td align="right">L</td>
+<td>Loopback-only bridge with eight read-only tools (<code>get_core_openapi</code>, <code>preview_core_edit</code> added 2026-12-21), Host guard, shared route contract, Core Studio slice and real <code>iron dev</code> process tests; <code>DEV_MCP.md</code>, <code>CORE_STUDIO.md</code>.</td>
+</tr>
+<tr>
+<td>A2-21 Release provenance and 2.0 docs</td>
+<td align="right">M</td>
+<td>43 docs pages and <code>llms.txt</code>; unsigned full-source provenance and built-artifact checksum record on a clean source commit with a records-only follow-up; both <code>--check</code> commands pass; crate tarballs, reproducible build and external signing stay open.</td>
+</tr>
+</tbody></table></div>
+<h3 id="core-studio-vertical-slice-shipped-2026-12-21">Core Studio vertical slice (shipped 2026-12-21)</h3>
+<p>The slice is outside the 19 cards and lives beside 2.0. It is the first core
+vertical slice: edit in UP or Ruby, translate to Iron Rust, hot reload with
+<code>iron dev</code>, and observe the live state over the read-only MCP bridge.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Status</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron-up</code> crate (<code>crates/up</code>)</td>
+<td>Shipped</td>
+<td>One tree in <code>src/ast.rs</code>; UP, Ruby, Python and Rust are exact printings; <code>src/iron.rs</code> emits <code>src/generated_core.rs</code> and the <code>iron:core</code> routes block; <code>ParseError</code> carries source lines; reserved support names refused. One to three units, zero to two validation rules (<code>presence</code>, <code>length</code>), an optional update guard and a destroy guard. <code>cargo test -p iron-up</code>: 44 pass (6 unit including OpenAPI schema tests, 9 behavior, 3 demo, 12 Iron emitter, 6 refusals, 8 round-trip). <code>iron-up</code> stays unpublished.</td>
+</tr>
+<tr>
+<td><code>iron core sync</code>, restore, verify, openapi, script</td>
+<td>Shipped</td>
+<td><code>crates/iron-cli/src/core/</code>: sync from <code>core/app.up</code> or one view (<code>--from</code>), <code>--check</code> writes nothing, <code>--dry-run</code> lists changed files with no write, refusals start with <code>Rust-only: </code>, carry a <code>hint</code>, name the file and line, and write no file; superseded view edits are reported. <code>iron core restore &lt;revision&gt;</code> restores a kept revision from <code>.iron/core-history/&lt;revision&gt;.up</code> after a hash check and reuses the sync write path (or prints <code>ok: already at revision &lt;rev&gt;</code>). <code>iron core verify --base URL</code> replays the JSON behavior script over HTTP and checks status, body and revision header; <code>iron core openapi</code> and <code>iron core script</code> print the contract. <code>cargo test -p iron-cli --bin iron</code>: 322 pass (34 core unit including history, restore and verify negative tests, 14 MCP).</td>
+</tr>
+<tr>
+<td><code>iron dev</code> core loop</td>
+<td>Shipped</td>
+<td>Startup core sync, watch of <code>core/</code>, <code>core/app.up</code> wins over a view edit in one scan (named in <code>superseded_views</code>), two changed views or a removed view refused, any canonical edit rebuilds because <code>CORE_REVISION</code> is embedded in the generated Rust, adopt rule owned by <code>CoreState::record_synced(report, adopt_runtime)</code>. Revision history keeps the last 5 synced snapshots in <code>.iron/core-history/</code> (loaded at startup, moved to front on sync, pruned, corrupt files dropped). <code>cargo test -p iron-cli --test dev_core_process</code>: 3 pass, including no adoption after a failed build and a real <code>examples/core-studio</code> app copy that serves a changed destroy guard (<code>409</code> to <code>423</code>), full CRUD after a core view edit, then <code>iron core restore &lt;first revision&gt;</code> makes the dev loop rebuild and serve the <code>409</code> guard again.</td>
+</tr>
+<tr>
+<td>MCP core tools</td>
+<td>Shipped</td>
+<td>Eight read-only tools; <code>get_core_state</code> returns revision, serving generation/revision/<code>in_sync</code>, canonical SHA-256, views, generated outputs, list-shaped concepts for every unit, last sync with <code>superseded_views</code>, <code>history</code> (<code>revision</code>, <code>sha256</code>, <code>current</code>, newest first), and error with <code>hint</code>; <code>get_errors</code> merges <code>kind: &quot;core&quot;</code>; <code>get_core_openapi</code> returns the OpenAPI 3.1 document; <code>preview_core_edit</code> validates a candidate in memory and writes nothing; <code>core_unavailable</code> for an app without <code>core/</code>. <code>cargo test -p iron-cli --bin iron mcp</code>: 14 pass (including a doc guard that <code>DEV_MCP.md</code> documents every tool in <code>tools/list</code> order); <code>dev_mcp_process</code>: 1 pass.</td>
+</tr>
+<tr>
+<td><code>examples/core-studio/</code></td>
+<td>Shipped</td>
+<td>Blog app at revision <code>13a449ecf83c</code>: <code>core/app.up</code>, three checked-in views (<code>blog.rb</code>, <code>blog.py</code>, <code>blog.rs</code>), generated Rust, routes block, per-unit JSON store behind <code>IRON_CORE_DATA</code> (in-memory by default; every store use reloads the file, OS lock file with a bounded 2 s wait and fresh reload under the lock on every write; atomic temp-file save; <code>500</code> on a bad file, failed save or held lock; load error retried after the file is fixed; <code>create</code> refuses an exhausted id space), <code>limit</code>/<code>offset</code> queries, <code>x-iron-core-revision</code> header, 10 crate tests and <code>smoke.sh</code> (sync checks, <code>--dry-run</code>, crate tests, live CRUD, <code>iron core verify</code>, revision header).</td>
+</tr>
+<tr>
+<td>Deploy and starter</td>
+<td>Shipped; Docker build not run</td>
+<td><code>iron new NAME --core [DIR]</code> writes a synced core starter with <code>core/app.up</code> and <code>core/views/blog.rb</code>; <code>iron deploy:init</code> detects <code>core/app.up</code> and sets <code>IRON_CORE_DATA</code> (<code>/app/db/core.json</code> or <code>/app/db/core</code>) in <code>deploy.json</code> and the Dockerfile; <code>iron smoke</code> sets a temporary store and checks <code>/health</code>, <code>/ready</code>, one route and <code>GET /&lt;segment&gt;</code> (200, JSON array, revision header) per resource, then replays the full <code>iron core verify</code> behavior script against the running app. <code>deploy_smoke</code>: 3 pass; <code>iron smoke</code> in the example: 5 checks pass. Docker is not installed on this host.</td>
+</tr>
+<tr>
+<td>Docs and site</td>
+<td>Shipped</td>
+<td><code>CORE_STUDIO.md</code>, <code>CORE_STUDIO_BLOG.md</code>, <code>CORE_STUDIO_2.md</code>, <code>examples/core-studio/README.md</code>, <code>DEV_MCP.md</code>, <code>README.md</code>, <code>CHANGELOG.md</code>, <code>KANBAN.md</code>, <code>RELEASE.md</code>, <code>BATTERIES.md</code>, <code>crates/up/REPORT.md</code>, docs registry, home page and the 2.0 board card.</td>
+</tr>
+</tbody></table></div>
+<p>Open limits (named, not hidden): core v0 covers one to three units (model,
+resource, controller), zero to two validation rules per model (<code>presence</code>,
+<code>length</code>), five actions, one optional update guard and one destroy guard per
+unit, and one segment per unit with no relations; the generated stores are in
+memory by default, and with <code>IRON_CORE_DATA</code> they are JSON files (folder for
+several resources; every use reloads the file, writes lock with a bounded 2 s
+wait and reload under the lock, folder must exist); a view is an exact
+printing, not custom code; <code>--check</code> cannot be combined with <code>--from</code> or
+<code>--dry-run</code>; rollback restores the code tree only (not store records), from the
+CLI only, and history keeps 5 revisions; the Docker image is not built on this
+host. Phase 2 cards CS-01 to CS-08 all shipped on 2026-12-21; the closure
+record is in <a href="/docs/core-studio-2"><code>CORE_STUDIO_2.md</code></a>.</p>
+<p><strong>Phase 3 shipped 2026-12-21 (slices 4-11):</strong> relations with cascade/restrict
+and nested routes, query filters and sorts, <code>unique</code> and <code>range</code> validation
+with optional messages, a SQLite store behind <code>IRON_CORE_DATA=sqlite://&lt;path&gt;</code>,
+opt-in HTML views, Ruby/Python behavior parity over the 119-step studio script,
+whole-app graduation with <code>iron core graduate</code> (ownership in <code>get_core_state</code>)
+and release hardening scripts, workflows and container path. The Phase 3
+example is <code>examples/core-catalog/</code> (revision <code>8e610928d3f4</code>). Details, tests
+and open limits are in <a href="/docs/core-studio-3"><code>CORE_STUDIO_3.md</code></a>; Docker build,
+real external GPG signing and GitHub workflow runs stay open on this host.</p>
+<h3 id="outside-20-explicitly-deferred">Outside 2.0 (explicitly deferred)</h3>
+<ul>
+<li><strong>A2-18 Disk-spooled uploads (L):</strong> stream large uploads to a temporary disk
+spool with size caps instead of buffering in memory. Streaming request bodies
+and the 8 MiB buffered cap already ship; disk spooling stays post-2.0.</li>
+<li><strong>A2-14 ORM after-commit callbacks:</strong> merged into A2-11; no separate card.</li>
+</ul>
+<h2 id="known-blockers-do-not-fake-these">Known blockers (do not fake these)</h2>
+<ul>
+<li><strong>Canonical <code>Bindles/ironauth</code> (A2-05 in review, A2-20 blocked):</strong> public main
+is <code>d58f4f5</code>; PR <a href="https://github.com/Bindles/ironauth/pull/1" target="_blank" rel="noreferrer">#1</a> on branch
+<code>feat/scopes</code> (head <code>63afe8a</code>, five commits) carries the scoped-auth port,
+<code>auth.scopes</code> vector and drift sync, default <code>MinPasswordLength</code> 15, one-use
+TOTP replay, scoped throttle tests and scoped benchmarks (<code>f06bc1b</code>) with docs
+(<code>da15527</code>, follow-up <code>63afe8a</code>). The local Go suite passed at <code>f06bc1b</code> and the
+focused scoped tests passed at <code>63afe8a</code>; PR check <code>test</code> passes at <code>63afe8a</code>, but the PR
+is <strong>not merged</strong> and <code>go/v1.0.0</code> is <strong>not tagged</strong>. GSC-24 and GSC-27 are
+done on the branch (GSC-24 has Go tests and the Rust test
+<code>t12_scoped_throttle_budgets_are_per_mount</code>); GSC-25 is an explicit non-goal (in-memory sessions only),
+GSC-28 has new SQLite/Postgres notes but no SQL adapter test, GSC-29 (legacy
+in-repo Go copy) and GSC-30 (merge/tag/closeout) stay open. A2-20 also needs ADR-001 changed, because it
+keeps passkeys/WebAuthn out of scope for 1.x.</li>
+<li><strong>External adopters (H17):</strong> needs two real external repos; none exists
+here. The adoption pack is ready.</li>
+<li><strong>Live S3 (I-25):</strong> needs bucket credentials; offline SigV4 tests pass.</li>
+<li><strong>External security review (D10):</strong> needs an independent reviewer. The
+internal second pass is recorded in <code>SECURITY_REVIEW.md</code>; the external
+criterion stays open.</li>
+<li><strong><code>gohotreload</code> (A2-19):</strong> the canonical <code>Bindles/gohotreload</code> URL returned
+HTTP 404 on 2026-12-20; only the in-repo brief was reviewed. GO-04, GO-05 and
+GO-06 shipped in-repo in <code>go/host</code>; the spike is complete as a measured
+process-handoff report, while the external library benchmark and
+GO-RELOAD-01 stay open, and in-process hot slices are not promised.</li>
+</ul>
+<h2 id="how-progress-is-reported">How progress is reported</h2>
+<ul>
+<li>One board: <code>roadmap-2.0.json</code> rendered at <code>/roadmap-2.0</code>, <code>KANBAN.md</code> for
+the working cards, <code>CONFORMANCE.md</code> for what a &quot;pass&quot; means, and
+<code>BATTERIES.md</code> for the dated evidence log.</li>
+<li>Every number has a file or command behind it. Every &quot;pass&quot; has both hosts on
+the same cases. Anything else is written as open.</li>
+</ul>
+
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/roadmap"><span>Previous</span>Roadmap</a>
+<a class="doc-pager-next" href="/docs/browser-gate"><span>Next</span>Browser gates →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 5v22M16 5v22M26 5v22" />
+        <path class="ties" d="M3 11h26M3 21h26" />
+      </svg>
+      <span>iron</span>
+    </div>
+    <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
+  </footer>
+</body>
+</html>

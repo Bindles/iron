@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "id": "orm.rails.persistence.update_post",
+  "feature": "orm.update",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/persistence_test.rb#test_update_object",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. The test creates a record, reads it, changes its title and saves, then reads it again. Post replaces Topic; the test clock advances 60 seconds before the update so updated_at must change while created_at stays.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "save",
+        "model": "Post",
+        "attributes": {
+          "user_id": 1,
+          "title": "Another New Topic",
+          "body": "Body for update."
+        }
+      },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Another New Topic",
+          "body": "Body for update.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 13 },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Another New Topic",
+          "body": "Body for update.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "advance": 60,
+      "when": {
+        "kind": "model",
+        "op": "update",
+        "model": "Post",
+        "id": 13,
+        "attributes": { "title": "Updated topic" }
+      },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Updated topic",
+          "body": "Body for update.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:00Z"
+        },
+        "errors": {}
+      }
+    },
+    {
+      "when": { "kind": "model", "op": "find", "model": "Post", "id": 13 },
+      "then": {
+        "row": {
+          "id": 13,
+          "user_id": 1,
+          "title": "Updated topic",
+          "body": "Body for update.",
+          "published": false,
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-01T00:01:00Z"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "orm.rails.relations.descending_order",
+  "feature": "orm.all",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/relations_test.rb#test_finding_with_assoc_order",
+  "notes": "Ported from Rails ActiveRecord 8.1.4.1. Topic.order(id: :desc) returns every row with the last fixture first. Post order \"-id\" maps to id: :desc and returns posts 12, 11 and 10.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "all",
+        "model": "Post",
+        "order": "-id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 12,
+            "user_id": 2,
+            "title": "Draft post",
+            "body": "Not published yet.",
+            "published": false,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 11,
+            "user_id": 1,
+            "title": "Second post",
+            "body": "Another post by Ada.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 10,
+            "user_id": 1,
+            "title": "First post",
+            "body": "The first seeded post.",
+            "published": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

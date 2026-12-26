@@ -8,10 +8,10 @@ authors.workspace = true
 description = "Rails-shaped mailers and delivery for iron"
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron" }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron" }
 # `deliver_later` hands a rendered message to a queue; the job crate owns the
 # queue and the worker, so the mail crate does not grow one of its own.
-iron-jobs = { version = "0.1.0", path = "../iron-jobs" }
+iron-jobs = { version = "1.0.0", path = "../iron-jobs" }
 tokio.workspace = true
 async-trait.workspace = true
 # STARTTLS needs a TLS stack. rustls is pure Rust and webpki-roots supplies the

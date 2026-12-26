@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "id": "auth.lockable.positive_unlock",
+  "feature": "auth.lockable",
+  "level": "core",
+  "source": "devise:test/integration/lockable_test.rb#user should be able to unlock account",
+  "notes": "Ported from the Devise lockable positive unlock test. Two bad passwords reach the fixture maximum_attempts of 2, lock the seeded account and send an unlock mail; the unlock token clears the lock and the account login throttle, and sign-in with the seeded password succeeds.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "wrong-password-1"
+        }
+      },
+      "then": {
+        "status": 401,
+        "body": {
+          "json": {
+            "error": { "message": "Invalid email or password." }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "wrong-password-2"
+        }
+      },
+      "then": {
+        "status": 401,
+        "body": {
+          "json": {
+            "error": { "message": "Invalid email or password." }
+          }
+        }
+      },
+      "capture": {
+        "unlock": {
+          "from": "mail.0.body",
+          "match": "token=([A-Za-z0-9_-]+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/unlock?token=${unlock}",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "contains": "Account unlocked" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "ada@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "ada@example.com" }
+          }
+        }
+      }
+    }
+  ]
+}

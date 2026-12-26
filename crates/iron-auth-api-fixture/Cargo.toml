@@ -13,6 +13,6 @@ default = []
 oauth = ["iron/oauth"]
 
 [dependencies]
-iron = { package = "iron-framework", version = "0.1.0", path = "../iron", features = ["auth"] }
+iron = { package = "iron-framework", version = "1.0.0", path = "../iron", features = ["auth"] }
 async-trait.workspace = true
 tokio = { workspace = true, features = ["full"] }

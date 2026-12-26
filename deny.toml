@@ -16,7 +16,15 @@ all-features = false
 version = 2
 # A new advisory should fail the gate. A reviewed exception belongs here with
 # the advisory id and the reason, never as a blanket ignore.
-ignore = []
+ignore = [
+    # cookie 0.16.2 is pulled by actix-web 4.x (required by actix-session
+    # 0.12.2 for the Actix auth adapter). actix-web 4.25's secure-cookies
+    # feature still forces cookie 0.16, so the 0.18.x patched line cannot be
+    # deduplicated here without an upstream actix-web feature split. The
+    # advisory (nonce reuse on fork) does not apply to this process model;
+    # remove this ignore when actix-web drops cookie 0.16.
+    { id = "RUSTSEC-2026-0594", reason = "actix-web 4.x secure-cookies requires cookie 0.16; no 0.16 patch exists and fork-nonce reuse is not in our process model" },
+]
 yanked = "warn"
 
 [licenses]

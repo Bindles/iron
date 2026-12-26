@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "auth.register.validation_errors",
+  "feature": "auth.register",
+  "level": "core",
+  "source": "devise:test/integration/registerable_test.rb#a guest user cannot sign up with invalid information",
+  "notes": "Ported from the Devise registerable invalid-signup test. The JSON API reports the first failing rule: an invalid email gives the email field error, and a valid email with a mismatched confirmation gives the password_confirmation field error. Neither attempt creates a session.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/register",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "invalid_email",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "Check the form.",
+              "fields": { "email": "is invalid" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "new-user@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "a different long password"
+        }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "Check the form.",
+              "fields": { "password_confirmation": "doesn't match Password" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "user": null } }
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 28.61s
+     Running benches\alloc.rs (target\release\build\iron-framework/57adce5b41f9721e\out\alloc-57adce5b41f9721e.exe)
+iron allocation benchmarks — lower is better
+note: machine-dependent numbers; allocations include the runtime
+
+params simple form parse               9.00 allocs/op        229.0 bytes/op
+params nested form parse              29.00 allocs/op       1466.0 bytes/op
+params 100-key form parse            217.00 allocs/op      11428.0 bytes/op
+escape_html plain                      1.00 allocs/op        528.0 bytes/op
+escape_html escaped                    2.00 allocs/op        588.0 bytes/op
+response html                          3.00 allocs/op        227.0 bytes/op
+session load + commit                  7.07 allocs/op       1158.9 bytes/op
+server request convert                 3.00 allocs/op         26.0 bytes/op
+dispatch GET / (prebuilt)             19.00 allocs/op       4837.0 bytes/op
+axum plain GET /                      13.00 allocs/op       1032.0 bytes/op

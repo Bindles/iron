@@ -83,7 +83,7 @@ impl Field {
         };
         let kind = FieldKind::parse(kind).ok_or_else(|| {
             format!(
-                "unknown field type `{}`; expected one of: string, text, integer, bigint, boolean, float, timestamp, references",
+                "unknown field type `{}`; use name:type with one of: string, text, integer, bigint, boolean, float, timestamp, references (for example `title:string`)",
                 kind.trim()
             )
         })?;
@@ -126,6 +126,13 @@ impl Field {
     }
 }
 
+/// Which case levels `iron certify` runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CertifyLevel {
+    Core,
+    All,
+}
+
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -136,6 +143,7 @@ pub enum Command {
         directory: String,
         iron_path: String,
         force: bool,
+        core: bool,
     },
     GenerateModel {
         name: String,
@@ -161,7 +169,13 @@ pub enum Command {
         pretend: bool,
     },
     GenerateAuth {
+        scope: Option<String>,
         force: bool,
+    },
+    GenerateAuthViews {
+        scope: Option<String>,
+        force: bool,
+        pretend: bool,
     },
     GenerateMigration {
         name: String,
@@ -194,11 +208,41 @@ pub enum Command {
         pretend: bool,
     },
     Routes,
+    Describe,
+    AgentsSync,
+    Certify {
+        host: String,
+        cases: Option<String>,
+        fixture: Option<String>,
+        report: Option<String>,
+        level: CertifyLevel,
+        filter: Option<String>,
+        fail_on_skip: bool,
+    },
     Console,
     Doctor,
+    DeployInit {
+        force: bool,
+    },
+    Smoke,
     Dev {
         refresh: bool,
+        trace_file: Option<String>,
     },
+    CoreSync {
+        from: Option<String>,
+        check: bool,
+        dry_run: bool,
+    },
+    CoreRestore {
+        revision: String,
+    },
+    CoreVerify {
+        base: String,
+    },
+    CoreOpenapi,
+    CoreScript,
+    CoreGraduate,
     Trace {
         json: bool,
         request_id: Option<String>,
@@ -226,15 +270,21 @@ COMMANDS:
     new NAME [DIR]                       Create a new application in DIR (default: NAME)
         --iron-path PATH            Path to the iron crate (default: ../iron,
                                          or $IRON_PATH)
+        --core                           Create an Iron core starter with core/app.up,
+                                         generated views and a first sync
         --force                          Write into a non-empty directory
 
     generate model NAME field:type ...   Create src/models/<name>.rs and a migration
     generate controller NAME action ...  Create src/controllers/<name>_controller.rs and views
-    generate scaffold NAME field:type ... Create model, controller, views and migration
+    generate scaffold NAME field:type ... Create model, controller, views, migration,
+                                         route and nav link
     generate admin NAME                   Create src/admin.rs and the /admin/NAME routes;
                                          the model must exist first
-    generate auth                        Create src/auth.rs and call it from src/main.rs;
-                                         install_auth supplies the routes and migrations
+    generate auth [Scope]                Create src/auth.rs (or src/auth_<scope>.rs) and call
+                                         it from src/main.rs; install_auth[_in] supplies the
+                                         routes, migrations, cookie pair and mailer wiring
+    generate auth:views [Scope]          Write starter HTML templates under views/auth (or
+                                         views/auth/<scope>) that override the built-in pages
     generate migration NAME [field:type ...]
                                          Create an empty or typed migration; typed
                                          names are add_X_to_TABLE / remove_X_from_TABLE
@@ -248,13 +298,50 @@ COMMANDS:
 
     console                              Open the application console: routes, the
                                          database and migrations, loaded from the app
-    dev [--refresh]                      Build and run the app, rebuilding on Rust,
+    dev [--refresh] [--trace-file <path>]
+                                         Build and run the app, rebuilding on Rust,
                                          config, .env or Cargo.toml changes;
                                          templates reload live. --refresh adds
-                                         browser reload through a loopback proxy
+                                         browser reload through a loopback proxy.
+                                         --trace-file writes the bounded trace
+                                         ring to that file on request
+    core sync [--from VIEW] [--check] [--dry-run]
+                                         Print core/views and src/generated_core.rs from
+                                         core/app.up; --from VIEW accepts a .rb, .py
+                                         or .rs view as the source; --check writes
+                                         nothing and fails when a file is out of date;
+                                         --dry-run lists the files a sync would change
+    core restore <revision>              Restore core/app.up, views and generated files
+                                         from a kept revision history snapshot
+    core verify --base URL               Replay the core/app.up behavior script against
+                                         a running app and compare every answer
+    core openapi                         Print the OpenAPI 3.1 document for core/app.up
+    core script                          Print the behavior script as JSON steps
+    core graduate                        Turn generated core files into hand-written Rust;
+                                         sync and restore stop writing them
     doctor                               Report database, port, migration, reload
                                          and battery state for this application
+    deploy:init [--force]                Write Dockerfile, .dockerignore and
+                                         deploy.json with a /health check;
+                                         --force overwrites existing files
+    smoke                                Build and boot the app on a loopback
+                                         port; check /, /health, /ready and
+                                         one application route
+    agents sync                          Refresh the iron-managed AGENTS.md block;
+                                         keep every line outside its markers
     routes                               Print the routes declared in src/routes.rs
+    describe [--json]                    Describe the app as static data: version,
+                                         routes with methods, models, tables, auth
+                                         scopes, capabilities and source files;
+                                         --json prints the schema-1 JSON document
+    certify [--host iron] [--cases DIR] [--fixture URL|COMMAND]
+            [--report PATH] [--level core|all] [--filter PREFIX]
+            [--fail-on-skip]             Run the shared conformance suite against
+                                         the iron fixture and print the schema-1
+                                         report, a one-line verdict and next actions;
+                                         --json prints the report JSON with verdict
+                                         and next_actions. Defaults: conformance/cases
+                                         found upward and the workspace fixture
     trace [--json] [--request-id ID] [--url URL]
                                          Print the latest development request trace
                                          as text; --json prints the JSON document;
@@ -275,6 +362,8 @@ FIELD TYPES:
 
 OPTIONS:
     --pretend                            Print the paths; write and delete nothing
+    --json                               Print failures as one JSON object; with
+                                         `trace`, print the JSON trace document
     -h, --help                           Show this help
     -V, --version                        Show the version
 
@@ -290,13 +379,15 @@ NOTES:
 
 EXAMPLES:
     iron new blog
-    cd blog && cargo run
+    cd blog && iron dev
     iron generate scaffold post title:string body:text published:boolean
     iron db:migrate
     iron db:rollback 2
     iron db:seed
     iron console
     iron trace
+    iron deploy:init
+    iron smoke
 ";
 
 /// Parse the arguments after the program name.
@@ -319,9 +410,19 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "console" => Err("`console` takes no arguments".to_string()),
         "doctor" if args.len() == 1 => Ok(Command::Doctor),
         "doctor" => Err("`doctor` takes no arguments".to_string()),
+        "deploy:init" => parse_deploy_init(&args[1..]),
+        "smoke" if args.len() == 1 => Ok(Command::Smoke),
+        "smoke" => Err("`smoke` takes no arguments".to_string()),
         "dev" => parse_dev(&args[1..]),
+        "core" => parse_core(&args[1..]),
         "trace" => parse_trace(&args[1..]),
         "routes" => Ok(Command::Routes),
+        "agents" => parse_agents(&args[1..]),
+        "certify" => parse_certify(&args[1..]),
+        "describe" if args.len() == 1 => Ok(Command::Describe),
+        "describe" => {
+            Err("`describe` takes no arguments; use `iron describe --json` for JSON".to_string())
+        }
         "assets:clobber" if args.len() == 1 => Ok(Command::AssetsClobber),
         "assets:clobber" => Err("`assets:clobber` takes no arguments".to_string()),
         "assets" => parse_assets(&args[1..]),
@@ -338,20 +439,288 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// `dev` accepts one optional browser-refresh switch.
-fn parse_dev(args: &[String]) -> Result<Command, String> {
-    let mut refresh = false;
-    for arg in args {
-        match arg.as_str() {
-            "--refresh" => refresh = true,
+/// `certify` accepts the shared conformance runner options. The global `--json`
+/// switch is removed by `prepare_args` and passed to the command separately.
+fn parse_certify(args: &[String]) -> Result<Command, String> {
+    let mut host = "iron".to_string();
+    let mut cases: Option<String> = None;
+    let mut fixture: Option<String> = None;
+    let mut report: Option<String> = None;
+    let mut level = CertifyLevel::Core;
+    let mut filter: Option<String> = None;
+    let mut fail_on_skip = false;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--fail-on-skip" {
+            fail_on_skip = true;
+            index += 1;
+            continue;
+        }
+        let (flag, value) = if let Some((flag, value)) = arg.split_once('=') {
+            (flag, Some(value.to_string()))
+        } else if matches!(
+            arg.as_str(),
+            "--host" | "--cases" | "--fixture" | "--report" | "--level" | "--filter"
+        ) {
+            index += 1;
+            let value = args
+                .get(index)
+                .ok_or_else(|| format!("{arg} needs a value"))?;
+            (arg.as_str(), Some(value.clone()))
+        } else {
+            (arg.as_str(), None)
+        };
+        match flag {
+            "--host" => host = non_empty_certify_value("--host", &value.unwrap_or_default())?,
+            "--cases" => {
+                cases = Some(non_empty_certify_value("--cases", &value.unwrap_or_default())?)
+            }
+            "--fixture" => {
+                fixture = Some(non_empty_certify_value(
+                    "--fixture",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            "--report" => {
+                report = Some(non_empty_certify_value(
+                    "--report",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            "--level" => {
+                level = match value.unwrap_or_default().as_str() {
+                    "core" => CertifyLevel::Core,
+                    "all" => CertifyLevel::All,
+                    other => {
+                        return Err(format!(
+                            "unknown certify level `{other}`; expected core or all"
+                        ))
+                    }
+                };
+            }
+            "--filter" => {
+                filter = Some(non_empty_certify_value(
+                    "--filter",
+                    &value.unwrap_or_default(),
+                )?)
+            }
+            other if other.starts_with('-') => {
+                return Err(format!(
+                    "unknown certify flag `{other}`; expected --host, --cases, --fixture, --report, --level, --filter or --fail-on-skip"
+                ))
+            }
             other => {
                 return Err(format!(
-                    "unknown dev argument `{other}`; expected --refresh"
+                    "unexpected argument `{other}`; `iron certify` takes no positional arguments"
+                ))
+            }
+        }
+        index += 1;
+    }
+    Ok(Command::Certify {
+        host,
+        cases,
+        fixture,
+        report,
+        level,
+        filter,
+        fail_on_skip,
+    })
+}
+
+fn non_empty_certify_value(flag: &str, value: &str) -> Result<String, String> {
+    if value.is_empty() {
+        return Err(format!("{flag} needs a non-empty value"));
+    }
+    Ok(value.to_string())
+}
+
+/// `agents sync` takes no arguments and refreshes only the managed block.
+fn parse_agents(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        Some("sync") if args.len() == 1 => Ok(Command::AgentsSync),
+        Some("sync") => Err("`agents sync` takes no arguments".to_string()),
+        Some(other) => Err(format!("unknown agents command `{other}`; expected sync")),
+        None => Err("`agents` needs a command: sync".to_string()),
+    }
+}
+
+/// `deploy:init` accepts only `--force` to overwrite existing deploy files.
+fn parse_deploy_init(args: &[String]) -> Result<Command, String> {
+    let mut force = false;
+    for arg in args {
+        match arg.as_str() {
+            "--force" => force = true,
+            other => {
+                return Err(format!(
+                    "unknown deploy:init argument `{other}`; expected --force"
                 ))
             }
         }
     }
-    Ok(Command::Dev { refresh })
+    Ok(Command::DeployInit { force })
+}
+
+/// `core sync` accepts `--from <view>`, `--check` or `--dry-run`; `--check`
+/// cannot be combined with either of the others.
+fn parse_core(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        Some("sync") => {
+            let mut from: Option<String> = None;
+            let mut check = false;
+            let mut dry_run = false;
+            let mut index = 1;
+            while index < args.len() {
+                let arg = &args[index];
+                if arg == "--check" {
+                    check = true;
+                } else if arg == "--dry-run" {
+                    dry_run = true;
+                } else if arg == "--from" {
+                    index += 1;
+                    let value = args.get(index).ok_or_else(|| {
+                        "`--from` needs a view path such as core/views/blog.rb".to_string()
+                    })?;
+                    if value.is_empty() {
+                        return Err(
+                            "`--from` needs a view path such as core/views/blog.rb".to_string()
+                        );
+                    }
+                    from = Some(value.clone());
+                } else if let Some(value) = arg.strip_prefix("--from=") {
+                    if value.is_empty() {
+                        return Err(
+                            "`--from` needs a view path such as core/views/blog.rb".to_string()
+                        );
+                    }
+                    from = Some(value.to_string());
+                } else {
+                    return Err(format!(
+                        "unknown core sync argument `{arg}`; expected --from <view>, --check or --dry-run"
+                    ));
+                }
+                index += 1;
+            }
+            if check && from.is_some() {
+                return Err(
+                    "`--check` compares with core/app.up and cannot be combined with `--from`"
+                        .to_string(),
+                );
+            }
+            if check && dry_run {
+                return Err(
+                    "`--dry-run` previews a sync and cannot be combined with `--check`".to_string(),
+                );
+            }
+            Ok(Command::CoreSync {
+                from,
+                check,
+                dry_run,
+            })
+        }
+        Some("restore") => {
+            if args.len() != 2 {
+                return Err(
+                    "`core restore` needs exactly one revision, such as 13a449ecf83c".to_string(),
+                );
+            }
+            let revision = &args[1];
+            if revision.is_empty() || revision.starts_with('-') {
+                return Err(format!(
+                    "`{revision}` is not a core revision; pass a 12-hex revision such as 13a449ecf83c"
+                ));
+            }
+            Ok(Command::CoreRestore {
+                revision: revision.clone(),
+            })
+        }
+        Some("verify") => {
+            let mut base: Option<String> = None;
+            let mut index = 1;
+            while index < args.len() {
+                let arg = &args[index];
+                if arg == "--base" {
+                    index += 1;
+                    let value = args.get(index).ok_or_else(|| {
+                        "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                    })?;
+                    if value.is_empty() {
+                        return Err(
+                            "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                        );
+                    }
+                    base = Some(value.clone());
+                } else if let Some(value) = arg.strip_prefix("--base=") {
+                    if value.is_empty() {
+                        return Err(
+                            "`--base` needs a URL such as http://127.0.0.1:3000".to_string()
+                        );
+                    }
+                    base = Some(value.to_string());
+                } else {
+                    return Err(format!(
+                        "unknown core verify argument `{arg}`; expected --base URL"
+                    ));
+                }
+                index += 1;
+            }
+            let base = base.ok_or_else(|| {
+                "`core verify` needs --base URL such as http://127.0.0.1:3000".to_string()
+            })?;
+            Ok(Command::CoreVerify { base })
+        }
+        Some("openapi") => {
+            if args.len() != 1 {
+                return Err("`core openapi` takes no arguments".to_string());
+            }
+            Ok(Command::CoreOpenapi)
+        }
+        Some("script") => {
+            if args.len() != 1 {
+                return Err("`core script` takes no arguments".to_string());
+            }
+            Ok(Command::CoreScript)
+        }
+        Some("graduate") => {
+            if args.len() != 1 {
+                return Err("`core graduate` takes no arguments".to_string());
+            }
+            Ok(Command::CoreGraduate)
+        }
+        Some(other) => Err(format!(
+            "unknown core command `{other}`; expected sync, verify, restore, openapi, script or graduate"
+        )),
+        None => Err("`core` needs a command: sync, verify, restore, openapi, script or graduate".to_string()),
+    }
+}
+
+/// `dev` accepts the browser-refresh switch and an optional trace file.
+fn parse_dev(args: &[String]) -> Result<Command, String> {
+    let mut refresh = false;
+    let mut trace_file = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--refresh" => refresh = true,
+            "--trace-file" => {
+                trace_file = Some(
+                    args.next()
+                        .ok_or("--trace-file needs a path".to_string())?
+                        .clone(),
+                );
+            }
+            other => {
+                return Err(format!(
+                    "unknown dev argument `{other}`; expected --refresh or --trace-file <path>"
+                ))
+            }
+        }
+    }
+    Ok(Command::Dev {
+        refresh,
+        trace_file,
+    })
 }
 
 /// `trace` accepts `--json`, `--request-id ID` and `--url URL` in any order.
@@ -465,17 +834,20 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
     let mut directory: Option<String> = None;
     let mut iron_path: Option<String> = None;
     let mut force = false;
+    let mut core = false;
     let mut index = 0;
 
     while index < args.len() {
         let arg = &args[index];
         if arg == "--force" {
             force = true;
+        } else if arg == "--core" {
+            core = true;
         } else if arg == "--iron-path" {
             index += 1;
-            let value = args
-                .get(index)
-                .ok_or_else(|| "--iron-path needs a value".to_string())?;
+            let value = args.get(index).ok_or_else(|| {
+                "--iron-path needs a path value, e.g. --iron-path ../iron".to_string()
+            })?;
             iron_path = Some(value.clone());
         } else if let Some(value) = arg.strip_prefix("--iron-path=") {
             iron_path = Some(value.to_string());
@@ -502,13 +874,14 @@ fn parse_new(args: &[String]) -> Result<Command, String> {
         directory,
         iron_path: iron_path.unwrap_or_else(default_iron_path),
         force,
+        core,
     })
 }
 
 fn parse_generate(args: &[String]) -> Result<Command, String> {
     let Some(kind) = args.first() else {
         return Err(
-            "`iron generate` needs a generator: model, controller, scaffold, admin, auth or migration"
+            "`iron generate` needs a generator: model, controller, scaffold, admin, auth, auth:views or migration (for example `iron generate scaffold post title:string`)"
                 .to_string(),
         );
     };
@@ -552,17 +925,25 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
         }
         "auth" => {
             let mut force = false;
+            let mut scope = None;
             for arg in rest {
                 if arg == "--force" {
                     force = true;
-                } else {
+                } else if arg.starts_with('-') {
                     return Err(format!(
-                        "unexpected argument `{arg}`; `generate auth` takes only --force"
+                        "unexpected argument `{arg}`; usage: generate auth [Scope] [--force]"
                     ));
+                } else if scope.is_some() {
+                    return Err(format!(
+                        "unexpected argument `{arg}`; `generate auth` takes at most one scope"
+                    ));
+                } else {
+                    scope = Some(arg.clone());
                 }
             }
-            Ok(Command::GenerateAuth { force })
+            Ok(Command::GenerateAuth { scope, force })
         }
+        "auth:views" => parse_auth_views(rest),
         "migration" => {
             let (name, fields, force, pretend) =
                 parse_named_with_fields(rest, "generate", "migration")?;
@@ -574,9 +955,37 @@ fn parse_generate(args: &[String]) -> Result<Command, String> {
             })
         }
         other => Err(format!(
-            "unknown generator `{other}`; expected model, controller, scaffold, admin, auth or migration"
+            "unknown generator `{other}`; expected model, controller, scaffold, admin, auth, auth:views or migration"
         )),
     }
+}
+
+fn parse_auth_views(rest: &[String]) -> Result<Command, String> {
+    let mut force = false;
+    let mut pretend = false;
+    let mut scope = None;
+    for arg in rest {
+        if arg == "--force" {
+            force = true;
+        } else if arg == "--pretend" {
+            pretend = true;
+        } else if arg.starts_with('-') {
+            return Err(format!(
+                "unexpected argument `{arg}`; usage: generate auth:views [Scope] [--force] [--pretend]"
+            ));
+        } else if scope.is_some() {
+            return Err(format!(
+                "unexpected argument `{arg}`; `generate auth:views` takes at most one scope"
+            ));
+        } else {
+            scope = Some(arg.clone());
+        }
+    }
+    Ok(Command::GenerateAuthViews {
+        scope,
+        force,
+        pretend,
+    })
 }
 
 fn parse_destroy(args: &[String]) -> Result<Command, String> {
@@ -792,7 +1201,7 @@ fn validate_resource_name(name: &str) -> Result<(), String> {
     let normalised = iron::inflect::underscore(trimmed);
     if !is_identifier(&normalised) {
         return Err(format!(
-            "`{trimmed}` is not a valid name; use letters, digits and underscores"
+            "`{trimmed}` is not a valid name; use letters, digits and underscores, e.g. `post`"
         ));
     }
     Ok(())
@@ -838,6 +1247,7 @@ mod tests {
                 directory: "blog".to_string(),
                 iron_path: default_iron_path(),
                 force: false,
+                core: false,
             }
         );
     }
@@ -860,6 +1270,7 @@ mod tests {
                 directory: "apps/blog".to_string(),
                 iron_path: "../../crates/iron".to_string(),
                 force: true,
+                core: false,
             }
         );
     }
@@ -946,6 +1357,46 @@ mod tests {
         assert!(Field::parse("id:string").is_err());
         assert!(Field::parse("created_at:timestamp").is_err());
         assert!(Field::parse("1title:string").is_err());
+    }
+
+    #[test]
+    fn field_type_error_says_the_format_and_an_example() {
+        let error = Field::parse("title:money").unwrap_err();
+        assert!(error.contains("name:type"), "{error}");
+        assert!(error.contains("`title:string`"), "{error}");
+        assert!(error.contains("timestamp"), "{error}");
+    }
+
+    #[test]
+    fn missing_generator_lists_auth_views_and_an_example() {
+        let error = parse(&args(&["generate"])).unwrap_err();
+        assert!(error.contains("auth:views"), "{error}");
+        assert!(
+            error.contains("iron generate scaffold post title:string"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn unknown_generator_lists_auth_views() {
+        let error = parse(&args(&["generate", "widget"])).unwrap_err();
+        assert!(error.contains("auth:views"), "{error}");
+    }
+
+    #[test]
+    fn missing_iron_path_value_shows_an_example() {
+        let error = parse(&args(&["new", "blog", "--iron-path"])).unwrap_err();
+        assert_eq!(
+            error,
+            "--iron-path needs a path value, e.g. --iron-path ../iron"
+        );
+    }
+
+    #[test]
+    fn invalid_resource_name_shows_an_example() {
+        let error = parse(&args(&["generate", "model", "1post", "title:string"])).unwrap_err();
+        assert!(error.contains("not a valid name"), "{error}");
+        assert!(error.contains("e.g. `post`"), "{error}");
     }
 
     #[test]
@@ -1122,16 +1573,167 @@ mod tests {
     fn parses_dev() {
         assert_eq!(
             parse(&args(&["dev"])).unwrap(),
-            Command::Dev { refresh: false }
+            Command::Dev {
+                refresh: false,
+                trace_file: None,
+            }
         );
         assert_eq!(
             parse(&args(&["dev", "--refresh"])).unwrap(),
-            Command::Dev { refresh: true }
+            Command::Dev {
+                refresh: true,
+                trace_file: None,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["dev", "--trace-file", "trace.json", "--refresh"])).unwrap(),
+            Command::Dev {
+                refresh: true,
+                trace_file: Some("trace.json".to_string()),
+            }
         );
         assert!(parse(&args(&["dev", "extra"])).is_err());
         assert!(parse(&args(&["dev", "--refresh", "extra"])).is_err());
+        assert!(parse(&args(&["dev", "--trace-file"])).is_err());
         assert!(HELP.contains("iron dev") || HELP.contains("    dev"));
         assert!(HELP.contains("--refresh"));
+        assert!(HELP.contains("--trace-file"));
+    }
+
+    #[test]
+    fn parses_core_sync() {
+        assert_eq!(
+            parse(&args(&["core", "sync"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: false,
+                dry_run: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--check"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: true,
+                dry_run: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--from", "core/views/blog.rb"])).unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+                dry_run: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--from=core/views/blog.rb"])).unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+                dry_run: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "sync", "--dry-run"])).unwrap(),
+            Command::CoreSync {
+                from: None,
+                check: false,
+                dry_run: true,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "core",
+                "sync",
+                "--dry-run",
+                "--from",
+                "core/views/blog.rb"
+            ]))
+            .unwrap(),
+            Command::CoreSync {
+                from: Some("core/views/blog.rb".to_string()),
+                check: false,
+                dry_run: true,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "core",
+                "verify",
+                "--base",
+                "http://127.0.0.1:3000"
+            ]))
+            .unwrap(),
+            Command::CoreVerify {
+                base: "http://127.0.0.1:3000".to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "verify", "--base=http://127.0.0.1:4000"])).unwrap(),
+            Command::CoreVerify {
+                base: "http://127.0.0.1:4000".to_string(),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["core", "restore", "13a449ecf83c"])).unwrap(),
+            Command::CoreRestore {
+                revision: "13a449ecf83c".to_string(),
+            }
+        );
+        assert!(parse(&args(&["core", "restore"])).is_err());
+        assert!(parse(&args(&["core", "restore", "13a449ecf83c", "extra"])).is_err());
+        assert!(parse(&args(&["core", "restore", "--check"])).is_err());
+        assert_eq!(
+            parse(&args(&["core", "openapi"])).unwrap(),
+            Command::CoreOpenapi
+        );
+        assert_eq!(
+            parse(&args(&["core", "script"])).unwrap(),
+            Command::CoreScript
+        );
+        assert_eq!(
+            parse(&args(&["core", "graduate"])).unwrap(),
+            Command::CoreGraduate
+        );
+        assert!(parse(&args(&["core", "graduate", "extra"])).is_err());
+        assert!(parse(&args(&["core"])).is_err());
+        assert!(parse(&args(&["core", "unknown"])).is_err());
+        assert!(parse(&args(&["core", "sync", "extra"])).is_err());
+        assert!(parse(&args(&["core", "sync", "--from"])).is_err());
+        assert!(parse(&args(&["core", "sync", "--from="])).is_err());
+        assert!(parse(&args(&["core", "sync", "--check", "--dry-run"])).is_err());
+        assert!(parse(&args(&["core", "verify"])).is_err());
+        assert!(parse(&args(&["core", "verify", "--base"])).is_err());
+        assert!(parse(&args(&["core", "verify", "extra"])).is_err());
+        assert!(parse(&args(&["core", "openapi", "extra"])).is_err());
+        assert!(parse(&args(&["core", "script", "extra"])).is_err());
+        assert!(parse(&args(&[
+            "core",
+            "sync",
+            "--check",
+            "--from",
+            "core/views/blog.rb"
+        ]))
+        .is_err());
+        assert!(HELP.contains("core sync [--from VIEW] [--check] [--dry-run]"));
+        assert!(HELP.contains("core restore <revision>"));
+        assert!(HELP.contains("core verify --base URL"));
+        assert!(HELP.contains("core openapi"));
+        assert!(HELP.contains("core script"));
+        assert!(HELP.contains("core graduate"));
+        assert!(HELP.contains("--from"));
+        assert!(HELP.contains("--core"));
+        assert_eq!(
+            parse(&args(&["new", "blog", "--core"])).unwrap(),
+            Command::New {
+                name: "blog".to_string(),
+                directory: "blog".to_string(),
+                iron_path: default_iron_path(),
+                force: false,
+                core: true,
+            }
+        );
     }
 
     #[test]
@@ -1241,6 +1843,36 @@ mod tests {
     }
 
     #[test]
+    fn parses_auth_views_generator_with_scope_and_flags() {
+        assert_eq!(
+            parse(&args(&["generate", "auth:views"])).unwrap(),
+            Command::GenerateAuthViews {
+                scope: None,
+                force: false,
+                pretend: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "generate",
+                "auth:views",
+                "admin",
+                "--force",
+                "--pretend"
+            ]))
+            .unwrap(),
+            Command::GenerateAuthViews {
+                scope: Some("admin".to_string()),
+                force: true,
+                pretend: true,
+            }
+        );
+        assert!(parse(&args(&["generate", "auth:views", "admin", "extra"])).is_err());
+        assert!(parse(&args(&["generate", "auth:views", "--nope"])).is_err());
+        assert!(HELP.contains("generate auth:views"));
+    }
+
+    #[test]
     fn parses_destroy_forms() {
         let command = parse(&args(&[
             "destroy",
@@ -1312,5 +1944,120 @@ mod tests {
     fn unknown_commands_are_reported() {
         let error = parse(&args(&["deploy"])).unwrap_err();
         assert!(error.contains("unknown command `deploy`"));
+    }
+
+    #[test]
+    fn parses_describe() {
+        assert_eq!(parse(&args(&["describe"])).unwrap(), Command::Describe);
+        assert!(parse(&args(&["describe", "extra"])).is_err());
+        assert!(HELP.contains("describe [--json]"));
+    }
+
+    #[test]
+    fn parses_deploy_init_and_smoke_and_rejects_bad_arguments() {
+        assert_eq!(
+            parse(&args(&["deploy:init"])).unwrap(),
+            Command::DeployInit { force: false }
+        );
+        assert_eq!(
+            parse(&args(&["deploy:init", "--force"])).unwrap(),
+            Command::DeployInit { force: true }
+        );
+        assert!(parse(&args(&["deploy:init", "extra"]))
+            .unwrap_err()
+            .contains("deploy:init"));
+        assert_eq!(parse(&args(&["smoke"])).unwrap(), Command::Smoke);
+        assert!(parse(&args(&["smoke", "extra"]))
+            .unwrap_err()
+            .contains("smoke"));
+        assert!(HELP.contains("deploy:init [--force]"));
+        assert!(HELP.contains("smoke"));
+    }
+
+    #[test]
+    fn parses_certify_defaults_and_flags() {
+        assert_eq!(
+            parse(&args(&["certify"])).unwrap(),
+            Command::Certify {
+                host: "iron".to_string(),
+                cases: None,
+                fixture: None,
+                report: None,
+                level: CertifyLevel::Core,
+                filter: None,
+                fail_on_skip: false,
+            }
+        );
+        assert_eq!(
+            parse(&args(&[
+                "certify",
+                "--host",
+                "iron",
+                "--cases",
+                "conformance/cases",
+                "--fixture=http://127.0.0.1:4100",
+                "--report",
+                "out/report.json",
+                "--level",
+                "all",
+                "--filter",
+                "orm.",
+                "--fail-on-skip",
+            ]))
+            .unwrap(),
+            Command::Certify {
+                host: "iron".to_string(),
+                cases: Some("conformance/cases".to_string()),
+                fixture: Some("http://127.0.0.1:4100".to_string()),
+                report: Some("out/report.json".to_string()),
+                level: CertifyLevel::All,
+                filter: Some("orm.".to_string()),
+                fail_on_skip: true,
+            }
+        );
+        assert!(HELP.contains("certify [--host iron]"));
+        assert!(HELP.contains("next_actions"));
+    }
+
+    #[test]
+    fn rejects_bad_certify_arguments() {
+        assert!(parse(&args(&["certify", "extra"]))
+            .unwrap_err()
+            .contains("no positional arguments"));
+        assert!(parse(&args(&["certify", "--nope"]))
+            .unwrap_err()
+            .contains("unknown certify flag"));
+        assert!(parse(&args(&["certify", "--cases"]))
+            .unwrap_err()
+            .contains("needs a value"));
+        assert!(parse(&args(&["certify", "--cases", ""]))
+            .unwrap_err()
+            .contains("non-empty"));
+        assert!(parse(&args(&["certify", "--level", "fast"]))
+            .unwrap_err()
+            .contains("expected core or all"));
+    }
+
+    #[test]
+    fn parses_agents_sync_and_rejects_bad_forms() {
+        assert_eq!(
+            parse(&args(&["agents", "sync"])).unwrap(),
+            Command::AgentsSync
+        );
+        assert!(HELP.contains("agents sync"));
+        assert!(HELP.contains("AGENTS.md"));
+        assert!(parse(&args(&["agents"])).unwrap_err().contains("sync"));
+        assert!(parse(&args(&["agents", "update"]))
+            .unwrap_err()
+            .contains("expected sync"));
+        assert!(parse(&args(&["agents", "sync", "extra"]))
+            .unwrap_err()
+            .contains("takes no arguments"));
+    }
+
+    #[test]
+    fn help_mentions_the_json_switch() {
+        assert!(HELP.contains("--json"));
+        assert!(HELP.contains("Print failures as one JSON object"));
     }
 }

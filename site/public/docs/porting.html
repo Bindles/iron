@@ -6,12 +6,12 @@
   <title>Porting the rest of Rails — iron</title>
   <meta name="description" content="The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/porting">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/porting">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="Porting the rest of Rails — iron">
   <meta property="og:description" content="The task system for the rest of the Rails port: rules, layers, landed cards, the backlog and what done means for a wave.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/porting">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/porting">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -632,7 +704,7 @@ and restarts itself when those change; the ABI value is the last check before
 a load, not a substitute for rebuilding the host.</p>
 <p>Files: <code>crates/iron/Cargo.toml</code>, <code>crates/iron/build.rs</code>,
 <code>crates/iron/src/app_services.rs</code>, <code>crates/iron/src/application.rs</code>, <code>crates/iron/src/lib.rs</code>,
-<code>crates/iron/src/orm/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
+<code>crates/iron-orm/src/{database,mod}.rs</code>, <code>crates/iron/src/prelude.rs</code>, and the
 network adapter tests&#39; feature gates.</p>
 <p>Exit tests: the default workspace gate; <code>cargo test -p iron-framework --no-default-features</code> (the no-driver test asserts the startup refusal); and
 <code>cargo test -p iron-framework --no-default-features --features sqlite</code>. The ABI constant
@@ -1089,8 +1161,11 @@ CLI&#39;s generated-project compile test builds the result.</p>
 <code>a_generated_project_compiles_a_typed_migration</code> runs <code>cargo check</code> on the
 result. The model-diff generator was removed: removing or retyping a field left
 the struct stale, and the generated migration then broke the running app.
-<code>iron dev</code> rebuilds and restarts on Rust, manifest, config and <code>.env</code> changes,
-loads <code>.env</code> into the child, and leaves template reloading to the view engine. The console bullet stays at the
+<code>iron dev</code> rebuilds and restarts on manifest, config, <code>.env</code> and other Rust
+changes, loads <code>.env</code> into the child, and reloads templates and assets in
+place. On Windows GNU, supported source-only controller and <code>routes.rs</code> edits
+use the persistent thin-plugin host and swap without a child restart; other
+edits keep the supervised restart fallback. The console bullet stays at the
 written limit: a typed command language, not a Rust REPL.</p>
 <h3 id="stage-7--the-10-criteria">Stage 7 — the 1.0 criteria</h3>
 <ol>
@@ -1227,7 +1302,7 @@ until stage 7&#39;s benchmark exists.</li>
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

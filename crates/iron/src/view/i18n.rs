@@ -100,6 +100,12 @@ impl Translations {
         self.inner.default_locale()
     }
 
+    /// The shared engine, for a subsystem that reads catalogs through `iron-i18n`.
+    #[cfg(feature = "auth")]
+    pub(crate) fn shared(&self) -> Arc<iron_i18n::Translations> {
+        self.inner.clone()
+    }
+
     /// The locale tree, when the locale has been loaded.
     pub fn locale(&self, locale: &str) -> Option<&Json> {
         self.inner.locale(locale)

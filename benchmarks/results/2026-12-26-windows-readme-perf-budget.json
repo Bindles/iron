@@ -1,0 +1,202 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26300",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz"
+  },
+  "smoke": false,
+  "enforcing": true,
+  "override": null,
+  "baseline": null,
+  "max_regression_percent": null,
+  "budgets": {
+    "routedNs": 5000,
+    "overheadNs": 3500,
+    "allocations": 24,
+    "allocBytes": 16000,
+    "authCurrentUserUs": 10,
+    "authApiTokenUs": 20,
+    "loadP50Us": 500,
+    "loadP99Us": 2000,
+    "loadWorkingMib": 64,
+    "binaryBytes": 7815552,
+    "coldStartMs": 250,
+    "fixtureBrowseP50Ms": 3,
+    "fixtureReadP50Ms": 3
+  },
+  "measured": {
+    "request": {
+      "routed_ns": 2651.9,
+      "axum_ns": 1153,
+      "overhead_ns": 1498.9
+    },
+    "alloc": {
+      "allocations": 19,
+      "bytes": 4869
+    },
+    "auth": {
+      "current_user_us": 1.1,
+      "api_token_us": 1.7
+    },
+    "load": {
+      "accept_loop": "iron",
+      "allocator": "system",
+      "target_rate_rps": 20000,
+      "p50_us": 52.8,
+      "p99_us": 167.6,
+      "throughput_rps": 19998.3,
+      "working_mib": 8.1,
+      "errors": 0
+    },
+    "binary": {
+      "path": "target\\release\\iron.exe",
+      "bytes": 6831104,
+      "sha256": "a5528d0766ea6721cbdd2a577e10cc0689113ca40172db0edcab9e621ccfad3f"
+    },
+    "fixture": {
+      "binary_bytes": 8922802,
+      "cold_start_ms": 34.829,
+      "cold_start_trials": [
+        95.604,
+        27.196,
+        36.982,
+        34.829,
+        23.18
+      ],
+      "browse_p50_ms": 0.718300000000454,
+      "read_p50_ms": 0.5833999999995285,
+      "browse_p99_ms": 1.4045999999980268,
+      "read_p99_ms": 0.8721000000005006
+    }
+  },
+  "checks": [
+    {
+      "name": "routed GET /",
+      "measured": 2651.9,
+      "unit": "ns/op",
+      "absolute_budget": 5000,
+      "baseline": null,
+      "budget": 5000,
+      "passed": true
+    },
+    {
+      "name": "overhead over axum",
+      "measured": 1498.9,
+      "unit": "ns/op",
+      "absolute_budget": 3500,
+      "baseline": null,
+      "budget": 3500,
+      "passed": true
+    },
+    {
+      "name": "routed allocations",
+      "measured": 19,
+      "unit": "allocs/op",
+      "absolute_budget": 24,
+      "baseline": null,
+      "budget": 24,
+      "passed": true
+    },
+    {
+      "name": "routed allocation bytes",
+      "measured": 4869,
+      "unit": "bytes/op",
+      "absolute_budget": 16000,
+      "baseline": null,
+      "budget": 16000,
+      "passed": true
+    },
+    {
+      "name": "CLI release binary",
+      "measured": 6831104,
+      "unit": "bytes",
+      "absolute_budget": 7815552,
+      "baseline": null,
+      "budget": 7815552,
+      "passed": true
+    },
+    {
+      "name": "current_user p50",
+      "measured": 1.1,
+      "unit": "us",
+      "absolute_budget": 10,
+      "baseline": null,
+      "budget": 10,
+      "passed": true
+    },
+    {
+      "name": "API-token auth p50",
+      "measured": 1.7,
+      "unit": "us",
+      "absolute_budget": 20,
+      "baseline": null,
+      "budget": 20,
+      "passed": true
+    },
+    {
+      "name": "cold start (DB fixture)",
+      "measured": 34.829,
+      "unit": "ms",
+      "absolute_budget": 250,
+      "baseline": null,
+      "budget": 250,
+      "passed": true
+    },
+    {
+      "name": "DB fixture browse p50",
+      "measured": 0.718300000000454,
+      "unit": "ms",
+      "absolute_budget": 3,
+      "baseline": null,
+      "budget": 3,
+      "passed": true
+    },
+    {
+      "name": "DB fixture read p50",
+      "measured": 0.5833999999995285,
+      "unit": "ms",
+      "absolute_budget": 3,
+      "baseline": null,
+      "budget": 3,
+      "passed": true
+    },
+    {
+      "name": "load p50 (logging off)",
+      "measured": 52.8,
+      "unit": "us",
+      "absolute_budget": 500,
+      "baseline": null,
+      "budget": 500,
+      "passed": true
+    },
+    {
+      "name": "load p99 (logging off)",
+      "measured": 167.6,
+      "unit": "us",
+      "absolute_budget": 2000,
+      "baseline": null,
+      "budget": 2000,
+      "passed": true
+    },
+    {
+      "name": "load working set",
+      "measured": 8.1,
+      "unit": "MiB",
+      "absolute_budget": 64,
+      "baseline": null,
+      "budget": 64,
+      "passed": true
+    },
+    {
+      "name": "load errors",
+      "measured": 0,
+      "unit": "requests",
+      "absolute_budget": 0,
+      "baseline": 0,
+      "budget": 0,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

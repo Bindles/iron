@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "id": "auth.confirmable.positive_confirmation",
+  "feature": "auth.confirmable",
+  "level": "core",
+  "source": "devise:test/integration/confirmable_test.rb#user with valid confirmation token should be able to confirm an account before the token has expired",
+  "notes": "Ported from the Devise confirmable positive confirmation test. Turns confirmation on for the user and admin scopes, registers a new account, captures the confirmation token from its mail, proves sign-in is refused before confirmation, visits the confirmation link and signs in with the new account.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/__conformance/auth/confirmable",
+        "headers": { "Accept": "application/json" },
+        "json": { "confirmable": true }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": { "ok": true, "confirmable": true }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/register",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "confirm-me@example.com",
+          "password": "correct horse battery staple",
+          "password_confirmation": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "user": {
+              "email": "confirm-me@example.com",
+              "confirmed": false
+            },
+            "confirmation_required": true
+          }
+        },
+        "mail": [
+          {
+            "id": 1,
+            "from_address": "noreply@example.com",
+            "to_address": "confirm-me@example.com",
+            "subject": "Confirm your email",
+            "body": "$contains:/auth/confirmation?token=",
+            "created_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "capture": {
+        "confirm": {
+          "from": "mail.0.body",
+          "match": "token=([A-Za-z0-9_-]+)"
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf}"
+        },
+        "json": {
+          "email": "confirm-me@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 401,
+        "body": {
+          "json": {
+            "error": {
+              "message": "Please confirm your email address before signing in."
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/confirmation?token=${confirm}",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "contains": "Email confirmed" }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/login",
+        "headers": { "Accept": "text/html" }
+      },
+      "then": { "status": 200 },
+      "capture": {
+        "csrf2": {
+          "from": "body.text",
+          "match": "name=\"authenticity_token\" value=\"([^\"]+)\""
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/auth/login",
+        "headers": {
+          "Accept": "application/json",
+          "X-CSRF-Token": "${csrf2}"
+        },
+        "json": {
+          "email": "confirm-me@example.com",
+          "password": "correct horse battery staple"
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": {
+              "email": "confirm-me@example.com",
+              "confirmed": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/session",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "user": { "email": "confirm-me@example.com" }
+          }
+        }
+      }
+    }
+  ]
+}

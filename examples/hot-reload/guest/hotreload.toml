@@ -1,0 +1,8 @@
+# Config for the in-repo Axum worker fixture.
+# Start it from this folder with: hotreload
+manifest = "Cargo.toml"
+package = "hotreload-demo-guest"
+watch = ["Cargo.toml", "src"]
+bind = "127.0.0.1:3000"
+health_path = "/health"
+max_generations = 64

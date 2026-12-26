@@ -28,7 +28,9 @@ use crate::flash::Flash;
 use crate::http::{Request, Response};
 use crate::time;
 #[cfg(feature = "auth")]
-use iron_auth_core::{SessionDirectory, SessionError, SessionSummary};
+use iron_auth_core::{
+    ScopeEnvelope, SessionDirectory, SessionError, SessionSummary, AUTH_ENVELOPE_KEY,
+};
 
 /// The session inventory over iron's in-process store.
 ///
@@ -38,13 +40,22 @@ use iron_auth_core::{SessionDirectory, SessionError, SessionSummary};
 #[derive(Debug, Clone)]
 pub struct StoreSessionDirectory {
     store: Arc<SessionStore>,
+    scope: String,
 }
 
 #[cfg(feature = "auth")]
 impl StoreSessionDirectory {
-    /// Wrap iron's session store.
+    /// Wrap iron's session store for the default `user` scope.
     pub fn new(store: Arc<SessionStore>) -> StoreSessionDirectory {
-        StoreSessionDirectory { store }
+        StoreSessionDirectory::for_scope(store, "user")
+    }
+
+    /// Wrap iron's session store for one auth scope.
+    pub fn for_scope(store: Arc<SessionStore>, scope: &str) -> StoreSessionDirectory {
+        StoreSessionDirectory {
+            store,
+            scope: scope.to_string(),
+        }
     }
 }
 
@@ -54,7 +65,7 @@ impl SessionDirectory for StoreSessionDirectory {
     async fn list(&self, user_id: i64) -> std::result::Result<Vec<SessionSummary>, SessionError> {
         Ok(self
             .store
-            .sessions_for_user(user_id)
+            .sessions_for_scope(user_id, &self.scope)
             .into_iter()
             .map(|record| SessionSummary {
                 id: record.id,
@@ -68,7 +79,7 @@ impl SessionDirectory for StoreSessionDirectory {
     }
 
     async fn revoke(&self, user_id: i64, id: &str) -> std::result::Result<bool, SessionError> {
-        Ok(self.store.revoke_for_user(user_id, id))
+        Ok(self.store.revoke_for_scope(user_id, id, &self.scope))
     }
 }
 
@@ -153,12 +164,16 @@ fn empty_data() -> Arc<BTreeMap<String, String>> {
 /// ```
 pub struct Session {
     /// Formatted only when this session is actually used. A request that
-    /// never reads the id or the CSRF token does not pay for one.
-    id: OnceLock<String>,
-    /// The same 128 bits as `id`, used as the store key. Keeping the number
-    /// beside the text means a mint does not clone the text for the map.
-    key: u128,
-    previous_ids: Vec<u128>,
+    /// never reads the id or the CSRF token does not pay for one, and a new
+    /// session does not draw its random UUID until then either. The store key
+    /// is parsed back from this text when the session is written.
+    id: OnceLock<Box<str>>,
+    // Boxed so the common empty case costs one pointer in every request
+    // future instead of a three-word Vec. Only a regenerated session pays
+    // for the box.
+    #[allow(clippy::box_collection)]
+    previous_ids: Option<Box<Vec<u128>>>,
+
     created: bool,
     destroyed: bool,
     /// True when this request changed the data, flash or token. A clean
@@ -180,7 +195,6 @@ impl Clone for Session {
     fn clone(&self) -> Session {
         Session {
             id: self.id.clone(),
-            key: self.key,
             previous_ids: self.previous_ids.clone(),
             created: self.created,
             destroyed: self.destroyed,
@@ -208,8 +222,16 @@ impl Session {
     pub fn id(&self) -> &str {
         self.used.store(true, Ordering::Relaxed);
         self.id
-            .get_or_init(|| format!("{:032x}", self.key))
-            .as_str()
+            .get_or_init(|| {
+                let id = uuid::Uuid::new_v4();
+                format!("{:032x}", key_for_uuid(&id)).into_boxed_str()
+            })
+            .as_ref()
+    }
+
+    /// The store key for this session, from its id text.
+    fn key(&self) -> u128 {
+        key_for(self.id()).expect("a session id is 32 lowercase hex characters")
     }
 
     /// True when this request minted a new session.
@@ -410,10 +432,13 @@ impl Session {
     /// assert_ne!(session.id(), old_id);
     /// ```
     pub fn regenerate(&mut self) {
-        self.previous_ids.push(self.key);
+        if let Some(old) = self.id.get().and_then(|id| key_for(id)) {
+            self.previous_ids
+                .get_or_insert_with(|| Box::new(Vec::new()))
+                .push(old);
+        }
         let id = uuid::Uuid::new_v4();
-        self.key = key_for_uuid(&id);
-        self.id = OnceLock::from(id.simple().to_string());
+        self.id = OnceLock::from(id.simple().to_string().into_boxed_str());
         self.csrf = CsrfToken::new();
         self.created = true;
         self.destroyed = false;
@@ -498,34 +523,36 @@ fn key_for(id: &str) -> Option<u128> {
 }
 
 /// A CSRF token's UUID and, once a form or the verifier asks for it, the hex
-/// text. A normal anonymous request mints the UUID but does not render a
-/// form, so it does not format an unused 32-character string.
+/// text. A normal anonymous request renders no form and verifies no token, so
+/// neither the random UUID nor its 32-character text is created for it.
 #[derive(Debug, Clone)]
 struct CsrfToken {
-    uuid: uuid::Uuid,
-    text: OnceLock<String>,
+    uuid: OnceLock<uuid::Uuid>,
+    text: OnceLock<Box<str>>,
 }
 
 impl CsrfToken {
     fn new() -> CsrfToken {
-        CsrfToken::from_uuid(uuid::Uuid::new_v4())
-    }
-
-    fn from_uuid(uuid: uuid::Uuid) -> CsrfToken {
         CsrfToken {
-            uuid,
+            uuid: OnceLock::new(),
             text: OnceLock::new(),
         }
     }
 
+    fn from_uuid(uuid: uuid::Uuid) -> CsrfToken {
+        let token = CsrfToken::new();
+        let _ = token.uuid.set(uuid);
+        token
+    }
+
     fn uuid(&self) -> uuid::Uuid {
-        self.uuid
+        *self.uuid.get_or_init(uuid::Uuid::new_v4)
     }
 
     fn text(&self) -> &str {
         self.text
-            .get_or_init(|| self.uuid.simple().to_string())
-            .as_str()
+            .get_or_init(|| self.uuid().simple().to_string().into_boxed_str())
+            .as_ref()
     }
 }
 
@@ -763,9 +790,8 @@ impl SessionStore {
                     entry.last_seen = now;
                     let flash = Flash::from_pending(std::mem::take(&mut entry.flash));
                     return Session {
-                        id: OnceLock::from(id),
-                        key,
-                        previous_ids: Vec::new(),
+                        id: OnceLock::from(id.into_boxed_str()),
+                        previous_ids: None,
                         created: false,
                         destroyed: false,
                         dirty: false,
@@ -780,13 +806,12 @@ impl SessionStore {
 
         // Unknown or missing cookie: start a fresh session without inserting
         // it yet. The framework's finish step skips `commit` while the session
-        // is unused, so a plain GET allocates no id string and no store entry.
-        // An explicit `SessionStore::commit` still persists it.
-        let key = key_for_uuid(&uuid::Uuid::new_v4());
+        // is unused, so a plain GET draws no random id, allocates no id string
+        // and stores no entry. An explicit `SessionStore::commit` still
+        // persists it.
         Session {
             id: OnceLock::new(),
-            key,
-            previous_ids: Vec::new(),
+            previous_ids: None,
             created: true,
             destroyed: false,
             dirty: false,
@@ -811,11 +836,14 @@ impl SessionStore {
     /// assert!(response.headers.get("set-cookie").is_some());
     /// ```
     pub fn commit(&self, session: &mut Session, response: &mut Response) {
-        for key in std::mem::take(&mut session.previous_ids) {
-            self.lock_shard(key).remove(&key);
+        if let Some(previous) = std::mem::take(&mut session.previous_ids) {
+            for key in previous.iter() {
+                self.lock_shard(*key).remove(key);
+            }
         }
+        let key = session.key();
         if session.destroyed {
-            self.lock_shard(session.key).remove(&session.key);
+            self.lock_shard(key).remove(&key);
             response
                 .headers
                 .append("set-cookie", self.cookie_header(""));
@@ -824,7 +852,7 @@ impl SessionStore {
 
         let now = time::now_unix();
         {
-            let mut guard = self.lock_shard(session.key);
+            let mut guard = self.lock_shard(key);
             // Every clean session, newly minted or loaded, refreshes its idle
             // clock. If a sweep dropped the entry during a very long request,
             // put the view back rather than silently ending the session. A
@@ -832,15 +860,15 @@ impl SessionStore {
             // copied, until the next mutation copies it.
             if session.dirty {
                 let entry = entry_for(session, now);
-                if let Some(current) = guard.get_mut(&session.key) {
+                if let Some(current) = guard.get_mut(&key) {
                     *current = entry;
                 } else {
-                    guard.insert(session.key, entry);
+                    guard.insert(key, entry);
                 }
-            } else if let Some(entry) = guard.get_mut(&session.key) {
+            } else if let Some(entry) = guard.get_mut(&key) {
                 entry.last_seen = now;
             } else {
-                guard.insert(session.key, entry_for(session, now));
+                guard.insert(key, entry_for(session, now));
             }
         }
 
@@ -887,12 +915,25 @@ impl SessionStore {
         }
     }
 
-    /// Every stored session for one account, newest activity first.
+    /// Every stored session for one account in the default `user` scope,
+    /// newest activity first.
     ///
-    /// The auth keys are the ones the core writes: `auth.user_id`,
-    /// `auth.ip`, `auth.user_agent` and `auth.signed_in_at`. A session without
-    /// `auth.user_id` belongs to no account and is skipped.
+    /// Reads both the `auth.v2` envelope and legacy flat keys. A session
+    /// signed in to another scope, or without this account, is skipped.
     pub fn sessions_for_user(&self, user_id: i64) -> Vec<SessionRecord> {
+        #[cfg(feature = "auth")]
+        {
+            self.sessions_for_scope(user_id, "user")
+        }
+        #[cfg(not(feature = "auth"))]
+        {
+            self.sessions_legacy(user_id)
+        }
+    }
+
+    /// Every stored legacy flat session for one account, newest first.
+    #[cfg(not(feature = "auth"))]
+    fn sessions_legacy(&self, user_id: i64) -> Vec<SessionRecord> {
         let wanted = user_id.to_string();
         let mut records = Vec::new();
         for shard in &self.entries {
@@ -903,14 +944,13 @@ impl SessionStore {
                 if entry.data.get("auth.user_id") != Some(&wanted) {
                     continue;
                 }
-                let ip = entry
-                    .data
-                    .get("auth.ip")
-                    .filter(|ip| !ip.is_empty())
-                    .cloned();
                 records.push(SessionRecord {
                     id: format!("{key:032x}"),
-                    ip,
+                    ip: entry
+                        .data
+                        .get("auth.ip")
+                        .filter(|ip| !ip.is_empty())
+                        .cloned(),
                     user_agent: entry.data.get("auth.user_agent").cloned(),
                     signed_in_at: entry
                         .data
@@ -925,11 +965,89 @@ impl SessionStore {
         records
     }
 
-    /// Remove one session id, but only when it belongs to `user_id`.
+    /// Every stored session for one account in one auth scope, newest
+    /// activity first.
+    ///
+    /// An `auth.v2` session matches only when the scope entry belongs to
+    /// `user_id`; metadata comes from `auth.ip.<scope>` and
+    /// `auth.user_agent.<scope>`, and the sign-in time from the entry. A legacy
+    /// session without `auth.v2` is read only for the default `user` scope.
+    #[cfg(feature = "auth")]
+    pub fn sessions_for_scope(&self, user_id: i64, scope: &str) -> Vec<SessionRecord> {
+        let wanted = user_id.to_string();
+        let ip_key = format!("auth.ip.{scope}");
+        let agent_key = format!("auth.user_agent.{scope}");
+        let mut records = Vec::new();
+        for shard in &self.entries {
+            let Ok(guard) = shard.lock() else {
+                continue;
+            };
+            for (key, entry) in guard.iter() {
+                let (ip, user_agent, signed_in_at) =
+                    if let Some(raw) = entry.data.get(AUTH_ENVELOPE_KEY) {
+                        let Ok(envelope) = ScopeEnvelope::parse(raw) else {
+                            continue;
+                        };
+                        let Some(signed_in) = envelope.get(scope) else {
+                            continue;
+                        };
+                        if signed_in.user_id != wanted {
+                            continue;
+                        }
+                        (
+                            entry.data.get(&ip_key).filter(|ip| !ip.is_empty()).cloned(),
+                            entry.data.get(&agent_key).cloned(),
+                            time::UtcTime::from_unix(signed_in.started_at).to_db(),
+                        )
+                    } else {
+                        if scope != "user" || entry.data.get("auth.user_id") != Some(&wanted) {
+                            continue;
+                        }
+                        (
+                            entry
+                                .data
+                                .get("auth.ip")
+                                .filter(|ip| !ip.is_empty())
+                                .cloned(),
+                            entry.data.get("auth.user_agent").cloned(),
+                            entry
+                                .data
+                                .get("auth.signed_in_at")
+                                .cloned()
+                                .unwrap_or_default(),
+                        )
+                    };
+                records.push(SessionRecord {
+                    id: format!("{key:032x}"),
+                    ip,
+                    user_agent,
+                    signed_in_at,
+                    last_seen: time::UtcTime::from_unix(entry.last_seen).to_db(),
+                });
+            }
+        }
+        records.sort_by(|left, right| right.last_seen.cmp(&left.last_seen));
+        records
+    }
+
+    /// Remove one session id, but only when it belongs to `user_id` in the
+    /// default `user` scope.
     ///
     /// Returns `false` for an unknown id and for an id owned by another
-    /// account, so the caller cannot probe another account's sessions.
+    /// account or scope, so the caller cannot probe another scope's sessions.
     pub fn revoke_for_user(&self, user_id: i64, id: &str) -> bool {
+        #[cfg(feature = "auth")]
+        {
+            self.revoke_for_scope(user_id, id, "user")
+        }
+        #[cfg(not(feature = "auth"))]
+        {
+            self.revoke_legacy(user_id, id)
+        }
+    }
+
+    #[cfg(not(feature = "auth"))]
+    fn revoke_legacy(&self, user_id: i64, id: &str) -> bool {
         let Some(key) = key_for(id) else {
             return false;
         };
@@ -942,6 +1060,56 @@ impl SessionStore {
             guard.remove(&key);
         }
         owned
+    }
+
+    /// Remove one scope from a session id, but only when that scope entry
+    /// belongs to `user_id`.
+    ///
+    /// Other scopes in the same host session stay signed in. The host session
+    /// entry is removed only when no scope remains after the removal.
+    #[cfg(feature = "auth")]
+    pub fn revoke_for_scope(&self, user_id: i64, id: &str, scope: &str) -> bool {
+        let Some(key) = key_for(id) else {
+            return false;
+        };
+        let wanted = user_id.to_string();
+        let mut guard = self.lock_shard(key);
+        let Some(entry) = guard.get(&key) else {
+            return false;
+        };
+        if let Some(raw) = entry.data.get(AUTH_ENVELOPE_KEY) {
+            let Ok(mut envelope) = ScopeEnvelope::parse(raw) else {
+                return false;
+            };
+            let owned = envelope
+                .get(scope)
+                .is_some_and(|signed_in| signed_in.user_id == wanted);
+            if !owned {
+                return false;
+            }
+            envelope.remove(scope);
+            if envelope.is_empty() {
+                guard.remove(&key);
+                return true;
+            }
+            let Ok(json) = envelope.to_json() else {
+                return false;
+            };
+            let mut data = (*entry.data).clone();
+            data.insert(AUTH_ENVELOPE_KEY.to_string(), json);
+            data.remove(&format!("auth.ip.{scope}"));
+            data.remove(&format!("auth.user_agent.{scope}"));
+            data.remove(&format!("auth.methods.{scope}"));
+            if let Some(entry) = guard.get_mut(&key) {
+                entry.data = Arc::new(data);
+            }
+            return true;
+        }
+        if scope != "user" || entry.data.get("auth.user_id") != Some(&wanted) {
+            return false;
+        }
+        guard.remove(&key);
+        true
     }
 
     /// Stop tracking a session id (tests, and `reset_session`).

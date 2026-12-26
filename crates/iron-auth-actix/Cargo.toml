@@ -5,16 +5,26 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Native Actix Web extractor and guard for iron auth principals."
+description = "Native Actix Web adapter for the framework-neutral iron auth core."
 repository.workspace = true
 
 [dependencies]
-iron-auth-core = { version = "0.1.0", path = "../iron-auth-core" }
-iron-auth-http = { version = "0.1.0", path = "../iron-auth-http" }
+iron-auth-core = { version = "1.0.0", path = "../iron-auth-core" }
+iron-auth-http = { version = "1.0.0", path = "../iron-auth-http" }
 actix-web = { version = "4", default-features = false, features = ["macros"] }
+actix-session = "0.12"
 async-trait.workspace = true
+futures-util = "0.3"
 http = "1"
+serde_json.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 actix-web = { version = "4", default-features = false, features = ["macros"] }
+actix-session = { version = "0.12", features = ["memory-session"] }
+actix-http = "3"
 tokio = { workspace = true, features = ["full"] }
+axum = { version = "0.8", features = ["http1", "tokio", "query", "macros"] }
+iron-auth-axum = { version = "1.0.0", path = "../iron-auth-axum" }
+tower = { version = "0.5", features = ["util"] }
+tower-sessions = "0.15"

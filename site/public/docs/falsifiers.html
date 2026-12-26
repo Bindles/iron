@@ -6,12 +6,12 @@
   <title>What would prove iron wrong — iron</title>
   <meta name="description" content="One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.">
   <meta name="theme-color" content="#0a0b0d">
-  <link rel="canonical" href="https://iron.freebuff.site/docs/falsifiers">
+  <link rel="canonical" href="https://iron-docs-hom6sa.freebuff.site/docs/falsifiers">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="iron">
   <meta property="og:title" content="What would prove iron wrong — iron">
   <meta property="og:description" content="One falsifier for each promise in the ledger, with the code that keeps it and the observation that would prove it false.">
-  <meta property="og:url" content="https://iron.freebuff.site/docs/falsifiers">
+  <meta property="og:url" content="https://iron-docs-hom6sa.freebuff.site/docs/falsifiers">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -49,6 +49,62 @@
             <span>README</span>
             <small>The manual</small>
           </a>
+          <a href="/docs/roadmap">
+            <span>Roadmap</span>
+            <small>Live status and rounds</small>
+          </a>
+          <a href="/docs/roadmap-2">
+            <span>Roadmap 2.0</span>
+            <small>The next horizon</small>
+          </a>
+          <a href="/docs/browser-gate">
+            <span>Browser gates</span>
+            <small>Hand checks in the browser</small>
+          </a>
+          <a href="/docs/metrics">
+            <span>Metrics and drain</span>
+            <small>Production seams</small>
+          </a>
+          <a href="/docs/deploy">
+            <span>Deploy and smoke</span>
+            <small>Docker and checks</small>
+          </a>
+          <a href="/docs/dev-mcp">
+            <span>Dev MCP bridge</span>
+            <small>Read-only loopback</small>
+          </a>
+          <a href="/docs/core-studio">
+            <span>Core Studio</span>
+            <small>UP/Ruby → Rust</small>
+          </a>
+          <a href="/docs/core-studio-blog">
+            <span>Core Studio blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/core-studio-demo">
+            <span>Core Studio demo</span>
+            <small>The example</small>
+          </a>
+          <a href="/docs/core-studio-2">
+            <span>Core Studio 2</span>
+            <small>Phase 2 plan</small>
+          </a>
+          <a href="/docs/core-studio-3">
+            <span>Core Studio 3</span>
+            <small>Phase 3 closure</small>
+          </a>
+          <a href="/docs/go-reload-spike">
+            <span>Go reload spike</span>
+            <small>A2-19 evidence</small>
+          </a>
+          <a href="/docs/conformance-kit">
+            <span>Conformance kit</span>
+            <small>Shared cases</small>
+          </a>
+          <a href="/docs/provenance">
+            <span>Release provenance</span>
+            <small>Unsigned hashes</small>
+          </a>
           <a href="/docs/auth">
             <span>Auth manual</span>
             <small>The complete layer</small>
@@ -73,6 +129,10 @@
             <span>Build log</span>
             <small>Daily record</small>
           </a>
+          <a href="/docs/release-blog">
+            <span>Release blog</span>
+            <small>1.0 measured</small>
+          </a>
           <a href="/docs/auth-demo">
             <span>Try auth</span>
             <small>Five-minute demo</small>
@@ -88,6 +148,10 @@
           <a href="/docs/hot-reload">
             <span>Hot reload</span>
             <small>The extraction</small>
+          </a>
+          <a href="/docs/reload-routes">
+            <span>Routes spike</span>
+            <small>A2-16 evidence</small>
           </a>
           <a href="/docs/doctrine">
             <span>Doctrine</span>
@@ -124,6 +188,14 @@
           <a href="/docs/upgrading">
             <span>Upgrading</span>
             <small>API breaks</small>
+          </a>
+          <a href="/docs/versioning">
+            <span>Versioning</span>
+            <small>SemVer and MSRV</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>Release notes</small>
           </a>
           <a href="/docs/blog">
             <span>Demo</span>
@@ -202,7 +274,7 @@ makes the substitution impossible without editing <code>resources</code>.</p>
 <h2 id="p2--save-writes-it-does-not-validate">P2 — <code>save</code> writes; it does not validate</h2>
 <p><strong>Promise.</strong> <code>Model::save</code> writes the row and never invokes validation.</p>
 <p><strong>Falsifier.</strong> <code>save</code> invokes a validation.</p>
-<p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron/src/orm/model.rs</code> calls only
+<p><strong>Evidence.</strong> <code>Model::save</code> in <code>crates/iron-orm/src/model.rs</code> calls only
 <code>before_save</code>, the adapter write and the after hooks; validation is a separate
 <code>validate</code> call made by the controller. The test
 <code>orm::tests::falsifiers::save_writes_a_row_that_validation_would_reject</code>
@@ -219,7 +291,7 @@ controller calls it.</p>
 points, and dropping a builder runs nothing.</p>
 <p><strong>Falsifier.</strong> Constructing or dropping a query executes SQL.</p>
 <p><strong>Evidence.</strong> <code>QueryBuilder::{all, first, count}</code> in
-<code>crates/iron/src/orm/query.rs</code> are the only places that reach the adapter;
+<code>crates/iron-orm/src/query.rs</code> are the only places that reach the adapter;
 there is no <code>Drop</code> impl. Tests <code>query::tests::first_last_and_exists</code> and
 <code>query::tests::count_and_all_returns_both</code> exercise the builder&#39;s execution
 points; <code>sqlite::tests::selects_with_filters_ordering_and_paging</code> runs the
@@ -261,7 +333,7 @@ disables one.</p>
 <code>secure_mode_marks_every_cookie</code>, <code>destroying_clears_the_cookie_and_the_entry</code>.</li>
 <li>Static traversal: <code>server::tests::static_files_are_served_and_traversal_is_refused</code>,
 <code>view::helpers::tests::include_tags_escape_paths_and_refuse_traversal</code>.</li>
-<li>SQL binding: <code>crates/iron/src/orm/sqlite/sql.rs</code> binds every value; the
+<li>SQL binding: <code>crates/iron-orm/src/sqlite/sql.rs</code> binds every value; the
 test <code>sql_values_are_bound_on_the_sqlite_route</code> posts a title that would drop
 the table through the blog&#39;s real SQLite route, reads the row back by exact
 title, and keeps all seeded rows.</li>
@@ -289,7 +361,7 @@ in the named edge list), not discovered in production.</p>
 <p><strong>Falsifier.</strong> A user can discover a limitation only in production or by
 reading the source.</p>
 <p><strong>Evidence.</strong> Module docs beside the transaction code
-(<code>crates/iron/src/orm/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
+(<code>crates/iron-orm/src/</code>), the file adapter, SQLite strictness, <code>has_one</code>, the
 template subset, the layer-5 crates&#39; divergence sections; the README&#39;s &quot;Not
 implemented&quot;; <code>PORTING.md</code> for the remaining work.</p>
 <p><strong>Status.</strong> The index in <a href="https://github.com/Bindles/iron/blob/main/LIMITATIONS.md" target="_blank" rel="noreferrer"><code>LIMITATIONS.md</code></a> lists each edge
@@ -434,7 +506,7 @@ into a speed claim. <code>DOCTRINE.md</code>&#39;s P10 row now says the same.</p
       <span>iron</span>
     </div>
     <p>Rails' conventions, in Rust, on tokio and axum. Not affiliated with Rails or the Rust project.</p>
-    <p class="foot-meta">MIT · v0.1.0 · 2026</p>
+    <p class="foot-meta">MIT · v1.0.0 · 2026</p>
   </footer>
 </body>
 </html>

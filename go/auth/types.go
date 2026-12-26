@@ -30,6 +30,12 @@ type Config struct {
 	BaseURL    string
 	PathPrefix string
 
+	// Scope names this auth identity. The default "user" scope keeps the
+	// /auth prefix and the _iron_session cookie. A named scope defaults to
+	// /<scope>/auth and _iron_auth_<scope>_session. Use DefaultConfigForScope
+	// or NewRegistry for named scopes.
+	Scope string
+
 	Confirmable               bool
 	AllowUnconfirmedAccessFor time.Duration
 	ResetWithin               time.Duration

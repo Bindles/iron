@@ -221,8 +221,14 @@ Rules:
 - One line per event: phase, name, start, duration, then `key=value` data.
 - Numbers are fixed to one decimal place for milliseconds.
 - No color when stdout is not a terminal. Color is never the only signal.
-- The command exits `0` when a trace is printed, `1` when none exists, `2` on a
-  malformed trace.
+- The command exits `0` when a trace is printed, `1` when none exists or the
+  endpoint cannot be reached, and `2` on a malformed trace or an invalid
+  `--url`.
+- With `--json`, a failure prints the CLI error envelope to stdout instead of
+  `error: ...` on stderr: `{schemaVersion, ok, exitCode, error: {code,
+  summary, where, nextActions}}`. The `error.code` values are `not_found`
+  (exit 1), `unavailable` (exit 1), `usage` (exit 2, invalid `--url`) and
+  `malformed_trace` (exit 2).
 
 The text view is what an agent reads. It must be stable and diffable.
 

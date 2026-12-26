@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.8", features = ["http1", "tokio"] }
-hotreload = { package = "hotreload-cabi", version = "0.1.0", path = "../hotreload" }
-hotreload-axum = { version = "0.1.0", path = "../hotreload-axum" }
+hotreload = { package = "hotreload-cabi", version = "1.0.0", path = "../hotreload" }
+hotreload-axum = { version = "1.0.0", path = "../hotreload-axum" }
+serde_json.workspace = true
 tokio.workspace = true

@@ -1,0 +1,7 @@
+   Compiling hotreload-axum v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\hotreload-axum)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 9.35s
+     Running benches\route_table.rs (target\release\build\hotreload-axum/c398cca337ca4619\out\route_table-c398cca337ca4619.exe)
+hotreload-axum route-table benchmark — median ns/op, lower is better
+note: machine-dependent numbers; run with `--smoke` for a fast CI check
+route table swap                      118.3 ns/op   (100000 iterations, median of 7)
+router rebuild                      25521.0 ns/op   (5000 iterations, median of 7)

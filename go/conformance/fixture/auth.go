@@ -50,15 +50,16 @@ type authSeedUser struct {
 }
 
 type authSeed struct {
-	generation uint64
-	clock      int64
-	users      []authSeedUser
+	generation  uint64
+	clock       int64
+	confirmable bool
+	users       []authSeedUser
 }
 
 func (f *Fixture) authSeedSnapshot() authSeed {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	snapshot := authSeed{generation: f.usersGeneration, clock: f.clock}
+	snapshot := authSeed{generation: f.usersGeneration, clock: f.clock, confirmable: f.authConfirmable}
 	table, err := tableByName("users")
 	if err != nil {
 		return snapshot
@@ -93,53 +94,111 @@ func (f *Fixture) authSeedSnapshot() authSeed {
 
 func newAuthState(f *Fixture) (*authState, error) {
 	snapshot := f.authSeedSnapshot()
-	store := auth.NewMemoryStore()
-	for _, seed := range snapshot.users {
-		email := auth.NormalizeEmail(seed.email)
-		if !auth.ValidEmail(email) {
-			continue
+	seedStore := func() (*auth.MemoryStore, error) {
+		store := auth.NewMemoryStore()
+		for _, seed := range snapshot.users {
+			email := auth.NormalizeEmail(seed.email)
+			if !auth.ValidEmail(email) {
+				continue
+			}
+			if _, err := store.UserByEmail(context.Background(), email); err == nil {
+				continue
+			}
+			createdAt := time.Unix(seed.createdAt, 0).UTC()
+			updatedAt := time.Unix(seed.updatedAt, 0).UTC()
+			user := &auth.User{
+				ID:           seed.id,
+				Email:        email,
+				PasswordHash: seed.passwordHash,
+				ConfirmedAt:  createdAt,
+				CreatedAt:    createdAt,
+				UpdatedAt:    updatedAt,
+			}
+			if err := store.SeedUser(context.Background(), user); err != nil {
+				return nil, fmt.Errorf("seed auth user %s: %v", email, err)
+			}
 		}
-		if _, err := store.UserByEmail(context.Background(), email); err == nil {
-			continue
-		}
-		createdAt := time.Unix(seed.createdAt, 0).UTC()
-		updatedAt := time.Unix(seed.updatedAt, 0).UTC()
-		user := &auth.User{
-			ID:           seed.id,
-			Email:        email,
-			PasswordHash: seed.passwordHash,
-			ConfirmedAt:  createdAt,
-			CreatedAt:    createdAt,
-			UpdatedAt:    updatedAt,
-		}
-		if err := store.SeedUser(context.Background(), user); err != nil {
-			return nil, fmt.Errorf("seed auth user %s: %v", email, err)
-		}
+		return store, nil
+	}
+	now := func() time.Time {
+		return time.Unix(f.currentClock(), 0).UTC()
+	}
+	mailer := &fixtureMailer{fixture: f}
+
+	userStore, err := seedStore()
+	if err != nil {
+		return nil, err
 	}
 	cfg := auth.DefaultConfig()
 	cfg.AppName = "conformance"
 	cfg.BaseURL = "http://example.test"
-	cfg.ThrottleAttempts = 2
-	cfg.TrustProxyHeaders = true
-	cfg.Store = &fixtureStore{MemoryStore: store, fixture: f}
-	cfg.Mailer = auth.NewMemoryMailer()
-	cfg.Sessions = auth.NewSessionStore("_iron_session", 30*time.Minute)
-	cfg.Now = func() time.Time {
-		return time.Unix(f.currentClock(), 0).UTC()
-	}
-	service, err := auth.New(cfg)
+	cfg.MaxAttempts = AuthMaximumAttempts
+	cfg.ThrottleAttempts = AuthThrottleAttempts
+	cfg.TrustProxyHeaders = AuthTrustProxyHeaders
+	cfg.Confirmable = snapshot.confirmable
+	cfg.Store = &fixtureStore{MemoryStore: userStore, fixture: f}
+	cfg.Mailer = mailer
+	cfg.Sessions = auth.NewSessionStore("conformance_session", 30*time.Minute)
+	cfg.Now = now
+
+	// The admin scope has its own store and session cookie and mounts at
+	// /admin/auth, mirroring the Rust fixture.
+	adminStore, err := seedStore()
 	if err != nil {
-		return nil, fmt.Errorf("auth.New: %v", err)
+		return nil, err
+	}
+	adminCfg := auth.DefaultConfigForScope("admin")
+	adminCfg.AppName = "conformance"
+	adminCfg.BaseURL = "http://example.test"
+	adminCfg.MaxAttempts = AuthMaximumAttempts
+	adminCfg.ThrottleAttempts = AuthThrottleAttempts
+	adminCfg.TrustProxyHeaders = AuthTrustProxyHeaders
+	adminCfg.Confirmable = snapshot.confirmable
+	adminCfg.Store = &fixtureStore{MemoryStore: adminStore, fixture: f}
+	adminCfg.Mailer = mailer
+	adminCfg.Sessions = auth.NewSessionStore("_iron_auth_admin_session", 30*time.Minute)
+	adminCfg.Now = now
+
+	registry, err := auth.NewRegistry(cfg, adminCfg)
+	if err != nil {
+		return nil, fmt.Errorf("auth.NewRegistry: %v", err)
+	}
+	service, err := registry.Require("user")
+	if err != nil {
+		return nil, err
 	}
 	return &authState{
 		service:    service,
-		handler:    service.Handler(),
+		handler:    registry.Handler(),
 		generation: snapshot.generation,
 	}, nil
 }
 
+// SetAuthConfirmable validates the conformance toggle body, sets the user and
+// admin scopes' confirmation mode and invalidates the cached auth state. Reset
+// restores the spec default (off).
+func (f *Fixture) SetAuthConfirmable(value any) (bool, *apiError) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return false, bad("confirmable body must be a JSON object")
+	}
+	if len(object) != 1 {
+		return false, bad("confirmable body must contain exactly `confirmable`")
+	}
+	enabled, ok := object["confirmable"].(bool)
+	if !ok {
+		return false, bad("`confirmable` must be a boolean")
+	}
+	f.mu.Lock()
+	f.authConfirmable = enabled
+	f.usersGeneration++
+	f.mu.Unlock()
+	return enabled, nil
+}
+
 // authState returns the auth service for the current fixture users table. The
-// service is rebuilt when reset, given or User model operations change users.
+// service is rebuilt when reset, given, confirmation mode or User model
+// operations change users.
 func (f *Fixture) authState() (*authState, error) {
 	f.mu.Lock()
 	generation := f.usersGeneration

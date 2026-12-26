@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "orm.rails.associations.has_many_through_desc_order",
+  "feature": "orm.association.has_many_through",
+  "level": "core",
+  "source": "rails:activerecord/test/cases/associations/has_many_through_associations_test.rb#test_ordered_has_many_through",
+  "notes": "Adapted from Rails ActiveRecord 8.1.4.1. The Rails test declares order posts.id DESC on a has_many :through association and loads it with includes. Fixture spec v7 has no declared association scopes or server-side includes, so the case passes order \"-id\" on the Post.tags association request and checks the same descending result: tags 201 then 200.",
+  "steps": [
+    {
+      "when": {
+        "kind": "model",
+        "op": "association",
+        "model": "Post",
+        "id": 10,
+        "name": "tags",
+        "order": "-id"
+      },
+      "then": {
+        "rows": [
+          {
+            "id": 201,
+            "name": "news",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          },
+          {
+            "id": 200,
+            "name": "tech",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

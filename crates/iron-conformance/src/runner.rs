@@ -339,6 +339,19 @@ pub fn run_cases_at<H: Host + ?Sized>(
                     break;
                 }
             };
+            let then = match substitute_then(&step.then, &variables) {
+                Ok(then) => then,
+                Err(message) => {
+                    failure = Some(FailureRecord {
+                        step: step_number,
+                        timed_out: false,
+                        expected: expected_then(step),
+                        actual: Value::Null,
+                        message: format!("step {step_number}: {message}"),
+                    });
+                    break;
+                }
+            };
 
             let actual = match host.execute(&when) {
                 Ok(actual) => actual,
@@ -356,7 +369,7 @@ pub fn run_cases_at<H: Host + ?Sized>(
                 }
             };
 
-            if let Err(mismatch) = evaluate_then(&step.when, &step.then, &actual) {
+            if let Err(mismatch) = evaluate_then(&when, &then, &actual) {
                 failure = Some(FailureRecord {
                     step: step_number,
                     timed_out: false,
@@ -844,6 +857,14 @@ fn substitute_when(when: &When, variables: &BTreeMap<String, String>) -> Result<
             Ok(When::Model(output))
         }
     }
+}
+
+fn substitute_then(then: &Then, variables: &BTreeMap<String, String>) -> Result<Then, String> {
+    let mut output = then.clone();
+    if let Some(headers) = &then.headers {
+        output.headers = Some(substitute_map(headers, variables)?);
+    }
+    Ok(output)
 }
 
 fn substitute_where(

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "docs": "bun render-docs.mjs",
+    "test:docs": "bun test markdown-lint.test.mjs",
     "check:docs": "bun render-docs.mjs --check",
     "check:links": "bun check-links.mjs",
     "stamp": "bun stamp-build.mjs",

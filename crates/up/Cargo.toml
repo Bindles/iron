@@ -1,0 +1,22 @@
+[package]
+name = "iron-up"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Iron core v0: one tree, four exact forms (UP, Ruby, Python, Rust)."
+
+[lib]
+name = "iron_up"
+path = "src/lib.rs"
+
+[[bin]]
+name = "iron-up"
+path = "src/main.rs"
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+serde_json = "1"
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "parsing", "printing"] }

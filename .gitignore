@@ -27,3 +27,4 @@ Thumbs.db
 
 # The deploy stamp names the commit of one deploy; it is not source.
 site/public/build.json
+.iron/

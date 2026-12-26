@@ -12,10 +12,10 @@ still means writing it next to the code that causes it.
 
 | ID | Limit | Code | Documented | Needle |
 |---|---|---|---|---|
-| L1 | Non-SQL transactions are snapshots, not MVCC | `crates/iron/src/orm/transaction.rs` | `crates/iron/src/orm/transaction.rs` | Neither path is MVCC |
-| L2 | File writes are not durable across power loss | `crates/iron/src/orm/file.rs` | `DOCTRINE.md` | Durable file writes across power loss |
-| L3 | SQLite WAL and busy timeout are requested, not guaranteed | `crates/iron/src/orm/sqlite/mod.rs` | `crates/iron/src/orm/sqlite/mod.rs` | five-second busy timeout is requested, not guaranteed |
-| L4 | The ORM file adapter is one process, one writer | `crates/iron/src/orm/file.rs` | `crates/iron/src/orm/file.rs` | one process, one writer |
+| L1 | Non-SQL transactions are snapshots, not MVCC | `crates/iron-orm/src/transaction.rs` | `crates/iron-orm/src/transaction.rs` | Neither path is MVCC |
+| L2 | File writes are not durable across power loss | `crates/iron-orm/src/file.rs` | `DOCTRINE.md` | Durable file writes across power loss |
+| L3 | SQLite WAL and busy timeout are requested, not guaranteed | `crates/iron-orm/src/sqlite/mod.rs` | `crates/iron-orm/src/sqlite/mod.rs` | five-second busy timeout is requested, not guaranteed |
+| L4 | The ORM file adapter is one process, one writer | `crates/iron-orm/src/file.rs` | `crates/iron-orm/src/file.rs` | one process, one writer |
 | L5 | Multipart bodies are read whole into memory; no disk spool | `crates/iron/src/multipart.rs` | `README.md` | Spooled uploads and per-route fallback caps |
 | L6 | No image-processing library ships | `crates/iron-storage/src/lib.rs` | `README.md` | Image processing. |
 | L7 | No mail broker behind `deliver_later` | `crates/iron-mail/src/lib.rs` | `README.md` | A mail broker. |

@@ -10,7 +10,7 @@ use mysql_async::Value;
 use serde_json::Value as Json;
 
 use crate::adapter::{ColumnType, Direction, Query, TableSchema, Where, WhereOp};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 /// The bound parameters of one statement.
 pub(super) type Params = Vec<Value>;
@@ -278,7 +278,12 @@ pub(super) fn where_clause(
     Ok(sql)
 }
 
-/// One AND-of-OR group: its clauses are ORed with each other.
+/// ` WHERE …` for a whole query, including its OR groups.
+///
+/// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
+/// `WHERE (a) OR (b)`, and `.or(where(b))` on an unrestricted query becomes
+/// `WHERE (1 = 1) OR (b)`, which matches every row, as the in-memory matcher
+/// does.
 pub(super) fn where_group_clause(
     group: &[Where],
     table: Option<&str>,
@@ -294,12 +299,6 @@ pub(super) fn where_group_clause(
     Ok(parts.join(" OR "))
 }
 
-/// ` WHERE …` for a whole query, including its OR groups.
-///
-/// The base `wheres` is the first group, so `where(a).or(where(b))` becomes
-/// `WHERE (a) OR (b)`, and `.or(where(b))` on an unrestricted query becomes
-/// `WHERE (1 = 1) OR (b)`, which matches every row, as the in-memory matcher
-/// does.
 pub(super) fn query_where_clause(
     query: &Query,
     table: Option<&str>,

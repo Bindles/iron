@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "id": "http.route_check",
+  "feature": "http.routing",
+  "level": "core",
+  "notes": "Fixture spec v9 route-check endpoint on both hosts. It uses the same first-match, :param, wildcard, method, query stripping, trailing-slash and case normalization rules as iron dev's check_route tool. Covers a matched param route, normalized query/trailing slash, wildcard capture, method wildcard, missing route, wrong method, empty wildcard and invalid query errors.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=GET&path=%2Fposts%2F13",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": true,
+            "method": "GET",
+            "path": "/posts/13",
+            "route": "/posts/:id",
+            "params": { "id": "13" },
+            "reason": null
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=get&path=%2Fposts%2F13%2F%3Fdraft%3D1",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": true,
+            "method": "GET",
+            "path": "/posts/13",
+            "route": "/posts/:id",
+            "params": { "id": "13" },
+            "reason": null
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=GET&path=%2Fstorage%2Fblobs%2Fa%2Fb.txt",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": true,
+            "method": "GET",
+            "path": "/storage/blobs/a/b.txt",
+            "route": "/storage/blobs/*",
+            "params": { "wildcard": "a/b.txt" },
+            "reason": null
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=post&path=%2Fauth%2Flogin",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": true,
+            "method": "POST",
+            "path": "/auth/login",
+            "route": "/auth/*",
+            "params": { "wildcard": "login" },
+            "reason": null
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=GET&path=%2Fmissing",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": false,
+            "method": "GET",
+            "path": "/missing",
+            "route": null,
+            "params": {},
+            "reason": "no route matches GET /missing"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=POST&path=%2Fposts%2F13",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": false,
+            "method": "POST",
+            "path": "/posts/13",
+            "route": null,
+            "params": {},
+            "reason": "no route matches POST /posts/13"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=GET&path=%2Fstorage%2Fblobs",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "matched": false,
+            "method": "GET",
+            "path": "/storage/blobs",
+            "route": null,
+            "params": {},
+            "reason": "no route matches GET /storage/blobs"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/__conformance/route-check?method=GET",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "route-check requires method and path" } }
+      }
+    }
+  ]
+}

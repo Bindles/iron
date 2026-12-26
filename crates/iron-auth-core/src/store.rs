@@ -113,6 +113,17 @@ pub trait AuthStore: Send + Sync {
     /// store error.
     async fn change_email(&self, id: i64, patch: UserPatch) -> StoreResult<()>;
 
+    /// Delete an account and every credential that belongs to it.
+    ///
+    /// The user row, one-time and remember tokens, API tokens and TOTP state
+    /// are removed in one operation. The default refuses, so an external store
+    /// keeps compiling and reports that it does not support deletion.
+    async fn delete_user(&self, _id: i64) -> StoreResult<()> {
+        Err(StoreError::Backend(
+            "this store does not support account deletion".to_string(),
+        ))
+    }
+
     /// Find a token by digest and purpose.
     async fn find_token(
         &self,

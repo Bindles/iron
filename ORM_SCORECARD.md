@@ -8,18 +8,19 @@ and `conformance/orm/iron.json`.
 
 ## Result
 
-Measured on Windows x86_64. The reports are stamped December 14, 2026 (iron)
-and December 12, 2026 (Rails), UTC:
+Measured on Windows x86_64. The performance reports are stamped December 14,
+2026 (iron) and December 12, 2026 (Rails), UTC; the capability matrix includes
+the A2-11 constraints and callbacks slice (2026-12-20):
 
 | Part | Weight | Score |
 |---|---:|---:|
-| Capability | 60% | 83.5 / 100 (target 80) |
+| Capability | 60% | 86.8 / 100 (target 80) |
 | Performance | 40% | 295.7 / 100 |
-| **Total** | **100%** | **168.4 / 100** |
+| **Total** | **100%** | **170.3 / 100** |
 
-**Verdict: iron reached 83.5% capability parity and surpassed ActiveRecord by
-68.4% on the total scorecard.** The targets were 80% capability and 10% total.
-By item, 81 of 105 are full, 5 are partial and 19 are missing; the weighted
+**Verdict: iron reached 86.8% capability parity and surpassed ActiveRecord by
+70.3% on the total scorecard.** The targets were 80% capability and 10% total.
+By item, 85 of 105 are full, 5 are partial and 15 are missing; the weighted
 score is higher than the raw count because heavily used features carry more
 weight. The capability score is below 100, so this does not claim
 feature-for-feature parity: it claims that the supported features plus the
@@ -31,12 +32,12 @@ Query composition                  96.7  (14.5/15)
 Projection and aggregates          87.5  (7/8)
 Batching and bulk writes           90.0  (9/10)
 Associations                       81.7  (12.3/15)
-Callbacks and lifecycle            68.8  (5.5/8)
-Validations                        85.0  (8.5/10)
+Callbacks and lifecycle            87.5  (7/8)
+Validations                       100.0  (10/10)
 Dirty tracking                    100.0  (5/5)
 Transactions and concurrency       85.0  (8.5/10)
 Migrations and schema              87.5  (7/8)
-Adapters and infrastructure        68.8  (5.5/8)
+Adapters and infrastructure        81.3  (6.5/8)
 Model mapping                      33.3  (3/9)
 Query safety                      100.0  (3/3)
 Rails-shaped call surface         100.0  (2/2)
@@ -123,6 +124,15 @@ The score does not come from tuning alone. These are new, tested surfaces:
   `stale object`. `update_columns` and `touch` stay unchecked, as in Rails.
 - **Dirty methods:** `Tracked::attribute_was` and `restore_attributes`.
 - **Validations:** `absence` and `acceptance`.
+- **Constraints and callbacks (A2-11):** `Validate::validate_in` adds
+  create/update/named validation contexts; `Database::validate_uniqueness`
+  checks scoped uniqueness with self-exclusion for updates;
+  `Model::after_commit`/`after_rollback` (derive attributes included) are
+  deferred per transaction and savepoint and run only after the outcome;
+  direct tests cover memory and SQLite in `crates/iron/tests/orm_constraints.rs`,
+  and the `orm.validation_contexts_scoped_uniqueness` and
+  `orm.transaction_callbacks` shared cases cover the same contract on iron and
+  Go under fixture spec v11 (100/100 cases, 99 core, same `cases_hash`).
 - **Query safety:** bulk writes reject an unknown column and a mixed column
   list before the backend sees them.
 
@@ -133,18 +143,18 @@ The matrix marks each of these 0 or 0.5, with a one-sentence reason:
 - full `merge` of builders with OR groups (the subset refuses them)
 - partial-column models (`select`)
 - polymorphic associations, counter caches, `inverse_of`, association touch
-- around callbacks, `after_commit`/`after_rollback`
-- uniqueness as a validation and validation contexts
+- around callbacks and action-specific commit hooks (generic `after_commit` and
+  `after_rollback` exist)
 - pessimistic locking
 - foreign keys in migrations
-- a connection pool, a query cache, raw SQL on the memory and file adapters
+- a query cache, raw SQL on the memory and file adapters
 - per-model connection switching, upsert timestamps and a non-id conflict
   target
 - declarative `dependent: :destroy` (the explicit call exists)
 - enums and single-table inheritance
 - `normalizes`, custom serialization, composite primary keys, strict loading
 
-These are real gaps. The 83.5 is not produced by leaving them out: the matrix
+These are real gaps. The 86.8 is not produced by leaving them out: the matrix
 includes them, and the score is a claim that the supported features plus the
 measured speed are ahead of the 80% capability target.
 

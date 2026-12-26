@@ -1,0 +1,144 @@
+# Iron core studio sample: related units.
+
+# A studio post.
+model Post
+  field id: integer
+  field title: string
+  field published: boolean
+  field views: integer
+  validate title present
+  validate title length min 2 max 80
+  validate views range min 0 max 10000
+  validate title unique "A post with that title already exists"
+  filter published
+  filter title
+  sort title
+  sort views
+  has_many Comment
+  has_many Note
+end
+
+# One REST resource: /posts.
+resource posts -> PostsController
+
+# CRUD controller for Post.
+controller PostsController for Post
+  respond html
+  action index
+    list
+  end
+  action show
+    find
+  end
+  action create
+    validate
+    insert
+  end
+  action update
+    find
+    if published is true
+      reject 423 "Published posts are locked"
+    else
+      validate
+      update
+    end
+  end
+  action destroy
+    find
+    if published is true
+      reject 409 "Published posts cannot be deleted"
+    else
+      delete
+    end
+  end
+end
+
+# A comment on a post.
+model Comment
+  field id: integer
+  field body: string
+  field pinned: boolean
+  field post_id: integer
+  validate body present
+  validate body length min 2 max 200
+  filter post_id
+  filter pinned
+  sort id
+  belongs_to Post post_id delete cascade
+end
+
+# One REST resource: /comments.
+resource comments -> CommentsController
+
+# CRUD controller for Comment.
+controller CommentsController for Comment
+  action index
+    list
+  end
+  action show
+    find
+  end
+  action create
+    validate
+    insert
+  end
+  action update
+    find
+    if pinned is true
+      reject 423 "Pinned comments are locked"
+    else
+      validate
+      update
+    end
+  end
+  action destroy
+    find
+    if pinned is true
+      reject 409 "Pinned comments cannot be deleted"
+    else
+      delete
+    end
+  end
+end
+
+# A note on a post.
+model Note
+  field id: integer
+  field text: string
+  field archived: boolean
+  field post_id: integer
+  validate text present
+  filter post_id
+  sort id
+  belongs_to Post post_id delete restrict
+end
+
+# One REST resource: /notes.
+resource notes -> NotesController
+
+# CRUD controller for Note.
+controller NotesController for Note
+  action index
+    list
+  end
+  action show
+    find
+  end
+  action create
+    validate
+    insert
+  end
+  action update
+    find
+    validate
+    update
+  end
+  action destroy
+    find
+    if text is "locked"
+      reject 409 "Locked notes cannot be deleted"
+    else
+      delete
+    end
+  end
+end

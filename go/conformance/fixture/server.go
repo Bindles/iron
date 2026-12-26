@@ -3,17 +3,18 @@ package fixture
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Bindles/iron/go/host"
 )
 
 const maxRequestBody = 2 << 20
 
 type server struct {
 	fixture *Fixture
-	enabled bool
+	router  *host.Router
 }
 
 // Handler returns the fixture HTTP handler with conformance routes enabled.
@@ -24,19 +25,44 @@ func (f *Fixture) Handler() http.Handler {
 // Handler returns the fixture HTTP handler. When enabled is false, the
 // test-only routes return 404.
 func Handler(f *Fixture, enabled bool) http.Handler {
-	return &server{fixture: f, enabled: enabled}
+	s := &server{fixture: f, router: featureRouter(f)}
+	traced := host.TraceMiddleware(host.TraceConfig{
+		Recorder:      f.traces,
+		NextRequestID: f.nextRequestID,
+		Clock: func() string {
+			clock := FormatUTC(f.currentClock())
+			return strings.TrimSuffix(clock, "Z") + ".000Z"
+		},
+		Describe: func(method, _ string, meta host.RequestMeta) host.TraceDescription {
+			observedMethod := method
+			if observedMethod == http.MethodHead {
+				observedMethod = http.MethodGet
+			}
+			return traceDescription(observedMethod, meta)
+		},
+		Skip: func(r *http.Request) bool {
+			return strings.HasPrefix(r.URL.Path, "/__conformance")
+		},
+	}, s.router)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/__conformance") {
+			if !enabled {
+				host.WriteError(w, http.StatusNotFound, "not found")
+				return
+			}
+			s.handleConformance(w, r)
+			return
+		}
+		traced.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
+	host.WriteJSON(w, status, value)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]any{"error": message})
+	host.WriteError(w, status, message)
 }
 
 func readRequestBody(r *http.Request) ([]byte, error) {
@@ -51,105 +77,95 @@ func readRequestBody(r *http.Request) ([]byte, error) {
 	return raw, nil
 }
 
-func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	if strings.HasPrefix(path, "/__conformance") {
-		if !s.enabled {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		s.handleConformance(w, r)
+func serveAuthFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	auth, err := s.fixture.authState()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if path == "/auth" || strings.HasPrefix(path, "/auth/") {
-		auth, err := s.fixture.authState()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		auth.ServeHTTP(s.fixture, w, r)
-		return
-	}
-	if path == "/audit" || strings.HasPrefix(path, "/audit/") {
-		body, err := readRequestBody(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		status, payload := s.fixture.AuditHTTP(r, body)
-		writeJSON(w, status, payload)
-		return
-	}
-	if path == "/flags" || strings.HasPrefix(path, "/flags/") {
-		body, err := readRequestBody(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		status, payload := s.fixture.FlagsHTTP(r, body)
-		writeJSON(w, status, payload)
-		return
-	}
-	if path == "/posts" || strings.HasPrefix(path, "/posts/") {
-		body, err := readRequestBody(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		status, payload := s.fixture.PostHTTP(r.Method, path, body)
-		writeJSON(w, status, payload)
-		return
-	}
-	if path == "/webhooks/test" {
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"received": true})
-		return
-	}
-	if path == "/files" || strings.HasPrefix(path, "/files/") {
-		s.handleFiles(w, r)
-		return
-	}
-	writeError(w, http.StatusNotFound, "not found")
+	auth.ServeHTTP(s.fixture, w, r)
 }
 
-func (s *server) handleFiles(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	if path == "/files" {
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		body, err := readRequestBody(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
-			return
-		}
-		contentType := r.Header.Get("Content-Type")
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
-		digest := sha256.Sum256(body)
-		id := hex.EncodeToString(digest[:])
-		s.fixture.mu.Lock()
-		s.fixture.files[id] = storedFile{contentType: contentType, bytes: append([]byte(nil), body...)}
-		s.fixture.mu.Unlock()
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"file": map[string]any{"id": id, "size": len(body), "content_type": contentType},
-		})
+func serveJSONFeature(w http.ResponseWriter, r *http.Request, call func(*http.Request, []byte) (int, any)) {
+	body, err := readRequestBody(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusNotFound, "not found")
+	status, payload := call(r, body)
+	writeJSON(w, status, payload)
+}
+
+func serveAuditFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.AuditHTTP)
+}
+
+func serveFlagsFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.FlagsHTTP)
+}
+
+func serveTenancyFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.TenancyHTTP)
+}
+
+func servePostsFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, func(r *http.Request, body []byte) (int, any) {
+		return s.fixture.PostHTTP(r.Method, r.URL.Path, body)
+	})
+}
+
+func serveWebhooksFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.WebhooksHTTP)
+}
+
+func serveJobsFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.JobsHTTP)
+}
+
+func serveMediaFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	serveJSONFeature(w, r, s.fixture.MediaHTTP)
+}
+
+func serveStorageFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	body, err := readRequestBody(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	id := strings.TrimPrefix(path, "/files/")
-	if id == "" || strings.Contains(id, "/") {
-		writeError(w, http.StatusNotFound, "not found")
+	s.fixture.StorageHTTP(w, r, body)
+}
+
+func serveWebhooksTestFeature(_ *server, w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"received": true})
+}
+
+func serveJobsRunFeature(s *server, w http.ResponseWriter, _ *http.Request) {
+	status, payload := s.fixture.JobsRun()
+	writeJSON(w, status, payload)
+}
+
+func serveFilesUploadFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	body, err := readRequestBody(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
+	contentType := r.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	digest := sha256.Sum256(body)
+	id := hex.EncodeToString(digest[:])
+	s.fixture.mu.Lock()
+	s.fixture.files[id] = storedFile{contentType: contentType, bytes: append([]byte(nil), body...)}
+	s.fixture.mu.Unlock()
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"file": map[string]any{"id": id, "size": len(body), "content_type": contentType},
+	})
+}
+
+func serveFilesDownloadFeature(s *server, w http.ResponseWriter, r *http.Request) {
+	id := host.Param(r, "id")
 	s.fixture.mu.Lock()
 	file, ok := s.fixture.files[id]
 	s.fixture.mu.Unlock()
@@ -189,6 +205,25 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": true, "seed": Seed, "clock": DefaultClockAt,
 		})
+	case "/__conformance/mail":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.mailRows())
+	case "/__conformance/mail/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearMail()})
+	case "/__conformance/jobs":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		status, payload := s.fixture.ConformanceJobs()
+		writeJSON(w, status, payload)
 	case "/__conformance/clock":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, "not found")
@@ -210,6 +245,27 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"now": now})
+	case "/__conformance/auth/confirmable":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		raw, err := readRequestBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		value, err := decodeJSON(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		confirmable, apiErr := s.fixture.SetAuthConfirmable(value)
+		if apiErr != nil {
+			writeError(w, apiErr.status, apiErr.message)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "confirmable": confirmable})
 	case "/__conformance/given":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, "not found")
@@ -231,6 +287,8 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inserted": inserted})
+	case "/__conformance/route-check":
+		s.handleRouteCheck(w, r)
 	case "/__conformance/model":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, "not found")
@@ -276,6 +334,18 @@ func (s *server) handleConformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearFlags()})
+	case "/__conformance/trace":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.fixture.tracesList())
+	case "/__conformance/trace/clear":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cleared": s.fixture.clearTraces()})
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}

@@ -44,6 +44,8 @@ use hotreload::protocol::{self, MAX_BODY_BYTES};
 use tokio::runtime::Runtime;
 use tower::ServiceExt;
 
+use crate::routes::{RouteTable, RouteTableHandle};
+
 /// How long a dropped worker waits for its pending tasks before the runtime is
 /// detached. A development host must not hang on a slow handler.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
@@ -70,7 +72,7 @@ pub fn handler(router: Router) -> impl Fn(protocol::Request) -> protocol::Respon
 
 /// The buffered and streaming handlers for one worker.
 ///
-/// Both closures share one [`Worker`], one router and one runtime. The export
+/// Both closures share one `Worker`, one router and one runtime. The export
 /// macro stores them together so a generation never builds two runtimes.
 pub struct Handlers {
     /// The v1 buffered handler.
@@ -86,7 +88,22 @@ pub struct Handlers {
 /// only a weak reference, so a shut-down worker answers `503` instead of
 /// calling a stopped runtime.
 pub fn handlers(router: Router) -> Handlers {
-    let worker = Arc::new(Worker::new(router));
+    handlers_with_table(router, None)
+}
+
+/// Build both handlers for a swappable route table.
+///
+/// The router is built once around [`RouteTable`]. A route-table generation
+/// change calls [`swap_route_table`] to replace the table without rebuilding
+/// the router, its layers or the worker runtime. The old table drops when the
+/// last request that started on it finishes.
+pub fn route_handlers(table: RouteTable) -> Handlers {
+    let (router, handle) = crate::routes::swappable(table);
+    handlers_with_table(router, Some(handle))
+}
+
+fn handlers_with_table(router: Router, table: Option<RouteTableHandle>) -> Handlers {
+    let worker = Arc::new(Worker::new(router, table));
     let weak = Arc::downgrade(&worker);
     register(&worker);
     drop(worker);
@@ -111,6 +128,24 @@ pub fn handlers(router: Router) -> Handlers {
         }
     });
     Handlers { sync, stream }
+}
+
+/// Replace the current worker's route table in place.
+///
+/// Returns `true` when the registered worker was built from a [`RouteTable`]
+/// and the table swapped. The router, layers and runtime stay built; the old
+/// table drops when its last request finishes. Returns `false` when there is
+/// no worker or the worker exports a fixed router.
+pub fn swap_route_table(table: RouteTable) -> bool {
+    let worker = lock_worker().clone();
+    let Some(worker) = worker else {
+        return false;
+    };
+    let Some(handle) = worker.table.as_ref() else {
+        return false;
+    };
+    handle.swap(table);
+    true
 }
 
 /// A streaming-only handler for a router. A test or a v2-only host can use it
@@ -182,6 +217,8 @@ fn lock_worker() -> MutexGuard<'static, Option<Arc<Worker>>> {
 
 struct Worker {
     router: Router,
+    /// The live route table when the worker was built from a [`RouteTable`].
+    table: Option<RouteTableHandle>,
     /// `None` after shutdown. An `Arc` lets a request keep the runtime alive
     /// for the duration of its `block_on` without holding the lock.
     runtime: Mutex<Option<Arc<Runtime>>>,
@@ -189,9 +226,10 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(router: Router) -> Worker {
+    fn new(router: Router, table: Option<RouteTableHandle>) -> Worker {
         Worker {
             router,
+            table,
             runtime: Mutex::new(None),
             warmed: AtomicBool::new(false),
         }
@@ -546,6 +584,73 @@ mod tests {
         assert_eq!(first(protocol::Request::new("GET", "/")).status, 503);
         assert_eq!(second(protocol::Request::new("GET", "/")).status, 200);
         assert_eq!(shutdown(), 1);
+    }
+
+    #[test]
+    fn swapping_the_route_table_drops_the_old_table_and_serves_the_new_one() {
+        let _guard = lock();
+        shutdown();
+
+        let alive = Arc::new(());
+        let old_alive = Arc::downgrade(&alive);
+        let alive_for_route = Arc::clone(&alive);
+        let first = RouteTable::new()
+            .route(
+                "/",
+                get(move || {
+                    let alive = Arc::clone(&alive_for_route);
+                    async move {
+                        let _keep = alive;
+                        "one"
+                    }
+                }),
+            )
+            .route("/old", get(|| async { "old" }));
+        let handlers = route_handlers(first);
+        let handler = handlers.sync;
+        drop(alive);
+        assert!(old_alive.upgrade().is_some(), "the old table is live");
+
+        let response = handler(protocol::Request::new("GET", "/"));
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"one");
+
+        let swapped = swap_route_table(
+            RouteTable::new()
+                .route("/", get(|| async { "two" }))
+                .route("/new", get(|| async { "new" })),
+        );
+        assert!(swapped, "a route-table worker swaps its table");
+        assert!(
+            old_alive.upgrade().is_none(),
+            "the old route table must drop after the swap"
+        );
+
+        let response = handler(protocol::Request::new("GET", "/"));
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"two");
+        let added = handler(protocol::Request::new("GET", "/new"));
+        assert_eq!(added.status, 200);
+        assert_eq!(added.body, b"new");
+        let gone = handler(protocol::Request::new("GET", "/old"));
+        assert_eq!(gone.status, 404);
+        shutdown();
+    }
+
+    #[test]
+    fn a_fixed_router_worker_does_not_swap_a_route_table() {
+        let _guard = lock();
+        shutdown();
+        let _handler = handler(app());
+        assert!(!swap_route_table(RouteTable::new()));
+        shutdown();
+    }
+
+    #[test]
+    fn a_shut_down_worker_does_not_swap_a_route_table() {
+        let _guard = lock();
+        shutdown();
+        assert!(!swap_route_table(RouteTable::new()));
     }
 
     #[test]

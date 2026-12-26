@@ -88,6 +88,7 @@ impl AuthUser {
             email: self.email.clone(),
             confirmed: self.confirmed(),
             google_connected: self.oauth_provider == "google" && self.oauth_subject.is_some(),
+            oauth_provider: self.oauth_provider.clone(),
             password_set: !self.encrypted_password.is_empty(),
             totp_enabled: false,
             totp_recovery_codes: 0,
@@ -138,6 +139,9 @@ pub struct PublicUser {
     pub confirmed: bool,
     /// Whether a Google account is linked.
     pub google_connected: bool,
+    /// The linked OAuth provider id, or an empty string.
+    #[serde(default)]
+    pub oauth_provider: String,
     /// Whether a local password is set.
     pub password_set: bool,
     /// Whether authenticator-app two-factor authentication is on.
@@ -199,7 +203,11 @@ impl AuthToken {
 
     /// Whether the token's stored expiry has passed.
     pub fn expired(&self) -> bool {
-        let now = crate::time::now_unix();
+        self.expired_at(crate::time::now_unix())
+    }
+
+    /// Whether the token's stored expiry has passed at `now` Unix seconds.
+    pub fn expired_at(&self, now: i64) -> bool {
         crate::time::parse(&self.expires_at)
             .map(|expires| expires <= now)
             .unwrap_or(true)
@@ -237,7 +245,11 @@ pub struct ApiToken {
 impl ApiToken {
     /// Whether the token's stored expiry has passed.
     pub fn expired(&self) -> bool {
-        let now = crate::time::now_unix();
+        self.expired_at(crate::time::now_unix())
+    }
+
+    /// Whether the token's stored expiry has passed at `now` Unix seconds.
+    pub fn expired_at(&self, now: i64) -> bool {
         crate::time::parse(&self.expires_at)
             .map(|expires| expires <= now)
             .unwrap_or(true)

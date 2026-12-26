@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "auth.confirmable.invalid_token",
+  "feature": "auth.confirmable",
+  "level": "core",
+  "source": "devise:test/integration/confirmable_test.rb#user with invalid confirmation token should not be able to confirm an account",
+  "notes": "Ported from the Devise confirmable invalid-token test. An unknown confirmation token answers 422 with the token field error.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/auth/confirmation?token=invalid_confirmation",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 422,
+        "body": {
+          "json": {
+            "error": {
+              "message": "That link is invalid or has expired.",
+              "fields": { "token": "is invalid or has expired" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

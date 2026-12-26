@@ -1,0 +1,97 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26300",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz"
+  },
+  "smoke": false,
+  "enforcing": true,
+  "override": null,
+  "baseline": null,
+  "max_regression_percent": null,
+  "budgets": {
+    "routedNs": 5000,
+    "overheadNs": 3500,
+    "allocations": 24,
+    "allocBytes": 16000,
+    "authCurrentUserUs": 10,
+    "authApiTokenUs": 20,
+    "loadP50Us": 500,
+    "loadP99Us": 2000,
+    "loadWorkingMib": 64
+  },
+  "measured": {
+    "request": {
+      "routed_ns": 2356.3,
+      "axum_ns": 1090.5,
+      "overhead_ns": 1265.8000000000002
+    },
+    "alloc": {
+      "allocations": 19,
+      "bytes": 4869
+    },
+    "auth": {
+      "current_user_us": 1.1,
+      "api_token_us": 1.7
+    },
+    "load": null
+  },
+  "checks": [
+    {
+      "name": "routed GET /",
+      "measured": 2356.3,
+      "unit": "ns/op",
+      "absolute_budget": 5000,
+      "baseline": null,
+      "budget": 5000,
+      "passed": true
+    },
+    {
+      "name": "overhead over axum",
+      "measured": 1265.8000000000002,
+      "unit": "ns/op",
+      "absolute_budget": 3500,
+      "baseline": null,
+      "budget": 3500,
+      "passed": true
+    },
+    {
+      "name": "routed allocations",
+      "measured": 19,
+      "unit": "allocs/op",
+      "absolute_budget": 24,
+      "baseline": null,
+      "budget": 24,
+      "passed": true
+    },
+    {
+      "name": "routed allocation bytes",
+      "measured": 4869,
+      "unit": "bytes/op",
+      "absolute_budget": 16000,
+      "baseline": null,
+      "budget": 16000,
+      "passed": true
+    },
+    {
+      "name": "current_user p50",
+      "measured": 1.1,
+      "unit": "us",
+      "absolute_budget": 10,
+      "baseline": null,
+      "budget": 10,
+      "passed": true
+    },
+    {
+      "name": "API-token auth p50",
+      "measured": 1.7,
+      "unit": "us",
+      "absolute_budget": 20,
+      "baseline": null,
+      "budget": 20,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

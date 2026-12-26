@@ -1,8 +1,9 @@
-//! Full fixture implementation for fixture spec v3.
+//! Full fixture implementation for fixture spec v11.
 //!
 //! The fixture keeps the eight spec tables in an in-memory SQLite database and
-//! exposes the `/posts` pipeline, the auth router, the audit and flags adapters,
-//! storage, webhooks, jobs and the test-only routes under `/__conformance`.
+//! exposes the `/posts` pipeline, the auth router, the audit, flags, tenancy,
+//! media, local disk storage, webhooks and jobs/scheduler adapters, files,
+//! table jobs and the test-only routes under `/__conformance`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -66,16 +67,34 @@ pub(crate) fn check_allowed_fields(object: &Map<String, Value>, allowed: &[&str]
     Ok(())
 }
 
+const JSON_CONTENT_TYPE: &str = "application/json; charset=utf-8";
+
+fn json_bytes_response(status: StatusCode, body: Vec<u8>) -> Response {
+    (status, [(header::CONTENT_TYPE, JSON_CONTENT_TYPE)], body).into_response()
+}
+
 pub(crate) fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
-    (status, Json(json!({ "error": message.into() }))).into_response()
+    let value = json!({ "error": message.into() });
+    let body =
+        serde_json::to_vec(&value).unwrap_or_else(|_| b"{\"error\":\"internal error\"}".to_vec());
+    json_bytes_response(status, body)
 }
 
 pub(crate) fn json_response(status: StatusCode, value: Value) -> Response {
-    (status, Json(value)).into_response()
+    let body = serde_json::to_vec(&value).unwrap_or_else(|_| b"null".to_vec());
+    json_bytes_response(status, body)
 }
 
 fn not_found() -> Response {
-    StatusCode::NOT_FOUND.into_response()
+    json_error(StatusCode::NOT_FOUND, "not found")
+}
+
+async fn router_not_found(_state: State<Arc<AppState>>) -> Response {
+    not_found()
+}
+
+async fn method_not_allowed(_state: State<Arc<AppState>>) -> Response {
+    json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
 }
 
 /// Application state shared by every fixture route.
@@ -89,6 +108,11 @@ pub struct Fixture {
     inner: Mutex<FixtureInner>,
     auth_router: tokio::sync::Mutex<Option<(u64, Router)>>,
     pub(crate) flags: Arc<RwLock<MemoryFlags>>,
+    pub(crate) tenancy: crate::tenancy::TenancyState,
+    pub(crate) media: crate::media::MediaState,
+    pub(crate) storage: crate::storage::StorageState,
+    pub(crate) webhooks: crate::webhooks::WebhooksState,
+    pub(crate) jobs: crate::jobs::JobsState,
     base_url: String,
 }
 
@@ -101,6 +125,7 @@ pub(crate) struct FixtureInner {
     trace_seq: u64,
     pub(crate) audit: MemoryAuditStore,
     users_generation: u64,
+    auth_confirmable: bool,
 }
 
 struct StoredFile {
@@ -121,10 +146,16 @@ impl Fixture {
         flags: Arc<RwLock<MemoryFlags>>,
     ) -> Result<Self, String> {
         let inner = FixtureInner::new(audit)?;
+        let jobs = crate::jobs::JobsState::new()?;
         let fixture = Fixture {
             inner: Mutex::new(inner),
             auth_router: tokio::sync::Mutex::new(None),
             flags,
+            tenancy: crate::tenancy::TenancyState::new(),
+            media: crate::media::MediaState::new(),
+            storage: crate::storage::StorageState::new()?,
+            webhooks: crate::webhooks::WebhooksState::new(),
+            jobs,
             base_url: base_url.trim_end_matches('/').to_string(),
         };
         fixture.clear_flags();
@@ -137,6 +168,15 @@ impl Fixture {
         *self.auth_router.lock().await = None;
     }
 
+    /// Set email confirmation for the user and admin auth scopes and force the
+    /// next auth request to rebuild the router. Reset restores the spec default.
+    fn set_auth_confirmable(&self, enabled: bool) -> bool {
+        let mut guard = lock_fixture(self);
+        guard.auth_confirmable = enabled;
+        guard.users_generation += 1;
+        enabled
+    }
+
     /// Clear the host-owned flag store. Resets every flag definition.
     fn clear_flags(&self) {
         let mut guard = self
@@ -146,16 +186,25 @@ impl Fixture {
         *guard = MemoryFlags::new();
     }
 
-    /// Reset all fixture state: tables, seed, clock, mail, jobs, trace,
-    /// audit, storage, files and flags.
+    /// Reset all fixture state: tables, seed, clock, mail, table jobs, queue
+    /// and scheduler files, trace, audit, storage blobs, files, flags, tenancy,
+    /// media and webhooks.
     pub fn reset(&self) -> Result<(), String> {
         self.clear_flags();
+        self.tenancy.clear();
+        self.media.clear();
+        self.storage.clear()?;
+        self.webhooks.clear();
+        self.jobs.clear()?;
         let mut guard = lock_fixture(self);
         reset_inner(&mut guard)
     }
 
     pub async fn auth_router(self: &Arc<Self>) -> Result<Router, String> {
-        let generation = lock_fixture(self).users_generation;
+        let (generation, confirmable) = {
+            let inner = lock_fixture(self);
+            (inner.users_generation, inner.auth_confirmable)
+        };
         let mut guard = self.auth_router.lock().await;
         if let Some((stored_generation, router)) = guard.as_ref() {
             if *stored_generation == generation {
@@ -172,22 +221,64 @@ impl Fixture {
         let config = AuthConfig {
             app_name: "conformance-fixture".to_string(),
             base_url: self.base_url.clone(),
+            maximum_attempts: spec().auth.maximum_attempts,
             throttle_attempts: spec().auth.throttle_attempts,
             trust_proxy_headers: spec().auth.trust_proxy_headers,
+            confirmable,
             ..AuthConfig::default()
         };
         let mailer: Arc<dyn Mailer> = Arc::new(FixtureMailer {
             fixture: Arc::downgrade(self),
         });
-        let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer)
+        let auth =
+            build_auth_with_confirmed_seed(self, &db, &users, sessions, config, mailer.clone())
+                .await?;
+        // AUTH-01: the admin scope lives in the same database under prefixed
+        // tables and mounts at /admin/auth.
+        db.migrate(&iron::auth::scoped_migrations("admin", "admin_"))
+            .await
             .map_err(|error| error.to_string())?;
-        for user in users {
-            seed_auth_user(&auth, &db, &user).await?;
-        }
-        let router = auth.router();
+        let mut admin_config = AuthConfig::for_scope("admin").map_err(|error| error.to_string())?;
+        admin_config.app_name = "conformance-fixture".to_string();
+        admin_config.base_url = self.base_url.clone();
+        admin_config.maximum_attempts = spec().auth.maximum_attempts;
+        admin_config.throttle_attempts = spec().auth.throttle_attempts;
+        admin_config.trust_proxy_headers = spec().auth.trust_proxy_headers;
+        admin_config.confirmable = confirmable;
+        let admin_sessions = Arc::new(SessionStore::new("_iron_auth_admin_session", 3600));
+        let admin =
+            build_auth_with_confirmed_seed(self, &db, &users, admin_sessions, admin_config, mailer)
+                .await?;
+        let router = auth.router().merge(admin.router());
         *guard = Some((generation, router.clone()));
         Ok(router)
     }
+}
+
+/// Build an auth facade whose seeded accounts are always confirmed, then build
+/// the real facade with the configured confirmation mode on the same database.
+async fn build_auth_with_confirmed_seed(
+    fixture: &Arc<Fixture>,
+    db: &Database,
+    users: &[FixtureUserSeed],
+    sessions: Arc<SessionStore>,
+    config: AuthConfig,
+    mailer: Arc<dyn Mailer>,
+) -> Result<Auth, String> {
+    let seed_config = AuthConfig {
+        confirmable: false,
+        ..config.clone()
+    };
+    let seeder = Auth::new_with_mailer(db.clone(), sessions.clone(), seed_config, mailer.clone())
+        .map_err(|error| error.to_string())?;
+    seeder.with_clock(fixture_clock(Arc::downgrade(fixture)));
+    for user in users {
+        seed_auth_user(&seeder, db, user).await?;
+    }
+    let auth = Auth::new_with_mailer(db.clone(), sessions, config, mailer)
+        .map_err(|error| error.to_string())?;
+    auth.with_clock(fixture_clock(Arc::downgrade(fixture)));
+    Ok(auth)
 }
 
 struct FixtureUserSeed {
@@ -236,10 +327,12 @@ async fn seed_auth_user(auth: &Auth, db: &Database, user: &FixtureUserSeed) -> R
         "encrypted_password".to_string(),
         json!(user.encrypted_password),
     );
+    changes.insert("confirmed_at".to_string(), json!(user.created_at));
     changes.insert("created_at".to_string(), json!(user.created_at));
     changes.insert("updated_at".to_string(), json!(user.updated_at));
+    let table = format!("{}users", auth.config().table_prefix);
     db.adapter()
-        .update("users", public.id, changes)
+        .update(&table, public.id, changes)
         .await
         .map_err(|error| format!("could not sync auth user {}: {error}", user.email))?;
     Ok(())
@@ -267,6 +360,15 @@ impl Mailer for FixtureMailer {
     }
 }
 
+fn fixture_clock(fixture: Weak<Fixture>) -> impl Fn() -> i64 + Send + Sync + 'static {
+    move || {
+        fixture
+            .upgrade()
+            .map(|fixture| lock_fixture(&fixture).clock)
+            .unwrap_or_default()
+    }
+}
+
 pub(crate) fn lock_fixture(fixture: &Fixture) -> MutexGuard<'_, FixtureInner> {
     fixture
         .inner
@@ -290,6 +392,7 @@ impl FixtureInner {
             trace_seq: 0,
             audit,
             users_generation: 0,
+            auth_confirmable: false,
         };
         reset_inner(&mut inner)?;
         Ok(inner)
@@ -433,6 +536,7 @@ fn reset_inner(inner: &mut FixtureInner) -> Result<(), String> {
     let starts_at = parse_utc(&spec().default_seed.clock_at)
         .ok_or_else(|| "invalid fixture clock starts_at".to_string())?;
     inner.clock = starts_at;
+    inner.auth_confirmable = spec().auth.confirmable;
     let clock_string = format_utc(inner.clock);
 
     let tx = inner
@@ -893,6 +997,7 @@ fn validate_model(
     table: &TableSpec,
     row: &Map<String, Value>,
     exclude_id: Option<i64>,
+    context: &str,
 ) -> ApiResult<Map<String, Value>> {
     let mut errors = Map::new();
     let rules: &[RuleSpec] = spec()
@@ -901,6 +1006,9 @@ fn validate_model(
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     for rule in rules {
+        if !rule.on.is_empty() && !rule.on.iter().any(|name| name == context) {
+            continue;
+        }
         let value = row.get(&rule.field);
         match rule.rule.as_str() {
             "required" => {
@@ -925,18 +1033,40 @@ fn validate_model(
                 let column = table.column(&rule.field).ok_or_else(|| {
                     internal(format!("validation field `{}` missing", rule.field))
                 })?;
+                // Null values are not compared, matching iron::orm uniqueness.
+                if value.is_none_or(Value::is_null) {
+                    continue;
+                }
                 let mut sql = format!(
-                    "SELECT COUNT(*) FROM {} WHERE {}.{} ",
+                    "SELECT COUNT(*) FROM {} WHERE {}.{} = ?",
                     quote_ident(&table.name),
                     quote_ident(&table.name),
                     quote_ident(&rule.field)
                 );
                 let mut binds: Vec<SqlValue> = Vec::new();
-                match value {
-                    Some(Value::Null) | None => sql.push_str("IS NULL"),
-                    Some(found) => {
-                        sql.push_str("= ?");
-                        binds.push(bind_column_value(column, found));
+                if let Some(found) = value {
+                    binds.push(bind_column_value(column, found));
+                }
+                for scope in &rule.scope {
+                    let scope_column = table.column(scope).ok_or_else(|| {
+                        internal(format!("validation scope field `{scope}` missing"))
+                    })?;
+                    match row.get(scope) {
+                        None | Some(Value::Null) => {
+                            sql.push_str(&format!(
+                                " AND {}.{} IS NULL",
+                                quote_ident(&table.name),
+                                quote_ident(scope)
+                            ));
+                        }
+                        Some(found) => {
+                            sql.push_str(&format!(
+                                " AND {}.{} = ?",
+                                quote_ident(&table.name),
+                                quote_ident(scope)
+                            ));
+                            binds.push(bind_column_value(scope_column, found));
+                        }
                     }
                 }
                 if let Some(exclude) = exclude_id {
@@ -995,14 +1125,12 @@ fn errors_value(errors: &Map<String, Value>) -> Value {
     Value::Object(errors.clone())
 }
 
-fn model_save(
-    conn: &Connection,
+fn build_model_values(
     clock: &str,
     model_name: &str,
+    table: &TableSpec,
     attributes: &Map<String, Value>,
-) -> ApiResult<Value> {
-    let model = spec_model(model_name)?;
-    let table = table_for_model(model)?;
+) -> ApiResult<Map<String, Value>> {
     for key in attributes.keys() {
         if table.column(key).is_none() {
             return Err(bad(format!(
@@ -1033,8 +1161,21 @@ fn model_save(
             values.insert(column.name.clone(), Value::Null);
         }
     }
+    Ok(values)
+}
 
-    let mut errors = validate_model(conn, model_name, table, &values, None)?;
+fn model_save(
+    conn: &Connection,
+    clock: &str,
+    model_name: &str,
+    attributes: &Map<String, Value>,
+    context: &str,
+) -> ApiResult<Value> {
+    let model = spec_model(model_name)?;
+    let table = table_for_model(model)?;
+    let values = build_model_values(clock, model_name, table, attributes)?;
+
+    let mut errors = validate_model(conn, model_name, table, &values, None, context)?;
     if let Some(id_value) = attributes.get(&model.primary_key) {
         let id = parse_id(id_value)
             .map_err(|message| bad(format!("model `{model_name}`: {message}")))?;
@@ -1079,6 +1220,7 @@ fn model_update(
     model_name: &str,
     id: i64,
     attributes: &Map<String, Value>,
+    context: &str,
 ) -> ApiResult<Value> {
     let model = spec_model(model_name)?;
     let table = table_for_model(model)?;
@@ -1130,7 +1272,7 @@ fn model_update(
         }
     }
 
-    let validation_errors = validate_model(conn, model_name, table, &values, Some(id))?;
+    let validation_errors = validate_model(conn, model_name, table, &values, Some(id), context)?;
     for (field, messages) in validation_errors {
         errors.insert(field, messages);
     }
@@ -1159,6 +1301,115 @@ fn model_update(
     let row = fetch_row_by_id(conn, table, &model.primary_key, id)?
         .ok_or_else(|| internal("updated row was not found"))?;
     Ok(json!({ "row": row, "errors": {} }))
+}
+
+/// Pending transaction hooks: queued while the transaction is open, fired only
+/// after COMMIT or ROLLBACK.
+struct PendingHooks {
+    queued: Vec<&'static str>,
+    fired: Vec<String>,
+}
+
+impl PendingHooks {
+    fn new(hook: &'static str) -> PendingHooks {
+        PendingHooks {
+            queued: vec![hook],
+            fired: Vec::new(),
+        }
+    }
+
+    fn fire(&mut self) {
+        self.fired.extend(self.queued.drain(..).map(str::to_string));
+    }
+}
+
+fn model_transaction(
+    conn: &Connection,
+    clock: &str,
+    model_name: &str,
+    outcome: &str,
+    attributes: &Map<String, Value>,
+) -> ApiResult<Value> {
+    let model = spec_model(model_name)?;
+    let table = table_for_model(model)?;
+    let values = build_model_values(clock, model_name, table, attributes)?;
+    let mut errors = validate_model(conn, model_name, table, &values, None, "")?;
+    if let Some(id_value) = attributes.get(&model.primary_key) {
+        let id = parse_id(id_value)
+            .map_err(|message| bad(format!("model `{model_name}`: {message}")))?;
+        if fetch_row_by_id(conn, table, &model.primary_key, id)?.is_some() {
+            push_error(&mut errors, &model.primary_key, "has already been taken");
+        }
+    }
+    if !errors.is_empty() {
+        return Ok(json!({
+            "outcome": "rollback",
+            "committed": false,
+            "row": null,
+            "errors": errors_value(&errors),
+            "callbacks_before_outcome": [],
+            "callbacks": []
+        }));
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| internal(format!("begin transaction failed: {error}")))?;
+    let inserted = (|| -> ApiResult<(i64, Value)> {
+        let columns: Vec<String> = table
+            .columns
+            .iter()
+            .filter(|column| values.contains_key(&column.name))
+            .map(|column| column.name.clone())
+            .collect();
+        let binds: Vec<SqlValue> = table
+            .columns
+            .iter()
+            .filter(|column| values.contains_key(&column.name))
+            .map(|column| bind_column_value(column, &values[&column.name]))
+            .collect();
+        insert_binds(conn, &table.name, &columns, &binds)?;
+        let inserted_id = if let Some(id_value) = values.get(&model.primary_key) {
+            parse_id(id_value).map_err(bad)?
+        } else {
+            conn.last_insert_rowid()
+        };
+        let row = fetch_row_by_id(conn, table, &model.primary_key, inserted_id)?
+            .ok_or_else(|| internal("saved row was not found"))?;
+        Ok((inserted_id, row))
+    })();
+    let (_inserted_id, row) = match inserted {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(error);
+        }
+    };
+
+    let hook = if outcome == "commit" {
+        "after_commit"
+    } else {
+        "after_rollback"
+    };
+    let mut hooks = PendingHooks::new(hook);
+    let callbacks_before_outcome = hooks.fired.clone();
+    if outcome == "commit" {
+        if let Err(error) = conn.execute_batch("COMMIT") {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(internal(format!("commit failed: {error}")));
+        }
+    } else if let Err(error) = conn.execute_batch("ROLLBACK") {
+        return Err(internal(format!("rollback failed: {error}")));
+    }
+    hooks.fire();
+    let committed = outcome == "commit";
+    Ok(json!({
+        "outcome": outcome,
+        "committed": committed,
+        "row": if committed { Some(row) } else { None },
+        "errors": {},
+        "callbacks_before_outcome": callbacks_before_outcome,
+        "callbacks": hooks.fired,
+    }))
 }
 
 fn model_destroy(conn: &Connection, model_name: &str, id: i64) -> ApiResult<Value> {
@@ -1333,6 +1584,14 @@ fn validate_model_request_where(table: &TableSpec, value: &Value) -> ApiResult<(
     where_clause(table, value).map(|_| ()).map_err(bad)
 }
 
+fn optional_context(object: &Map<String, Value>) -> ApiResult<String> {
+    match object.get("context") {
+        None => Ok(String::new()),
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(text.trim().to_string()),
+        Some(_) => Err(bad("context must be a non-empty string")),
+    }
+}
+
 fn handle_model(inner: &mut FixtureInner, request: &Value) -> ApiResult<Value> {
     let object = request
         .as_object()
@@ -1372,11 +1631,7 @@ fn handle_model(inner: &mut FixtureInner, request: &Value) -> ApiResult<Value> {
                 .map_err(|error| bad(format!("sql execute failed: {error}")))?;
             return Ok(json!({ "rows": [] }));
         }
-        let column_names: Vec<String> = statement
-            .column_names()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        let column_names: Vec<String> = statement.column_names().map(str::to_string).collect();
         let mut rows = statement
             .query(params_from_iter(binds.iter()))
             .map_err(|error| bad(format!("sql query failed: {error}")))?;
@@ -1467,7 +1722,8 @@ fn handle_model(inner: &mut FixtureInner, request: &Value) -> ApiResult<Value> {
                 .get("attributes")
                 .and_then(Value::as_object)
                 .ok_or_else(|| bad("save requires an attributes object"))?;
-            let outcome = model_save(&inner.conn, &clock, model_name, attributes)?;
+            let context = optional_context(object)?;
+            let outcome = model_save(&inner.conn, &clock, model_name, attributes, &context)?;
             if model_name == "User" && outcome.get("row").is_some_and(Value::is_object) {
                 inner.users_generation += 1;
             }
@@ -1480,11 +1736,30 @@ fn handle_model(inner: &mut FixtureInner, request: &Value) -> ApiResult<Value> {
                 .get("attributes")
                 .and_then(Value::as_object)
                 .ok_or_else(|| bad("update requires an attributes object"))?;
-            let outcome = model_update(&inner.conn, &clock, model_name, id, attributes)?;
+            let context = optional_context(object)?;
+            let outcome = model_update(&inner.conn, &clock, model_name, id, attributes, &context)?;
             if model_name == "User" && outcome.get("row").is_some_and(Value::is_object) {
                 inner.users_generation += 1;
             }
             Ok(outcome)
+        }
+        "transaction" => {
+            let outcome = object
+                .get("outcome")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("transaction requires outcome commit or rollback"))?;
+            if outcome != "commit" && outcome != "rollback" {
+                return Err(bad("transaction outcome must be commit or rollback"));
+            }
+            let attributes = object
+                .get("attributes")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("transaction requires an attributes object"))?;
+            let result = model_transaction(&inner.conn, &clock, model_name, outcome, attributes)?;
+            if model_name == "User" && result.get("row").is_some_and(Value::is_object) {
+                inner.users_generation += 1;
+            }
+            Ok(result)
         }
         "destroy" => {
             let id = parse_id(object.get("id").ok_or_else(|| bad("destroy requires id"))?)
@@ -1665,6 +1940,78 @@ fn apply_given(inner: &mut FixtureInner, value: &Value) -> ApiResult<u64> {
     Ok(inserted)
 }
 
+async fn conformance_route_check(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<BTreeMap<String, String>>,
+) -> Response {
+    use iron_conformance::route_check::{
+        match_route, normalize_method, normalize_path, ROUTE_CHECK_ROUTES,
+    };
+    if let Some(response) = require_enabled(&state) {
+        return response;
+    }
+    let raw_method = match query.get("method") {
+        Some(value) => value,
+        None => {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "route-check requires method and path",
+            )
+        }
+    };
+    let raw_path = match query.get("path") {
+        Some(value) => value,
+        None => {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "route-check requires method and path",
+            )
+        }
+    };
+    let method = match normalize_method(raw_method) {
+        Ok(method) => method,
+        Err(message) => return json_error(StatusCode::BAD_REQUEST, message),
+    };
+    let path = match normalize_path(raw_path) {
+        Ok(path) => path,
+        Err(message) => return json_error(StatusCode::BAD_REQUEST, message),
+    };
+    let mut matched = None;
+    for (route_method, pattern) in ROUTE_CHECK_ROUTES {
+        if *route_method != "*" && !route_method.eq_ignore_ascii_case(&method) {
+            continue;
+        }
+        if let Some(params) = match_route(pattern, &path) {
+            matched = Some((*pattern, params));
+            break;
+        }
+    }
+    match matched {
+        Some((route, params)) => json_response(
+            StatusCode::OK,
+            json!({
+                "matched": true,
+                "method": method,
+                "path": path,
+                "route": route,
+                "params": params,
+                "reason": Value::Null,
+            }),
+        ),
+        None => json_response(
+            StatusCode::OK,
+            json!({
+                "matched": false,
+                "method": method,
+                "path": path,
+                "route": Value::Null,
+                "params": {},
+                "reason": format!("no route matches {method} {path}"),
+            }),
+        ),
+    }
+}
+
 /// Build the axum router for the fixture.
 pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
@@ -1678,13 +2025,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/webhooks/test", post(webhooks_test))
         .route("/jobs/run", post(jobs_run))
         .route("/auth", any(auth_dispatch))
-        .route("/auth/", any(auth_dispatch))
         .route("/auth/{*path}", any(auth_dispatch))
+        .route("/admin/auth", any(auth_dispatch))
+        .route("/admin/auth/{*path}", any(auth_dispatch))
         .route("/__conformance/ready", get(ready))
         .route("/__conformance/reset", post(conformance_reset))
         .route("/__conformance/clock", post(conformance_clock))
+        .route(
+            "/__conformance/auth/confirmable",
+            post(conformance_auth_confirmable),
+        )
         .route("/__conformance/given", post(conformance_given))
         .route("/__conformance/model", post(conformance_model))
+        .route("/__conformance/route-check", get(conformance_route_check))
         .route("/__conformance/mail", get(conformance_mail))
         .route("/__conformance/mail/clear", post(conformance_mail_clear))
         .route("/__conformance/jobs", get(conformance_jobs))
@@ -1692,6 +2045,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/__conformance/trace/clear", post(conformance_trace_clear))
         .merge(crate::audit::routes())
         .merge(crate::flags::routes())
+        .merge(crate::tenancy::routes())
+        .merge(crate::media::routes())
+        .merge(crate::storage::routes())
+        .merge(crate::webhooks::routes())
+        .merge(crate::jobs::routes())
+        .fallback(router_not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(
             state.clone(),
             trace_middleware,
@@ -1778,6 +2138,36 @@ async fn conformance_clock(State(state): State<Arc<AppState>>, body: Bytes) -> R
         );
     }
     json_response(StatusCode::OK, json!({ "now": format_utc(guard.clock) }))
+}
+
+async fn conformance_auth_confirmable(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    if let Some(response) = require_enabled(&state) {
+        return response;
+    }
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(error) => return json_error(StatusCode::BAD_REQUEST, format!("invalid JSON: {error}")),
+    };
+    let Some(object) = value.as_object() else {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "confirmable body must be a JSON object",
+        );
+    };
+    if object.len() != 1 || !object.contains_key("confirmable") {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "confirmable body must contain exactly `confirmable`",
+        );
+    }
+    let Some(enabled) = object.get("confirmable").and_then(Value::as_bool) else {
+        return json_error(StatusCode::BAD_REQUEST, "`confirmable` must be a boolean");
+    };
+    let enabled = state.fixture.set_auth_confirmable(enabled);
+    json_response(
+        StatusCode::OK,
+        json!({ "ok": true, "confirmable": enabled }),
+    )
 }
 
 async fn conformance_given(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
@@ -1928,7 +2318,7 @@ async fn posts_create(State(state): State<Arc<AppState>>, body: Bytes) -> Respon
     }
     let guard = lock_fixture(&state.fixture);
     let clock = format_utc(guard.clock);
-    match model_save(&guard.conn, &clock, "Post", object) {
+    match model_save(&guard.conn, &clock, "Post", object, "") {
         Ok(outcome) => {
             let errors = outcome.get("errors").and_then(Value::as_object);
             if errors.is_some_and(|errors| !errors.is_empty()) {
@@ -1992,7 +2382,7 @@ async fn posts_update(
         Err((status, message)) => return json_error(status, message),
     }
     let clock = format_utc(guard.clock);
-    match model_update(&guard.conn, &clock, "Post", id, object) {
+    match model_update(&guard.conn, &clock, "Post", id, object, "") {
         Ok(outcome) => {
             let errors = outcome.get("errors").and_then(Value::as_object);
             if errors.is_some_and(|errors| !errors.is_empty()) {
@@ -2168,6 +2558,9 @@ fn fixture_bearer_session(fixture: &Fixture, headers: &HeaderMap) -> Option<Valu
 }
 
 async fn auth_dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
+    if matches!(request.uri().path(), "/auth/" | "/admin/auth/") {
+        return not_found();
+    }
     if request.method() == Method::GET && request.uri().path() == "/auth/session" {
         if let Some(body) = fixture_bearer_session(&state.fixture, request.headers()) {
             return json_response(StatusCode::OK, body);
@@ -2193,27 +2586,32 @@ async fn trace_middleware(
         .headers()
         .get("x-request-id")
         .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
         .map(str::to_string);
     let started = Instant::now();
     let response = next.run(request).await;
     if path.starts_with("/__conformance") {
         return response;
     }
+    let status = response.status().as_u16();
     let (parts, body) = response.into_parts();
     let collected = axum::body::to_bytes(body, usize::MAX)
         .await
         .unwrap_or_default();
     let bytes = collected.len() as u64;
-    let response = Response::from_parts(parts, Body::from(collected));
-    record_trace(
+    let request_id = record_trace(
         &state.fixture,
         &method,
         &path,
         request_id,
-        response.status().as_u16(),
+        status,
         started.elapsed(),
         bytes,
     );
+    let mut response = Response::from_parts(parts, Body::from(collected));
+    if let Ok(value) = HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
     response
 }
 
@@ -2244,6 +2642,8 @@ fn trace_route(_method: &str, path: &str) -> Option<String> {
         Some("/flags/:name".to_string())
     } else if path == "/auth" || path.starts_with("/auth/") {
         Some("/auth/*".to_string())
+    } else if path == "/admin/auth" || path.starts_with("/admin/auth/") {
+        Some("/admin/auth/*".to_string())
     } else {
         None
     }
@@ -2275,8 +2675,34 @@ fn trace_controller(method: &str, path: &str) -> String {
         ("GET", path) if path.starts_with("/flags/") && path.ends_with("/evaluate") => {
             "FlagsController#evaluate".to_string()
         }
+        ("GET", "/tenants") => "TenancyController#index".to_string(),
+        ("POST", "/tenants") => "TenancyController#create".to_string(),
+        ("GET", path) if path.starts_with("/tenants/") => "TenancyController#show".to_string(),
+        ("DELETE", path) if path.starts_with("/tenants/") => {
+            "TenancyController#destroy".to_string()
+        }
+        ("GET", path)
+            if path == "/tenancy/items"
+                || path.starts_with("/tenancy/items/")
+                || path.starts_with("/t/") && path.contains("/tenancy/items") =>
+        {
+            if path.ends_with("/tenancy/items") {
+                "TenancyItemsController#index".to_string()
+            } else {
+                "TenancyItemsController#show".to_string()
+            }
+        }
+        ("PUT", path)
+            if path.starts_with("/tenancy/items/")
+                || path.starts_with("/t/") && path.contains("/tenancy/items") =>
+        {
+            "TenancyItemsController#upsert".to_string()
+        }
         (_, path) if path == "/auth" || path.starts_with("/auth/") => {
             "AuthController#dispatch".to_string()
+        }
+        (_, path) if path == "/admin/auth" || path.starts_with("/admin/auth/") => {
+            "AdminAuthController#dispatch".to_string()
         }
         _ => "Router#dispatch".to_string(),
     }
@@ -2298,6 +2724,12 @@ fn trace_query(method: &str, path: &str) -> String {
         ("GET", "/flags") => "select flags".to_string(),
         ("PUT", path) if path.starts_with("/flags/") => "upsert flags".to_string(),
         ("GET", path) if path.starts_with("/flags/") => "select flags".to_string(),
+        ("GET", "/tenants") => "select tenants".to_string(),
+        ("POST", "/tenants") => "insert tenants".to_string(),
+        ("GET", path) if path.starts_with("/tenants/") => "select tenants".to_string(),
+        ("DELETE", path) if path.starts_with("/tenants/") => "delete tenants".to_string(),
+        ("GET", path) if path.contains("/tenancy/items") => "select tenant_items".to_string(),
+        ("PUT", path) if path.contains("/tenancy/items") => "upsert tenant_items".to_string(),
         _ => "select".to_string(),
     }
 }
@@ -2310,35 +2742,45 @@ fn record_trace(
     status: u16,
     elapsed: Duration,
     bytes: u64,
-) {
+) -> String {
     let mut guard = lock_fixture(fixture);
     guard.trace_seq += 1;
     let sequence = guard.trace_seq;
     let clock = format_utc(guard.clock);
     let started_at = format!("{}.000Z", clock.trim_end_matches('Z'));
-    let request_id = request_id.unwrap_or_else(|| format!("req-{sequence}"));
+    let effective_id = request_id.unwrap_or_else(|| format!("req-{sequence}"));
     let route = trace_route(method, path);
-    let mut trace = Trace::new(request_id, method.to_ascii_uppercase(), path, started_at);
+    let mut trace = Trace::new(
+        effective_id.clone(),
+        method.to_ascii_uppercase(),
+        path,
+        started_at,
+    );
     if let Some(route) = route.clone() {
         trace = trace.with_route(route);
     }
     let route_pattern = route.unwrap_or_else(|| path.to_string());
+    let dispatch_method = if method == "HEAD" { "GET" } else { method };
     trace
         .push(Event::new(Phase::Route, "match", 0.0, 0.0).with_data("route", json!(route_pattern)));
     let controller_id = trace.push(Event::new(
         Phase::Controller,
-        trace_controller(method, path),
+        trace_controller(dispatch_method, path),
         0.0,
         0.0,
     ));
     trace.push(
-        Event::new(Phase::Query, trace_query(method, path), 0.0, 0.0).with_parent(controller_id),
+        Event::new(Phase::Query, trace_query(dispatch_method, path), 0.0, 0.0)
+            .with_parent(controller_id),
     );
     trace.push(
         Event::new(Phase::Render, "json", 0.0, 0.0)
             .with_parent(controller_id)
             .with_data("format", json!("json")),
     );
+    if status >= 400 {
+        trace.push(Event::new(Phase::Controller, "error", 0.0, 0.0));
+    }
     trace.push(Event::new(Phase::Response, "send", 0.0, 0.0).with_data("bytes", json!(bytes)));
     let total_ms = elapsed.as_secs_f64() * 1000.0;
     let total_ms = if total_ms > 0.0 { total_ms } else { 0.001 };
@@ -2349,6 +2791,7 @@ fn record_trace(
         }
         guard.trace.push_back(trace);
     }
+    effective_id
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -2387,6 +2830,9 @@ pub fn validate_spec() -> Result<(), String> {
     }
     if spec.clock.starts_at != spec.default_seed.clock_at {
         return Err("fixture clock starts_at does not match default seed clock".to_string());
+    }
+    if spec.auth.maximum_attempts == 0 {
+        return Err("fixture auth maximum_attempts must be greater than zero".to_string());
     }
     if spec.auth.throttle_attempts == 0 {
         return Err("fixture auth throttle_attempts must be greater than zero".to_string());

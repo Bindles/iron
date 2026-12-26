@@ -6,6 +6,7 @@
 //! other's fixtures. Visible only inside `orm`, and only in tests.
 
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::adapter::{Adapter, Column, ColumnType, TableSchema};
 use crate::{Database, Model, Query};
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Post {
@@ -160,6 +161,8 @@ pub(super) struct CountingAdapter {
     selects: AtomicUsize,
     updates: AtomicUsize,
     update_wheres: AtomicUsize,
+    counts: AtomicUsize,
+    last_update: Mutex<Option<JsonMap<String, Json>>>,
 }
 
 impl CountingAdapter {
@@ -169,6 +172,8 @@ impl CountingAdapter {
             selects: AtomicUsize::new(0),
             updates: AtomicUsize::new(0),
             update_wheres: AtomicUsize::new(0),
+            counts: AtomicUsize::new(0),
+            last_update: Mutex::new(None),
         }
     }
 
@@ -182,6 +187,14 @@ impl CountingAdapter {
 
     pub(super) fn update_wheres(&self) -> usize {
         self.update_wheres.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn counts(&self) -> usize {
+        self.counts.load(AtomicOrdering::SeqCst)
+    }
+
+    pub(super) fn last_update(&self) -> Option<JsonMap<String, Json>> {
+        self.last_update.lock().unwrap().clone()
     }
 }
 
@@ -204,6 +217,7 @@ impl Adapter for CountingAdapter {
         changes: JsonMap<String, Json>,
     ) -> Result<JsonMap<String, Json>> {
         self.updates.fetch_add(1, AtomicOrdering::SeqCst);
+        *self.last_update.lock().unwrap() = Some(changes.clone());
         self.inner.update(table, id, changes).await
     }
     async fn update_where(
@@ -226,6 +240,7 @@ impl Adapter for CountingAdapter {
         self.inner.select(table, query).await
     }
     async fn count(&self, table: &str, query: &Query) -> Result<u64> {
+        self.counts.fetch_add(1, AtomicOrdering::SeqCst);
         self.inner.count(table, query).await
     }
     async fn delete_where(&self, table: &str, query: &Query) -> Result<u64> {

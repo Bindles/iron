@@ -747,11 +747,13 @@ fn os_bytes(value: &OsStr) -> Vec<u8> {
 #[cfg(windows)]
 fn os_from_bytes(bytes: Vec<u8>) -> Result<OsString, String> {
     use std::os::windows::ffi::OsStringExt;
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err("snapshot string has an odd byte count".to_string());
     }
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     Ok(OsString::from_wide(&units))

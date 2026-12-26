@@ -37,7 +37,7 @@ use super::adapter::{
     Column, ColumnType, Direction, Index, Order, Query, TableSchema, Where, WhereOp,
 };
 use super::Database;
-use iron_foundation::error::{Error, Result};
+use crate::{Error, Result};
 use iron_foundation::time;
 
 /// The table that records applied migrations.
@@ -50,6 +50,8 @@ use iron_foundation::time;
 /// assert_eq!(MIGRATIONS_TABLE, "_iron_migrations");
 /// ```
 pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
+
+type DynamicMigration = std::sync::Arc<dyn Fn(&mut Schema) + Send + Sync>;
 
 /// One schema change.
 ///
@@ -68,7 +70,7 @@ pub const MIGRATIONS_TABLE: &str = "_iron_migrations";
 /// assert_eq!(migration.name, "create_posts");
 /// assert!(migration.revert.is_none());
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Migration {
     /// Sortable identifier, `YYYYMMDDHHMMSS` by convention.
     pub version: String,
@@ -82,6 +84,19 @@ pub struct Migration {
     /// guess an inverse, because guessing one would lose data the forward
     /// operation created.
     pub revert: Option<fn(&mut Schema)>,
+    run_dynamic: Option<DynamicMigration>,
+    revert_dynamic: Option<DynamicMigration>,
+}
+
+impl std::fmt::Debug for Migration {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Migration")
+            .field("version", &self.version)
+            .field("name", &self.name)
+            .field("reversible", &self.has_revert())
+            .finish()
+    }
 }
 
 impl Migration {
@@ -112,6 +127,8 @@ impl Migration {
             name: name.into(),
             run,
             revert: None,
+            run_dynamic: None,
+            revert_dynamic: None,
         }
     }
 
@@ -142,6 +159,50 @@ impl Migration {
             name: name.into(),
             run,
             revert: Some(revert),
+            run_dynamic: None,
+            revert_dynamic: None,
+        }
+    }
+
+    /// Attach closure-driven forward and reverse operations.
+    ///
+    /// This is the seam for a migration whose table names are chosen at
+    /// runtime, such as one auth scope's prefixed tables. The closures
+    /// replace the `run`/`revert` function pointers when present.
+    pub fn with_dynamic_run(
+        mut self,
+        run: impl Fn(&mut Schema) + Send + Sync + 'static,
+    ) -> Migration {
+        self.run_dynamic = Some(std::sync::Arc::new(run));
+        self
+    }
+
+    /// Attach a closure-driven reverse operation.
+    pub fn with_dynamic_revert(
+        mut self,
+        revert: impl Fn(&mut Schema) + Send + Sync + 'static,
+    ) -> Migration {
+        self.revert_dynamic = Some(std::sync::Arc::new(revert));
+        self
+    }
+
+    fn has_revert(&self) -> bool {
+        self.revert.is_some() || self.revert_dynamic.is_some()
+    }
+
+    fn execute(&self, schema: &mut Schema) {
+        if let Some(run) = &self.run_dynamic {
+            run(schema);
+        } else {
+            (self.run)(schema);
+        }
+    }
+
+    fn execute_revert(&self, schema: &mut Schema) {
+        if let Some(revert) = &self.revert_dynamic {
+            revert(schema);
+        } else if let Some(revert) = self.revert {
+            revert(schema);
         }
     }
 
@@ -773,6 +834,12 @@ impl TableBuilder<'_> {
         self
     }
 
+    /// `t.big_integer "count"` — a 64-bit integer column.
+    pub fn big_integer(&mut self, name: &str) -> &mut Self {
+        self.add(name, ColumnType::BigInt, true);
+        self
+    }
+
     /// `t.references "post"` → a `post_id` integer column.
     ///
     /// # Examples
@@ -1062,7 +1129,7 @@ impl Migrator {
             }
 
             let mut schema = Schema::new();
-            (migration.run)(&mut schema);
+            migration.execute(&mut schema);
 
             for operation in schema.operations() {
                 apply(db, operation).await?;
@@ -1287,7 +1354,7 @@ impl Migrator {
                         "cannot roll back version {version}: it is not in this migrator's list"
                     ))
                 })?;
-            if migration.revert.is_none() {
+            if !migration.has_revert() {
                 return Err(Error::database(format!(
                     "cannot roll back `{}` (version {}): it declares no `down`; declare it with \
                      `Migration::reversible`",
@@ -1299,11 +1366,8 @@ impl Migrator {
 
         let mut undone = Vec::new();
         for migration in selected {
-            let revert = migration
-                .revert
-                .expect("every selected migration has a down");
             let mut schema = Schema::new();
-            revert(&mut schema);
+            migration.execute_revert(&mut schema);
             for operation in schema.operations() {
                 apply(db, operation).await?;
             }
@@ -2129,208 +2193,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remove_index_drops_it_on_memory_and_sqlite() {
-        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
-            Migrator::new(vec![Migration::new(
-                "20261203000101",
-                "create_posts",
-                create_posts_and_comments,
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            Migrator::new(vec![Migration::new(
-                "20261203000102",
-                "add_title_index",
-                |schema| {
-                    schema.add_index("posts", &["title"]);
-                },
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
-
-            Migrator::new(vec![Migration::new(
-                "20261203000103",
-                "remove_title_index",
-                |schema| {
-                    schema.remove_index("posts", &["title"]);
-                },
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
-        }
-    }
-
-    #[tokio::test]
-    async fn remove_index_on_a_file_survives_a_reopen() {
-        let path = std::env::temp_dir().join(format!(
-            "iron-file-remove-index-{}.json",
-            uuid::Uuid::new_v4().simple()
-        ));
-        {
-            let db = Database::file(&path).unwrap();
-            Migrator::new(vec![Migration::new(
-                "20261203000131",
-                "create_posts",
-                create_posts_and_comments,
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            Migrator::new(vec![
-                Migration::new("20261203000132", "add_title_index", |schema| {
-                    schema.add_index("posts", &["title"]);
-                }),
-                Migration::new("20261203000133", "remove_title_index", |schema| {
-                    schema.remove_index("posts", &["title"]);
-                }),
-            ])
-            .run(&db)
-            .await
-            .unwrap();
-            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
-        }
-        {
-            // The flush is the point: a reopen must not show the old index.
-            let db = Database::file(&path).unwrap();
-            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
-        }
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[tokio::test]
-    async fn rolling_back_a_removed_index_puts_it_back() {
-        let db = Database::sqlite_memory().unwrap();
-        let migrator = Migrator::new(vec![
-            Migration::new("20261203000141", "create_posts", create_posts_and_comments),
-            Migration::new("20261203000142", "add_title_index", |schema| {
-                schema.add_index("posts", &["title"]);
-            }),
-            Migration::reversible(
-                "20261203000143",
-                "remove_title_index",
-                |schema| {
-                    schema.remove_index("posts", &["title"]);
-                },
-                |schema| {
-                    schema.add_index("posts", &["title"]);
-                },
-            ),
-        ]);
-        migrator.run(&db).await.unwrap();
-        assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
-
-        let undone = migrator.rollback(&db, 1).await.unwrap();
-        assert_eq!(undone, vec!["20261203000143"]);
-        assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn remove_named_index_drops_by_its_name() {
-        let db = Database::memory();
-        Migrator::new(vec![Migration::new(
-            "20261203000151",
-            "create_posts",
-            create_posts_and_comments,
-        )])
-        .run(&db)
-        .await
-        .unwrap();
-        Migrator::new(vec![
-            Migration::new("20261203000152", "add_named", |schema| {
-                schema.add_named_index("posts", "custom_title", &["title"], false);
-            }),
-            Migration::new("20261203000153", "remove_named", |schema| {
-                schema.remove_named_index("posts", "custom_title");
-            }),
-        ])
-        .run(&db)
-        .await
-        .unwrap();
-        assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn removing_a_missing_index_names_it() {
-        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
-            Migrator::new(vec![Migration::new(
-                "20261203000111",
-                "create_posts",
-                create_posts_and_comments,
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-
-            let error = Migrator::new(vec![Migration::new(
-                "20261203000112",
-                "remove_missing_index",
-                |schema| {
-                    schema.remove_index("posts", &["body"]);
-                },
-            )])
-            .run(&db)
-            .await
-            .unwrap_err();
-            assert!(
-                error.message().contains("index_posts_on_body"),
-                "{}",
-                error.message()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_removed_unique_index_stops_rejecting_duplicates() {
-        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
-            Migrator::new(vec![Migration::new(
-                "20261203000121",
-                "create_posts",
-                create_posts_and_comments,
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            Migrator::new(vec![Migration::new(
-                "20261203000122",
-                "unique_title",
-                |schema| {
-                    schema.add_unique_index("posts", &["title"]);
-                },
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-
-            let row = || {
-                let mut row = JsonMap::new();
-                row.insert("title".to_string(), Json::from("same"));
-                row.insert("created_at".to_string(), Json::from("2026-12-09"));
-                row.insert("updated_at".to_string(), Json::from("2026-12-09"));
-                row
-            };
-            db.adapter().insert("posts", row()).await.unwrap();
-            assert!(db.adapter().insert("posts", row()).await.is_err());
-
-            Migrator::new(vec![Migration::new(
-                "20261203000123",
-                "remove_unique_title",
-                |schema| {
-                    schema.remove_index("posts", &["title"]);
-                },
-            )])
-            .run(&db)
-            .await
-            .unwrap();
-            db.adapter().insert("posts", row()).await.unwrap();
-        }
-    }
-
-    #[tokio::test]
     async fn index_names_are_global_on_every_adapter() {
         for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
             Migrator::new(vec![Migration::new(
@@ -2684,5 +2546,216 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn remove_index_drops_it_on_memory_and_sqlite() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000101",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000102",
+                "add_title_index",
+                |schema| {
+                    schema.add_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
+
+            Migrator::new(vec![Migration::new(
+                "20261203000103",
+                "remove_title_index",
+                |schema| {
+                    schema.remove_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn remove_index_on_a_file_survives_a_reopen() {
+        let path = std::env::temp_dir().join(format!(
+            "iron-file-remove-index-{}.json",
+            uuid::Uuid::new_v4().simple()
+        ));
+        {
+            let db = Database::file(&path).unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000131",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![
+                Migration::new("20261203000132", "add_title_index", |schema| {
+                    schema.add_index("posts", &["title"]);
+                }),
+                Migration::new("20261203000133", "remove_title_index", |schema| {
+                    schema.remove_index("posts", &["title"]);
+                }),
+            ])
+            .run(&db)
+            .await
+            .unwrap();
+            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+        }
+        {
+            // The flush is the point: a reopen must not show the old index.
+            let db = Database::file(&path).unwrap();
+            assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn rolling_back_a_removed_index_puts_it_back() {
+        let db = Database::sqlite_memory().unwrap();
+        let migrator = Migrator::new(vec![
+            Migration::new("20261203000141", "create_posts", create_posts),
+            Migration::new("20261203000142", "add_title_index", |schema| {
+                schema.add_index("posts", &["title"]);
+            }),
+            Migration::reversible(
+                "20261203000143",
+                "remove_title_index",
+                |schema| {
+                    schema.remove_index("posts", &["title"]);
+                },
+                |schema| {
+                    schema.add_index("posts", &["title"]);
+                },
+            ),
+        ]);
+        migrator.run(&db).await.unwrap();
+        assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+
+        let undone = migrator.rollback(&db, 1).await.unwrap();
+        assert_eq!(undone, vec!["20261203000143"]);
+        assert_eq!(db.adapter().indexes("posts").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn remove_named_index_drops_by_its_name() {
+        let db = Database::memory();
+        Migrator::new(vec![
+            Migration::new("20261203000151", "create_posts", create_posts),
+            Migration::new("20261203000152", "add_named", |schema| {
+                schema.add_named_index("posts", "custom_title", &["title"], false);
+            }),
+            Migration::new("20261203000153", "remove_named", |schema| {
+                schema.remove_named_index("posts", "custom_title");
+            }),
+        ])
+        .run(&db)
+        .await
+        .unwrap();
+        assert!(db.adapter().indexes("posts").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_a_missing_index_names_it() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000111",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let error = Migrator::new(vec![Migration::new(
+                "20261203000112",
+                "remove_missing_index",
+                |schema| {
+                    schema.remove_index("posts", &["body"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap_err();
+            assert!(
+                error.message().contains("index_posts_on_body"),
+                "{}",
+                error.message()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_unique_index_stops_rejecting_duplicates() {
+        for db in [Database::memory(), Database::sqlite_memory().unwrap()] {
+            Migrator::new(vec![Migration::new(
+                "20261203000121",
+                "create_posts",
+                create_posts,
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            Migrator::new(vec![Migration::new(
+                "20261203000122",
+                "unique_title",
+                |schema| {
+                    schema.add_unique_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+
+            let row = || {
+                let mut row = JsonMap::new();
+                row.insert("title".to_string(), Json::from("same"));
+                row.insert("created_at".to_string(), Json::from("2026-12-09"));
+                row.insert("updated_at".to_string(), Json::from("2026-12-09"));
+                row
+            };
+            db.adapter().insert("posts", row()).await.unwrap();
+            assert!(db.adapter().insert("posts", row()).await.is_err());
+
+            Migrator::new(vec![Migration::new(
+                "20261203000123",
+                "remove_unique_title",
+                |schema| {
+                    schema.remove_index("posts", &["title"]);
+                },
+            )])
+            .run(&db)
+            .await
+            .unwrap();
+            db.adapter().insert("posts", row()).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_an_index_from_a_missing_table_names_it() {
+        let db = Database::memory();
+        let error = Migrator::new(vec![Migration::new(
+            "20261203000161",
+            "remove_from_missing",
+            |schema| {
+                schema.remove_index("missing", &["title"]);
+            },
+        )])
+        .run(&db)
+        .await
+        .unwrap_err();
+        assert!(error.message().contains("`missing`"), "{}", error.message());
     }
 }

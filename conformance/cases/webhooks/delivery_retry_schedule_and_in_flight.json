@@ -1,0 +1,234 @@
+{
+  "schema": 1,
+  "id": "webhooks.delivery.retry_schedule_and_in_flight",
+  "feature": "webhooks.delivery",
+  "level": "core",
+  "notes": "RetryPolicy delay_after and next_attempt_at produce deterministic exponential backoff capped by max_delay_ms, reject invalid policies, and drive delivery attempts: enqueue, duplicate rejection, in-flight transition, failed retry scheduling and attempt history with the test clock.",
+  "steps": [
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/endpoints",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "ep_1", "url": "https://example.test/hook", "secret": "s3cret" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/events",
+        "headers": { "Accept": "application/json" },
+        "json": { "id": "evt_1", "topic": "post.created", "payload": "{\"id\":1}" }
+      },
+      "then": { "status": 201 }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/retry",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "max_attempts": 3,
+          "base_delay_ms": 1000,
+          "max_delay_ms": 2500,
+          "failed_attempts": [0, 1, 2, 3]
+        }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delays": [null, 1000, 2000, null],
+            "next_attempt_at_ms": [null, 1767225601000, 1767225602000, null]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/retry",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "max_attempts": 0,
+          "base_delay_ms": 1000,
+          "max_delay_ms": 2500,
+          "failed_attempts": [1]
+        }
+      },
+      "then": {
+        "status": 400,
+        "body": { "json": { "error": "the webhook retry policy is invalid" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": {
+          "event_id": "evt_1",
+          "endpoint_id": "ep_1",
+          "policy": { "max_attempts": 3, "base_delay_ms": 1000, "max_delay_ms": 2500 }
+        }
+      },
+      "then": {
+        "status": 201,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "queued",
+              "attempts": [],
+              "next_attempt_at_ms": 1767225600000,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" },
+        "json": { "event_id": "evt_1", "endpoint_id": "ep_1" }
+      },
+      "then": {
+        "status": 409,
+        "body": { "json": { "error": "the webhook delivery already exists" } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "GET",
+        "path": "/webhooks/deliveries",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "deliveries": [
+              {
+                "id": "5:evt_1:ep_1",
+                "event_id": "evt_1",
+                "endpoint_id": "ep_1",
+                "state": "queued",
+                "attempts": [],
+                "next_attempt_at_ms": 1767225600000,
+                "created_at_ms": 1767225600000,
+                "replayed": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/in-flight",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "in_flight",
+              "attempts": [],
+              "next_attempt_at_ms": null,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 1, "status": 500 }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "failed",
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": null }
+              ],
+              "next_attempt_at_ms": 1767225601000,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/in-flight",
+        "headers": { "Accept": "application/json" }
+      },
+      "then": {
+        "status": 200,
+        "body": { "json": { "delivery": { "state": "in_flight", "next_attempt_at_ms": null } } }
+      }
+    },
+    {
+      "when": {
+        "kind": "http",
+        "method": "POST",
+        "path": "/webhooks/deliveries/5:evt_1:ep_1/attempts",
+        "headers": { "Accept": "application/json" },
+        "json": { "number": 2, "error": "timeout" }
+      },
+      "then": {
+        "status": 200,
+        "body": {
+          "json": {
+            "delivery": {
+              "id": "5:evt_1:ep_1",
+              "event_id": "evt_1",
+              "endpoint_id": "ep_1",
+              "state": "failed",
+              "attempts": [
+                { "number": 1, "at_ms": 1767225600000, "status": 500, "error": null },
+                { "number": 2, "at_ms": 1767225600000, "status": null, "error": "timeout" }
+              ],
+              "next_attempt_at_ms": 1767225602000,
+              "created_at_ms": 1767225600000,
+              "replayed": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

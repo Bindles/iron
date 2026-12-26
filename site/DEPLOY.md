@@ -19,29 +19,29 @@ already match the Markdown.
 
 ## Preview
 
-1. Deploy the `site` folder as a preview with the site deploy tool. The
-   manifest is `site/deploy.json`; the site id is
-   `5baa04af-eb1e-4d83-899a-8e64fd23b6c4`.
-2. `cd site && bun run check:live https://ironrails-vision-rhkd1q-preview.freebuff.site/`
-   — the stamp commit and the page bytes must match this checkout.
-3. `cd site && bun run check:links https://ironrails-vision-rhkd1q-preview.freebuff.site/`
-   — every internal link, fragment and external link must pass.
+1. Deploy the `site` folder to the preview environment of site **Iron docs**
+   (id `8daaa0b8-a91e-4414-857c-43d2bee8407e`) with the site deploy tool. The
+   manifest is `site/deploy.json`.
+2. `cd site && bun run check:live <preview-deploy-url>` — the stamp commit and
+   the page bytes must match this checkout.
+3. `cd site && bun run check:links <preview-deploy-url>` — every internal
+   link, fragment and external link must pass.
 
 ## Production
 
 1. Deploy the same files to production.
-2. `cd site && bun run check:live` — must print `ok` for the commit and every
-   page.
-3. `cd site && bun run check:links` — must exit 0.
+2. `cd site && bun run check:live https://iron-docs-hom6sa.freebuff.site/` —
+   must print `ok` for the commit and every page.
+3. `cd site && bun run check:links https://iron-docs-hom6sa.freebuff.site/` —
+   must exit 0.
 
 If `check:live` says the commit differs, the deploy is stale. Deploy again;
 do not edit the stamp by hand.
 
 ## Hosts
 
-- Production (canonical): <https://iron.freebuff.site>
-- Preview: <https://ironrails-vision-rhkd1q-preview.freebuff.site>
-- <https://ironrails-vision-rhkd1q.freebuff.site> redirects to the canonical
-  production host.
+- **Live site:** <https://iron-docs-hom6sa.freebuff.site> — site "Iron docs", id `8daaa0b8-a91e-4414-857c-43d2bee8407e`. Read `/build.json` on that host for the deployed commit.
+- The preview environment of the same site is for checks before production. Do not link it as the live site.
+- The former docs hosts are retired and must not be linked as current.
 - <https://bindles.github.io/iron-core/> is a mirror of the Iron Core demo. It
   is not the canonical host for the docs or the demo.
