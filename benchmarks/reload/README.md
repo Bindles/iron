@@ -919,7 +919,7 @@ edits, a 30-generation memory run covering the host and both worker child
 processes, an idle-timeout stop/restart check, and the duplicate-route failure
 and recovery. It checks that all hot timing paths are seen, records raw timings
 and host/worker memory, uses a fresh temporary SQLite file, and restores
-`examples/reference/src/controllers/home.rs` and `src/routes.rs` in `finally`.
+`examples/reference/src/controllers/home.rs` and `routes.iron` in `finally`.
 `--workers N` changes the concurrent workers (default 16), `--worker-priority`
 sets worker priority (default `above`), `--worker-idle-ms` sets the soak idle
 timeout (default 10000 ms), and `--skip-prebuild` reuses `target/debug`. It is
@@ -948,8 +948,9 @@ old-generation and failed-build results.
 The harness measures `iron dev --refresh` on Windows GNU through the persistent
 thin-plugin host: same-length plain string literal controller edits patch
 cached objects, other controller edits run captured rustc replay on the hot
-slice, routes-only edits use the route slice, and other edits use the full
-plugin or supervised child restart fallback. It does not measure the in-process
+slice, `routes.iron` edits load as data with no compile (the route slice
+still covers `src/routes.rs` edits), and other edits use the full plugin or
+supervised child restart fallback. It does not measure the in-process
 `cdylib` generation swap in `crates/hotreload`; `save-to-screen` in
 `examples/reference/bench/results/` records the full rebuild/restart path for
 the PR-01 number. The docs state which stages meet the 270 ms budget and which

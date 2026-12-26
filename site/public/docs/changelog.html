@@ -245,6 +245,16 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Routes as data (<code>3073d93d</code>, 2026-12-26): <code>routes.iron</code> text (<code>root</code>, verb
+routes, <code>resources</code>, <code>redirect</code>) loads into the live route table without
+compiling <code>routes.rs</code>. <code>Router::register_controller</code> registers a handler
+without routes, <code>Router::route_table_from_data</code> builds a fallible table and
+<code>Application::apply_routes_data</code> swaps it in; a bad file keeps the old table
+serving. <code>iron dev</code> watches <code>routes.iron</code> and loads it into the thin host
+with no compiler, link or plugin generation; the reference app loads its
+root route from that file. Reload benchmark on Windows 2026-12-26: total
+5.5 ms median (detect 2.0, load/swap 0.5, request 3.0) against 313.9 ms for
+the full-plugin fallback; <code>cargo bench</code> route data apply 16,878.5 ns/op.</li>
 <li>Full-plugin and generic-worker route-table swaps (<code>591f998b</code>, 2026-12-25):
 the thin dev host swaps every generation&#39;s route table into the current
 application, including full-plugin activations, so the built axum router and

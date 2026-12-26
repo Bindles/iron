@@ -229,6 +229,7 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#routes-as-data-2026-12-26">Routes as data (2026-12-26)</a></li>
               <li><a href="#measured-result">Measured result</a></li>
               <li><a href="#how-it-works">How it works</a></li>
               <li><a href="#limits">Limits</a></li>
@@ -243,8 +244,24 @@
 swap, with a spike note and a benchmark file. The answer is yes for
 <code>examples/reference/src/routes.rs</code>: a routes-only edit now takes the guarded
 hot-slice path instead of rebuilding the full plugin.</p>
+<h2 id="routes-as-data-2026-12-26">Routes as data (2026-12-26)</h2>
+<p>Since <code>3073d93d</code>, <code>benchmarks/reload/routes.mjs</code> toggles
+<code>get /about HomeController index</code> in <code>examples/reference/routes.iron</code>. The
+thin host parses the text and swaps the route table as data with no compiler,
+link or plugin generation. Latest clean result (clean tree, seven trials,
+Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1): detect 2.0 ms,
+load/swap 0.5 ms, first request 3.0 ms, total <strong>5.5 ms</strong> median (range
+4.5-7.5 ms); all 7 trials took the data lane and <code>GET /about</code> returned
+404/200 as expected. The same-run full-plugin fallback (<code>src/models/mod.rs</code>
+comment) measured rebuild 306.5 ms, swap/warm 4.4 ms, total 313.9 ms. Raw
+result: <code>benchmarks/results/2026-12-26-windows-routes-data-reload.json</code>. The
+process benchmark at <code>3073d93d</code>
+(<code>benchmarks/results/2026-12-26-windows-routes-data.txt</code>) measured route data
+build 16,706.1 ns/op, route data apply 16,878.5 ns/op, route table swap 442.0
+ns/op and router rebuild 2,640.6 ns/op.</p>
+<p>The route hot-slice sections below still describe <code>src/routes.rs</code> edits.</p>
 <h2 id="measured-result">Measured result</h2>
-<p>Latest clean result: <code>results/routes-8b7d1d1.json</code>, recorded on
+<p>Latest hot-slice clean result: <code>results/routes-8b7d1d1.json</code>, recorded on
 2026-12-18 at commit <code>8b7d1d1</code> (clean tree, branch <code>auth/mail-templates</code>,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on <code>examples/reference</code> through <code>iron dev --refresh</code>. Route edits run
@@ -261,9 +278,9 @@ re-exports controllers outside the simple shape from the base app crate.</p>
 2026-12-18 at commit <code>0511ae3</code> (code at <code>109abf9</code>, clean tree, branch
 <code>auth/mail-templates</code>, Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1)
 with seven measured trials on <code>examples/reference</code> through <code>iron dev --refresh</code>.</p>
-<p>The script toggles <code>app.get::&lt;HomeController&gt;(&quot;/about&quot;, &quot;index&quot;);</code> in
-<code>src/routes.rs</code> on every trial (add, remove, add, ...), so each save changes
-the route table. <code>GET /about</code> returns 404 before the add and 200 after it;
+<p>The earlier runs below toggled
+<code>app.get::&lt;HomeController&gt;(&quot;/about&quot;, &quot;index&quot;);</code> in <code>src/routes.rs</code> on every
+trial (add, remove, add, ...), so each save changed the route table. <code>GET /about</code> returns 404 before the add and 200 after it;
 <code>GET /</code> keeps serving the reference page with the edition unchanged.</p>
 <div class="table-wrap"><table>
 <thead>

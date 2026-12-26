@@ -231,7 +231,8 @@ enroll a passkey, sign out, and sign in with the passkey.
 | `src/models/mod.rs` | `Note` model (`notes` table) |
 | `src/migrations.rs` | `create_notes` migration with a `position` index |
 | `src/controllers/home.rs` | `HomeController::index`; the `EDITION` marker edited by save-to-screen |
-| `src/routes.rs` | `GET /` |
+| `routes.iron` | Route table loaded as data (`root HomeController index`) |
+| `src/routes.rs` | Registers `HomeController` for the data route table |
 | `views/layouts/application.html.erb`, `views/home/index.html.erb` | ERB page |
 | `public/app.css` | Stylesheet |
 | `tests/reference.rs` | Smoke tests, including the auth scopes and passkey pages |

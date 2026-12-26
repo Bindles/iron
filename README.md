@@ -817,7 +817,12 @@ full-plugin as well as hot-slice activations. Benches at `591f998b`: iron route
 table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op; `hotreload-axum` swap
 118.3 ns/op vs router rebuild 25,521.0 ns/op
 (`benchmarks/results/2026-12-25-windows-route-table-swap.txt`,
-`benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`).
+`benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`). Routes
+can also come from `routes.iron` text: `Application::apply_routes_data`
+parses and swaps it with no compile, and `iron dev` watches the file. At
+`3073d93d` route data apply measured 16,878.5 ns/op and a route data reload
+measured 5.5 ms total against 313.9 ms for the full-plugin fallback
+(`benchmarks/results/2026-12-26-windows-routes-data-reload.json`).
 
 The host is `hotreload_axum::HotReload`; `hotreload::CargoBuilder` and
 `hotreload::Watcher` provide the rebuild loop, and the `hotreload` CLI serves
@@ -980,6 +985,26 @@ segments, before any filter: `/posts/12` matches `Integer`, `/posts/abc` is a
 `Slug`; arbitrary regexes are not supported. A route default is used only when
 the request did not supply the key, and a wildcard (`*path`) captures the rest
 of the path and must be the last segment. A wildcard helper needs the tail.
+
+### Routes as data
+
+A route table can also come from a text file, `routes.iron` at the
+application root. Register each controller type once, then load the text:
+
+```rust
+app.register_controller::<HomeController>();
+app.apply_routes_data("root HomeController index\nget /about HomeController index\n")?;
+```
+
+One command per line: `root <Controller> <action>`,
+`get|post|put|patch|delete|head|options <path> <Controller> <action> [as <helper>]`,
+`resources <name> <Controller>` and `redirect <from> <to>`. Blank lines and
+`#` comments are ignored. A controller is named by its route name (`home`) or
+its Rust type name (`HomeController`). The table is built and validated
+before it replaces the live one: a bad line, unknown controller, duplicate
+route or conflicting pattern returns an error and the old routes keep
+serving. Under `iron dev`, a `routes.iron` edit loads through the thin host
+without compiling `routes.rs`; the reference app uses this file.
 
 ### Namespaces and scopes
 

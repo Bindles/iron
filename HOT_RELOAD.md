@@ -747,7 +747,9 @@ compiled in the base crate and are re-exported), `#[iron::controller]` is
 expanded into action-wrapper functions (`__iron_hot_action_N`) plus an
 inherent impl, and compiled to objects with `opt-level=0` and
 `codegen-units=5`; a routes-only edit (`src/routes.rs`) compiles the route table
-as a second hot slice (`__iron_hot_routes`) on the persistent route worker. The host
+as a second hot slice (`__iron_hot_routes`) on the persistent route worker. A
+`routes.iron` data edit skips rustc entirely: the host parses the file and
+swaps the route table (see the route data paragraph below). The host
 owns the dispatch slot tables and exports `__iron_hot_slot` and
 `__iron_hot_routes_slot`; a routes activation carries the route objects and,
 only when action slots are not current, the cached action objects, so
@@ -1148,6 +1150,18 @@ as hot-slice activations. Benches at `591f998b`: iron route table swap 1,302.1
 ns/op vs router rebuild 7,217.6 ns/op; `hotreload-axum` swap 118.3 ns/op vs
 router rebuild 25,521.0 ns/op.
 
+Routes can also be loaded from a text file instead of compiled Rust.
+`Router::register_controller` registers a controller handler without adding
+routes, `Router::route_table_from_data` builds a fallible table from
+`routes.iron` text (`root`, verb routes, `resources`, `redirect`) and
+`Application::apply_routes_data` swaps it into the live router; a bad file
+leaves the old table serving. `iron dev` watches `routes.iron` at the app
+root and loads it into the thin host with no compiler, link or plugin
+generation. Benches at `3073d93d`: route data apply 16,878.5 ns/op in
+process; reload benchmark total 5.5 ms median (detect 2.0, load/swap 0.5,
+request 3.0) against 313.9 ms for the full-plugin fallback
+(`benchmarks/results/2026-12-26-windows-routes-data-reload.json`).
+
 Staging itself has a separate microbenchmark:
 
 ```bash
@@ -1524,7 +1538,8 @@ iron has two models, and they answer different problems:
   process variable wins), and reloads templates in place. On Windows GNU,
   source-only edits to simple controllers under `src/controllers` or `routes.rs`
   instead use the persistent thin-plugin host: the guarded hot slice maps objects in the
-  host, so those edits swap in-process without a child restart. With `--refresh`
+  host, so those edits swap in-process without a child restart. A `routes.iron`
+  edit loads through the host's route data lane with no compile. With `--refresh`
   it also puts a loopback proxy in front, so a template edit or a successful
   reload refreshes the page, and a stylesheet edit swaps styles without
   reloading. Under the restart fallback the old child keeps serving while the

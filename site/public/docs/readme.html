@@ -1035,7 +1035,12 @@ full-plugin as well as hot-slice activations. Benches at <code>591f998b</code>: 
 table swap 1,302.1 ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap
 118.3 ns/op vs router rebuild 25,521.0 ns/op
 (<code>benchmarks/results/2026-12-25-windows-route-table-swap.txt</code>,
-<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>).</p>
+<code>benchmarks/results/2026-12-25-windows-hotreload-route-table.txt</code>). Routes
+can also come from <code>routes.iron</code> text: <code>Application::apply_routes_data</code>
+parses and swaps it with no compile, and <code>iron dev</code> watches the file. At
+<code>3073d93d</code> route data apply measured 16,878.5 ns/op and a route data reload
+measured 5.5 ms total against 313.9 ms for the full-plugin fallback
+(<code>benchmarks/results/2026-12-26-windows-routes-data-reload.json</code>).</p>
 <p>The host is <code>hotreload_axum::HotReload</code>; <code>hotreload::CargoBuilder</code> and
 <code>hotreload::Watcher</code> provide the rebuild loop, and the <code>hotreload</code> CLI serves
 any worker without a bespoke host. The CLI also injects a live-refresh client
@@ -1236,6 +1241,21 @@ segments, before any filter: <code>/posts/12</code> matches <code>Integer</code>
 <code>Slug</code>; arbitrary regexes are not supported. A route default is used only when
 the request did not supply the key, and a wildcard (<code>*path</code>) captures the rest
 of the path and must be the last segment. A wildcard helper needs the tail.</p>
+<h3 id="routes-as-data">Routes as data</h3>
+<p>A route table can also come from a text file, <code>routes.iron</code> at the
+application root. Register each controller type once, then load the text:</p>
+<pre><code class="language-rust">app.register_controller::&lt;HomeController&gt;();
+app.apply_routes_data(&quot;root HomeController index\nget /about HomeController index\n&quot;)?;
+</code></pre>
+<p>One command per line: <code>root &lt;Controller&gt; &lt;action&gt;</code>,
+<code>get|post|put|patch|delete|head|options &lt;path&gt; &lt;Controller&gt; &lt;action&gt; [as &lt;helper&gt;]</code>,
+<code>resources &lt;name&gt; &lt;Controller&gt;</code> and <code>redirect &lt;from&gt; &lt;to&gt;</code>. Blank lines and
+<code>#</code> comments are ignored. A controller is named by its route name (<code>home</code>) or
+its Rust type name (<code>HomeController</code>). The table is built and validated
+before it replaces the live one: a bad line, unknown controller, duplicate
+route or conflicting pattern returns an error and the old routes keep
+serving. Under <code>iron dev</code>, a <code>routes.iron</code> edit loads through the thin host
+without compiling <code>routes.rs</code>; the reference app uses this file.</p>
 <h3 id="namespaces-and-scopes">Namespaces and scopes</h3>
 <pre><code class="language-rust">app.routes().namespace(&quot;admin&quot;, |routes| {
     routes.resources::&lt;PostsController&gt;(&quot;posts&quot;);

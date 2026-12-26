@@ -5,9 +5,28 @@ swap, with a spike note and a benchmark file. The answer is yes for
 `examples/reference/src/routes.rs`: a routes-only edit now takes the guarded
 hot-slice path instead of rebuilding the full plugin.
 
+## Routes as data (2026-12-26)
+
+Since `3073d93d`, `benchmarks/reload/routes.mjs` toggles
+`get /about HomeController index` in `examples/reference/routes.iron`. The
+thin host parses the text and swaps the route table as data with no compiler,
+link or plugin generation. Latest clean result (clean tree, seven trials,
+Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1): detect 2.0 ms,
+load/swap 0.5 ms, first request 3.0 ms, total **5.5 ms** median (range
+4.5-7.5 ms); all 7 trials took the data lane and `GET /about` returned
+404/200 as expected. The same-run full-plugin fallback (`src/models/mod.rs`
+comment) measured rebuild 306.5 ms, swap/warm 4.4 ms, total 313.9 ms. Raw
+result: `benchmarks/results/2026-12-26-windows-routes-data-reload.json`. The
+process benchmark at `3073d93d`
+(`benchmarks/results/2026-12-26-windows-routes-data.txt`) measured route data
+build 16,706.1 ns/op, route data apply 16,878.5 ns/op, route table swap 442.0
+ns/op and router rebuild 2,640.6 ns/op.
+
+The route hot-slice sections below still describe `src/routes.rs` edits.
+
 ## Measured result
 
-Latest clean result: `results/routes-8b7d1d1.json`, recorded on
+Latest hot-slice clean result: `results/routes-8b7d1d1.json`, recorded on
 2026-12-18 at commit `8b7d1d1` (clean tree, branch `auth/mail-templates`,
 Windows 11, i5-11400, 15.7 GiB, rustc/cargo 1.100.1) with seven measured
 trials on `examples/reference` through `iron dev --refresh`. Route edits run
@@ -27,9 +46,9 @@ Pass 15 result: `results/routes-0511ae3.json`, recorded on
 with seven measured trials on `examples/reference` through `iron dev
 --refresh`.
 
-The script toggles `app.get::<HomeController>("/about", "index");` in
-`src/routes.rs` on every trial (add, remove, add, ...), so each save changes
-the route table. `GET /about` returns 404 before the add and 200 after it;
+The earlier runs below toggled
+`app.get::<HomeController>("/about", "index");` in `src/routes.rs` on every
+trial (add, remove, add, ...), so each save changed the route table. `GET /about` returns 404 before the add and 200 after it;
 `GET /` keeps serving the reference page with the edition unchanged.
 
 | Stage | Route hot slice (median) | Full plugin fallback (one edit, same run) |

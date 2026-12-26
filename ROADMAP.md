@@ -11,6 +11,7 @@ The active work on `feat/iron-core-roundtrip` (PR #2) is **hot reload**:
 - `iron dev --refresh` reloads pages in the browser, patches markup, `<template>` content, keyed lists and styles in place when safe, restores form values, focus, selection and scroll across full reloads, and names every full-reload reason.
 - The generic `hotreload` crates (`hotreload-cabi`, `hotreload-axum`, `hotreload-cli`, `hotreload-testkit`) carry the stable C ABI, Axum host, worker manifest, health gate, canary, test window, journal, route warnings, trace ring and replay, and a standalone CLI. The CLI reads `hotreload.toml` and `hotreload init` writes a config, worker skeleton and smoke test.
 - `examples/hello-hot-reload` is the runnable example. `scripts/browser-gate.mjs` proves 30 named steps; `scripts/hello-hot-reload-gate.mjs` proves the four example edits; `scripts/hotreload-trace-replay.mjs` replays a trace file or a live trace URL.
+- Routes can be loaded from a text file (`routes.iron`) and swapped into the live route table without compiling `routes.rs`; `iron dev` watches the file.
 - The static docs site lives in `site/` and is built from these Markdown files (`cd site && bun run docs`). Deployment and preview checks are in `site/DEPLOY.md`.
 
 The 2.0 plan (one executable contract, two certified runtimes, agent-native by default) is [`ROADMAP_2.0.md`](ROADMAP_2.0.md); its completion record, checks and open items are in [`RELEASE.md`](RELEASE.md) and the broader board is [`KANBAN.md`](KANBAN.md). Open owner or external items include the two external adopters (H17/card R14), the independent security review (D10), canonical Go auth (A2-05), the canonical Go brief (A2-19), live S3 and external signing.
@@ -81,6 +82,18 @@ The 2.0 plan (one executable contract, two certified runtimes, agent-native by d
   `hotreload-axum` swap 118.3 ns/op vs router rebuild 25,521.0 ns/op. Raw files:
   `benchmarks/results/2026-12-25-windows-route-table-swap.txt` and
   `benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`.
+- 2026-12-26 Research 2027 routes-as-data pass (`3073d93d`): routes can come
+  from `routes.iron` text (`root`, verb routes, `resources`, `redirect`).
+  `Router::register_controller` registers a handler without routes,
+  `route_table_from_data` builds a fallible table and
+  `Application::apply_routes_data` swaps it into the live table. `iron dev`
+  loads a `routes.iron` edit into the thin host with no compile, link or
+  plugin generation; bad data keeps the old table serving. The reference app
+  loads its root route from `routes.iron`. Reload benchmark median 5.5 ms
+  total (detect 2.0, load/swap 0.5, request 3.0) against 313.9 ms for the
+  full-plugin fallback; `cargo bench` route data apply 16,878.5 ns/op. Raw
+  files: `benchmarks/results/2026-12-26-windows-routes-data.txt` and
+  `benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
 - Work log: `LOCAL_NOTES.md` in the repository root.
 
 ## Finished rounds R11–R21
@@ -408,6 +421,65 @@ a host where it links; Go passkeys; the 30-day fuzz campaign and long Miri/Kani
 record; PGO/BOLT, static musl artifacts and WASI policy components. Rocket
 session listing/revocation needs a host session directory; R14's two external
 adopters still need Nick and external repositories.
+
+## Research 2027 routes-as-data pass (2026-12-26)
+
+Commit `3073d93d` makes routes reload as data without compiling `routes.rs`
+per edit. `crates/iron/src/route_data.rs` parses a small text source: one
+command per line (`root <Controller> <action>`,
+`get|post|put|patch|delete|head|options <path> <Controller> <action> [as <helper>]`,
+`resources <name> <Controller>`, `redirect <from> <to>`), with `#` comments
+and line-numbered errors. `Router::register_controller` registers a
+controller handler without adding routes. `Router::route_table_from_data`
+resolves controller names (route name or Rust type name) and builds a
+fallible `RouteTable`; a missing handler, duplicate route or conflicting
+pattern is an error instead of a panic. `Application::apply_routes_data`
+builds and swaps the table into the live router; a bad source leaves the
+current table serving. Builder changes that do not alter routes (mount,
+config, metrics, tenancy, guard, CORS) keep the live data table.
+
+`iron dev` watches `routes.iron` at the app root and sends it to the thin
+host's `POST /__iron_dev/activate_routes`; the host parses and swaps it with
+no compiler, link or plugin generation. When no thin host is running, the
+child restarts to read the data file. The reference app moves its root route
+into `examples/reference/routes.iron`, and `benchmarks/reload/routes.mjs` and
+`soak.mjs` toggle `/about` in that file.
+
+Files: `crates/iron/src/route_data.rs`, `crates/iron/src/router.rs`,
+`crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
+`crates/iron-cli/src/dev.rs`, `crates/iron-cli/src/dev/thin.rs`,
+`crates/iron-cli/src/dev/thin_host.rs`, `crates/iron/benches/request.rs`,
+`benchmarks/reload/routes.mjs`, `benchmarks/reload/soak.mjs`,
+`examples/reference/routes.iron`, `examples/reference/src/lib.rs`,
+`examples/reference/src/routes.rs`,
+`benchmarks/results/2026-12-26-windows-routes-data.txt`,
+`benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
+
+Checks on Windows 2026-12-26: `cargo check -p iron-framework -p iron-cli`
+passed; `cargo test -p iron-framework --lib route` passed 57;
+`cargo test -p iron-framework --lib route_data` passed 5;
+`cargo test -p iron-cli --bin iron route_data` passed 2;
+`cargo test -p iron-cli --bin iron a_mid_write_core_snapshot_settles`
+passed 1; `cargo clippy -p iron-framework -p iron-cli --all-targets -- -D
+warnings` passed; `cargo fmt --all -- --check` passed.
+
+Benches on Windows 2026-12-26 at `3073d93d`:
+
+- `cargo bench -p iron-framework --bench request -- --filter "route"`:
+  route helper `post_path` 85.6 ns/op, route table swap 442.0 ns/op, router
+  rebuild 2,640.6 ns/op, route data build 16,706.1 ns/op, route data apply
+  16,878.5 ns/op.
+- `bun benchmarks/reload/routes.mjs` (clean tree, 7 trials): detect 2.0 ms,
+  load/swap 0.5 ms, first request 3.0 ms, total **5.5 ms** median (range
+  4.5-7.5 ms); every trial took the data lane and flipped `GET /about`
+  200/404. The same-run full-plugin fallback (`models/mod.rs` edit) measured
+  rebuild 306.5 ms, swap/warm 4.4 ms, total 313.9 ms.
+
+Still left: jemalloc on a host where it links; Go passkeys; the 30-day fuzz
+campaign and long Miri/Kani record; PGO/BOLT, static musl artifacts and WASI
+policy components. Rocket session listing/revocation needs a host session
+directory; R14's two external adopters still need Nick and external
+repositories.
 
 ## Update rule
 

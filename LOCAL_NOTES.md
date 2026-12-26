@@ -477,3 +477,65 @@ All of these passed on Windows at `591f998b` plus the documentation update:
 - `cargo fmt --all -- --check`: passed.
 - `cd site && bun run docs && bun run check:docs && bun run test:docs`: passed
   (docs current; 2 markdown lint tests pass).
+
+## Research 2027 routes-as-data pass (2026-12-26)
+
+Commit `3073d93d` closes the "routes as data without compiling `routes.rs`
+per edit" item from `RESEARCH_2027.md` on `feat/iron-core-roundtrip`. It is
+rebased onto `e97b94ee` (the remote fix that settles core snapshots before
+the watcher applies changes).
+
+`crates/iron/src/route_data.rs` parses a text route source: one command per
+line (`root <Controller> <action>`,
+`get|post|put|patch|delete|head|options <path> <Controller> <action> [as <helper>]`,
+`resources <name> <Controller>`, `redirect <from> <to>`), blank lines and
+`#` comments, and line-numbered errors. `Router::register_controller`
+registers a controller handler without adding routes;
+`Router::route_table_from_data` resolves a controller by route name or Rust
+type name and builds a fallible `RouteTable` (a missing handler, duplicate
+route or conflicting pattern is an error, not a panic).
+`Application::apply_routes_data` builds and swaps the table into the live
+router; a bad source keeps the old table serving. Builder changes that do
+not change routes (mount, config, metrics, tenancy, guard, CORS) keep the
+live data table. `iron dev` watches `routes.iron` at the app root and sends
+it to the thin host's `POST /__iron_dev/activate_routes`, which parses and
+swaps the table with no compiler, link or plugin generation; without a thin
+host the child restarts to read the file. The reference app loads its root
+route from `examples/reference/routes.iron`; `benchmarks/reload/routes.mjs`
+and `soak.mjs` toggle `/about` in that file.
+
+Files: `crates/iron/src/route_data.rs`, `crates/iron/src/router.rs`,
+`crates/iron/src/application.rs`, `crates/iron/src/lib.rs`,
+`crates/iron-cli/src/dev.rs`, `crates/iron-cli/src/dev/thin.rs`,
+`crates/iron-cli/src/dev/thin_host.rs`, `crates/iron/benches/request.rs`,
+`benchmarks/reload/routes.mjs`, `benchmarks/reload/soak.mjs`,
+`examples/reference/routes.iron`, `examples/reference/src/lib.rs`,
+`examples/reference/src/routes.rs`,
+`benchmarks/results/2026-12-26-windows-routes-data.txt`,
+`benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
+
+Checks on Windows 2026-12-26 at `3073d93d`: `cargo check -p iron-framework
+-p iron-cli` passed; `cargo test -p iron-framework --lib route` passed 57;
+`cargo test -p iron-framework --lib route_data` passed 5;
+`cargo test -p iron-cli --bin iron route_data` passed 2;
+`cargo test -p iron-cli --bin iron a_mid_write_core_snapshot_settles`
+passed 1; `cargo clippy -p iron-framework -p iron-cli --all-targets -- -D
+warnings` passed; `cargo fmt --all -- --check` passed. `cargo clippy -p
+reference --all-targets` exits 0 with the pre-existing
+`field_reassign_with_default` warning in `examples/reference/src/lib.rs`.
+
+Benches on Windows 2026-12-26 at `3073d93d`: `cargo bench -p iron-framework
+--bench request -- --filter "route"` measured route helper `post_path` 85.6
+ns/op, route table swap 442.0 ns/op, router rebuild 2,640.6 ns/op, route
+data build 16,706.1 ns/op and route data apply 16,878.5 ns/op. Clean seven-
+trial `bun benchmarks/reload/routes.mjs`: detect 2.0 ms, load/swap 0.5 ms,
+first request 3.0 ms, total **5.5 ms** median (range 4.5-7.5 ms); all 7
+trials took the data lane and flipped `GET /about` 200/404. The same-run
+full-plugin fallback (`models/mod.rs` edit) measured rebuild 306.5 ms,
+swap/warm 4.4 ms, total 313.9 ms. Raw files are in `benchmarks/results/`.
+
+Still left in `RESEARCH_2027.md`: jemalloc on a host where it links; Go
+passkeys; the 30-day fuzz campaign and long Miri/Kani record; PGO/BOLT,
+static musl artifacts and WASI policy components. Rocket session
+listing/revocation needs a host session directory; R14's two external
+adopters still need Nick and external repositories.

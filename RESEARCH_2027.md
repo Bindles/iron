@@ -122,7 +122,20 @@ the open items are the remaining 2027 work.
   25,521.0 ns/op. Raw files:
   `benchmarks/results/2026-12-25-windows-route-table-swap.txt` and
   `benchmarks/results/2026-12-25-windows-hotreload-route-table.txt`.
-- [ ] Define routes as data without compiling `routes.rs` per edit.
+- [x] Routes as data without compiling `routes.rs` per edit (`3073d93d`,
+  2026-12-26). `crates/iron/src/route_data.rs` parses a text source
+  (`routes.iron`: `root`, verb routes, `resources`, `redirect`);
+  `Router::register_controller` registers handlers without routes,
+  `Router::route_table_from_data` builds a fallible table and
+  `Application::apply_routes_data` swaps it into the live router. `iron dev`
+  loads a `routes.iron` edit into the thin host with no compile, link or
+  plugin generation; a bad file keeps the old table serving. The reference
+  app loads its root route from `routes.iron`. Reload benchmark at
+  `3073d93d`: total 5.5 ms median (detect 2.0, load/swap 0.5, request 3.0)
+  against 313.9 ms for the full-plugin fallback; `cargo bench` route data
+  apply 16,878.5 ns/op. Raw files:
+  `benchmarks/results/2026-12-26-windows-routes-data.txt` and
+  `benchmarks/results/2026-12-26-windows-routes-data-reload.json`.
 - [x] A full browser-route adapter for Actix (`7cf1821c`, 2026-12-25).
   `iron-auth-actix` exports `scope(auth)` with every core auth route, a
   `CurrentUser` extractor, a `current_user` helper and a `Send + Sync`
@@ -839,7 +852,6 @@ overhead, allocation-count, allocation-byte, working-set and load p50 targets
 are met.
 
 The next pieces of work are the items still open above: jemalloc on a host
-where it links, passkey parity in Go (owner decision), routes as data without
-compiling `routes.rs` per edit, 30-day fuzzing, Miri/Kani and the build-level
-levers. Do not call the project production ready, and do not claim a
-cross-framework win from this brief.
+where it links, passkey parity in Go (owner decision), 30-day fuzzing,
+Miri/Kani and the build-level levers. Do not call the project production
+ready, and do not claim a cross-framework win from this brief.

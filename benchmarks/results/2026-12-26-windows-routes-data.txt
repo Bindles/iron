@@ -1,0 +1,12 @@
+   Compiling iron-framework v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron)
+   Compiling iron-throttle v1.0.0 (C:\Project\ironruby\work\iron-auth-mail\crates\iron-throttle)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1m 32s
+     Running benches\request.rs (target\release\build\iron-framework/d320312c6ae6fe6c\out\request-d320312c6ae6fe6c.exe)
+iron request benchmarks — median ns/op, lower is better
+note: machine-dependent numbers; run with `--smoke` for a fast CI check
+
+route helper post_path                 85.6 ns/op   (200000 iterations, median of 5)
+route table swap                      442.0 ns/op   (20000 iterations, median of 5)
+router rebuild                       2640.6 ns/op   (2000 iterations, median of 5)
+route data build                    16706.1 ns/op   (20000 iterations, median of 5)
+route data apply                    16878.5 ns/op   (20000 iterations, median of 5)

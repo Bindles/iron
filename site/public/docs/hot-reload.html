@@ -1001,7 +1001,9 @@ compiled in the base crate and are re-exported), <code>#[iron::controller]</code
 expanded into action-wrapper functions (<code>__iron_hot_action_N</code>) plus an
 inherent impl, and compiled to objects with <code>opt-level=0</code> and
 <code>codegen-units=5</code>; a routes-only edit (<code>src/routes.rs</code>) compiles the route table
-as a second hot slice (<code>__iron_hot_routes</code>) on the persistent route worker. The host
+as a second hot slice (<code>__iron_hot_routes</code>) on the persistent route worker. A
+<code>routes.iron</code> data edit skips rustc entirely: the host parses the file and
+swaps the route table (see the route data paragraph below). The host
 owns the dispatch slot tables and exports <code>__iron_hot_slot</code> and
 <code>__iron_hot_routes_slot</code>; a routes activation carries the route objects and,
 only when action slots are not current, the cached action objects, so
@@ -1448,6 +1450,17 @@ table into a built router, and the thin dev host uses it for full-plugin as well
 as hot-slice activations. Benches at <code>591f998b</code>: iron route table swap 1,302.1
 ns/op vs router rebuild 7,217.6 ns/op; <code>hotreload-axum</code> swap 118.3 ns/op vs
 router rebuild 25,521.0 ns/op.</p>
+<p>Routes can also be loaded from a text file instead of compiled Rust.
+<code>Router::register_controller</code> registers a controller handler without adding
+routes, <code>Router::route_table_from_data</code> builds a fallible table from
+<code>routes.iron</code> text (<code>root</code>, verb routes, <code>resources</code>, <code>redirect</code>) and
+<code>Application::apply_routes_data</code> swaps it into the live router; a bad file
+leaves the old table serving. <code>iron dev</code> watches <code>routes.iron</code> at the app
+root and loads it into the thin host with no compiler, link or plugin
+generation. Benches at <code>3073d93d</code>: route data apply 16,878.5 ns/op in
+process; reload benchmark total 5.5 ms median (detect 2.0, load/swap 0.5,
+request 3.0) against 313.9 ms for the full-plugin fallback
+(<code>benchmarks/results/2026-12-26-windows-routes-data-reload.json</code>).</p>
 <p>Staging itself has a separate microbenchmark:</p>
 <pre><code class="language-bash">cargo bench -p hotreload-cabi --bench stage
 </code></pre>
@@ -1893,7 +1906,8 @@ supervised full restart, not a library swap. See the
 process variable wins), and reloads templates in place. On Windows GNU,
 source-only edits to simple controllers under <code>src/controllers</code> or <code>routes.rs</code>
 instead use the persistent thin-plugin host: the guarded hot slice maps objects in the
-host, so those edits swap in-process without a child restart. With <code>--refresh</code>
+host, so those edits swap in-process without a child restart. A <code>routes.iron</code>
+edit loads through the host&#39;s route data lane with no compile. With <code>--refresh</code>
 it also puts a loopback proxy in front, so a template edit or a successful
 reload refreshes the page, and a stylesheet edit swaps styles without
 reloading. Under the restart fallback the old child keeps serving while the
