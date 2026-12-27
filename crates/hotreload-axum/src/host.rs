@@ -23,6 +23,7 @@ use std::time::Duration;
 use axum::body::{to_bytes, Body, HttpBody as _};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use axum::Router;
+use bytes::Bytes;
 use futures_util::{SinkExt as _, StreamExt as _};
 use hotreload::protocol::{self, StreamEvent, MAX_BODY_BYTES};
 use hotreload::{GenerationSource, LoadError, Reloader};
@@ -150,20 +151,20 @@ where
                 is_websocket_upgrade(request.headers()).then(|| hyper::upgrade::on(&mut request));
             let (parts, body) = request.into_parts();
             // Every GET, HEAD and empty POST has no body. Reading it would
-            // still create a future, poll it, and copy a zero-length buffer,
-            // so the common case takes a direct empty `Vec`.
-            let body: Vec<u8> = if body.size_hint().exact() == Some(0) {
-                Vec::new()
-            } else {
-                match to_bytes(body, MAX_BODY_BYTES).await {
-                    Ok(body) => body.to_vec(),
+            // still create a future and poll it, so the common case takes a
+            // direct empty `Bytes`. A non-empty body keeps the `Bytes` that
+            // `to_bytes` returned instead of copying it into a `Vec`.
+            let body: Bytes = match body.size_hint().exact() {
+                Some(0) => Bytes::new(),
+                _ => match to_bytes(body, MAX_BODY_BYTES).await {
+                    Ok(body) => body,
                     Err(error) => {
                         return Ok(error_response(
                             body_error_status(&error),
                             format!("could not read the request body: {error}"),
                         ))
                     }
-                }
+                },
             };
 
             let headers = parts
@@ -272,7 +273,7 @@ fn streaming_response(
     })
     .filter_map(|event| async move {
         match event {
-            StreamEvent::Body(bytes) => Some(Ok::<Vec<u8>, std::io::Error>(bytes)),
+            StreamEvent::Body(bytes) => Some(Ok::<Bytes, std::io::Error>(bytes)),
             StreamEvent::Error(error) => Some(Err(std::io::Error::other(error))),
             StreamEvent::Head(_) => None,
         }
@@ -293,7 +294,7 @@ async fn pump_websocket(upgrade: OnUpgrade, mut receiver: mpsc::Receiver<StreamE
         tokio::select! {
             event = receiver.recv() => match event {
                 Some(StreamEvent::Body(bytes)) => {
-                    if sink.send(Message::Binary(bytes.into())).await.is_err() {
+                    if sink.send(Message::Binary(bytes)).await.is_err() {
                         break;
                     }
                 }
@@ -414,6 +415,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_empty_body_with_an_exact_zero_hint_is_not_polled() {
+        use std::pin::Pin;
+        use std::task::{Context as TaskContext, Poll};
+
+        struct UnpolledEmpty;
+
+        impl http_body::Body for UnpolledEmpty {
+            type Data = Bytes;
+            type Error = std::io::Error;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                _context: &mut TaskContext<'_>,
+            ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+                panic!("the empty-body fast path must not poll the body");
+            }
+
+            fn size_hint(&self) -> http_body::SizeHint {
+                http_body::SizeHint::with_exact(0)
+            }
+        }
+
+        let service = HotReloadService::new(Arc::new(Echo));
+        let body = Body::new(UnpolledEmpty);
+        let response = service.oneshot(Request::new(body)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(&body[..], b"GET / (0)");
+    }
+
+    struct EchoBytes {
+        seen: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl GenerationSource for EchoBytes {
+        fn handle(&self, request: protocol::Request) -> Result<protocol::Response, HandleError> {
+            self.seen.store(
+                request.body.as_ptr() as usize,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+            Ok(protocol::Response::new(200, request.body))
+        }
+    }
+
+    #[tokio::test]
+    async fn bodies_keep_one_allocation_from_host_to_generation_and_back() {
+        let payload = Bytes::from(vec![9u8; 4096]);
+        let pointer = payload.as_ptr() as usize;
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let service = HotReloadService::new(Arc::new(EchoBytes {
+            seen: Arc::clone(&seen),
+        }));
+        let response = service
+            .oneshot(Request::new(Body::from(payload)))
+            .await
+            .unwrap();
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            pointer,
+            "the host must forward the request body without a copy"
+        );
+        let body = to_bytes(response.into_body(), 8192).await.unwrap();
+        assert_eq!(
+            body.as_ptr() as usize,
+            pointer,
+            "the response body must keep the generation's allocation"
+        );
+        assert_eq!(body.len(), 4096);
+    }
+
+    #[tokio::test]
     async fn a_protocol_error_is_a_500_not_a_broken_connection() {
         struct Broken;
         impl GenerationSource for Broken {
@@ -456,7 +528,7 @@ mod tests {
                     return Ok(());
                 }
                 for _ in 0..100 {
-                    if !emit(StreamEvent::Body(vec![7; 1024])) {
+                    if !emit(StreamEvent::Body(Bytes::from(vec![7; 1024]))) {
                         return Ok(());
                     }
                     self.0.fetch_add(1, Ordering::SeqCst);

@@ -1997,9 +1997,11 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "hotreload-cabi",
  "hotreload-testkit",
+ "http-body",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -2016,6 +2018,7 @@ name = "hotreload-cabi"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "hotreload-testkit",
  "libloading",
  "serde",

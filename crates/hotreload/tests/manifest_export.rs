@@ -120,6 +120,7 @@ fn body(reloader: &Reloader, uri: &str) -> Vec<u8> {
         .handle(Request::new("GET", uri))
         .expect("request succeeds")
         .body
+        .to_vec()
 }
 
 fn health_policy(path: &str, fail_uri: &str) -> ReloadPolicy {

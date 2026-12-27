@@ -28,6 +28,7 @@ host = [
 [dependencies]
 hotreload = { package = "hotreload-cabi", version = "1.0.0", path = "../hotreload", default-features = false }
 axum = { version = "0.8", features = ["http1", "tokio"] }
+bytes.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 tokio.workspace = true
 tower = { version = "0.5", features = ["util"] }
@@ -41,6 +42,7 @@ tokio-tungstenite = { version = "0.30", optional = true }
 
 [dev-dependencies]
 hotreload-testkit = { path = "../hotreload-testkit" }
+http-body = "1"
 sha1 = "0.11"
 base64 = "0.22"
 

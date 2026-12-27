@@ -307,7 +307,7 @@ fn a_declared_body_over_the_cap_is_refused() {
 
     // The encoder refuses the same size without base64 work.
     let mut request = Request::new("POST", "/");
-    request.body = vec![0; MAX_BODY_BYTES + 1];
+    request.body = vec![0; MAX_BODY_BYTES + 1].into();
     let error = protocol::encode_request(&request).expect_err("over-cap body must be refused");
     assert!(
         matches!(error, protocol::CodecError::BodyTooLarge { .. }),
@@ -316,7 +316,7 @@ fn a_declared_body_over_the_cap_is_refused() {
 
     // A body exactly at the cap is legal; the check is not off by one.
     let mut at_cap = Request::new("POST", "/");
-    at_cap.body = vec![7; MAX_BODY_BYTES];
+    at_cap.body = vec![7; MAX_BODY_BYTES].into();
     let encoded = protocol::encode_request(&at_cap).expect("a body at the cap is legal");
     assert_eq!(
         protocol::decode_request(&encoded)

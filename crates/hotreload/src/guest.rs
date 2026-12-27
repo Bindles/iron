@@ -38,6 +38,9 @@ use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 
+#[cfg(test)]
+use bytes::Bytes;
+
 use crate::protocol::{self, Request, Response, StreamEvent, StreamReader, MAX_STREAM_CHUNK};
 
 /// A decoded request handler owned by the worker.
@@ -684,7 +687,7 @@ mod tests {
         let response =
             protocol::decode_response(unsafe { buffer.bytes() }).expect("response encoded");
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"GET /hello");
+        assert_eq!(&response.body[..], b"GET /hello");
         unsafe { free(buffer) };
     }
 
@@ -725,7 +728,7 @@ mod tests {
             let head = Response {
                 status: 200,
                 headers: vec![("content-type".into(), "text/event-stream".into())],
-                body: Vec::new(),
+                body: Bytes::new(),
             };
             if !sink.head(&head) {
                 return STATUS_STREAM_CLOSED;
@@ -743,8 +746,14 @@ mod tests {
         assert_eq!(status, STATUS_OK);
         assert_eq!(events.len(), 3);
         assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
-        assert_eq!(events[1], StreamEvent::Body(b"data: one\n\n".to_vec()));
-        assert_eq!(events[2], StreamEvent::Body(b"data: two\n\n".to_vec()));
+        assert_eq!(
+            events[1],
+            StreamEvent::Body(Bytes::from_static(b"data: one\n\n"))
+        );
+        assert_eq!(
+            events[2],
+            StreamEvent::Body(Bytes::from_static(b"data: two\n\n"))
+        );
     }
 
     #[test]
@@ -762,7 +771,7 @@ mod tests {
             let head = Response {
                 status: 200,
                 headers: Vec::new(),
-                body: Vec::new(),
+                body: Bytes::new(),
             };
             if !sink.head(&head) {
                 return STATUS_STREAM_CLOSED;

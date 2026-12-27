@@ -24,6 +24,7 @@ use std::fmt;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 /// The wire version. Bump this whenever a field is added, removed or changes
@@ -67,9 +68,10 @@ pub struct Request {
     pub uri: String,
     /// Header name/value pairs in wire order.
     pub headers: Vec<(String, String)>,
-    /// The body, transported as base64 in JSON.
+    /// The body, transported as base64 in JSON. `Bytes` keeps one allocation
+    /// from the HTTP body through the boundary instead of copying a `Vec`.
     #[serde(with = "base64_body")]
-    pub body: Vec<u8>,
+    pub body: Bytes,
 }
 
 impl Request {
@@ -79,7 +81,7 @@ impl Request {
             method: method.into(),
             uri: uri.into(),
             headers: Vec::new(),
-            body: Vec::new(),
+            body: Bytes::new(),
         }
     }
 
@@ -101,12 +103,12 @@ pub struct Response {
     pub headers: Vec<(String, String)>,
     /// The body, transported as base64 in JSON.
     #[serde(with = "base64_body")]
-    pub body: Vec<u8>,
+    pub body: Bytes,
 }
 
 impl Response {
     /// A response with no headers.
-    pub fn new(status: u16, body: impl Into<Vec<u8>>) -> Response {
+    pub fn new(status: u16, body: impl Into<Bytes>) -> Response {
         Response {
             status,
             headers: Vec::new(),
@@ -120,7 +122,7 @@ impl Response {
         Response {
             status: self.status,
             headers: self.headers.clone(),
-            body: Vec::new(),
+            body: Bytes::new(),
         }
     }
 
@@ -129,7 +131,7 @@ impl Response {
         Response {
             status,
             headers: vec![("content-type".to_string(), "text/plain".to_string())],
-            body: body.into().into_bytes(),
+            body: Bytes::from(body.into().into_bytes()),
         }
     }
 
@@ -153,7 +155,7 @@ pub enum StreamEvent {
     /// Status and headers, with an empty body.
     Head(Response),
     /// One body chunk, at most [`MAX_STREAM_CHUNK`] bytes.
-    Body(Vec<u8>),
+    Body(Bytes),
     /// The stream ended with an error after the head was sent.
     Error(String),
 }
@@ -164,7 +166,7 @@ pub enum StreamFrame {
     /// A response head with an empty body.
     Head(Response),
     /// One body chunk.
-    Body(Vec<u8>),
+    Body(Bytes),
 }
 
 /// Validate the frame order a stream must obey: exactly one head first, then
@@ -370,7 +372,7 @@ pub fn decode_stream_frame(bytes: &[u8]) -> Result<StreamFrame, CodecError> {
                     max: MAX_STREAM_CHUNK,
                 });
             }
-            Ok(StreamFrame::Body(payload.to_vec()))
+            Ok(StreamFrame::Body(Bytes::copy_from_slice(payload)))
         }
         _ => Err(CodecError::InvalidStreamFrame),
     }
@@ -402,14 +404,14 @@ mod base64_body {
         serializer.serialize_str(&STANDARD.encode(body))
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Bytes, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
         struct Visitor;
 
         impl serde::de::Visitor<'_> for Visitor {
-            type Value = Vec<u8>;
+            type Value = Bytes;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("a base64-encoded body")
@@ -422,10 +424,11 @@ mod base64_body {
                 // The common case: an empty body. `decode("")` is correct but
                 // still walks the engine; an empty `Vec` is the same value.
                 if value.is_empty() {
-                    return Ok(Vec::new());
+                    return Ok(Bytes::new());
                 }
                 STANDARD
                     .decode(value)
+                    .map(Bytes::from)
                     .map_err(|error| E::custom(format!("invalid base64 body: {error}")))
             }
         }
@@ -444,7 +447,7 @@ mod tests {
             method: "POST".into(),
             uri: "/posts?draft=1".into(),
             headers: vec![("content-type".into(), "text/plain".into())],
-            body: b"hello, world".to_vec(),
+            body: Bytes::from_static(b"hello, world"),
         };
         let encoded = encode_request(&request).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
@@ -457,7 +460,7 @@ mod tests {
         let response = Response {
             status: 201,
             headers: vec![("location".into(), "/posts/1".into())],
-            body: vec![0, 159, 146, 150],
+            body: Bytes::from_static(&[0, 159, 146, 150]),
         };
         let encoded = encode_response(&response).unwrap();
         assert_eq!(decode_response(&encoded).unwrap(), response);
@@ -480,7 +483,7 @@ mod tests {
     #[test]
     fn bodies_over_the_cap_are_refused() {
         let mut request = Request::new("POST", "/");
-        request.body = vec![0; MAX_BODY_BYTES + 1];
+        request.body = Bytes::from(vec![0; MAX_BODY_BYTES + 1]);
         assert!(matches!(
             encode_request(&request),
             Err(CodecError::BodyTooLarge { .. })
@@ -518,7 +521,7 @@ mod tests {
         let head = Response {
             status: 200,
             headers: vec![("content-type".into(), "text/event-stream".into())],
-            body: Vec::new(),
+            body: Bytes::new(),
         };
         let mut reader = StreamReader::default();
         let first = encode_stream_head(&head).unwrap();
@@ -527,7 +530,7 @@ mod tests {
         let second = encode_stream_body(b"data: one\n\n").unwrap();
         assert_eq!(
             reader.push(&second).unwrap(),
-            StreamEvent::Body(b"data: one\n\n".to_vec())
+            StreamEvent::Body(Bytes::from_static(b"data: one\n\n"))
         );
         assert!(reader.saw_head());
     }

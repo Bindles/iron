@@ -209,7 +209,8 @@ fn request_from(value: &Value) -> Request {
             .collect(),
         body: STANDARD
             .decode(value["body"].as_str().unwrap_or_default())
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            .into(),
     }
 }
 

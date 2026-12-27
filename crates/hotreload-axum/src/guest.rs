@@ -36,6 +36,7 @@ use std::time::Duration;
 use axum::body::{to_bytes, Body};
 use axum::http::{HeaderName, HeaderValue, Method, Request as HttpRequest};
 use axum::Router;
+use bytes::Bytes;
 use futures_util::StreamExt as _;
 use hotreload::guest::{
     Handler, StreamHandler, StreamSink, STATUS_BAD_RESPONSE, STATUS_OK, STATUS_STREAM_CLOSED,
@@ -378,7 +379,7 @@ async fn dispatch(
     Ok(protocol::Response {
         status,
         headers,
-        body: body.to_vec(),
+        body,
     })
 }
 
@@ -411,7 +412,7 @@ async fn stream_dispatch(
     let head = protocol::Response {
         status,
         headers,
-        body: Vec::new(),
+        body: Bytes::new(),
     };
     if !sink.head(&head) {
         return Ok(());
@@ -481,7 +482,7 @@ mod tests {
         let handler = handler(app());
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"hello");
+        assert_eq!(&response.body[..], b"hello");
         shutdown();
     }
 
@@ -491,10 +492,10 @@ mod tests {
         shutdown();
         let handler = handler(app());
         let mut request = protocol::Request::new("POST", "/echo");
-        request.body = b"round trip".to_vec();
+        request.body = Bytes::from_static(b"round trip");
         let response = handler(request);
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"round trip");
+        assert_eq!(&response.body[..], b"round trip");
 
         let missing = handler(protocol::Request::new("GET", "/missing"));
         assert_eq!(missing.status, 404);
@@ -517,7 +518,7 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"hello");
+        assert_eq!(&response.body[..], b"hello");
         // A second warm is a no-op and still succeeds.
         assert_eq!(warm(), 0);
         shutdown();
@@ -554,7 +555,7 @@ mod tests {
             let handler = handler(app());
             let response = handler(protocol::Request::new("GET", "/"));
             assert_eq!(response.status, 200, "round {round}");
-            assert_eq!(response.body, b"hello", "round {round}");
+            assert_eq!(&response.body[..], b"hello", "round {round}");
             assert_eq!(shutdown(), 1, "round {round}");
             if round == 199 {
                 released = Some(handler);
@@ -613,7 +614,7 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"one");
+        assert_eq!(&response.body[..], b"one");
 
         let swapped = swap_route_table(
             RouteTable::new()
@@ -628,10 +629,10 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"two");
+        assert_eq!(&response.body[..], b"two");
         let added = handler(protocol::Request::new("GET", "/new"));
         assert_eq!(added.status, 200);
-        assert_eq!(added.body, b"new");
+        assert_eq!(&added.body[..], b"new");
         let gone = handler(protocol::Request::new("GET", "/old"));
         assert_eq!(gone.status, 404);
         shutdown();
@@ -668,6 +669,43 @@ mod tests {
 
     /// Shutdown can arrive on a Tokio thread. `Runtime::shutdown_timeout`
     /// panics in that context, so the hook must move it to its own thread.
+    #[test]
+    fn bodies_keep_their_bytes_allocation_through_the_router() {
+        let _guard = lock();
+        shutdown();
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let route_seen = Arc::clone(&seen);
+        let app = Router::new().route(
+            "/echo",
+            post(move |body: Bytes| {
+                let seen = Arc::clone(&route_seen);
+                async move {
+                    seen.store(body.as_ptr() as usize, std::sync::atomic::Ordering::SeqCst);
+                    body
+                }
+            }),
+        );
+        let handler = handler(app);
+        let payload = Bytes::from(vec![5u8; 4096]);
+        let pointer = payload.as_ptr() as usize;
+        let mut request = protocol::Request::new("POST", "/echo");
+        request.body = payload;
+        let response = handler(request);
+        assert_eq!(response.status, 200);
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            pointer,
+            "the guest must build the Axum body from the request Bytes without a copy"
+        );
+        assert_eq!(
+            response.body.as_ptr() as usize,
+            pointer,
+            "the response body must keep the Axum Bytes allocation"
+        );
+        assert_eq!(response.body.len(), 4096);
+        shutdown();
+    }
+
     #[tokio::test]
     async fn shutdown_from_inside_a_runtime_does_not_panic() {
         let _guard = lock();
