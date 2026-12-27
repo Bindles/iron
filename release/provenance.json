@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "9954047a35f60980a583cf5fe1bd5eb90db6c732",
+    "commit": "c92088936805d2e85c2ec4ed3c27f7c1f3984d3f",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T10:42:36.230Z",
+  "generated_at_utc": "2026-12-27T11:20:26.884Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 131925,
-      "sha256": "6bff18bda4a158e8beba8439b20c209b32f4709f3f4dd4d0967f07881b4fc4bc"
+      "bytes": 133648,
+      "sha256": "50ad738ae1ef47ccf804ce1eacf7d9ea7744cc841612b56f44ccfd9ec5f05d6a"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 87794,
-      "sha256": "93a40e60d9f52a065d43e9598b5c579c76bdd30fea1f2abdfd0efb9f0954113f"
+      "bytes": 91725,
+      "sha256": "932407a4ba0c2a09925b7f2d58f7eb0c8f24ab5f10d417fa501026f9857d26fd"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 95428,
-      "sha256": "6073a58014a6584d0e68f8b6d1db31b0ac7a1dfd2caa8230b6237ac8d468914e"
+      "bytes": 99713,
+      "sha256": "ff1216b5abac815c546fdfa262bc57c5cb7376cf7ac007b744a71b1484b98804"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1261,6 +1261,11 @@
       "sha256": "7fb106fd78d48ef94507dd63540ba76129e6e4cdb6598745a75805994970b174"
     },
     {
+      "path": "benchmarks/results/2026-12-27-windows-e4-unchanged.txt",
+      "bytes": 4011,
+      "sha256": "8802e70d23eb9fbc9232b6f2eafc7885b7406358380b66c3575e46aef154f724"
+    },
+    {
       "path": "benchmarks/results/2026-12-27-windows-e5-reclaim.txt",
       "bytes": 1128,
       "sha256": "f08d2869465538ff1046a6bc4751363a29382e6a07b079ea41f72f133bea4e4f"
@@ -1907,8 +1912,8 @@
     },
     {
       "path": "crates/hotreload-axum/src/live.rs",
-      "bytes": 127633,
-      "sha256": "c5aed96ed10fcba6a0eb4db10effb64fddc783f7884ceb66e58b6747e7c5e31d"
+      "bytes": 132177,
+      "sha256": "5d474a296a28a0ff817f1565afd9f6ccefd67480efac04e3613753c6c0eed5ce"
     },
     {
       "path": "crates/hotreload-axum/src/routes.rs",
@@ -1992,8 +1997,8 @@
     },
     {
       "path": "crates/hotreload-cli/src/main.rs",
-      "bytes": 96904,
-      "sha256": "1fe83d2a47c3c60fa72c98ee5a5d4ed477445457ecddda7ff5b314c564ec3cf2"
+      "bytes": 100879,
+      "sha256": "5bed68f5ff478ff383b04553c12001c626572a2bc008476800e6f3034d25477d"
     },
     {
       "path": "crates/hotreload-testkit/Cargo.toml",
@@ -2027,8 +2032,8 @@
     },
     {
       "path": "crates/hotreload/benches/reload.rs",
-      "bytes": 10637,
-      "sha256": "130b88432d9dcb933cd8abfe855ed7542a1900abccf8001f724c412f5256e7bc"
+      "bytes": 19389,
+      "sha256": "102249185914e7969ef598aebfea499356351e2e33e510577f4521b53fdf8bee"
     },
     {
       "path": "crates/hotreload/benches/scan.rs",
@@ -2067,8 +2072,8 @@
     },
     {
       "path": "crates/hotreload/src/builder.rs",
-      "bytes": 28943,
-      "sha256": "3a1969dc2a6e08932bb405a3ccf177f75304377345f04d712d504046516b0944"
+      "bytes": 29379,
+      "sha256": "f7b60904eb4b81c959f9d89d91ef216ce3bb7ca04c52e254dc10be07820edd1d"
     },
     {
       "path": "crates/hotreload/src/guest.rs",
@@ -2107,8 +2112,8 @@
     },
     {
       "path": "crates/hotreload/src/reloader.rs",
-      "bytes": 76593,
-      "sha256": "edf5b44be64e30feea25f168aa57043d45b1669b9e59f1e74085d529865234b9"
+      "bytes": 78616,
+      "sha256": "9b44536394f4f31f7c6fd1894107066789cce1fb3986010adf472707eb0d1149"
     },
     {
       "path": "crates/hotreload/src/staging.rs",
@@ -2124,6 +2129,11 @@
       "path": "crates/hotreload/tests/c_abi.rs",
       "bytes": 9082,
       "sha256": "c18dd465359ca35e9a46c22ec0cd106f6253b7597dee36e930dfb1243e0ea70d"
+    },
+    {
+      "path": "crates/hotreload/tests/e4_unchanged_skip.rs",
+      "bytes": 4966,
+      "sha256": "7ac96956552f87f95b03b2b3e189bd1f7e4d69de152f704ccf19f5f237898b48"
     },
     {
       "path": "crates/hotreload/tests/e5_warm_reclaim.rs",
@@ -5702,8 +5712,8 @@
     },
     {
       "path": "examples/hot-reload/guest/src/lib.rs",
-      "bytes": 2309,
-      "sha256": "5782581567ebc303ee5c83d0a7f10dff1f6a5a4ab51f779e30b780e9304ae16a"
+      "bytes": 2379,
+      "sha256": "2fb0e363050d64f601f99a6f52b71f8c840361a3005d77953ec0d2aa2788a822"
     },
     {
       "path": "examples/hot-reload/host/Cargo.toml",
@@ -6727,8 +6737,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 161082,
-      "sha256": "fd95bf9999d07a6d75379c3e1b8646e402251a74a776936ef22b815c24e86db4"
+      "bytes": 162942,
+      "sha256": "40ca3651b11959b8b3da5d2822ccbe6d7cac6a055b82a702d2c47492a5af7046"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6772,8 +6782,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 128852,
-      "sha256": "69779d652a26460dee76431fc7b45f0e8dc7636cc889562aa4ce19d446854abb"
+      "bytes": 133888,
+      "sha256": "1b0f4c9a248658a8e855ac60a5e0442eee26c7db6ab832bd9b5ef3a21d9fbdf7"
     },
     {
       "path": "site/public/docs/upgrading.html",
