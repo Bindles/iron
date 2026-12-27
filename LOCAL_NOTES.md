@@ -1185,8 +1185,9 @@ browsers, small screens.
 
 Changes in `b686ab7e`; previous tip `666de8ea`. A fresh app with
 `iron generate scaffold post title:string body:text`, `iron generate admin
-post` and `iron generate auth` was built from release CLI `60cde845…`
-(6,836,736 bytes) and walked in the Freebuff Local browser (Chromium
+post` and `iron generate auth` was built from the release CLI for `b686ab7e`
+(6,836,736 bytes; gate binary sha256 `60cde845…`) and walked in the Freebuff
+Local browser (Chromium
 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64) at
 390x844, 768x1024 and 1280x900. Before the fix `/admin/posts` overflowed
 sideways (`scrollWidth` 614 against `clientWidth` 390; table 590 px wide from
@@ -1224,7 +1225,7 @@ Checks: `cargo fmt --all -- --check` pass; `iron-admin --lib render::tests`
 6 pass; `iron-cli --bin iron scaffold_views_post_delete_forms` 1 pass;
 `iron-auth-core --lib` 103 pass, 1 ignored; clippy on changed crates
 `--all-targets -- -D warnings` pass; release rebuild 6,836,736 bytes sha256
-`60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794`, under the
+`95d47def7cc131ece549480b251a6d7bd3e8ff6af064fa01354f55ea311f5589`, under the
 7,815,552 ceiling; full perf gate
 `node scripts/perf-budget.mjs --json benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json`
 passed every row (routed 2,682.9 ns, overhead 1,454.4 ns, 19 allocations /

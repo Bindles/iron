@@ -1239,7 +1239,7 @@ Checks: `cargo fmt --all -- --check` pass; `iron-admin --lib render::tests`
 6 pass; `iron-cli --bin iron scaffold_views_post_delete_forms` 1 pass;
 `iron-auth-core --lib` 103 pass, 1 ignored; clippy on changed crates
 `--all-targets -- -D warnings` pass. Release rebuild 6,836,736 bytes, sha256
-`60cde845…`, under the 7,815,552 ceiling. Full perf gate passed (routed
+`95d47def…`, under the 7,815,552 ceiling. Full perf gate passed (routed
 2,682.9 ns, overhead 1,454.4 ns, 19 allocations / 4,869 bytes, CLI
 6,836,736 bytes, `current_user` 1.2 µs, API-token 1.7 µs, cold start
 34.2 ms, browse 0.9 ms, read 0.7 ms, load p50 60.5 µs / p99 257.6 µs /

@@ -482,8 +482,11 @@ run.
 - **Commit tested:** `b686ab7e` (branch `feat/iron-core-roundtrip`; the
   release CLI was built from this tree; the docs record follows it).
 - **Host:** Windows 10 x64, Git Bash
-- **CLI binary:** `target/release/iron.exe`, 6,836,736 bytes, sha256
-  `60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794`
+- **CLI binary:** `target/release/iron.exe`, 6,836,736 bytes. The gate binary
+  from the `b686ab7e` tree had sha256
+  `60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794`; the
+  final release rebuild from the same tree has sha256 `95d47def…` (see
+  Checks).
 - **Browser:** Freebuff Local browser (packaged Chromium, Electron):
   Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64.
   User agent: same as the first gate above.
@@ -625,9 +628,10 @@ After the fix, on the fresh app built from `60cde845…`:
   ignored.
 - `cargo clippy --offline -p iron-admin -p iron-auth-core -p iron-cli
   --all-targets -- -D warnings`: pass.
-- Release rebuild `cargo build --release --offline -p iron-cli --bin iron` at
-  `b686ab7e`: 6,836,736 bytes, sha256 `60cde845…`, under the 7,815,552
-  ceiling.
+- Release rebuild `cargo build --release -p iron-cli --locked` at `b686ab7e`:
+  6,836,736 bytes, sha256
+  `95d47def7cc131ece549480b251a6d7bd3e8ff6af064fa01354f55ea311f5589`, under
+  the 7,815,552 ceiling.
 - Full perf gate
   `node scripts/perf-budget.mjs --json benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json`
   passed every row: routed 2,682.9 ns, overhead 1,454.4 ns, 19 allocations /
