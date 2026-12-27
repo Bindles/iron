@@ -260,6 +260,7 @@
               <li><a href="#live-docs-site-deploy-and-url-cleanup-2026-12-26">Live docs site deploy and URL cleanup (2026-12-26)</a></li>
               <li><a href="#docs-link-check-green-2026-12-26">Docs link check green (2026-12-26)</a></li>
               <li><a href="#phone-width-browser-gate-and-shared-mobile-css-2026-12-27">Phone-width browser gate and shared mobile CSS (2026-12-27)</a></li>
+              <li><a href="#hot-reload-e1-stat-gated-proof-2026-12-27-branch">Hot reload E1 stat-gated proof (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1489,6 +1490,33 @@ deployed to the live docs site from final HEAD and <code>check:live</code> passe
 full pointer-click pass with a visible window, other browsers, <code>iron dev --refresh</code>, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.</p>
+<h2 id="hot-reload-e1-stat-gated-proof-2026-12-27-branch">Hot reload E1 stat-gated proof (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e1</code> (not merged to <code>main</code>; live docs stay at <code>6408bae7</code>):
+the stat-gated <code>Watcher</code> cache already in <code>crates/hotreload/src/watch.rs</code> was
+checked against issue #1&#39;s E1 card and completed with the missing pieces.
+Repeatable <code>--ignore &lt;glob&gt;</code> (and <code>ignore = [...]</code> in <code>hotreload.toml</code>) now
+skips extra files and folders by name or relative path, with <code>*</code>, <code>**</code> and
+<code>?</code> glob matching; skip-list coverage now checks all nine built-in names.
+New tests cover a same-size rewrite with a restored recent mtime inside the
+2 s window, and a Unix old-mtime rewrite caught by <code>ctime</code>; identical bytes
+still reuse the cached hash.</p>
+<p>Proof: <code>cargo bench -p hotreload-cabi --bench watch_scan</code> reports zero files
+re-read on every warm scan. Final run: 1,000 files p50 2.03 ms (1 KiB) and
+1.63 ms (10 KiB); 10,000 files p50 17.47 ms (earlier runs 10.10 ms and
+32.41 ms during a disk cleanup), p99 25.82 ms. The 10,000-file &lt; 5 ms target
+misses and E1&#39;s target is parked open; raw output is in
+<code>benchmarks/results/2026-12-27-windows-watch-scan.txt</code>. Windows keeps the 2 s
+window as the guard (an older restored-mtime rewrite can be missed there).
+The watcher polls every 16 ms and waits for 50 ms of quiet (E2, already on
+<code>main</code>).</p>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo test -p hotreload-cabi -p hotreload-cli --no-fail-fast</code> pass (75 hotreload lib, 35 CLI, integration
+and doc tests as before); <code>cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings</code> pass; watch unit tests 13 pass (the Unix
+<code>ctime</code> test is compiled on Unix only). The full workspace suite was started
+with <code>cargo test --workspace --no-fail-fast</code>; 102 test binaries had passed
+with 0 failures when this commit was made, and the last <code>iron-cli</code>
+<code>deploy_smoke</code> generated-app tests were still running. See <code>LOCAL_NOTES.md</code>.
+Open: the 10k scan target, a Windows change-time API probe, and earlier
+roadmap items that need other hosts or Nick.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

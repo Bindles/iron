@@ -122,22 +122,26 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Take the baseline before the first build. An edit made while cargo is
     // compiling is then a change the watcher reports, not part of its initial
     // snapshot.
-    let watcher = Watcher::new(watch_paths);
+    let ignores = options.ignore.clone();
+    let watcher = Watcher::with_ignores(watch_paths, ignores.clone());
     let baseline = watcher.scan();
     let refresh_watcher = if options.refresh.is_empty() {
         None
     } else {
-        Some(Watcher::new(options.refresh.clone()))
+        Some(Watcher::with_ignores(
+            options.refresh.clone(),
+            ignores.clone(),
+        ))
     };
     let css_watcher = if options.css.is_empty() {
         None
     } else {
-        Some(Watcher::new(options.css.clone()))
+        Some(Watcher::with_ignores(options.css.clone(), ignores.clone()))
     };
     let markup_watcher = if options.markup.is_empty() {
         None
     } else {
-        Some(Watcher::new(options.markup.clone()))
+        Some(Watcher::with_ignores(options.markup.clone(), ignores))
     };
 
     let (dylib, builder) = if let Some(library) = &options.library {
@@ -702,6 +706,7 @@ struct Options {
     bind: String,
     profile: Profile,
     watch: Vec<PathBuf>,
+    ignore: Vec<String>,
     refresh: Vec<PathBuf>,
     css: Vec<PathBuf>,
     markup: Vec<PathBuf>,
@@ -752,6 +757,7 @@ impl Options {
         let mut profile = Profile::Dev;
         let mut release = false;
         let mut watch = Vec::new();
+        let mut ignore = Vec::new();
         let mut refresh = Vec::new();
         let mut css = Vec::new();
         let mut markup = Vec::new();
@@ -788,6 +794,7 @@ impl Options {
                 }
                 "--bind" => bind = args.next().ok_or("--bind needs an address")?,
                 "--watch" => watch.push(PathBuf::from(args.next().ok_or("--watch needs a path")?)),
+                "--ignore" => ignore.push(args.next().ok_or("--ignore needs a glob")?),
                 "--refresh" => {
                     refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
                 }
@@ -932,6 +939,7 @@ impl Options {
                 bind,
                 profile,
                 watch,
+                ignore,
                 refresh,
                 css,
                 markup,
@@ -967,6 +975,7 @@ impl Options {
                 bind,
                 profile,
                 watch,
+                ignore,
                 refresh,
                 css,
                 markup,
@@ -1009,6 +1018,7 @@ impl Options {
             bind,
             profile,
             watch,
+            ignore,
             refresh,
             css,
             markup,
@@ -1367,6 +1377,9 @@ Options:
   --release          build the worker with the release profile
   --watch <path>     file or directory to rebuild the worker from; repeatable
                      (default: the manifest and its src/ directory)
+  --ignore <glob>    skip files or folders matching the glob; repeatable
+                     (no / matches a name at any depth; * and ? stay in one
+                     path segment, ** crosses segments)
   --refresh <path>   file or directory that reloads the browser without
                      rebuilding the worker; repeatable (images, public assets)
   --trace-file <path>  opt in to writing the bounded trace ring to this file
@@ -1515,6 +1528,10 @@ mod tests {
             "one",
             "--watch",
             "two",
+            "--ignore",
+            "*.log",
+            "--ignore",
+            "vendor/**",
             "--refresh",
             "views",
             "--open",
@@ -1528,6 +1545,7 @@ mod tests {
         assert!(options.open);
         assert_eq!(options.poll_ms, 500);
         assert_eq!(options.watch, [PathBuf::from("one"), PathBuf::from("two")]);
+        assert_eq!(options.ignore, ["*.log", "vendor/**"]);
         assert_eq!(options.refresh, [PathBuf::from("views")]);
         assert_eq!(options.bind, "127.0.0.1:0");
         assert!(paths_overlap(
@@ -2101,7 +2119,7 @@ mod tests {
         let config = temp.join("hotreload.toml");
         std::fs::write(
             &config,
-            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\npoll_ms = 25\nwatch = [\"src\", \"Cargo.toml\"]\nmarkup = [\"views\"]\ncss = [\"public/app.css\"]\nrefresh = [\"public/images\"]\nhealth_path = \"/health\"\nhealth_method = \"HEAD\"\nhealth_timeout_ms = 750\nhealth_retries = 2\ncanary = true\ntest_window = true\ntest_window_ms = 250\ntest_window_requests = 4\ntest_window_failures = 2\nmax_generations = 8\ndrain_warn_ms = 10\ndrain_kill_ms = 20\ntrace_file = \"trace.json\"\n",
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\npoll_ms = 25\nwatch = [\"src\", \"Cargo.toml\"]\nignore = [\"*.log\"]\nmarkup = [\"views\"]\ncss = [\"public/app.css\"]\nrefresh = [\"public/images\"]\nhealth_path = \"/health\"\nhealth_method = \"HEAD\"\nhealth_timeout_ms = 750\nhealth_retries = 2\ncanary = true\ntest_window = true\ntest_window_ms = 250\ntest_window_requests = 4\ntest_window_failures = 2\nmax_generations = 8\ndrain_warn_ms = 10\ndrain_kill_ms = 20\ntrace_file = \"trace.json\"\n",
         )
         .unwrap();
         let options = parse(&["--config", config.to_str().unwrap()]).unwrap();
@@ -2111,6 +2129,7 @@ mod tests {
         assert_eq!(options.bind, "127.0.0.1:4100");
         assert_eq!(options.poll_ms, 25);
         assert_eq!(options.watch, [temp.join("src"), temp.join("Cargo.toml")]);
+        assert_eq!(options.ignore, ["*.log"]);
         assert_eq!(options.markup, [temp.join("views")]);
         assert_eq!(options.css, [temp.join("public/app.css")]);
         assert_eq!(options.refresh, [temp.join("public/images")]);
@@ -2141,7 +2160,7 @@ mod tests {
         let config = temp.join("hotreload.toml");
         std::fs::write(
             &config,
-            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\nwatch = [\"src\"]\nmarkup = [\"views\"]\nhealth_path = \"/health\"\nhealth_timeout_ms = 750\nhealth_retries = 2\nmax_generations = 8\ntest_window = true\nprofile = \"release\"\n",
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = \"127.0.0.1:4100\"\nwatch = [\"src\"]\nignore = [\"*.log\"]\nmarkup = [\"views\"]\nhealth_path = \"/health\"\nhealth_timeout_ms = 750\nhealth_retries = 2\nmax_generations = 8\ntest_window = true\nprofile = \"release\"\n",
         )
         .unwrap();
         let options = parse(&[
@@ -2151,6 +2170,8 @@ mod tests {
             "127.0.0.1:4010",
             "--watch",
             "other",
+            "--ignore",
+            "generated/**",
             "--health-timeout-ms",
             "90",
             "--max-generations",
@@ -2161,6 +2182,7 @@ mod tests {
         .unwrap();
         assert_eq!(options.bind, "127.0.0.1:4010");
         assert_eq!(options.watch, [PathBuf::from("other")]);
+        assert_eq!(options.ignore, ["generated/**"]);
         assert_eq!(options.markup, [temp.join("views")]);
         assert_eq!(options.profile, Profile::Release);
         let policy = options.reload_policy();

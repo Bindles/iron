@@ -17,10 +17,14 @@
 //! That window is the guard for a same-size rewrite inside one filesystem clock
 //! tick: a save is seen whether or not the clock moved. The cost is bounded —
 //! only files touched in the last two seconds are read again, not the tree.
+//! A Windows file older than the window whose mtime is deliberately restored
+//! after a same-size rewrite can still be missed; Unix does not have that hole
+//! because `ctime` cannot be restored.
 //!
 //! The listing buffer, the stamp map and the scan buffers are reused between
 //! scans. A [`Watcher`] clone starts with an empty cache, so two threads never
-//! contend on one scan.
+//! contend on one scan. Ignore patterns skip extra files and folders by name or
+//! relative path, in addition to the built-in build/tool directories.
 //!
 //! # Determinism
 //!
@@ -355,12 +359,14 @@ fn mix8(hash: &mut u64, bytes: &[u8]) {
 ///
 /// Directories are read recursively. Build-output, version control and tool
 /// caches are skipped everywhere: `target`, `.git`, `node_modules`,
-/// `.hotreload`, `dist`, `tmp`, `coverage`, `.next` and `.cache`.
+/// `.hotreload`, `dist`, `tmp`, `coverage`, `.next` and `.cache`. Extra ignore
+/// globs are added with [`Watcher::with_ignores`].
 ///
 /// A scan reads a file only when its stamp moved, or when it was modified in
 /// the last [`RECENT_WINDOW`]. A clone starts with an empty cache.
 pub struct Watcher {
     paths: Vec<PathBuf>,
+    ignores: Vec<String>,
     last: Fingerprint,
     cache: Mutex<Cache>,
 }
@@ -369,6 +375,7 @@ impl Clone for Watcher {
     fn clone(&self) -> Watcher {
         Watcher {
             paths: self.paths.clone(),
+            ignores: self.ignores.clone(),
             last: self.last,
             // A clone gets its own cache: two threads must never hash one
             // tree through one lock. Its first scan re-reads every file.
@@ -382,6 +389,7 @@ impl std::fmt::Debug for Watcher {
         formatter
             .debug_struct("Watcher")
             .field("paths", &self.paths)
+            .field("ignores", &self.ignores)
             .field("last", &self.last)
             .finish_non_exhaustive()
     }
@@ -390,9 +398,25 @@ impl std::fmt::Debug for Watcher {
 impl Watcher {
     /// Create a watcher and take its first fingerprint.
     pub fn new(paths: impl IntoIterator<Item = impl Into<PathBuf>>) -> Watcher {
+        Watcher::with_ignores(paths, std::iter::empty::<&str>())
+    }
+
+    /// Create a watcher with extra ignore globs and take its first fingerprint.
+    ///
+    /// A pattern without `/` matches a file or folder name at any depth. A
+    /// pattern with `/` matches a slash-separated path relative to the watched
+    /// root; `*` stays in one path segment, `**` crosses segments and `?`
+    /// matches one character. `generated/**` also skips the `generated` folder
+    /// itself.
+    pub fn with_ignores(
+        paths: impl IntoIterator<Item = impl Into<PathBuf>>,
+        ignores: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Watcher {
         let paths: Vec<PathBuf> = paths.into_iter().map(Into::into).collect();
+        let ignores: Vec<String> = ignores.into_iter().map(Into::into).collect();
         let mut watcher = Watcher {
             paths,
+            ignores,
             last: Fingerprint::empty(),
             cache: Mutex::new(Cache::default()),
         };
@@ -442,7 +466,7 @@ impl Watcher {
             pool.push(path);
         }
         for path in &self.paths {
-            collect(path, listing, pool);
+            collect(path, listing, pool, &self.ignores);
         }
         // A vector plus one sort is cheaper than inserting into a tree, and
         // sorting is what makes the combined hash independent of directory
@@ -570,11 +594,25 @@ impl Watcher {
 /// threads. The first level is found on the calling thread; each round then
 /// splits the frontier into one group per worker. A directory with no siblings
 /// stays on the calling thread, which is the common case for a tiny tree.
-fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>, pool: &mut Vec<PathBuf>) {
+fn collect(
+    path: &Path,
+    files: &mut Vec<(PathBuf, Option<Stamp>)>,
+    pool: &mut Vec<PathBuf>,
+    ignores: &[String],
+) {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return;
     };
     if metadata.is_file() {
+        if !ignores.is_empty() {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if ignored(ignores, Path::new(&name), &name) {
+                return;
+            }
+        }
         files.push((path.to_path_buf(), Some(Stamp::of(&metadata))));
         return;
     }
@@ -582,12 +620,12 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>, pool: &mut Ve
         return;
     }
 
-    let mut frontier = vec![path.to_path_buf()];
+    let mut frontier = vec![(path.to_path_buf(), PathBuf::new())];
     while !frontier.is_empty() {
         if frontier.len() < MIN_PARALLEL_DIRECTORIES {
             let mut next = Vec::new();
-            for directory in frontier.drain(..) {
-                walk_directory(&directory, files, &mut next, pool);
+            for (directory, relative) in frontier.drain(..) {
+                walk_directory(&directory, &relative, files, &mut next, pool, ignores);
             }
             frontier = next;
             continue;
@@ -607,12 +645,14 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>, pool: &mut Ve
                 handles.push(scope.spawn(move || {
                     let mut local_files = Vec::new();
                     let mut local_directories = Vec::new();
-                    for directory in group {
+                    for (directory, relative) in group {
                         walk_directory(
                             directory,
+                            relative,
                             &mut local_files,
                             &mut local_directories,
                             worker_pool,
+                            ignores,
                         );
                     }
                     (local_files, local_directories)
@@ -629,6 +669,75 @@ fn collect(path: &Path, files: &mut Vec<(PathBuf, Option<Stamp>)>, pool: &mut Ve
             pool.extend(worker_pool);
         }
         frontier = next;
+    }
+}
+
+/// Whether a relative path or base name matches one of the ignore globs.
+///
+/// A pattern with a slash matches the relative path; a pattern without one
+/// matches the base name at any depth. `generated/**` also matches the folder
+/// `generated` itself, so the walk does not enter it.
+fn ignored(ignores: &[String], relative: &Path, name: &str) -> bool {
+    if ignores.is_empty() {
+        return false;
+    }
+    let relative = relative.to_string_lossy().replace('\\', "/");
+    for ignore in ignores {
+        let pattern = ignore.replace('\\', "/");
+        let pattern = pattern.trim_end_matches('/');
+        if pattern.is_empty() {
+            continue;
+        }
+        if pattern.contains('/') {
+            if glob_match(pattern, &relative) {
+                return true;
+            }
+            if let Some(prefix) = pattern.strip_suffix("/**") {
+                if glob_match(prefix, &relative) {
+                    return true;
+                }
+            }
+        } else if glob_match(pattern, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Match one slash-separated glob against a slash-separated text.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    glob_walk(&pattern, &text)
+}
+
+fn glob_walk(pattern: &[char], text: &[char]) -> bool {
+    let Some((&head, rest)) = pattern.split_first() else {
+        return text.is_empty();
+    };
+    match head {
+        '*' => {
+            let double = rest.first() == Some(&'*');
+            let mut rest = rest;
+            while rest.first() == Some(&'*') {
+                rest = &rest[1..];
+            }
+            // `**/` can match zero directory segments.
+            if double && rest.first() == Some(&'/') && glob_walk(&rest[1..], text) {
+                return true;
+            }
+            for end in 0..=text.len() {
+                if !double && end > 0 && text[end - 1] == '/' {
+                    break;
+                }
+                if glob_walk(rest, &text[end..]) {
+                    return true;
+                }
+            }
+            false
+        }
+        '?' => !text.is_empty() && text[0] != '/' && glob_walk(rest, &text[1..]),
+        literal => !text.is_empty() && text[0] == literal && glob_walk(rest, &text[1..]),
     }
 }
 
@@ -659,9 +768,11 @@ fn split_pool(pool: &mut Vec<PathBuf>, workers: usize) -> Vec<Vec<PathBuf>> {
 
 fn walk_directory(
     directory: &Path,
+    relative: &Path,
     files: &mut Vec<(PathBuf, Option<Stamp>)>,
-    directories: &mut Vec<PathBuf>,
+    directories: &mut Vec<(PathBuf, PathBuf)>,
     pool: &mut Vec<PathBuf>,
+    ignores: &[String],
 ) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
@@ -671,12 +782,21 @@ fn walk_directory(
         if matches!(name.to_str(), Some(name) if SKIPPED.contains(&name)) {
             continue;
         }
+        let entry_relative = if ignores.is_empty() {
+            PathBuf::new()
+        } else if relative.as_os_str().is_empty() {
+            PathBuf::from(&name)
+        } else {
+            relative.join(&name)
+        };
+        if !ignores.is_empty() && ignored(ignores, &entry_relative, &name.to_string_lossy()) {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        let entry_path = entry.path();
         if file_type.is_dir() {
-            directories.push(entry_path);
+            directories.push((entry.path(), entry_relative));
         } else if file_type.is_file() {
             let stamp = entry.metadata().ok().map(|metadata| Stamp::of(&metadata));
             // Reuse a buffer from an earlier scan. Clearing keeps its
@@ -735,6 +855,55 @@ mod tests {
         std::fs::write(&file, "bb").unwrap();
         assert_ne!(before, watcher.scan());
         assert_eq!(before.files(), 1);
+    }
+
+    fn set_modified(path: &Path, time: SystemTime) {
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
+    #[test]
+    fn a_restored_mtime_same_size_rewrite_changes_the_fingerprint_in_the_window() {
+        let temp = Temp::new("restored-mtime-recent");
+        let file = temp.write("src/main.rs", "aa");
+        let original = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        std::fs::write(&file, "bb").unwrap();
+        set_modified(&file, original);
+        let after = watcher.scan();
+        assert_ne!(
+            before, after,
+            "a recent restored-mtime rewrite is re-hashed"
+        );
+        assert_eq!(after.files(), 1);
+        assert!(watcher.last_hashed() >= 1, "the recent file is read again");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_restored_mtime_same_size_rewrite_is_caught_by_ctime_on_unix() {
+        let temp = Temp::new("restored-mtime-old");
+        let file = temp.write("src/main.rs", "aa");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        set_modified(&file, old);
+        let restored = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        assert_eq!(
+            watcher.scan(),
+            before,
+            "the unchanged old file is stat-only"
+        );
+        assert_eq!(watcher.last_hashed(), 0);
+        std::fs::write(&file, "bb").unwrap();
+        set_modified(&file, restored);
+        let after = watcher.scan();
+        assert_ne!(
+            before, after,
+            "Unix ctime changes even when the old mtime is restored"
+        );
+        assert!(watcher.last_hashed() >= 1, "ctime forces a re-read");
     }
 
     #[test]
@@ -809,12 +978,36 @@ mod tests {
             "node_modules",
             ".hotreload",
             "dist",
+            "tmp",
             "coverage",
+            ".next",
+            ".cache",
         ] {
             temp.write(&format!("{skipped}/generated.rs"), "generated");
         }
         let fingerprint = Watcher::new([temp.0.clone()]).scan();
         assert_eq!(fingerprint.files(), 1);
+    }
+
+    #[test]
+    fn ignore_globs_skip_named_files_and_folders_but_not_identical_bytes() {
+        let temp = Temp::new("ignore");
+        temp.write("src/main.rs", "source");
+        temp.write("src/debug.log", "log");
+        temp.write("src/nested/debug.log", "log");
+        temp.write("src/generated.rs", "generated");
+        temp.write("src/nested/generated/out.rs", "generated");
+        temp.write("src/vendor/lib.rs", "vendor");
+        temp.write("src/keep/vendor.txt", "kept");
+        let watcher =
+            Watcher::with_ignores([temp.0.join("src")], ["*.log", "generated", "vendor/**"]);
+        let fingerprint = watcher.scan();
+        assert_eq!(
+            fingerprint.files(),
+            3,
+            "main.rs, generated.rs and vendor.txt"
+        );
+        assert_eq!(watcher.last_hashed(), 3);
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub struct ConfigFile {
     pub bind: Option<String>,
     pub profile: Option<Profile>,
     pub watch: Option<Vec<PathBuf>>,
+    pub ignore: Option<Vec<String>>,
     pub refresh: Option<Vec<PathBuf>>,
     pub css: Option<Vec<PathBuf>>,
     pub markup: Option<Vec<PathBuf>>,
@@ -96,6 +97,13 @@ impl ConfigFile {
             if let Some(paths) = list {
                 for path in paths {
                     flag(&mut args, name, path_text(path));
+                }
+            }
+        }
+        if !args_contain(cli, "--ignore") {
+            if let Some(patterns) = &self.ignore {
+                for pattern in patterns {
+                    flag(&mut args, "--ignore", pattern.clone());
                 }
             }
         }
@@ -377,6 +385,7 @@ fn apply(config: &mut ConfigFile, key: &str, value: Value, line: usize) -> Resul
             });
         }
         "watch" => config.watch = Some(paths(key, value, line)?),
+        "ignore" => config.ignore = Some(strings(key, value, line)?),
         "refresh" => config.refresh = Some(paths(key, value, line)?),
         "css" => config.css = Some(paths(key, value, line)?),
         "markup" => config.markup = Some(paths(key, value, line)?),
@@ -470,8 +479,12 @@ fn boolean(key: &str, value: Value, line: usize) -> Result<bool, String> {
 }
 
 fn paths(key: &str, value: Value, line: usize) -> Result<Vec<PathBuf>, String> {
+    strings(key, value, line).map(|items| items.into_iter().map(PathBuf::from).collect())
+}
+
+fn strings(key: &str, value: Value, line: usize) -> Result<Vec<String>, String> {
     match value {
-        Value::Array(items) => Ok(items.into_iter().map(PathBuf::from).collect()),
+        Value::Array(items) => Ok(items),
         other => Err(format!(
             "line {line}: {key:?} needs an array of strings like [\"views\"], got {}",
             other.kind()
@@ -493,6 +506,7 @@ build_command = "cargo build --lib"
 bind = "127.0.0.1:4100"
 profile = "release"
 watch = ["worker/Cargo.toml", "worker/src"]
+ignore = ["*.log", "generated/**"]
 refresh = ["worker/public"]
 css = ["worker/public/app.css"]
 markup = ["worker/views"]
@@ -524,6 +538,10 @@ trace_file = "trace.json"
                 PathBuf::from("worker/Cargo.toml"),
                 PathBuf::from("worker/src")
             ])
+        );
+        assert_eq!(
+            config.ignore,
+            Some(vec!["*.log".to_string(), "generated/**".to_string()])
         );
         assert_eq!(config.refresh, Some(vec![PathBuf::from("worker/public")]));
         assert_eq!(
@@ -586,6 +604,7 @@ trace_file = "trace.json"
             ("poll_ms = \"fast\"", "poll_ms needs a non-negative integer"),
             ("poll_ms = -1", "non-negative integer"),
             ("watch = \"views\"", "watch"),
+            ("ignore = \"*.log\"", "ignore"),
             ("watch = [views]", "array of strings"),
             ("watch = [\"views\"", "single-line array"),
             ("profile = \"fast\"", "profile needs \"dev\" or \"release\""),
@@ -662,10 +681,15 @@ trace_file = "trace.json"
     #[test]
     fn to_args_skips_a_repeatable_lane_the_command_line_names() {
         let config = parse(
-            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nwatch = [\"src\"]\nmarkup = [\"views\"]\ncss = [\"public/app.css\"]\n",
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nwatch = [\"src\"]\nignore = [\"*.log\"]\nmarkup = [\"views\"]\ncss = [\"public/app.css\"]\n",
         )
         .unwrap();
-        let cli = vec!["--watch".to_string(), "other".to_string()];
+        let cli = vec![
+            "--watch".to_string(),
+            "other".to_string(),
+            "--ignore".to_string(),
+            "generated/**".to_string(),
+        ];
         let args = config.to_args(&cli);
         assert!(
             !args.windows(2).any(|pair| pair == ["--watch", "src"]),
@@ -675,6 +699,17 @@ trace_file = "trace.json"
             args.windows(2).any(|pair| pair == ["--markup", "views"]),
             "an untouched lane comes from the config: {args:?}"
         );
+        assert!(
+            !args.windows(2).any(|pair| pair == ["--ignore", "*.log"]),
+            "the CLI replaces the ignore list: {args:?}"
+        );
         assert!(args.windows(2).any(|pair| pair == ["--package", "guest"]));
+        let from_config = parse(
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nwatch = [\"src\"]\nignore = [\"*.log\", \"tmp/**\"]\n",
+        )
+        .unwrap();
+        let args = from_config.to_args(&[]);
+        assert!(args.windows(2).any(|pair| pair == ["--ignore", "*.log"]));
+        assert!(args.windows(2).any(|pair| pair == ["--ignore", "tmp/**"]));
     }
 }

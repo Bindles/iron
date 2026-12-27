@@ -1240,3 +1240,31 @@ pass with a visible window, other browsers (Firefox, WebKit), `iron dev
 --refresh`, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.
+
+## Hot reload E1 stat-gated proof (2026-12-27, branch)
+
+Branch `feat/hot-reload-e1` from `origin/main` `6408bae7`; not merged to
+`main`, so the live docs site stays at `6408bae7` (production deploy
+`bd2c7106-31c6-469f-9bc8-01c188140121`). Issue #1's E1 code was already in
+`main`; this round added repeatable `--ignore <glob>` / `ignore = [...]`
+glob skipping, tests for restored-mtime same-size rewrites (recent window on
+all platforms, Unix `ctime` for an old mtime), and full nine-name skip-list
+coverage. Identical bytes still reuse the cached hash.
+
+Benchmark `cargo bench -p hotreload-cabi --bench watch_scan`: zero files
+re-read on every warm scan. Final run p50: 1,000 files 2.03 ms (1 KiB),
+1,000 files 1.63 ms (10 KiB), 10,000 files 17.47 ms (p99 25.82 ms). Earlier
+runs that day gave 10,000 files p50 10.10 ms and 32.41 ms while a disk cleanup
+ran. The 10,000-file < 5 ms target misses; the target is parked open and the
+raw output is in `benchmarks/results/2026-12-27-windows-watch-scan.txt`.
+Windows uses the 2 s recent window (older restored-mtime rewrites can be
+missed); Unix uses `ctime`. Polling is 16 ms with a 50 ms quiet window (E2).
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
+-p hotreload-cli --no-fail-fast` pass (75 hotreload lib, 35 CLI, integration
+and doc tests); `cargo clippy -p hotreload-cabi -p hotreload-cli
+--all-targets -- -D warnings` pass; watch unit tests 13 pass. A full
+`cargo test --workspace --no-fail-fast` run was started from this tree: 102
+test binaries had passed with 0 failures at commit time; the last `iron-cli`
+`deploy_smoke` generated-app tests were still running. Open: the 10k scan
+target, a Windows change-time API probe, and the earlier open items.

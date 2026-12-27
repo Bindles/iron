@@ -1,0 +1,46 @@
+Hot reload E1 watch-scan proof — 2026-12-27
+Platform: windows x86_64 (background disk cleanup active on the host)
+Command: cargo bench -p hotreload-cabi --bench watch_scan
+Target: warm scan p50 < 5 ms at 1,000 and 10,000 files, with 0 files re-read.
+
+The stamp cache is active in all runs: "re-read on the last scan: 0".
+Cold p50 moved from 161.60 ms to 371.32 ms and 240.29 ms across the three
+runs, so host load also moved the warm numbers.
+
+Run 1 — first run, before this round's --ignore and test edits:
+files       file size   tree bytes   cold p50   scan p50  scan p99
+1000            1024 B     1024000 B  17.76 ms   1.99 ms  3.35 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 18.48 ms
+1000           10240 B    10240000 B  19.15 ms   2.14 ms  3.33 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 21.12 ms
+10000           1024 B    10240000 B 161.60 ms  10.10 ms 17.37 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 173.46 ms
+
+Phase breakdown at 10,000 files of 1 KiB (run 1):
+walk: names only                7.27 ms
+walk: + path buffer            12.16 ms
+walk: + entry metadata         12.56 ms
+walk: + sort                   14.04 ms
+watcher: warm scan              8.87 ms
+
+Run 2 — after the ignore tests, before the empty-ignore fast path:
+files       file size   tree bytes   cold p50   scan p50  scan p99
+1000            1024 B     1024000 B  48.60 ms   5.44 ms  8.49 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 49.89 ms
+1000           10240 B    10240000 B  61.52 ms   5.65 ms 10.13 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 82.15 ms
+10000           1024 B    10240000 B 371.32 ms  32.41 ms 82.61 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 374.13 ms
+
+Run 3 — final tree:
+files       file size   tree bytes   cold p50   scan p50  scan p99
+1000            1024 B     1024000 B  26.63 ms   2.03 ms  5.08 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 28.30 ms
+1000           10240 B    10240000 B  23.18 ms   1.63 ms  4.85 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 26.17 ms
+10000           1024 B    10240000 B 240.29 ms  17.47 ms 25.82 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 307.04 ms
+
+Result: 1,000 files meet the < 5 ms target (1.99, 5.44 and 2.03 ms p50).
+10,000 files miss it (10.10, 32.41 and 17.47 ms p50). The item's 10k
+target is recorded as a negative measurement and parked open.

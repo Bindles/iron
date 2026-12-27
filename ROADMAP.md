@@ -1253,6 +1253,39 @@ full pointer-click pass with a visible window, other browsers, `iron dev
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.
 
+## Hot reload E1 stat-gated proof (2026-12-27, branch)
+
+On `feat/hot-reload-e1` (not merged to `main`; live docs stay at `6408bae7`):
+the stat-gated `Watcher` cache already in `crates/hotreload/src/watch.rs` was
+checked against issue #1's E1 card and completed with the missing pieces.
+Repeatable `--ignore <glob>` (and `ignore = [...]` in `hotreload.toml`) now
+skips extra files and folders by name or relative path, with `*`, `**` and
+`?` glob matching; skip-list coverage now checks all nine built-in names.
+New tests cover a same-size rewrite with a restored recent mtime inside the
+2 s window, and a Unix old-mtime rewrite caught by `ctime`; identical bytes
+still reuse the cached hash.
+
+Proof: `cargo bench -p hotreload-cabi --bench watch_scan` reports zero files
+re-read on every warm scan. Final run: 1,000 files p50 2.03 ms (1 KiB) and
+1.63 ms (10 KiB); 10,000 files p50 17.47 ms (earlier runs 10.10 ms and
+32.41 ms during a disk cleanup), p99 25.82 ms. The 10,000-file < 5 ms target
+misses and E1's target is parked open; raw output is in
+`benchmarks/results/2026-12-27-windows-watch-scan.txt`. Windows keeps the 2 s
+window as the guard (an older restored-mtime rewrite can be missed there).
+The watcher polls every 16 ms and waits for 50 ms of quiet (E2, already on
+`main`).
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
+-p hotreload-cli --no-fail-fast` pass (75 hotreload lib, 35 CLI, integration
+and doc tests as before); `cargo clippy -p hotreload-cabi -p hotreload-cli
+--all-targets -- -D warnings` pass; watch unit tests 13 pass (the Unix
+`ctime` test is compiled on Unix only). The full workspace suite was started
+with `cargo test --workspace --no-fail-fast`; 102 test binaries had passed
+with 0 failures when this commit was made, and the last `iron-cli`
+`deploy_smoke` generated-app tests were still running. See `LOCAL_NOTES.md`.
+Open: the 10k scan target, a Windows change-time API probe, and earlier
+roadmap items that need other hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.
