@@ -36,6 +36,16 @@ pub const fn target_uses_msvc_linker() -> bool {
     cfg!(target_env = "msvc")
 }
 
+/// Split debug info mode for this host: `unpacked` keeps `.dwo` sidecars on
+/// Linux and Windows, while macOS bundles a dSYM with `packed`.
+pub const fn split_debuginfo_mode() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "packed"
+    } else {
+        "unpacked"
+    }
+}
+
 /// Fast-linker candidates for `iron dev` builds on this host.
 pub fn linker_candidates() -> &'static [&'static str] {
     if target_uses_msvc_linker() {

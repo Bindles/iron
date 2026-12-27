@@ -194,7 +194,19 @@ impl CargoBuilder {
         }
         if self.profile == Profile::Dev && self.fast_dev {
             let manifest = std::fs::read_to_string(&self.manifest_path).unwrap_or_default();
-            let tuning = dev_tuning(&manifest, probe_linker);
+            let mut tuning = dev_tuning(&manifest, probe_linker);
+            // An explicit target linker from the environment already names the
+            // linker. Do not replace it with a `target.<triple>.linker` config.
+            let user_linker =
+                target_linker_env().is_some_and(|key| std::env::var_os(key).is_some());
+            let sets_linker_config = tuning.linker.is_some_and(|linker| {
+                crate::platform::target_uses_msvc_linker()
+                    || linker.contains('/')
+                    || linker.contains('\\')
+            });
+            if user_linker && sets_linker_config {
+                tuning.linker = None;
+            }
             let user_flags = std::env::var_os("RUSTFLAGS").is_some()
                 || std::env::var_os("CARGO_ENCODED_RUSTFLAGS").is_some();
             for argument in dev_arguments(tuning, host_triple().as_deref(), user_flags) {
@@ -208,11 +220,17 @@ impl CargoBuilder {
                     "kept (the manifest sets [profile.dev])"
                 },
                 if tuning.split_debug {
-                    "unpacked"
+                    crate::platform::split_debuginfo_mode()
                 } else {
                     "kept (the manifest or debug level decides)"
                 },
-                tuning.linker.unwrap_or("system default")
+                if user_linker && sets_linker_config {
+                    "kept (CARGO_TARGET_<triple>_LINKER is set)"
+                } else {
+                    tuning
+                        .linker
+                        .unwrap_or("system default (no fast linker found on PATH)")
+                }
             );
         }
 
@@ -348,10 +366,17 @@ fn dev_arguments(tuning: DevTuning, host_triple: Option<&str>, user_flags: bool)
     }
     if tuning.split_debug {
         arguments.push("--config".to_string());
-        arguments.push("profile.dev.split-debuginfo=\"unpacked\"".to_string());
+        arguments.push(format!(
+            "profile.dev.split-debuginfo=\"{}\"",
+            crate::platform::split_debuginfo_mode()
+        ));
     }
     if let Some(linker) = tuning.linker {
-        if crate::platform::target_uses_msvc_linker() {
+        // A full path (the toolchain's rust-lld on Windows GNU) and the MSVC
+        // linker name both go through `target.<triple>.linker`; Unix compiler
+        // drivers take `-fuse-ld=<name>` instead.
+        let is_path = linker.contains('/') || linker.contains('\\');
+        if crate::platform::target_uses_msvc_linker() || is_path {
             if let Some(triple) = host_triple {
                 arguments.push("--config".to_string());
                 arguments.push(format!("target.{triple}.linker=\"{linker}\""));
@@ -378,10 +403,38 @@ fn probe_linker() -> Option<&'static str> {
 /// Probe once per process: every rebuild would otherwise spawn one process
 /// per candidate linker before cargo starts.
 fn probe_linker_once() -> Option<&'static str> {
-    crate::platform::linker_candidates()
+    if let Some(name) = crate::platform::linker_candidates()
         .iter()
         .copied()
         .find(|name| linker_present(name))
+    {
+        return Some(name);
+    }
+    // Windows GNU: the toolchain ships rust-lld beside the target std, so it
+    // is present even when no lld or mold is on PATH. `iron dev` already
+    // uses it the same way.
+    if cfg!(all(windows, not(target_env = "msvc"))) {
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let sysroot = Command::new(rustc)
+            .arg("--print")
+            .arg("sysroot")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())?;
+        let sysroot = String::from_utf8_lossy(&sysroot.stdout).trim().to_string();
+        let host = host_triple()?;
+        let candidate = Path::new(&sysroot)
+            .join("lib")
+            .join("rustlib")
+            .join(&host)
+            .join("bin")
+            .join(format!("rust-lld{}", std::env::consts::EXE_SUFFIX));
+        if candidate.is_file() {
+            let path = candidate.to_string_lossy().replace('\\', "/");
+            return Some(Box::leak(path.into_boxed_str()));
+        }
+    }
+    None
 }
 
 fn linker_present(name: &str) -> bool {
@@ -389,6 +442,15 @@ fn linker_present(name: &str) -> bool {
         .arg("--version")
         .output()
         .is_ok_and(|output| output.status.success())
+}
+
+/// Cargo's environment key for the host target linker, if the triple is known.
+fn target_linker_env() -> Option<String> {
+    let triple = host_triple()?;
+    Some(format!(
+        "CARGO_TARGET_{}_LINKER",
+        triple.to_uppercase().replace(['-', '.'], "_")
+    ))
 }
 
 /// The host triple, for a cargo `--config target.<triple>.…` key.
@@ -583,13 +645,17 @@ mod tests {
         assert!(tuning.reduced_debug);
         assert!(tuning.split_debug);
         let arguments = dev_arguments(tuning, None, false);
+        let split = format!(
+            "profile.dev.split-debuginfo=\"{}\"",
+            crate::platform::split_debuginfo_mode()
+        );
         assert_eq!(
             arguments,
             [
                 "--config",
                 "profile.dev.debug=1",
                 "--config",
-                "profile.dev.split-debuginfo=\"unpacked\""
+                split.as_str()
             ]
         );
     }
@@ -665,6 +731,44 @@ mod tests {
         if !crate::platform::target_uses_msvc_linker() {
             assert!(kept.is_empty(), "{kept:?}");
         }
+    }
+
+    #[test]
+    fn a_linker_path_becomes_a_target_linker_config() {
+        let tuning = DevTuning {
+            reduced_debug: false,
+            split_debug: false,
+            linker: Some("C:/toolchain/rust-lld.exe"),
+        };
+        let arguments = dev_arguments(tuning, Some("x86_64-pc-windows-gnu"), false);
+        assert!(
+            arguments.iter().any(|argument| argument
+                == "target.x86_64-pc-windows-gnu.linker=\"C:/toolchain/rust-lld.exe\""),
+            "{arguments:?}"
+        );
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.contains("fuse-ld")),
+            "{arguments:?}"
+        );
+    }
+
+    #[test]
+    fn the_target_linker_env_key_uses_cargo_spelling() {
+        let Some(key) = target_linker_env() else {
+            return;
+        };
+        let triple = host_triple().expect("triple when the key exists");
+        assert_eq!(
+            key,
+            format!(
+                "CARGO_TARGET_{}_LINKER",
+                triple.replace(['-', '.'], "_").to_uppercase()
+            )
+        );
+        assert!(!key.contains('-'));
+        assert!(!key.contains('.'));
     }
 
     #[test]

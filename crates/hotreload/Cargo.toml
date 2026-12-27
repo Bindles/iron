@@ -54,6 +54,10 @@ name = "reload"
 harness = false
 
 [[bench]]
+name = "build_profile"
+harness = false
+
+[[bench]]
 name = "stage"
 harness = false
 
