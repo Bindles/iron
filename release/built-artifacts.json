@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "binary": "iron",
-    "commit": "800ed40b5ad2ddd074750119ce4117a8e72ac3cc",
+    "commit": "9954047a35f60980a583cf5fe1bd5eb90db6c732",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T09:19:19.918Z",
+  "generated_at_utc": "2026-12-27T10:42:34.193Z",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
@@ -30,7 +30,7 @@
       "kind": "executable",
       "path": "target/release/iron.exe",
       "bytes": 6836736,
-      "sha256": "5579ee9c64afb55b3878a6f1c3b3cb5a6a8f61430ae181730b68211165515178"
+      "sha256": "0971d25f24c528624ea9eb99a27219281c26db16f4f057bf7fa56d5ae9b9d2c8"
     },
     {
       "name": "iron-sbom",

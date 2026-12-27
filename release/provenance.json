@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "800ed40b5ad2ddd074750119ce4117a8e72ac3cc",
+    "commit": "9954047a35f60980a583cf5fe1bd5eb90db6c732",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T09:19:22.386Z",
+  "generated_at_utc": "2026-12-27T10:42:36.230Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 130661,
-      "sha256": "57adf843144e7f0f358a1650dd2803120bd3c33a1680e007b66282caa1b2aa55"
+      "bytes": 131925,
+      "sha256": "6bff18bda4a158e8beba8439b20c209b32f4709f3f4dd4d0967f07881b4fc4bc"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 84965,
-      "sha256": "3ff46d3c6ff7c4609950839739bf7e5da77145c20e48f541599a06e61baae958"
+      "bytes": 87794,
+      "sha256": "93a40e60d9f52a065d43e9598b5c579c76bdd30fea1f2abdfd0efb9f0954113f"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 92657,
-      "sha256": "3803eac0874cbe21e9e6326274b0167a708076d7dff03642ebad660203491ff9"
+      "bytes": 95428,
+      "sha256": "6073a58014a6584d0e68f8b6d1db31b0ac7a1dfd2caa8230b6237ac8d468914e"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1256,6 +1256,11 @@
       "sha256": "a4b898f7c9a4854da5b7701355948a37a59584fbc8addbf3ffdc2ae67be6b09d"
     },
     {
+      "path": "benchmarks/results/2026-12-27-windows-build-profile.txt",
+      "bytes": 3235,
+      "sha256": "7fb106fd78d48ef94507dd63540ba76129e6e4cdb6598745a75805994970b174"
+    },
+    {
       "path": "benchmarks/results/2026-12-27-windows-e5-reclaim.txt",
       "bytes": 1128,
       "sha256": "f08d2869465538ff1046a6bc4751363a29382e6a07b079ea41f72f133bea4e4f"
@@ -2007,13 +2012,18 @@
     },
     {
       "path": "crates/hotreload/Cargo.toml",
-      "bytes": 1445,
-      "sha256": "5a688b1fa10a443c4aa79af2a0507beb931862d1acbbe8ef29ac905040236cf4"
+      "bytes": 1499,
+      "sha256": "8dd7913d6684d2db6749a1906ca2c67a902929963d844bbffe9917339e33412f"
     },
     {
       "path": "crates/hotreload/benches/boundary.rs",
       "bytes": 7658,
       "sha256": "70db382f2af52ad7c6c1e0050e3a30651fb174b76f26b3c966cd551e6fd309d6"
+    },
+    {
+      "path": "crates/hotreload/benches/build_profile.rs",
+      "bytes": 16893,
+      "sha256": "8519ef8563a53a70e34e30de9ce23fb819a32f86aa37d857f5af01695019f0ae"
     },
     {
       "path": "crates/hotreload/benches/reload.rs",
@@ -2057,8 +2067,8 @@
     },
     {
       "path": "crates/hotreload/src/builder.rs",
-      "bytes": 24920,
-      "sha256": "9650a5e25b1768c65c69ba62bdd7dcbdaf5c28a07417923374b095868bf017e2"
+      "bytes": 28943,
+      "sha256": "3a1969dc2a6e08932bb405a3ccf177f75304377345f04d712d504046516b0944"
     },
     {
       "path": "crates/hotreload/src/guest.rs",
@@ -2087,8 +2097,8 @@
     },
     {
       "path": "crates/hotreload/src/platform.rs",
-      "bytes": 14240,
-      "sha256": "57ad4c58c90089a1403d72a6e0d35c17277be89ec1fd03a71ec895908c1b9636"
+      "bytes": 14989,
+      "sha256": "72dc3f2a7d089e7af9e2fbcb153a3a8bf9c33e874328aea08d591e245ba18cf5"
     },
     {
       "path": "crates/hotreload/src/protocol.rs",
@@ -6717,8 +6727,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 159692,
-      "sha256": "b2eb72d220f3b6cadc77fe8fca993cd1ac7f1dc4c5d3644cb05daba6681bb7b7"
+      "bytes": 161082,
+      "sha256": "fd95bf9999d07a6d75379c3e1b8646e402251a74a776936ef22b815c24e86db4"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6762,8 +6772,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 127039,
-      "sha256": "f61bd02614dea862096987962e378f70f49a4b8422ff6f32b67870d89616a8b2"
+      "bytes": 128852,
+      "sha256": "69779d652a26460dee76431fc7b45f0e8dc7636cc889562aa4ce19d446854abb"
     },
     {
       "path": "site/public/docs/upgrading.html",
