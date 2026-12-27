@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "binary": "iron",
-    "commit": "6d8ec942eb590164c0637221288a58d5df3e1101",
-    "branch": "main",
+    "commit": "7525bc119e20d9a3bb3b8dcf9d8a48755a7ffa54",
+    "branch": "feat/hot-reload-e5",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T09:08:27.108Z",
+  "generated_at_utc": "2026-12-27T09:17:14.395Z",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",

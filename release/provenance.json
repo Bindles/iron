@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "6d8ec942eb590164c0637221288a58d5df3e1101",
-    "branch": "main",
+    "commit": "7525bc119e20d9a3bb3b8dcf9d8a48755a7ffa54",
+    "branch": "feat/hot-reload-e5",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T09:08:30.069Z",
+  "generated_at_utc": "2026-12-27T09:17:16.188Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 130135,
-      "sha256": "60f0810746cafd9b62e0e1c2be7b1fb0093f438dea3e7fc7df1850396b75f426"
+      "bytes": 130661,
+      "sha256": "57adf843144e7f0f358a1650dd2803120bd3c33a1680e007b66282caa1b2aa55"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 83515,
-      "sha256": "f2aa6e0a5951b5833ba789257e597b363bcf7270630448e92da4675d6a97bc8c"
+      "bytes": 84965,
+      "sha256": "3ff46d3c6ff7c4609950839739bf7e5da77145c20e48f541599a06e61baae958"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 91308,
-      "sha256": "9d07e31434d124e47f74406a4bafd4fbf5ade7fc64b547074ff825fb8c736aab"
+      "bytes": 92657,
+      "sha256": "3803eac0874cbe21e9e6326274b0167a708076d7dff03642ebad660203491ff9"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1256,9 +1256,19 @@
       "sha256": "a4b898f7c9a4854da5b7701355948a37a59584fbc8addbf3ffdc2ae67be6b09d"
     },
     {
+      "path": "benchmarks/results/2026-12-27-windows-e5-reclaim.txt",
+      "bytes": 1128,
+      "sha256": "f08d2869465538ff1046a6bc4751363a29382e6a07b079ea41f72f133bea4e4f"
+    },
+    {
       "path": "benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json",
       "bytes": 4400,
       "sha256": "dfbfa363b0fe8fc216fcb9d1be0f99f0c2e415bc91976e3e36e9de7152afe0f9"
+    },
+    {
+      "path": "benchmarks/results/2026-12-27-windows-reload-first-request.txt",
+      "bytes": 2018,
+      "sha256": "dd39abbc75e1793e46ece84181f97b467d0dec64cb70fa90a1949845111c1cea"
     },
     {
       "path": "benchmarks/results/2026-12-27-windows-stage-link.txt",
@@ -2007,8 +2017,8 @@
     },
     {
       "path": "crates/hotreload/benches/reload.rs",
-      "bytes": 7583,
-      "sha256": "d9523238c141d1d14542ce1a8e23d6accbac6e4c4d047efac99a87f071c1619c"
+      "bytes": 10637,
+      "sha256": "130b88432d9dcb933cd8abfe855ed7542a1900abccf8001f724c412f5256e7bc"
     },
     {
       "path": "crates/hotreload/benches/scan.rs",
@@ -2104,6 +2114,11 @@
       "path": "crates/hotreload/tests/c_abi.rs",
       "bytes": 9082,
       "sha256": "c18dd465359ca35e9a46c22ec0cd106f6253b7597dee36e930dfb1243e0ea70d"
+    },
+    {
+      "path": "crates/hotreload/tests/e5_warm_reclaim.rs",
+      "bytes": 8779,
+      "sha256": "7fd64e802a813958098bfc77c9f0d5dfd6fb5a3a0f39b1cb2aff152a7c26e8c5"
     },
     {
       "path": "crates/hotreload/tests/e8_dev_profile.rs",
@@ -6702,8 +6717,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 159133,
-      "sha256": "88243de097c555a7a702e4dd12179eceb087e6bd28114d461afe61b73e38294b"
+      "bytes": 159692,
+      "sha256": "b2eb72d220f3b6cadc77fe8fca993cd1ac7f1dc4c5d3644cb05daba6681bb7b7"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6747,8 +6762,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 125244,
-      "sha256": "1c9a13240375bb9395cad250f883087d7ef908c74e892ea5ce73b9143261c58b"
+      "bytes": 127039,
+      "sha256": "f61bd02614dea862096987962e378f70f49a4b8422ff6f32b67870d89616a8b2"
     },
     {
       "path": "site/public/docs/upgrading.html",
