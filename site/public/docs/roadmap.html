@@ -262,6 +262,7 @@
               <li><a href="#phone-width-browser-gate-and-shared-mobile-css-2026-12-27">Phone-width browser gate and shared mobile CSS (2026-12-27)</a></li>
               <li><a href="#hot-reload-e1-stat-gated-proof-and-parked-10k-target-2026-12-27-main">Hot reload E1 stat-gated proof and parked 10k target (2026-12-27, main)</a></li>
               <li><a href="#hot-reload-e2-settled-wait-proof-2026-12-27-main">Hot reload E2 settled-wait proof (2026-12-27, main)</a></li>
+              <li><a href="#hot-reload-e3-staging-copy-mode-and-link-target-2026-12-27-branch">Hot reload E3 staging copy mode and link target (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1527,6 +1528,23 @@ holds the build for 20 ms, and asserts one settled fingerprint of 10 files,
 one build and one swap. Existing scripted tests cover one save burst, a
 change during a build, and a failed build that keeps the old generation.</p>
 <p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo test -p hotreload-cli --bin hotreload</code> 36 pass; <code>cargo clippy -p hotreload-cli --all-targets -- -D warnings</code> pass.</p>
+<h2 id="hot-reload-e3-staging-copy-mode-and-link-target-2026-12-27-branch">Hot reload E3 staging copy mode and link target (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e3</code> from <code>main</code> <code>593cf510</code> (code commit <code>0dee2646</code>):
+cargo mode keeps hard-link staging; external <code>--library</code> mode now always
+copies (<code>StageMode::Copy</code>, <code>ReloadPolicy::with_staging</code>; the CLI selects Copy
+when <code>--library</code> is set), so an in-place rewrite cannot change the loaded
+image. Tests: <code>copy_mode_copies_instead_of_linking</code>,
+<code>two_staged_generations_load_and_the_first_drops_cleanly</code>, and CLI policy
+checks for <code>--library</code> copy and cargo link mode. The staging bench asserts a
+hard link, unchanged staged content and a &lt; 1 ms link p50.</p>
+<p><strong>Parked item, open and not done:</strong> the staging microbench target. Measured
+staged link p50 1.541 ms (raw <code>fs::hard_link</code> p50 1.393 ms), copy p50 51.8 ms
+(34x faster); a second run measured 3.891 / 3.483 / 77.7 ms. The &lt; 1 ms
+target misses because the raw link floor is above 1 ms on this host. Raw
+output is in <code>benchmarks/results/2026-12-27-windows-stage-link.txt</code>.</p>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo test -p hotreload-cabi -p hotreload-cli --no-fail-fast</code> pass (160 passed, 0 failed, 5 ignored across
+15 test binaries and groups); <code>cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings</code> pass; staging unit tests 18 pass; <code>load_generation</code>
+8 pass. This branch is not merged to <code>main</code>.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

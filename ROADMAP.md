@@ -1301,6 +1301,29 @@ Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cli --bin
 hotreload` 36 pass; `cargo clippy -p hotreload-cli --all-targets -- -D
 warnings` pass.
 
+## Hot reload E3 staging copy mode and link target (2026-12-27, branch)
+
+On `feat/hot-reload-e3` from `main` `593cf510` (code commit `0dee2646`):
+cargo mode keeps hard-link staging; external `--library` mode now always
+copies (`StageMode::Copy`, `ReloadPolicy::with_staging`; the CLI selects Copy
+when `--library` is set), so an in-place rewrite cannot change the loaded
+image. Tests: `copy_mode_copies_instead_of_linking`,
+`two_staged_generations_load_and_the_first_drops_cleanly`, and CLI policy
+checks for `--library` copy and cargo link mode. The staging bench asserts a
+hard link, unchanged staged content and a < 1 ms link p50.
+
+**Parked item, open and not done:** the staging microbench target. Measured
+staged link p50 1.541 ms (raw `fs::hard_link` p50 1.393 ms), copy p50 51.8 ms
+(34x faster); a second run measured 3.891 / 3.483 / 77.7 ms. The < 1 ms
+target misses because the raw link floor is above 1 ms on this host. Raw
+output is in `benchmarks/results/2026-12-27-windows-stage-link.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
+-p hotreload-cli --no-fail-fast` pass (160 passed, 0 failed, 5 ignored across
+15 test binaries and groups); `cargo clippy -p hotreload-cabi -p hotreload-cli
+--all-targets -- -D warnings` pass; staging unit tests 18 pass; `load_generation`
+8 pass. This branch is not merged to `main`.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

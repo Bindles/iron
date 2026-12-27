@@ -1251,7 +1251,12 @@ cargo bench -p hotreload-cabi --bench stage
 On this machine a 100 MiB hard link took 0.35 ms p50 and a whole copy took
 32.4 ms p50, so the link was about 93x faster. The benchmark reports both paths on
 the machine that runs it; the absolute times depend on the filesystem and the
-antivirus filter.
+antivirus filter. The 2026-12-27 rerun with content and target assertions
+measured raw `fs::hard_link` p50 1.393 ms, staged link p50 1.541 ms and
+whole copy p50 51.8 ms (34x); a second run measured 3.483 / 3.891 / 77.7 ms.
+The < 1 ms target missed on both runs because the raw link floor was above
+1 ms; the target is parked open (not done). Raw output is in
+`benchmarks/results/2026-12-27-windows-stage-link.txt`.
 
 A generation that serves a request costs memory while it is live. With
 `--serve` (one request after every swap), the current run stayed at 6.4 MiB
@@ -1784,8 +1789,20 @@ Four things happen around a swap:
   falls back to a copy. The test
   `a_loaded_staged_generation_survives_a_source_replacement` loads a real
   `cdylib`, replaces the source path, and then serves the old request from the
-  staged link. The `hotreload` job in `ci.yml` runs the staging tests and this
-  replacement test on Ubuntu and macOS, where the Unix rule applies.
+  staged link. Cargo mode links. `--library` mode always copies instead
+  (`StageMode::Copy` via `ReloadPolicy::with_staging`), because an external
+  builder can rewrite the artifact in place; `copy_mode_copies_instead_of_linking`
+  checks that a copy keeps its own bytes through an in-place rewrite, and
+  `two_staged_generations_load_and_the_first_drops_cleanly` loads two real
+  generations and drops the first. The staging bench asserts hard link,
+  unchanged staged content and a < 1 ms link p50; the 2026-12-27 rerun
+  measured raw `fs::hard_link` p50 1.393 ms, staged link p50 1.541 ms and
+  copy p50 51.8 ms (34x; a second run 3.483 / 3.891 / 77.7 ms). **Parked open,
+  not done:** the < 1 ms staging target misses on this host because the raw
+  link floor is above 1 ms; raw output is in
+  `benchmarks/results/2026-12-27-windows-stage-link.txt`. The `hotreload` job
+  in `ci.yml` runs the staging tests and this replacement test on Ubuntu and
+  macOS, where the Unix rule applies.
 - **Artifact identity and in-place rewrite detection.** Each artifact has a
   fixed content identity: `hotreload-content-hash-v1`, the same fixed
   `feed`/seed/prime/mix primitive and 128 KiB block boundary the watcher uses.

@@ -1285,6 +1285,31 @@ and one swap. The test passed in 0.36 s and printed one generation.
 
 Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cli --bin
 hotreload` 36 pass; `cargo clippy -p hotreload-cli --all-targets -- -D
-warnings` pass. Open: the parked E1 10k scan target, a Windows change-time API
-probe, the live docs redeploy for the new main commit, release provenance
-records refresh, and the earlier open items.
+warnings` pass. Open: the parked E1 10k scan target, and the earlier open
+items.
+
+## Hot reload E3 staging copy mode and link target (2026-12-27, branch)
+
+On `feat/hot-reload-e3` from `main` `593cf510` (code commit `0dee2646`):
+cargo mode keeps hard-link staging; external `--library` mode always copies
+(`StageMode::Copy` via `ReloadPolicy::with_staging`; the CLI selects Copy when
+`--library` is set), so an external builder that rewrites the file in place
+cannot change the loaded image. Tests: `copy_mode_copies_instead_of_linking`,
+`two_staged_generations_load_and_the_first_drops_cleanly`, and CLI policy
+checks. The staging bench asserts hard link, unchanged staged content and
+p50 < 1 ms.
+
+Benchmark `cargo bench -p hotreload-cabi --bench stage` on 100 MiB: staged
+link p50 1.541 ms (raw `fs::hard_link` p50 1.393 ms) vs whole copy p50
+51.8 ms (34x faster); a second run measured 3.891 / 3.483 / 77.7 ms. Both
+runs miss the < 1 ms target because the raw link floor is above 1 ms on this
+host; the staged content identity matches the source (`e3701c89dd0b26b8:104857600`).
+**Parked item, open and not done:** the < 1 ms staging target. Raw output is
+in `benchmarks/results/2026-12-27-windows-stage-link.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
+-p hotreload-cli --no-fail-fast` pass (160 passed, 0 failed, 5 ignored across
+15 test binaries and groups); `cargo clippy -p hotreload-cabi -p hotreload-cli
+--all-targets -- -D warnings` pass; staging unit tests 18 pass;
+`load_generation` 8 pass. Branch is not merged to `main`. Open: the parked
+E3 staging target, the parked E1 10k scan target, and earlier open items.

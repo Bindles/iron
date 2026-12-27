@@ -1,0 +1,44 @@
+Hot reload E3 staging microbenchmark (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Command: cargo bench -p hotreload-cabi --bench stage
+Branch: feat/hot-reload-e3 (code commit 0dee2646), bench profile.
+Artifact: 100.0 MiB sparse file in the system temp directory.
+Bench assertions: staging used a hard link (not a copy), the staged bytes
+match the source identity, and the staged link p50 is below 1.000 ms.
+
+Run 1 (first run with the assertions):
+
+stage benchmark
+platform: windows x86_64
+artifact: 100.0 MiB
+target: hard link p50 < 1.0 ms, staged content unchanged
+
+staged content: e3701c89dd0b26b8:104857600 matches source (hard link)
+raw hard_link p50 1.393 ms | min 0.962 ms | max 2.442 ms
+staged link p50 1.541 ms | min 1.147 ms | max 2.351 ms
+whole copy p50 51.8 ms | min 51.1 ms | max 65.5 ms
+link is 34x faster than copy on this machine
+stage benchmark failed: staged link p50 1.541 ms misses the < 1 ms target
+
+Run 2 (same binary, later):
+
+stage benchmark
+platform: windows x86_64
+artifact: 100.0 MiB
+target: hard link p50 < 1.0 ms, staged content unchanged
+
+staged content: e3701c89dd0b26b8:104857600 matches source (hard link)
+raw hard_link p50 3.483 ms | min 1.202 ms | max 6.033 ms
+staged link p50 3.891 ms | min 2.271 ms | max 6.976 ms
+whole copy p50 77.7 ms | min 76.4 ms | max 89.5 ms
+link is 20x faster than copy on this machine
+stage benchmark failed: staged link p50 3.891 ms misses the < 1 ms target
+
+Decision: E3 staging target < 1 ms is parked open (not done). On both runs
+the raw fs::hard_link floor is above 1 ms on this host (filesystem filter
+variance), so no staging code can reach the target in this run. The staged
+content identity matches the source on both runs. The earlier 2026-12-27
+run without the content assertion measured 0.35 ms link vs 32.4 ms copy
+(93x). This rerun still records the negative result: 1.541 ms staged link
+p50 vs 51.8 ms copy p50 (34x), second run 3.891 ms vs 77.7 ms (20x).
