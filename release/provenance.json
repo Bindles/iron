@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "0acf4bd605ad73a32c5b0648a552667ccb0da92f",
+    "commit": "6d8ec942eb590164c0637221288a58d5df3e1101",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T08:46:51.551Z",
+  "generated_at_utc": "2026-12-27T09:08:30.069Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 128879,
-      "sha256": "c6e17909e7ebe30513a6df8e94ebf9649a66d27a791da84785a8c59ef4b11775"
+      "bytes": 130135,
+      "sha256": "60f0810746cafd9b62e0e1c2be7b1fb0093f438dea3e7fc7df1850396b75f426"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 82053,
-      "sha256": "0e3e1a00f95d6448f6483316b876ce7bd1490d7fd95da928252756a22a0c2162"
+      "bytes": 83515,
+      "sha256": "f2aa6e0a5951b5833ba789257e597b363bcf7270630448e92da4675d6a97bc8c"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 89946,
-      "sha256": "ae6ebd5ced47a1652a6a14af6ffd08966f78f957349616f5ed7c50b60e592d37"
+      "bytes": 91308,
+      "sha256": "9d07e31434d124e47f74406a4bafd4fbf5ade7fc64b547074ff825fb8c736aab"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1261,6 +1261,11 @@
       "sha256": "dfbfa363b0fe8fc216fcb9d1be0f99f0c2e415bc91976e3e36e9de7152afe0f9"
     },
     {
+      "path": "benchmarks/results/2026-12-27-windows-stage-link.txt",
+      "bytes": 1981,
+      "sha256": "8d0e7cfc2fa4b4bf4932ac5cba68955401c224a0db8c2a9099c227c80fd055eb"
+    },
+    {
       "path": "benchmarks/results/2026-12-27-windows-watch-scan.txt",
       "bytes": 2552,
       "sha256": "bba12f6ca1297aa0d3fc6cb3e978748ba8d8739958b33980cf5932d0f4c70c01"
@@ -1972,8 +1977,8 @@
     },
     {
       "path": "crates/hotreload-cli/src/main.rs",
-      "bytes": 96513,
-      "sha256": "f016de622b4b0e4b66c7bc73e4119f90ccdcaeb383dbfe4c6c622f5676f8d2b9"
+      "bytes": 96904,
+      "sha256": "1fe83d2a47c3c60fa72c98ee5a5d4ed477445457ecddda7ff5b314c564ec3cf2"
     },
     {
       "path": "crates/hotreload-testkit/Cargo.toml",
@@ -2012,8 +2017,8 @@
     },
     {
       "path": "crates/hotreload/benches/stage.rs",
-      "bytes": 3358,
-      "sha256": "863a80700c3ca6dca3b0623d547112514e8a9da1b5ca9b0536dcd82e1aa4604e"
+      "bytes": 5278,
+      "sha256": "c09201b3ec28c0c88f1c05305a8b0d4208c686c6e58db86dbd520146da0d58e0"
     },
     {
       "path": "crates/hotreload/benches/sustained.rs",
@@ -2057,13 +2062,13 @@
     },
     {
       "path": "crates/hotreload/src/lib.rs",
-      "bytes": 5349,
-      "sha256": "2ff0b5ad548f8cf1d6ab83b53358f047ebc46a9bf5f9f294aace2ebad91b193d"
+      "bytes": 5387,
+      "sha256": "95ab70ac0833e4b882f0963d40104b7d8337959f80efa4258eb7241fdb7e5c09"
     },
     {
       "path": "crates/hotreload/src/loader.rs",
-      "bytes": 39580,
-      "sha256": "43aa63ca851dda9be0b0d56dd344b81acd1e4b97051a384c6a822560978a031d"
+      "bytes": 39584,
+      "sha256": "be8fcbef896ac3c6ec99cf578d2b2170172e19680e69cb8f851beb955d9bd1ca"
     },
     {
       "path": "crates/hotreload/src/manifest.rs",
@@ -2082,13 +2087,13 @@
     },
     {
       "path": "crates/hotreload/src/reloader.rs",
-      "bytes": 76095,
-      "sha256": "0a7aa3e5682235a3b668fe0fc7109f55aa1a21c25ec291d5285e12ffb2b22d97"
+      "bytes": 76593,
+      "sha256": "edf5b44be64e30feea25f168aa57043d45b1669b9e59f1e74085d529865234b9"
     },
     {
       "path": "crates/hotreload/src/staging.rs",
-      "bytes": 39580,
-      "sha256": "4bac1d308bfb65d7e1cf330ba601619cdb103e1a971e6f45254cee8a4cdac26a"
+      "bytes": 42562,
+      "sha256": "37c67bf47abda62f65c3f873c794307de75b10e8f6b7dd4ddc71183236d08aa5"
     },
     {
       "path": "crates/hotreload/src/watch.rs",
@@ -2127,8 +2132,8 @@
     },
     {
       "path": "crates/hotreload/tests/load_generation.rs",
-      "bytes": 10630,
-      "sha256": "8c5daceb00e113511032231f5918e8de1bf19e4657bb54c2fc0ecad937e5bb76"
+      "bytes": 11510,
+      "sha256": "0b35fbe88f5864a3d1b83670cd538deff011a2f7581bd9e6d1841113cf4d25ec"
     },
     {
       "path": "crates/hotreload/tests/manifest_export.rs",
@@ -6697,8 +6702,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 157797,
-      "sha256": "efa72a3f3dec13b5aa36acd84186593413a3065c8d56e67e1b97da8b76d1c8cb"
+      "bytes": 159133,
+      "sha256": "88243de097c555a7a702e4dd12179eceb087e6bd28114d461afe61b73e38294b"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6742,8 +6747,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 123398,
-      "sha256": "560b1d68ca1defc5cc470545a3070c84d13f8470d634fd2f9be89a8bc641804a"
+      "bytes": 125244,
+      "sha256": "1c9a13240375bb9395cad250f883087d7ef908c74e892ea5ce73b9143261c58b"
     },
     {
       "path": "site/public/docs/upgrading.html",
