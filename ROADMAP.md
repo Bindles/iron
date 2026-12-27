@@ -1348,7 +1348,7 @@ Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
 and groups); `e5_warm_reclaim` 1 pass; reload bench 7 samples pass. This
 branch is not merged to `main`.
 
-## Hot reload E8 fast dev profile proof (2026-12-27, branch)
+## Hot reload E8 fast dev profile proof (2026-12-27, merged to main)
 
 On `feat/hot-reload-e8` from `main` `219e4f15` (code commit `a3002534`): the
 fast dev profile already on `main` was checked against issue #1's E8 card.
@@ -1368,8 +1368,73 @@ Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
 --all-targets -- -D warnings` pass; `cargo test -p hotreload-cabi
 -p hotreload-axum -p hotreload-cli --no-fail-fast` pass (256 passed, 0 failed,
 8 ignored across 21 test binaries and groups); builder unit tests 16 pass;
-`e8_dev_profile` 1 pass; build_profile bench 5 samples pass. This branch is not
-merged to `main`.
+`e8_dev_profile` 1 pass; build_profile bench 5 samples pass.
+
+Merged to `main` by fast-forward (`219e4f15` -> `9954047a`, code `a3002534`,
+docs/proof `9954047a`). Release records refreshed in `7465a487`: release CLI
+rebuilt 6,836,736 bytes, sha256
+`0971d25f24c528624ea9eb99a27219281c26db16f4f057bf7fa56d5ae9b9d2c8`;
+provenance 1,531 artifacts `dirty=false`; both release-record `--check` scripts
+pass. Live docs redeployed from `7465a487`: `/build.json` commit
+`7465a4873ded03f91e25050a06eedb36386f49cf` with `dirty:false`; home and
+`/docs/browser-gate` HTTP 200; `check:live` and `check:links` pass (production
+link check reported GitHub 429 warnings for `TESTING.md` and `TRACE.md`).
+Preview deploy `da3ab8e7-d310-4f39-a040-888efad17a6a` (request
+`c3184865-d3ff-4659-ad44-295bed2946a0`); production deploy
+`c8f15169-9e87-45f1-80f4-3a39b15fa881` (request
+`fba18e59-2708-4253-a95e-f56bdff8387f`), both succeeded and production inspect
+shows published.
+
+## Hot reload E4 unchanged-artifact skip proof (2026-12-27, branch)
+
+On `feat/hot-reload-e4` from `main` `7465a487` (code commit `2f48459d`):
+the loader already compared the staged `ArtifactIdentity` (path, hash and
+length) with the loaded generation in `Reloader::reload_from_outcome` and
+returned `Reloaded::Unchanged` with the staged link discarded. This round adds
+the missing CLI, browser, builder, test and bench proof:
+
+- `Reloader::reload_from_outcome` now documents that an unchanged artifact
+  discards the staged link and loads or swaps nothing. The real-loader test
+  `crates/hotreload/tests/e4_unchanged_skip.rs` compiles a fixture `cdylib`,
+  recompiles it with no code change, and asserts `Reloaded::Unchanged`, the
+  same `Arc`/generation, unchanged reload count and event log, the same staged
+  file count and the same served body; a changed build then swaps and a re-read
+  of the changed build is unchanged again.
+- The CLI records `LoadOutcome { Swapped, Canary, Unchanged }`, prints
+  `[{tag}] artifact unchanged; no swap` for an unchanged artifact, and calls
+  the new `LiveReload::artifact_unchanged` (clears building/error, records
+  `last_build_ms`, publishes stage `unchanged`/event `status` without bumping
+  the generation or trace reload id). Open pages see the same generation and
+  do not reload.
+- Fast dev sets `SOURCE_DATE_EPOCH=0` when the caller did not set it, so
+  repeated builds of the same source are byte-identical. On Windows GNU,
+  rust-lld otherwise embeds wall-clock bytes in two positions; the first
+  comment-only bench run showed the same length (20,758,016 bytes) with a
+  different hash for that reason.
+- The `--unchanged` reload bench (5 samples) appends a comment, rebuilds,
+  reloads through `Reloader` and asserts unchanged bytes, zero swaps and the
+  same generation. Results: 5 comment-only saves, every artifact 20,758,016
+  bytes identical; 0 swaps, generation 1 -> 1, reloads 0 -> 0; comment-only
+  cargo+build p50 3,041.6 ms; unchanged skip p50 17.57 ms vs full load (if not
+  skipped) p50 48.00 ms (2.7x cheaper, 30.4 ms saved); first request p50 0.088
+  ms before vs 0.092 ms after. A changed edit then swapped once through the
+  same reloader in 51.12 ms (generation 1 -> 2, reloads 0 -> 1) against the
+  48.00 ms full load p50, inside the full-load sample range 40.13-55.94 ms:
+  no measurable regression in reload latency. Raw output:
+  `benchmarks/results/2026-12-27-windows-e4-unchanged.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --all-targets -- -D warnings` pass;
+`cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli
+--no-fail-fast` pass (259 passed, 0 failed, 8 ignored across 22 test binaries
+and groups); `cargo test -p hotreload-cabi --test e4_unchanged_skip` 1 pass;
+unchanged bench 5 samples pass; standard reload bench 7 samples pass (first
+request after warm 0.27 ms p50, under the 10 ms target; host load made
+stage+load+warm 57.0 ms p50 in that run). Branch is not merged to `main`;
+merge decision is the next card. Open: E4 merge decision, the parked E3 staging
+target (< 1 ms; 1.541 ms p50), the parked E1 10k scan target (< 5 ms; 17.47 ms
+p50), the Windows change-time API probe, and the earlier open items (visible
+pointer-click pass, other browsers, auth flows, screens below 320 px).
 
 ## Update rule
 

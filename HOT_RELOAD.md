@@ -1825,8 +1825,30 @@ Four things happen around a swap:
   and journal expose `artifact_hash_algorithm`, `artifact_identity` and
   `canary_artifact_identity`; the host also sends `X-HotReload-Artifact` on
   responses when it provides the identity. The tests cover a stable stage,
-  changed size, changed mtime, same-size rewrite, inode/file replacement and a
+  changed size,   changed mtime, same-size rewrite, inode/file replacement and a
   copy fallback that shares no mutable bytes.
+- **Unchanged artifacts skip the load (E4, proven on `feat/hot-reload-e4`).**
+  After a build, the loader stages the artifact and computes its identity
+  (`<hash>:<length>`, above). When the identity matches the loaded generation's
+  identity, staging discards the staged link and `Reloader::reload_from_outcome`
+  returns `Reloaded::Unchanged` without calling `load_from`. Nothing is swapped,
+  the generation and reload counters do not move, and open pages get no reload
+  event. The CLI prints `artifact unchanged; no swap` and clears the building
+  status without advancing the browser generation. Fast dev builds set
+  `SOURCE_DATE_EPOCH=0` when it is unset so repeated builds of the same source
+  are byte-identical (without it, a comment-only rebuild on Windows GNU differs
+  only in linker timestamp bytes). The real-loader test
+  `crates/hotreload/tests/e4_unchanged_skip.rs` proves the same Arc,
+  generation, reload count, event log and staged file count after an unchanged
+  rebuild, then swaps a changed build. The `--unchanged` reload bench (5
+  samples): 5 comment-only saves all kept 20,758,016 identical bytes, with 0
+  swaps, generation 1 -> 1 and reloads 0 -> 0; comment-only cargo+build p50
+  3,041.6 ms; unchanged skip p50 17.57 ms vs full load (if not skipped) p50
+  48.00 ms (2.7x cheaper, 30.4 ms saved); first request p50 0.088 ms before vs
+  0.092 ms after. A changed edit swapped once at 51.12 ms (generation 1 -> 2,
+  reloads 0 -> 1) against the 48.00 ms full load p50, within the full-load
+  sample range (40.13-55.94 ms): no measurable regression. Raw output:
+  `benchmarks/results/2026-12-27-windows-e4-unchanged.txt`.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread
@@ -1872,11 +1894,11 @@ Four things happen around a swap:
   # linker = "lld-link"
   ```
 
-  On an incremental rebuild of the example worker, the fast profile links
-  2.02x faster (p50 583.5 ms vs 1,178.9 ms), builds 1.08x faster (p50
-  3,150.2 ms vs 3,386.8 ms), and leaves 20,762,112 bytes instead of 37,491,065
-  (-44.6%, 15.95 MiB saved). Raw output:
-  `benchmarks/results/2026-12-27-windows-build-profile.txt`.
+  **Proven (E8, merged to `main` in `9954047a`):** on an incremental rebuild
+  of the example worker, the fast profile links 2.02x faster (p50 583.5 ms vs
+  1,178.9 ms), builds 1.08x faster (p50 3,150.2 ms vs 3,386.8 ms), and leaves
+  20,762,112 bytes instead of 37,491,065 (-44.6%, 15.95 MiB saved). Raw
+  output: `benchmarks/results/2026-12-27-windows-build-profile.txt`.
 - **Host-owned routes.** Health checks, assets, the favicon and source maps
   belong on the host router, merged around `HotReload`. They then never cross
   the dynamic boundary. The test `a_host_route_never_reaches_a_generation`

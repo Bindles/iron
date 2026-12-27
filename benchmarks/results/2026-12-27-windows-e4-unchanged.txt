@@ -1,0 +1,42 @@
+Hot reload E4 unchanged-artifact reload benchmark (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Command: cargo bench -p hotreload-cabi --bench reload -- --unchanged --samples 5
+Branch: feat/hot-reload-e4 (code commit 2f48459d), bench profile.
+Worker: examples/hot-reload/guest (hotreload-demo-guest), 20,758,016 bytes.
+
+Each sample appends a comment-only edit to the demo worker source, rebuilds with
+the fast dev profile, and calls Reloader::reload_from_outcome on the same path.
+The bench asserts the artifact hash and length are unchanged, the outcome is
+Reloaded::Unchanged, generation and reloads do not move, and the current
+generation Arc is the same. "Full load" is Generation::load_staged on the same
+bytes (the stage+load+warm path a changed artifact takes). The final changed
+edit adds an exported function, swaps once through the same Reloader, and
+reports the reload latency. Fast dev sets SOURCE_DATE_EPOCH=0 when unset so
+repeated builds of the same source are byte-identical; before that change the
+comment-only build differed only in two linker timestamp bytes (same length,
+20,758,016 bytes).
+
+reload benchmark
+platform: windows x86_64
+worker: examples/hot-reload/guest (hotreload-demo-guest)
+samples: 5
+
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+
+sample 0: comment-only cargo+build 3390.7 ms | unchanged skip 24.14 ms | full load (if not skipped) 55.94 ms | first request before 0.685 ms | after 0.092 ms | 20758016 bytes | swaps 0
+sample 1: comment-only cargo+build 3442.0 ms | unchanged skip 24.15 ms | full load (if not skipped) 48.00 ms | first request before 0.072 ms | after 0.084 ms | 20758016 bytes | swaps 0
+sample 2: comment-only cargo+build 3031.3 ms | unchanged skip 17.07 ms | full load (if not skipped) 49.29 ms | first request before 0.088 ms | after 0.112 ms | 20758016 bytes | swaps 0
+sample 3: comment-only cargo+build 2500.5 ms | unchanged skip 17.17 ms | full load (if not skipped) 47.75 ms | first request before 0.071 ms | after 0.494 ms | 20758016 bytes | swaps 0
+sample 4: comment-only cargo+build 3041.6 ms | unchanged skip 17.57 ms | full load (if not skipped) 40.13 ms | first request before 0.317 ms | after 0.057 ms | 20758016 bytes | swaps 0
+
+p50: comment-only cargo+build 3041.6 ms | unchanged skip 17.57 ms | full load (if not skipped) 48.00 ms | first request before 0.088 ms | after 0.092 ms
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker C:/Users/B1NDL/.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/rust-lld.exe
+changed edit: cargo+build 3014.0 ms | reload (stage+load+warm) 51.12 ms | full load (if not skipped) p50 48.00 ms | generation 1 -> 2 | reloads 0 -> 1 | 20758016 bytes
+
+assert: swaps 0 over 5 comment-only saves | generation 1 -> 2 | reloads 0 -> 1 | skip is 2.7x cheaper than a full load | changed reload is 1.1x the full load p50

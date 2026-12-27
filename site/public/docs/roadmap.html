@@ -264,7 +264,8 @@
               <li><a href="#hot-reload-e2-settled-wait-proof-2026-12-27-main">Hot reload E2 settled-wait proof (2026-12-27, main)</a></li>
               <li><a href="#hot-reload-e3-staging-copy-mode-and-link-target-2026-12-27-branch">Hot reload E3 staging copy mode and link target (2026-12-27, branch)</a></li>
               <li><a href="#hot-reload-e5-warm-at-load-and-reclaim-proof-2026-12-27-branch">Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)</a></li>
-              <li><a href="#hot-reload-e8-fast-dev-profile-proof-2026-12-27-branch">Hot reload E8 fast dev profile proof (2026-12-27, branch)</a></li>
+              <li><a href="#hot-reload-e8-fast-dev-profile-proof-2026-12-27-merged-to-main">Hot reload E8 fast dev profile proof (2026-12-27, merged to main)</a></li>
+              <li><a href="#hot-reload-e4-unchanged-artifact-skip-proof-2026-12-27-branch">Hot reload E4 unchanged-artifact skip proof (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1567,7 +1568,7 @@ the real Axum demo guest 20 times: RSS 21.69 -&gt; 21.73 MiB (+0.04 MiB, limit
 <code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (254 passed, 0 failed, 8 ignored across 21 test binaries
 and groups); <code>e5_warm_reclaim</code> 1 pass; reload bench 7 samples pass. This
 branch is not merged to <code>main</code>.</p>
-<h2 id="hot-reload-e8-fast-dev-profile-proof-2026-12-27-branch">Hot reload E8 fast dev profile proof (2026-12-27, branch)</h2>
+<h2 id="hot-reload-e8-fast-dev-profile-proof-2026-12-27-merged-to-main">Hot reload E8 fast dev profile proof (2026-12-27, merged to main)</h2>
 <p>On <code>feat/hot-reload-e8</code> from <code>main</code> <code>219e4f15</code> (code commit <code>a3002534</code>): the
 fast dev profile already on <code>main</code> was checked against issue #1&#39;s E8 card.
 This round closes the gaps and adds the acceptance proof:</p>
@@ -1584,8 +1585,68 @@ output: <code>benchmarks/results/2026-12-27-windows-build-profile.txt</code>.</l
 </ul>
 <p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo clippy -p hotreload-cabi --all-targets -- -D warnings</code> pass; <code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (256 passed, 0 failed,
 8 ignored across 21 test binaries and groups); builder unit tests 16 pass;
-<code>e8_dev_profile</code> 1 pass; build_profile bench 5 samples pass. This branch is not
-merged to <code>main</code>.</p>
+<code>e8_dev_profile</code> 1 pass; build_profile bench 5 samples pass.</p>
+<p>Merged to <code>main</code> by fast-forward (<code>219e4f15</code> -&gt; <code>9954047a</code>, code <code>a3002534</code>,
+docs/proof <code>9954047a</code>). Release records refreshed in <code>7465a487</code>: release CLI
+rebuilt 6,836,736 bytes, sha256
+<code>0971d25f24c528624ea9eb99a27219281c26db16f4f057bf7fa56d5ae9b9d2c8</code>;
+provenance 1,531 artifacts <code>dirty=false</code>; both release-record <code>--check</code> scripts
+pass. Live docs redeployed from <code>7465a487</code>: <code>/build.json</code> commit
+<code>7465a4873ded03f91e25050a06eedb36386f49cf</code> with <code>dirty:false</code>; home and
+<code>/docs/browser-gate</code> HTTP 200; <code>check:live</code> and <code>check:links</code> pass (production
+link check reported GitHub 429 warnings for <code>TESTING.md</code> and <code>TRACE.md</code>).
+Preview deploy <code>da3ab8e7-d310-4f39-a040-888efad17a6a</code> (request
+<code>c3184865-d3ff-4659-ad44-295bed2946a0</code>); production deploy
+<code>c8f15169-9e87-45f1-80f4-3a39b15fa881</code> (request
+<code>fba18e59-2708-4253-a95e-f56bdff8387f</code>), both succeeded and production inspect
+shows published.</p>
+<h2 id="hot-reload-e4-unchanged-artifact-skip-proof-2026-12-27-branch">Hot reload E4 unchanged-artifact skip proof (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e4</code> from <code>main</code> <code>7465a487</code> (code commit <code>2f48459d</code>):
+the loader already compared the staged <code>ArtifactIdentity</code> (path, hash and
+length) with the loaded generation in <code>Reloader::reload_from_outcome</code> and
+returned <code>Reloaded::Unchanged</code> with the staged link discarded. This round adds
+the missing CLI, browser, builder, test and bench proof:</p>
+<ul>
+<li><code>Reloader::reload_from_outcome</code> now documents that an unchanged artifact
+discards the staged link and loads or swaps nothing. The real-loader test
+<code>crates/hotreload/tests/e4_unchanged_skip.rs</code> compiles a fixture <code>cdylib</code>,
+recompiles it with no code change, and asserts <code>Reloaded::Unchanged</code>, the
+same <code>Arc</code>/generation, unchanged reload count and event log, the same staged
+file count and the same served body; a changed build then swaps and a re-read
+of the changed build is unchanged again.</li>
+<li>The CLI records <code>LoadOutcome { Swapped, Canary, Unchanged }</code>, prints
+<code>[{tag}] artifact unchanged; no swap</code> for an unchanged artifact, and calls
+the new <code>LiveReload::artifact_unchanged</code> (clears building/error, records
+<code>last_build_ms</code>, publishes stage <code>unchanged</code>/event <code>status</code> without bumping
+the generation or trace reload id). Open pages see the same generation and
+do not reload.</li>
+<li>Fast dev sets <code>SOURCE_DATE_EPOCH=0</code> when the caller did not set it, so
+repeated builds of the same source are byte-identical. On Windows GNU,
+rust-lld otherwise embeds wall-clock bytes in two positions; the first
+comment-only bench run showed the same length (20,758,016 bytes) with a
+different hash for that reason.</li>
+<li>The <code>--unchanged</code> reload bench (5 samples) appends a comment, rebuilds,
+reloads through <code>Reloader</code> and asserts unchanged bytes, zero swaps and the
+same generation. Results: 5 comment-only saves, every artifact 20,758,016
+bytes identical; 0 swaps, generation 1 -&gt; 1, reloads 0 -&gt; 0; comment-only
+cargo+build p50 3,041.6 ms; unchanged skip p50 17.57 ms vs full load (if not
+skipped) p50 48.00 ms (2.7x cheaper, 30.4 ms saved); first request p50 0.088
+ms before vs 0.092 ms after. A changed edit then swapped once through the
+same reloader in 51.12 ms (generation 1 -&gt; 2, reloads 0 -&gt; 1) against the
+48.00 ms full load p50, inside the full-load sample range 40.13-55.94 ms:
+no measurable regression in reload latency. Raw output:
+<code>benchmarks/results/2026-12-27-windows-e4-unchanged.txt</code>.</li>
+</ul>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo clippy -p hotreload-cabi -p hotreload-axum -p hotreload-cli --all-targets -- -D warnings</code> pass;
+<code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (259 passed, 0 failed, 8 ignored across 22 test binaries
+and groups); <code>cargo test -p hotreload-cabi --test e4_unchanged_skip</code> 1 pass;
+unchanged bench 5 samples pass; standard reload bench 7 samples pass (first
+request after warm 0.27 ms p50, under the 10 ms target; host load made
+stage+load+warm 57.0 ms p50 in that run). Branch is not merged to <code>main</code>;
+merge decision is the next card. Open: E4 merge decision, the parked E3 staging
+target (&lt; 1 ms; 1.541 ms p50), the parked E1 10k scan target (&lt; 5 ms; 17.47 ms
+p50), the Windows change-time API probe, and the earlier open items (visible
+pointer-click pass, other browsers, auth flows, screens below 320 px).</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

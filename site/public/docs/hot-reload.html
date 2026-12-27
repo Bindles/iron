@@ -2210,8 +2210,31 @@ bytes, so a later builder rewrite cannot change the staged copy. The status
 and journal expose <code>artifact_hash_algorithm</code>, <code>artifact_identity</code> and
 <code>canary_artifact_identity</code>; the host also sends <code>X-HotReload-Artifact</code> on
 responses when it provides the identity. The tests cover a stable stage,
-changed size, changed mtime, same-size rewrite, inode/file replacement and a
+changed size,   changed mtime, same-size rewrite, inode/file replacement and a
 copy fallback that shares no mutable bytes.</p>
+</li>
+<li><p><strong>Unchanged artifacts skip the load (E4, proven on <code>feat/hot-reload-e4</code>).</strong>
+After a build, the loader stages the artifact and computes its identity
+(<code>&lt;hash&gt;:&lt;length&gt;</code>, above). When the identity matches the loaded generation&#39;s
+identity, staging discards the staged link and <code>Reloader::reload_from_outcome</code>
+returns <code>Reloaded::Unchanged</code> without calling <code>load_from</code>. Nothing is swapped,
+the generation and reload counters do not move, and open pages get no reload
+event. The CLI prints <code>artifact unchanged; no swap</code> and clears the building
+status without advancing the browser generation. Fast dev builds set
+<code>SOURCE_DATE_EPOCH=0</code> when it is unset so repeated builds of the same source
+are byte-identical (without it, a comment-only rebuild on Windows GNU differs
+only in linker timestamp bytes). The real-loader test
+<code>crates/hotreload/tests/e4_unchanged_skip.rs</code> proves the same Arc,
+generation, reload count, event log and staged file count after an unchanged
+rebuild, then swaps a changed build. The <code>--unchanged</code> reload bench (5
+samples): 5 comment-only saves all kept 20,758,016 identical bytes, with 0
+swaps, generation 1 -&gt; 1 and reloads 0 -&gt; 0; comment-only cargo+build p50
+3,041.6 ms; unchanged skip p50 17.57 ms vs full load (if not skipped) p50
+48.00 ms (2.7x cheaper, 30.4 ms saved); first request p50 0.088 ms before vs
+0.092 ms after. A changed edit swapped once at 51.12 ms (generation 1 -&gt; 2,
+reloads 0 -&gt; 1) against the 48.00 ms full load p50, within the full-load
+sample range (40.13-55.94 ms): no measurable regression. Raw output:
+<code>benchmarks/results/2026-12-27-windows-e4-unchanged.txt</code>.</p>
 </li>
 <li><p><strong>Warm and reclaim.</strong> A worker may export <code>hot_reload_warm</code> and
 <code>hot_reload_shutdown</code>. The Axum <code>export!</code> macro emits both; the loader warms
@@ -2255,11 +2278,11 @@ stage+load+warm 3.1 ms, first request 0.64 ms.</p>
 # [target.x86_64-pc-windows-msvc]
 # linker = &quot;lld-link&quot;
 </code></pre>
-<p>On an incremental rebuild of the example worker, the fast profile links
-2.02x faster (p50 583.5 ms vs 1,178.9 ms), builds 1.08x faster (p50
-3,150.2 ms vs 3,386.8 ms), and leaves 20,762,112 bytes instead of 37,491,065
-(-44.6%, 15.95 MiB saved). Raw output:
-<code>benchmarks/results/2026-12-27-windows-build-profile.txt</code>.</p>
+<p><strong>Proven (E8, merged to <code>main</code> in <code>9954047a</code>):</strong> on an incremental rebuild
+of the example worker, the fast profile links 2.02x faster (p50 583.5 ms vs
+1,178.9 ms), builds 1.08x faster (p50 3,150.2 ms vs 3,386.8 ms), and leaves
+20,762,112 bytes instead of 37,491,065 (-44.6%, 15.95 MiB saved). Raw
+output: <code>benchmarks/results/2026-12-27-windows-build-profile.txt</code>.</p>
 </li>
 <li><p><strong>Host-owned routes.</strong> Health checks, assets, the favicon and source maps
 belong on the host router, merged around <code>HotReload</code>. They then never cross
