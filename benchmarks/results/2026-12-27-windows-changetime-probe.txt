@@ -1,0 +1,74 @@
+Hot reload Windows change-time probe (Windows x86_64, 2026-12-27)
+
+Host: Windows 11 Home 10.0.26300, x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Tree: NTFS C: under %TEMP%; watcher baseline on main e03801a5.
+Tools: temporary Rust probes (removed, not committed) used
+GetFileInformationByHandleEx(FileBasicInfo) on a FILE_READ_ATTRIBUTES handle,
+NtQueryAttributesFile with an NT path, GetFileInformationByHandleEx bulk
+classes FileFullDirectoryInfo (14) and FileIdBothDirectoryInfo (10) on a
+directory handle, and the real hotreload::Watcher.
+
+Current shaped watcher on Windows (main e03801a5):
+- Stamp reads len and mtime only; platform::change_time returns None on
+  non-Unix. RECENT_WINDOW (2 s) re-hashes files with recent mtime.
+- staging.rs Windows snapshots use len, mtime and creation time; not the watcher.
+
+1. Raw Windows timestamps (100 ns FILETIME ticks; values are deltas unless noted)
+
+case                              write delta     change delta    creation delta   other
+content change, same size         +40.598 ms      +40.598 ms      0.0 ms           write = change; attrs/index same
+same-size write, old mtime        0.0 ms          +22.253 ms      0.0 ms           mtime restored exactly; attrs/index same
+rename within tree                0.0 ms          +47.493 ms      0.0 ms           index same; path changed
+move across dirs in tree          0.0 ms          +41.780 ms      0.0 ms           index same; path changed
+read-only attribute change        0.0 ms          +20.791 ms      0.0 ms           attrs 0x20 -> 0x1; index same
+atomic replace, same len+mtime    0.0 ms          +22.955 ms      +43.315 ms       file index changed; old mtime restored
+rapid same-size writes (500)      125 changed     125 changed     -                375/500 both unchanged; min positive delta 0.507 ms
+
+Rapid writes: 500 writes, closing the file and querying fresh metadata after
+each write. write_changed=125, change_changed=125, same_write_same_change=375,
+same_write_diff_change=0, write_moves_change_same=0. Change time moves on the
+same clock tick as mtime and does not catch writes inside one tick.
+
+2. Real Watcher on main e03801a5 (old mtime set 60 s before each case)
+
+case                              fingerprint changed   last_hashed
+restored-mtime same-size write    false                 0 (missed)
+rename within tree                true                  1 (caught by path)
+move across dirs in tree          true                  1 (caught by path)
+read-only attribute change        false                 0 (missed)
+atomic replace, old mtime         false                 0 (missed)
+fresh same-size write             true                  1 (caught by 2 s recent window; mtime moved 0.9999 ms in this run)
+
+The watcher hashes paths and bytes. A change-time stamp would force a re-read
+for the restored-mtime and atomic-replace cases and catch their different
+bytes; for the attribute-only case it would re-read the same path and bytes and
+produce the same fingerprint. Rename and move already change the path set.
+
+3. Cost (1,000 files, 10 rounds unless noted)
+
+operation                                                  per item
+CreateFileW(FILE_READ_ATTRIBUTES) + FileBasicInfo + close  61.56 us/file (615.61 ms total)
+NtQueryAttributesFile (NT path \??\C:\...)                  35.16-40.20 us/file
+std::fs::metadata by path                                   45.87 us/file
+std::fs::read_dir + DirEntry::metadata                      0.98-1.09 us/entry
+FileFullDirectoryInfo bulk directory query                  1.62-2.23 us/entry
+FileIdBothDirectoryInfo first pass (1,003 entries)          2.863 ms total
+
+watch_scan --phases 10000 baseline on e03801a5 (10,000 files of 1 KiB):
+walk: names only 8.05 ms; + path buffer 14.98 ms; + entry metadata 15.81 ms;
++ sort 17.17 ms; watcher warm parallel scan 10.36 ms.
+
+Creation time is already present in the safe std Metadata on Windows (std
+creation_time, last_write_time and file_attributes agreed with the raw API in
+every probe). It catches atomic replacement with old mtime (creation moved
+43.3 ms) at no extra syscall, but not in-place restored-mtime writes.
+
+Decision: no watcher change and no branch. The change-time call works, but a
+small per-file call costs 35-62 us/file, about 35-60x the directory-listing
+metadata cost, adding roughly 0.35-0.62 s to a 10,000-file scan. The only
+faster path is a custom unsafe Windows directory walker (bulk query, about 2x
+walk cost), which is not a small change. Change time also shares mtime's clock
+tick, so the 2 s recent window is still needed; rename/move are already caught
+by path, and an attribute-only edit does not alter the path+bytes fingerprint.
+Creation time is a safe partial gain only for replacement; the residual window
+stays documented.

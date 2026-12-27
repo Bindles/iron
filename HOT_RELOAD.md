@@ -1600,9 +1600,12 @@ Acceptance criteria for the landed lanes:
   10,000 files at 17.47 ms p50 (p99 25.82 ms; earlier runs that day 10.10 ms
   and 32.41 ms while a disk cleanup ran), with zero files re-read. **Parked
   open, not done:** the 10,000-file < 5 ms target misses at 17.47 ms p50 on
-  10,000 files (2.03 ms p50 on 1,000 files). Why: Windows uses the 2 s window,
-  not a change-time API probe. A same-size rewrite still changes the
-  fingerprint.
+  10,000 files (2.03 ms p50 on 1,000 files). Why: Windows keeps the 2 s recent
+  window. The 2026-12-27 change-time probe found `GetFileInformationByHandleEx`
+  change time works, but costs 61.56 us per file through a handle (35-40 us
+  through `NtQueryAttributesFile`) versus about 1.0 us for directory-listing
+  metadata, so it is not used in the scan. A same-size rewrite still changes
+  the fingerprint.
 
 The Laravel Rust fixture now builds, renders and swaps:
 `crates/hotreload/tests/laravel_guest.rs` boots a real `Application`, exports
@@ -1767,10 +1770,25 @@ Four things happen around a swap:
   17.47 ms p50 at 10,000 (p99 25.82 ms; earlier runs that day 10.10 ms and
   32.41 ms), with zero files re-read. **Parked open, not done:** the
   10,000-file < 5 ms target misses; it stays open with this negative result.
-  Why: Windows uses the 2 s window, not a change-time API probe. On Windows
-  the 2 s recent window is the guard for a same-size rewrite that restores
-  mtime; a deliberate rewrite of an older file can be missed there. Unix
-  `ctime` changes and catches it.
+  Why: Windows keeps the 2 s recent window. The 2026-12-27 probe measured the
+  Windows change-time API (`GetFileInformationByHandleEx` `FileBasicInfo` and
+  `NtQueryAttributesFile`): it catches a same-size write with an old mtime
+  restored (change time moved 22.3 ms while mtime stayed 0), rename (47.5 ms),
+  cross-directory move (41.8 ms) and read-only attribute change (20.8 ms). It
+  moves on the same clock tick as mtime (375 of 500 rapid writes left both
+  unchanged), so the 2 s window is still needed. Per-file change time cost
+  61.56 us through a handle or 35-40 us through `NtQueryAttributesFile`, versus
+  about 1.0 us for directory-listing metadata; the bulk directory query
+  (`FileFullDirectoryInfo`) cost 1.62-2.23 us per entry and needs a custom
+  unsafe Windows directory walker. It is not used. Rename and move are already
+  caught by the path set; an attribute-only edit does not change the
+  path+bytes fingerprint even if a re-read is forced. Creation time is free in
+  the existing metadata and catches atomic replacement (creation time moved
+  43.3 ms) but not an in-place rewrite with mtime restored. The residual window
+  stays: on Windows the 2 s recent window is the guard for a same-size rewrite
+  that restores mtime; a deliberate rewrite of an older file can be missed
+  there. Unix `ctime` changes and catches it. Raw output:
+  `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
 - **Settled wait.** The loop polls at 16 ms and reports a change only after
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
   change that lands during a build discards that artifact instead of loading a

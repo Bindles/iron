@@ -1436,6 +1436,59 @@ target (< 1 ms; 1.541 ms p50), the parked E1 10k scan target (< 5 ms; 17.47 ms
 p50), the Windows change-time API probe, and the earlier open items (visible
 pointer-click pass, other browsers, auth flows, screens below 320 px).
 
+## Hot reload Windows change-time probe (2026-12-27, main)
+
+On `main` `e03801a5`: the open Windows change-time probe was run with real
+files and the real `Watcher`. The watcher still reads length and mtime on
+Windows and uses the 2 s recent-mtime window; `platform::change_time` returns
+`None` on non-Unix. Temporary probe tools (removed, not committed) used
+`GetFileInformationByHandleEx(FileBasicInfo)`, `NtQueryAttributesFile`, the bulk
+directory classes `FileFullDirectoryInfo` and `FileIdBothDirectoryInfo`, and
+the watcher.
+
+Raw results (100 ns FILETIME ticks): a normal same-size content write moved
+write and change time together by 40.6 ms (creation unchanged). A same-size
+write with an old mtime restored moved mtime 0.0 ms and change time 22.3 ms;
+the watcher missed it (`changed=false`, `last_hashed=0`). Rename and move
+within the tree moved change time 47.5 ms and 41.8 ms, mtime 0.0 ms, and the
+watcher caught both by path (`changed=true`, `last_hashed=1`). A read-only
+attribute change moved change time 20.8 ms and mtime 0.0 ms; the watcher missed
+it (`changed=false`, `last_hashed=0`), and a change-time stamp alone would only
+force a re-read of the same path+bytes fingerprint. Atomic replacement with
+the same length and old mtime moved change time 22.96 ms, creation time
+43.3 ms and the file index; the watcher missed it. In 500 rapid same-size
+writes, write and change time both stayed at the same tick in 375 cases
+(minimum positive delta 0.507 ms), so change time does not replace the 2 s
+window.
+
+Cost: per-file `CreateFileW(FILE_READ_ATTRIBUTES)` +
+`GetFileInformationByHandleEx` + close measured 61.56 us per file (10,000
+queries over 1,000 files); `NtQueryAttributesFile` measured 35.16-40.20 us per
+file; `std::fs::metadata` by path measured 45.87 us per file. Directory listing
+metadata used by the watcher costs about 1.0 us per entry (`read_dir` +
+`DirEntry::metadata`: 0.98-1.09 us), and the baseline 10,000-file phase walk
+was 8.05 ms names-only, 15.81 ms with metadata, 17.17 ms with sort, and
+10.36 ms for the watcher's warm parallel scan. A bulk directory query
+(`FileFullDirectoryInfo`) costs 1.62-2.23 us per entry (about 2x) and needs a
+custom unsafe Windows directory walker replacing `std::fs::read_dir`.
+Creation time is already in the safe metadata for free and catches atomic
+replacement with an old mtime (creation delta 43.3 ms), but not an in-place
+rewrite with mtime restored.
+
+Decision: no watcher change and no branch. The change-time call works, but a
+small safe per-file call would add roughly 0.35-0.62 s to a 10,000-file scan
+(35-62x the directory metadata cost); the only faster path is a larger unsafe
+bulk directory walker with about 2x walk cost, and change time still shares
+mtime's clock tick. Creation time is a partial replacement-only gain, not a
+close of the residual hole. The residual window stays in `HOT_RELOAD.md`; raw
+output is in `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
+Checks: probe binaries and watcher probe passed; temp probe files removed; no
+Rust source changed; site docs `docs`, `test:docs` and `check:docs` pass. Open:
+E6 merge decision, the parked E3 staging target (< 1 ms; 1.541 ms p50), the
+parked E1 10k scan target (< 5 ms; 17.47 ms p50), and earlier open items
+(visible pointer-click pass, other browsers, auth flows, screens below
+320 px).
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

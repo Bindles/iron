@@ -266,6 +266,7 @@
               <li><a href="#hot-reload-e5-warm-at-load-and-reclaim-proof-2026-12-27-branch">Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)</a></li>
               <li><a href="#hot-reload-e8-fast-dev-profile-proof-2026-12-27-merged-to-main">Hot reload E8 fast dev profile proof (2026-12-27, merged to main)</a></li>
               <li><a href="#hot-reload-e4-unchanged-artifact-skip-proof-2026-12-27-branch">Hot reload E4 unchanged-artifact skip proof (2026-12-27, branch)</a></li>
+              <li><a href="#hot-reload-windows-change-time-probe-2026-12-27-main">Hot reload Windows change-time probe (2026-12-27, main)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1647,6 +1648,54 @@ merge decision is the next card. Open: E4 merge decision, the parked E3 staging
 target (&lt; 1 ms; 1.541 ms p50), the parked E1 10k scan target (&lt; 5 ms; 17.47 ms
 p50), the Windows change-time API probe, and the earlier open items (visible
 pointer-click pass, other browsers, auth flows, screens below 320 px).</p>
+<h2 id="hot-reload-windows-change-time-probe-2026-12-27-main">Hot reload Windows change-time probe (2026-12-27, main)</h2>
+<p>On <code>main</code> <code>e03801a5</code>: the open Windows change-time probe was run with real
+files and the real <code>Watcher</code>. The watcher still reads length and mtime on
+Windows and uses the 2 s recent-mtime window; <code>platform::change_time</code> returns
+<code>None</code> on non-Unix. Temporary probe tools (removed, not committed) used
+<code>GetFileInformationByHandleEx(FileBasicInfo)</code>, <code>NtQueryAttributesFile</code>, the bulk
+directory classes <code>FileFullDirectoryInfo</code> and <code>FileIdBothDirectoryInfo</code>, and
+the watcher.</p>
+<p>Raw results (100 ns FILETIME ticks): a normal same-size content write moved
+write and change time together by 40.6 ms (creation unchanged). A same-size
+write with an old mtime restored moved mtime 0.0 ms and change time 22.3 ms;
+the watcher missed it (<code>changed=false</code>, <code>last_hashed=0</code>). Rename and move
+within the tree moved change time 47.5 ms and 41.8 ms, mtime 0.0 ms, and the
+watcher caught both by path (<code>changed=true</code>, <code>last_hashed=1</code>). A read-only
+attribute change moved change time 20.8 ms and mtime 0.0 ms; the watcher missed
+it (<code>changed=false</code>, <code>last_hashed=0</code>), and a change-time stamp alone would only
+force a re-read of the same path+bytes fingerprint. Atomic replacement with
+the same length and old mtime moved change time 22.96 ms, creation time
+43.3 ms and the file index; the watcher missed it. In 500 rapid same-size
+writes, write and change time both stayed at the same tick in 375 cases
+(minimum positive delta 0.507 ms), so change time does not replace the 2 s
+window.</p>
+<p>Cost: per-file <code>CreateFileW(FILE_READ_ATTRIBUTES)</code> +
+<code>GetFileInformationByHandleEx</code> + close measured 61.56 us per file (10,000
+queries over 1,000 files); <code>NtQueryAttributesFile</code> measured 35.16-40.20 us per
+file; <code>std::fs::metadata</code> by path measured 45.87 us per file. Directory listing
+metadata used by the watcher costs about 1.0 us per entry (<code>read_dir</code> +
+<code>DirEntry::metadata</code>: 0.98-1.09 us), and the baseline 10,000-file phase walk
+was 8.05 ms names-only, 15.81 ms with metadata, 17.17 ms with sort, and
+10.36 ms for the watcher&#39;s warm parallel scan. A bulk directory query
+(<code>FileFullDirectoryInfo</code>) costs 1.62-2.23 us per entry (about 2x) and needs a
+custom unsafe Windows directory walker replacing <code>std::fs::read_dir</code>.
+Creation time is already in the safe metadata for free and catches atomic
+replacement with an old mtime (creation delta 43.3 ms), but not an in-place
+rewrite with mtime restored.</p>
+<p>Decision: no watcher change and no branch. The change-time call works, but a
+small safe per-file call would add roughly 0.35-0.62 s to a 10,000-file scan
+(35-62x the directory metadata cost); the only faster path is a larger unsafe
+bulk directory walker with about 2x walk cost, and change time still shares
+mtime&#39;s clock tick. Creation time is a partial replacement-only gain, not a
+close of the residual hole. The residual window stays in <code>HOT_RELOAD.md</code>; raw
+output is in <code>benchmarks/results/2026-12-27-windows-changetime-probe.txt</code>.
+Checks: probe binaries and watcher probe passed; temp probe files removed; no
+Rust source changed; site docs <code>docs</code>, <code>test:docs</code> and <code>check:docs</code> pass. Open:
+E6 merge decision, the parked E3 staging target (&lt; 1 ms; 1.541 ms p50), the
+parked E1 10k scan target (&lt; 5 ms; 17.47 ms p50), and earlier open items
+(visible pointer-click pass, other browsers, auth flows, screens below
+320 px).</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
