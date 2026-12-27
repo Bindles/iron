@@ -699,6 +699,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .page-header h1 { margin: 0; }
 
 .table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
+.table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table th, .table td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f6f1e9; }
 .table tr:last-child td { border-bottom: 0; }
@@ -738,6 +739,28 @@ dl.record dd { margin: 0; }
 .footer { border-top: 1px solid var(--line); padding: 1.25rem 1.5rem; color: var(--muted); font-size: 0.875rem; }
 .footer p { margin: 0; }
 .muted { color: var(--muted); }
+
+@media (max-width: 40rem) {
+  main { padding: 1.5rem 1rem 2.5rem; }
+  .topbar { flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.65rem 1rem; }
+  .brand { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .topbar nav { display: flex; flex-wrap: wrap; gap: 0 0.25rem; margin-left: auto; }
+  .topbar nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin-left: 0; padding: 0 0.5rem; }
+  .page-header { flex-wrap: wrap; }
+  .button, button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0.6rem 1rem; }
+  .link-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin-left: 0; padding: 0 0.35rem; }
+  .table .actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 0.35rem; margin-right: 0.25rem; }
+  .table .actions a:last-child { margin-right: 0; }
+  .table th, .table td { padding: 0.6rem 0.7rem; }
+  dl.record { grid-template-columns: 1fr; gap: 0.15rem; padding: 1rem; }
+  dl.record dt { margin-top: 0.75rem; }
+  dl.record dt:first-child { margin-top: 0; }
+  dl.record dd { margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+  .form { padding: 1rem; }
+  main > p > a, .footer a { display: inline-flex; align-items: center; min-height: 40px; }
+  .footer a { justify-content: center; min-width: 40px; margin: 0 -8px; }
+  .footer { padding: 1rem; }
+}
 "#
     .to_string()
 }
@@ -1512,6 +1535,7 @@ pub fn index_erb(names: &Names, fields: &[Field]) -> String {
 </div>
 
 <% if @%%PLURAL%%.len > 0 %>
+  <div class="table-wrap">
   <table class="table">
     <thead>
       <tr>
@@ -1534,6 +1558,7 @@ pub fn index_erb(names: &Names, fields: &[Field]) -> String {
       <% end %>
     </tbody>
   </table>
+  </div>
 <% else %>
   <p class="empty">No %%PLURAL%% yet. <a href="<%= urls.new_%%SINGULAR%% %>">Create the first one.</a></p>
 <% end %>
@@ -1955,10 +1980,14 @@ mod tests {
             assert!(view.contains("action=\"<%= urls.posts %>/"));
         }
         assert!(index.contains("<%= post.id %>"));
+        assert!(index.contains("<div class=\"table-wrap\">"));
         assert!(show.contains("<%= @post.id %>"));
         let css = app_css();
         assert!(css.contains(".inline-form"));
         assert!(css.contains(".link-button"));
+        assert!(css.contains(".table-wrap { max-width: 100%; overflow-x: auto;"));
+        assert!(css.contains("@media (max-width: 40rem)"));
+        assert!(css.contains("min-height: 44px"));
         assert!(
             css.contains(".card pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}")
         );

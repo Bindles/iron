@@ -51,7 +51,12 @@ font:600 1rem/1 inherit;cursor:pointer}button.secondary{background:transparent;\
 color:var(--ink);border:1px solid var(--line)}.error{color:var(--danger);\
 border:1px solid var(--danger);border-radius:10px;padding:10px 12px;\
 font-size:.9rem}.links{margin:16px 0 0;color:var(--muted);font-size:.9rem}\
-a{color:var(--accent)}";
+a{color:var(--accent)}\
+@media(max-width:40rem){body{padding:12px}main{padding:24px 20px;border-radius:14px}\
+input{min-height:44px}button{min-height:44px}\
+.check{display:flex;align-items:center;gap:8px;min-height:44px}\
+.check input{width:20px;height:20px;flex:0 0 20px;margin:0}\
+.links a{display:inline-flex;align-items:center;min-height:40px;padding:0 .2rem}}";
 
 fn page_template(page: &str) -> String {
     format!(

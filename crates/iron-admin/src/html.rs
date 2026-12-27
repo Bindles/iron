@@ -19,6 +19,7 @@ a { color: #0b5fff; }
 main { max-width: 60rem; margin: 2rem auto; padding: 0 1.5rem; }
 h1 { font-size: 1.6rem; margin: 0 0 1rem; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
+.table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 th, td { padding: .55rem .75rem; text-align: left; border-bottom: 1px solid #e4e7eb; vertical-align: top; }
 th { background: #eef0f3; font-size: .85rem; text-transform: uppercase; letter-spacing: .03em; }
 form.search { display: flex; gap: .5rem; margin-bottom: 1rem; }
@@ -42,6 +43,25 @@ form.inline { display: inline; }
 dl { display: grid; grid-template-columns: 10rem 1fr; gap: .4rem 1rem; background: #fff; padding: 1rem; border: 1px solid #e4e7eb; }
 dt { font-weight: 600; }
 dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+main { margin: 1.25rem auto; padding: 0 1rem; }
+.admin-header { flex-wrap: wrap; gap: 0 0.75rem; padding: 0.65rem 1rem; }
+.admin-header a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+.admin-header .brand { padding-right: 0.25rem; }
+.admin-header nav { display: flex; flex-wrap: wrap; gap: 0 0.25rem; }
+.admin-header nav a { padding: 0 0.5rem; }
+.button, button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0.55rem 0.9rem; }
+input[type=\"search\"], input[type=\"text\"], input[type=\"email\"], input[type=\"password\"], input[type=\"number\"], input[type=\"datetime-local\"] { min-height: 44px; }
+.actions a, th a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; padding: 0 0.25rem; }
+.actions { text-align: left; }
+form.search { flex-wrap: wrap; }
+form.search input[type=\"search\"] { flex: 1 1 12rem; }
+.pagination a, .pagination span { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; padding: 0.35rem 0.6rem; }
+dl { grid-template-columns: 1fr; gap: 0.15rem; }
+dt { margin-top: 0.75rem; }
+dt:first-child { margin-top: 0; }
+dd { margin-bottom: 0.5rem; }
+}
 ";
 
 /// The characters percent-encoded in a link's query values.

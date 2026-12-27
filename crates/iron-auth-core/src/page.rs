@@ -1196,4 +1196,10 @@ button.secondary{background:transparent;color:var(--ink);border:1px solid var(--
 .error{color:var(--danger);border:1px solid var(--danger);border-radius:10px;\
 padding:10px 12px;font-size:.9rem}.links{margin:16px 0 0;color:var(--muted);font-size:.9rem}\
 a{color:var(--accent)}.provider{display:block;text-align:center;padding:11px 12px;\
-margin:4px 0 12px;border:1px solid var(--line);border-radius:10px;text-decoration:none}";
+margin:4px 0 12px;border:1px solid var(--line);border-radius:10px;text-decoration:none}\
+@media(max-width:40rem){body{padding:12px}main{padding:24px 20px;border-radius:14px}\
+input[type=email],input[type=password],input[type=text],input[type=number]{min-height:44px}\
+button{min-height:44px}.check{min-height:44px;gap:10px}\
+.check input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:0}\
+.links a{display:inline-flex;align-items:center;min-height:40px;padding:0 .2rem}\
+.provider{display:flex;align-items:center;justify-content:center;min-height:44px}}";

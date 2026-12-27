@@ -53,7 +53,7 @@ where
     body.push_str(&format!("<h1>{}</h1>\n", escape(&label)));
     body.push_str(&search_form::<R>(ctx));
 
-    body.push_str("<table>\n<thead>\n<tr>\n");
+    body.push_str("<div class=\"table-wrap\">\n<table>\n<thead>\n<tr>\n");
     for resolved in visible(ctx) {
         let name = resolved.field.name();
         let field_label = escape(&resolved.field.label_text());
@@ -93,7 +93,7 @@ where
         ));
         body.push_str("</tr>\n");
     }
-    body.push_str("</tbody>\n</table>\n");
+    body.push_str("</tbody>\n</table>\n</div>\n");
     body.push_str(&pagination(ctx, paginator));
     body.push_str("</main>\n");
     document(&format!("{label} · Admin"), &body)
@@ -548,6 +548,7 @@ mod tests {
         let fields = fields();
         let html =
             render_index::<Post, PostsAdmin>(&paginator(vec![post], 1, 1), &context(&fields));
+        assert!(html.contains("<div class=\"table-wrap\">"));
         assert!(
             html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
             "the title is escaped: {html}"
@@ -643,5 +644,8 @@ mod tests {
         let css: &'static str = crate::CSS;
         assert!(css.contains("table"));
         assert!(css.contains("admin-header"));
+        assert!(css.contains(".table-wrap { max-width: 100%; overflow-x: auto;"));
+        assert!(css.contains("@media (max-width: 40rem)"));
+        assert!(css.contains("min-height: 44px"));
     }
 }
