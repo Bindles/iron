@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "4e19f4813b43d2c82e1c510f62b1c8fda78fb0ed",
+    "commit": "7b6db00f4e895113875f48bd8f9cb1dc03de414f",
     "branch": "feat/iron-core-roundtrip",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-26T08:01:28.603Z",
+  "generated_at_utc": "2026-12-27T05:51:52.478Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 75460,
-      "sha256": "6170dbed02ecfc952093dca5fea54e0acbed27ecc90a80a71457c43f2fed44a5"
+      "bytes": 79287,
+      "sha256": "2874d0d872acdcca82ca2995dd9bea61704aeadb06ffb42864178073cf0d5748"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 83533,
-      "sha256": "5c1a6f1e2e380e7cdc1865e620f3c0ff9953842cbebe513d30971d9ca235ff45"
+      "bytes": 87181,
+      "sha256": "75adddb8dd990a491ec56f3c12885b96adead811958bdf6c25d558da380a8d05"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1254,6 +1254,11 @@
       "path": "benchmarks/results/2026-12-26-windows-template-css-reload.json",
       "bytes": 11220,
       "sha256": "a4b898f7c9a4854da5b7701355948a37a59584fbc8addbf3ffdc2ae67be6b09d"
+    },
+    {
+      "path": "benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json",
+      "bytes": 4400,
+      "sha256": "dfbfa363b0fe8fc216fcb9d1be0f99f0c2e415bc91976e3e36e9de7152afe0f9"
     },
     {
       "path": "conformance/README.md",
@@ -2247,8 +2252,8 @@
     },
     {
       "path": "crates/iron-admin/src/html.rs",
-      "bytes": 4690,
-      "sha256": "ed39ce96e8617d479d500cb5053454c11ba7add76ed4665a5a3aef492034f3b2"
+      "bytes": 6105,
+      "sha256": "da9e62d106a8167e33efffb5b563b9680d14101d27abc5ead7bd9a8926334015"
     },
     {
       "path": "crates/iron-admin/src/lib.rs",
@@ -2257,8 +2262,8 @@
     },
     {
       "path": "crates/iron-admin/src/render.rs",
-      "bytes": 21790,
-      "sha256": "c75c45000610698ece114b102a88eca6cb21426a38d5d96126e824fadc80a043"
+      "bytes": 22086,
+      "sha256": "30f9d1d08adda2f68cde06bb79993b6608437e1e553ea8ca01e79122814cd662"
     },
     {
       "path": "crates/iron-admin/src/resource.rs",
@@ -2462,8 +2467,8 @@
     },
     {
       "path": "crates/iron-auth-core/src/page.rs",
-      "bytes": 42319,
-      "sha256": "149427cbe829da2a85de5decfe3ddfdefe0862d8cca439ffd2bc85f10972523d"
+      "bytes": 42797,
+      "sha256": "21b98225ff3a9458420c49d2c1beff9035a05447a50f77bb61e4e53976b8cd71"
     },
     {
       "path": "crates/iron-auth-core/src/page_templates.rs",
@@ -3212,8 +3217,8 @@
     },
     {
       "path": "crates/iron-cli/src/auth_views.rs",
-      "bytes": 6976,
-      "sha256": "fa300b4b870606c4eba73c883d597e6ce5820ae5a23c45fcab05e1d30cc78fa3"
+      "bytes": 7318,
+      "sha256": "1fdedc96f51003e3c93029ce36bd5f6f38be9e81d87737446bda3e72e9ebf795"
     },
     {
       "path": "crates/iron-cli/src/certify.rs",
@@ -3407,8 +3412,8 @@
     },
     {
       "path": "crates/iron-cli/src/templates.rs",
-      "bytes": 73506,
-      "sha256": "b19675fa8742e9ae0b7a3550ef9d6ce0c724a78115b87812406f0d0620ae09cd"
+      "bytes": 75409,
+      "sha256": "c8b003d22895de392a72f2669b155abd2779196e0f55331975a607253ad53fc2"
     },
     {
       "path": "crates/iron-cli/src/trace.rs",
@@ -5102,8 +5107,8 @@
     },
     {
       "path": "docs/BROWSER-GATE.md",
-      "bytes": 24962,
-      "sha256": "1decc332294d042d3c6e8a9cea6cbd307f01bf72b9966e0398396655b32b1da8"
+      "bytes": 33602,
+      "sha256": "35d2efe568caaead55fc8c987b8e00f9933bcae015a47603490a433c9df2cd01"
     },
     {
       "path": "examples/api/Cargo.toml",
@@ -6577,8 +6582,8 @@
     },
     {
       "path": "site/public/docs/browser-gate.html",
-      "bytes": 42443,
-      "sha256": "402aab69abf009629be04ecd17394f0322e0abdde8b27eea7f24c95b58606597"
+      "bytes": 53008,
+      "sha256": "20455c2332f9a88d2a33e9f21c6e4002111c099266d495e33d054129846c2fa4"
     },
     {
       "path": "site/public/docs/cache.html",
@@ -6732,8 +6737,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 115496,
-      "sha256": "b5dd45f72c6f57fcd504767335b095d4590d369c814aba3d80ff6e3d2af2495b"
+      "bytes": 119766,
+      "sha256": "88ca96dd01351c68745e85a04de585b628818ab58cc956bf2788a41de4ba8d21"
     },
     {
       "path": "site/public/docs/upgrading.html",
