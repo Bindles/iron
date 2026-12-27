@@ -24,7 +24,9 @@ use crate::loader::{Generation, HandleError, LoadError};
 use crate::manifest::{ManifestCapabilities, WorkerManifest};
 use crate::platform::{OsImageProbe, UnloadTracker};
 use crate::protocol::{Request, Response, StreamEvent};
-use crate::staging::{ArtifactIdentity, StageError, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE};
+use crate::staging::{
+    ArtifactIdentity, StageError, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE,
+};
 
 /// Default timeout for one health probe attempt.
 pub const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -207,6 +209,9 @@ pub struct ReloadPolicy {
     /// Report a kill decision after generations stay pinned this long; zero
     /// disables the bound.
     pub drain_kill: Duration,
+    /// How each generation is staged before it loads. Cargo mode links;
+    /// external `--library` mode copies.
+    pub staging: StageMode,
 }
 
 impl Default for ReloadPolicy {
@@ -218,6 +223,7 @@ impl Default for ReloadPolicy {
             max_generations: DEFAULT_MAX_GENERATIONS,
             drain_warn: DEFAULT_DRAIN_WARN,
             drain_kill: DEFAULT_DRAIN_KILL,
+            staging: StageMode::Link,
         }
     }
 }
@@ -251,6 +257,12 @@ impl ReloadPolicy {
     pub fn with_drain_bounds(mut self, warn: Duration, kill: Duration) -> ReloadPolicy {
         self.drain_warn = warn;
         self.drain_kill = kill;
+        self
+    }
+
+    /// Set how each generation is staged before it loads.
+    pub fn with_staging(mut self, staging: StageMode) -> ReloadPolicy {
+        self.staging = staging;
         self
     }
 }
@@ -675,8 +687,9 @@ impl std::fmt::Debug for Reloader {
 impl Reloader {
     /// Load the first generation from `path` with the default policy.
     ///
-    /// The artifact is hard-linked to a unique staging path before loading, so
-    /// the original stays replaceable even on Windows. The first open in a process
+    /// The artifact is staged (hard-linked in Cargo mode, copied for external
+    /// `--library` builds) before loading, so the original stays replaceable
+    /// even on Windows. The first open in a process
     /// also sweeps abandoned staged links from an earlier host that was
     /// killed; a failed sweep is ignored because it must never stop a host
     /// from serving.
@@ -702,7 +715,8 @@ impl Reloader {
         // Hash the bytes that are actually mapped, not the source path: a
         // replacement between the hash and the load must not become a false
         // `Unchanged`. The staged snapshot is checked again on load.
-        let staged = crate::staging::stage_snapshot(&path).map_err(LoadError::Stage)?;
+        let staged = crate::staging::stage_snapshot_with_mode(&path, policy.staging)
+            .map_err(LoadError::Stage)?;
         let signature = crate::staging::artifact_identity(staged.path()).ok();
         let unloads = Arc::new(UnloadTracker::new());
         let mut generation =
@@ -1125,7 +1139,7 @@ impl Reloader {
         // Stage first, then hash the exact bytes that would be mapped. Hashing
         // the source path can describe bytes that a concurrent write replaced.
         // The snapshot is checked again before the load opens the file.
-        let staged = match crate::staging::stage_snapshot(&path) {
+        let staged = match crate::staging::stage_snapshot_with_mode(&path, self.policy.staging) {
             Ok(staged) => staged,
             Err(error) => {
                 let error = LoadError::Stage(error);

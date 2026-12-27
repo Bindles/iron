@@ -300,7 +300,7 @@ impl Generation {
         unsafe { Generation::open(path.as_ref(), None, None) }
     }
 
-    /// Load a unique hard link to `path`, leaving the build artifact unlocked.
+    /// Load a unique staged link or copy of `path`, leaving the artifact unlocked.
     ///
     /// This is what [`Reloader`] uses so a running Windows host does not pin
     /// the file cargo is about to replace.

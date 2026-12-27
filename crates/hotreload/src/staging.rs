@@ -6,9 +6,10 @@
 //! output path atomically, so the loaded link keeps the old image. On Windows
 //! the loaded image also blocks an in-place write through the other name. On
 //! Unix an in-place write is not safe: the build must replace the directory
-//! entry. A filesystem without hard links gets a copy as the last resort. A killed host
-//! can leave a staged name behind. This module owns the naming rule, the link,
-//! and the startup sweep.
+//! entry. A filesystem without hard links gets a copy as the last resort. An
+//! external `--library` build uses [`StageMode::Copy`] because it can rewrite
+//! the artifact in place. A killed host can leave a staged name behind. This
+//! module owns the naming rule, the link or copy, and the startup sweep.
 //!
 //! # Where it goes
 //!
@@ -53,6 +54,20 @@ pub const DIRECTORY_NAME: &str = "hotreload-generations";
 
 /// The hidden directory next to an artifact that holds its staged links.
 pub const STAGING_DIR: &str = ".hotreload";
+
+/// How [`stage_snapshot_with_mode`] makes the staged bytes.
+///
+/// Cargo builds replace their output path, so a hard link is safe and costs no
+/// data copy. An external `--library` build can rewrite the artifact in place,
+/// so that mode must copy the bytes instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StageMode {
+    /// Link when the filesystem supports it, then copy as the last resort.
+    #[default]
+    Link,
+    /// Copy only. Use for an external builder that can rewrite in place.
+    Copy,
+}
 
 /// Name of the fixed artifact hash algorithm, recorded with every identity.
 pub const ARTIFACT_HASH_ALGORITHM: &str = crate::watch::CONTENT_HASH_ALGORITHM;
@@ -184,7 +199,7 @@ impl StageError {
 enum StagedBy {
     /// A hard link: no data was copied.
     Link,
-    /// A copy, used only when the filesystem cannot link.
+    /// A copy: explicit external mode or a filesystem that cannot link.
     Copy,
 }
 
@@ -317,7 +332,9 @@ impl StagedArtifact {
         &self.path
     }
 
-    /// Whether staging had to copy the bytes instead of hard-linking them.
+    /// Whether staging copied the bytes instead of hard-linking them.
+    ///
+    /// This is true in [`StageMode::Copy`] and when the filesystem cannot link.
     pub fn is_copy(&self) -> bool {
         self.by == StagedBy::Copy
     }
@@ -390,7 +407,22 @@ impl StagedArtifact {
 /// source snapshot after copying. A changed source returns the named
 /// `artifact-changed-in-place` error instead of retrying with unknown bytes.
 pub fn stage_snapshot(source: &Path) -> Result<StagedArtifact, StageError> {
-    match stage_in(&staging_directory(source), source) {
+    stage_snapshot_with_mode(source, StageMode::Link)
+}
+
+/// Stage `source` with an explicit link or copy mode.
+///
+/// [`StageMode::Link`] is the Cargo default: hard-link next to the artifact and
+/// copy only when the filesystem cannot link. [`StageMode::Copy`] is for an
+/// external `--library` builder: it always copies, so an in-place rewrite of
+/// the artifact cannot change the staged bytes. The local `.hotreload`
+/// directory is tried first in both modes; the system temp directory is the
+/// fallback when the artifact directory is not writable.
+pub fn stage_snapshot_with_mode(
+    source: &Path,
+    mode: StageMode,
+) -> Result<StagedArtifact, StageError> {
+    match stage_in(&staging_directory(source), source, mode) {
         Ok(staged) => Ok(staged),
         Err(error @ StageError::ArtifactChangedInPlace { .. }) => Err(error),
         Err(StageError::Io(_local_error)) => {
@@ -398,7 +430,7 @@ pub fn stage_snapshot(source: &Path) -> Result<StagedArtifact, StageError> {
             // is the fallback; a cross-volume link falls back to a copy.
             let fallback = directory();
             fs::create_dir_all(&fallback).map_err(StageError::Io)?;
-            stage_in(&fallback, source)
+            stage_in(&fallback, source, mode)
         }
     }
 }
@@ -415,10 +447,17 @@ pub fn stage(source: &Path) -> std::io::Result<PathBuf> {
         .map_err(StageError::into_io)
 }
 
-fn stage_in(directory: &Path, source: &Path) -> Result<StagedArtifact, StageError> {
+fn stage_in(
+    directory: &Path,
+    source: &Path,
+    mode: StageMode,
+) -> Result<StagedArtifact, StageError> {
     fs::create_dir_all(directory).map_err(StageError::Io)?;
     let before = ArtifactStamp::of(source)?;
     let staged = directory.join(staged_name(source, next_counter(), now_millis()));
+    if mode == StageMode::Copy {
+        return copy_into(source, staged, before);
+    }
     match fs::hard_link(source, &staged) {
         Ok(()) => {
             let after = match ArtifactStamp::of(source) {
@@ -712,7 +751,8 @@ mod tests {
         let root = unique_dir("public-link");
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
-        let probe = stage_in(&staging_directory(&artifact), &artifact).expect("stage kind");
+        let probe = stage_in(&staging_directory(&artifact), &artifact, StageMode::Link)
+            .expect("stage kind");
         let kind = probe.by;
         let probe_path = probe.path().to_path_buf();
         let _ = fs::remove_file(probe_path);
@@ -782,7 +822,8 @@ mod tests {
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
 
-        let staged = stage_in(&staging_directory(&artifact), &artifact).expect("stage");
+        let staged =
+            stage_in(&staging_directory(&artifact), &artifact, StageMode::Link).expect("stage");
         assert_eq!(
             staged.by,
             StagedBy::Link,
@@ -859,6 +900,7 @@ mod tests {
         fs::write(&artifact, b"generation bytes").unwrap();
 
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
+        assert!(!staged.is_copy(), "the default mode hard-links when it can");
         assert!(staged.path().exists());
         assert_eq!(fs::read(staged.path()).unwrap(), b"generation bytes");
         assert_eq!(
@@ -984,6 +1026,37 @@ mod tests {
         drop(file);
         fs::rename(&replacement, &artifact).unwrap();
 
+        let error = staged.verify().unwrap_err();
+        assert!(
+            error.to_string().starts_with("artifact-changed-in-place"),
+            "{error}"
+        );
+        assert!(!staged.path().exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_mode_copies_instead_of_linking() {
+        let root = unique_dir("copy-mode");
+        let artifact = root.join("libworker.dll");
+        fs::write(&artifact, b"generation bytes").unwrap();
+
+        let staged = stage_snapshot_with_mode(&artifact, StageMode::Copy).expect("copy stage");
+        assert!(staged.is_copy(), "explicit copy mode must not link");
+        assert_eq!(fs::read(staged.path()).unwrap(), b"generation bytes");
+
+        // An external --library builder rewrites the artifact in place. The
+        // staged copy must keep its own bytes so the loaded image is safe.
+        let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.write_all(b"builder changed!").unwrap();
+        file.flush().unwrap();
+        drop(file);
+        assert_eq!(
+            fs::read(staged.path()).unwrap(),
+            b"generation bytes",
+            "copy mode must not share bytes with an in-place rewrite"
+        );
         let error = staged.verify().unwrap_err();
         assert!(
             error.to_string().starts_with("artifact-changed-in-place"),

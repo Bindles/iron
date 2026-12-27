@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use hotreload::staging::stage;
+use hotreload::staging::{artifact_identity, stage, stage_snapshot};
 
 const SIZE: u64 = 100 * 1024 * 1024;
 const RUNS: usize = 7;
@@ -45,7 +45,19 @@ fn run(root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         std::env::consts::ARCH
     );
     println!("artifact: {:.1} MiB", SIZE as f64 / (1024.0 * 1024.0));
+    println!("target: hard link p50 < 1.0 ms, staged content unchanged");
     println!();
+
+    // Raw `fs::hard_link` is the floor: the staging call also takes two source
+    // snapshots and names a unique directory entry.
+    let mut raw_samples = Vec::with_capacity(RUNS);
+    for index in 0..RUNS {
+        let raw = root.join(format!("raw_link_{index}.dll"));
+        let started = Instant::now();
+        std::fs::hard_link(&artifact, &raw)?;
+        raw_samples.push(started.elapsed());
+        let _ = std::fs::remove_file(&raw);
+    }
 
     let mut link_samples = Vec::with_capacity(RUNS);
     for _ in 0..RUNS {
@@ -74,15 +86,37 @@ fn run(root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         let _ = std::fs::remove_file(&copy_target);
     }
 
+    // Assert both halves of the E3 proof: the staged file is a hard link with
+    // the same bytes as the source, and its p50 meets the < 1 ms target.
+    let checked = stage_snapshot(&artifact)?;
+    if checked.is_copy() {
+        return Err("staging used a copy; this benchmark requires a link-capable volume".into());
+    }
+    let source_identity = artifact_identity(&artifact)?;
+    let staged_identity = artifact_identity(checked.path())?;
+    if source_identity != staged_identity {
+        return Err("the hard-linked staged file has different bytes from the source".into());
+    }
+    checked.discard();
+
+    raw_samples.sort();
     link_samples.sort();
     copy_samples.sort();
+    let raw_p50 = raw_samples[raw_samples.len() / 2];
     let link_p50 = link_samples[link_samples.len() / 2];
     let copy_p50 = copy_samples[copy_samples.len() / 2];
+    println!("staged content: {source_identity} matches source (hard link)");
     println!(
-        "hard link p50 {:.1} us | min {:.1} us | max {:.1} us",
-        micros(link_p50),
-        micros(link_samples[0]),
-        micros(link_samples[link_samples.len() - 1])
+        "raw hard_link p50 {:.3} ms | min {:.3} ms | max {:.3} ms",
+        raw_p50.as_secs_f64() * 1000.0,
+        micros(raw_samples[0]) / 1000.0,
+        micros(raw_samples[raw_samples.len() - 1]) / 1000.0
+    );
+    println!(
+        "staged link p50 {:.3} ms | min {:.3} ms | max {:.3} ms",
+        link_p50.as_secs_f64() * 1000.0,
+        micros(link_samples[0]) / 1000.0,
+        micros(link_samples[link_samples.len() - 1]) / 1000.0
     );
     println!(
         "whole copy p50 {:.1} ms | min {:.1} ms | max {:.1} ms",
@@ -96,6 +130,14 @@ fn run(root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
             copy_p50.as_secs_f64() / link_p50.as_secs_f64()
         );
     }
+    if link_p50 >= Duration::from_millis(1) {
+        return Err(format!(
+            "staged link p50 {:.3} ms misses the < 1 ms target",
+            link_p50.as_secs_f64() * 1000.0
+        )
+        .into());
+    }
+    println!("assert: content unchanged, p50 < 1.000 ms");
     Ok(())
 }
 

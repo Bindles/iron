@@ -47,7 +47,7 @@ use axum::Router;
 use config::ConfigFile;
 use hotreload::{
     CargoBuilder, DrainDecision, Fingerprint, HealthGate, HealthMethod, LoadError, Profile,
-    ReloadPolicy, Reloaded, Reloader, TestWindowPolicy, Watcher, DEFAULT_DRAIN_KILL,
+    ReloadPolicy, Reloaded, Reloader, StageMode, TestWindowPolicy, Watcher, DEFAULT_DRAIN_KILL,
     DEFAULT_DRAIN_WARN, DEFAULT_HEALTH_TIMEOUT, DEFAULT_MAX_GENERATIONS,
     DEFAULT_TEST_WINDOW_DURATION, DEFAULT_TEST_WINDOW_FAILURE_THRESHOLD,
     DEFAULT_TEST_WINDOW_REQUESTS,
@@ -177,9 +177,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         );
         (builder.build()?, Some(builder))
     };
-    // Every mode hard-links the artifact before loading. `--library` expects
-    // an external builder to replace its output path; an in-place rewrite is
-    // not safe on Unix. Windows denies that write while the image is loaded.
+    // Cargo mode hard-links the artifact before loading because cargo replaces
+    // its output path. `--library` copies every generation because an external
+    // builder can rewrite the same file in place.
     let reloader = Arc::new(Reloader::open_with_policy(dylib, options.reload_policy())?);
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
@@ -1051,6 +1051,9 @@ impl Options {
         if let Some(window) = &self.test_window {
             policy = policy.with_test_window(window.clone());
         }
+        if self.library.is_some() {
+            policy = policy.with_staging(StageMode::Copy);
+        }
         policy
     }
 
@@ -1394,7 +1397,8 @@ Options:
                      counts after 50 ms of quiet. A larger value slows
                      detection; it never speeds it up.
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
-                     it and the watcher will load the new bytes
+                     it and the watcher will load the new bytes. Each
+                     generation is copied so an in-place rewrite is safe
   --health-path <path>  enable a read-only health gate on this absolute path;
                      the candidate must return 2xx before swap or promotion
   --health-method <GET|HEAD>  health gate method (default GET)
@@ -1502,6 +1506,11 @@ mod tests {
         assert!(options.manifest.is_none());
         assert!(options.package.is_none());
         assert_eq!(options.watch_paths(), vec![library.clone()]);
+        assert_eq!(
+            options.reload_policy().staging,
+            StageMode::Copy,
+            "--library must copy instead of linking"
+        );
         assert!(parse(&[
             "--library",
             library.to_str().unwrap(),
@@ -1612,6 +1621,7 @@ mod tests {
         assert!(!default_policy.canary);
         assert!(default_policy.test_window.is_none());
         assert_eq!(default_policy.max_generations, DEFAULT_MAX_GENERATIONS);
+        assert_eq!(default_policy.staging, StageMode::Link);
 
         let base = [
             "--manifest",

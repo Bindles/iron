@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use hotreload::protocol::StreamEvent;
-use hotreload::{Generation, LoadError, Request};
+use hotreload::{Generation, LoadError, Reloader, Request};
 
 struct Temp(PathBuf);
 
@@ -97,6 +97,43 @@ pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
         .expect("rustc is available");
     assert!(status.success(), "fixture guest failed to compile");
     output
+}
+
+#[test]
+fn two_staged_generations_load_and_the_first_drops_cleanly() {
+    let temp = Temp::new("two-gen");
+    let library = compile_guest(&temp, hotreload::ABI_FINGERPRINT);
+    let reloader = Reloader::open(&library).expect("first generation loads");
+    let first = reloader.current();
+    assert_eq!(
+        first.handle(Request::new("GET", "/")).unwrap().body,
+        b"hello"
+    );
+
+    let replacement = Temp::new("two-gen-next");
+    let next = compile_guest_with_body(&replacement, hotreload::ABI_FINGERPRINT, "bmV3");
+    std::fs::rename(&next, &library).expect("source replacement");
+    let second = reloader
+        .reload_from(&library)
+        .expect("second generation loads");
+    assert_eq!(
+        second.handle(Request::new("GET", "/")).unwrap().body,
+        b"new"
+    );
+    assert_eq!(
+        first.handle(Request::new("GET", "/")).unwrap().body,
+        b"hello",
+        "the first generation still serves while it is held"
+    );
+
+    drop(first);
+    assert_eq!(
+        second.handle(Request::new("GET", "/")).unwrap().body,
+        b"new",
+        "the second generation serves after the first drops"
+    );
+    drop(second);
+    drop(reloader);
 }
 
 #[test]

@@ -15,8 +15,8 @@
 //! * [`builder`] drives `cargo build` and finds the `cdylib` artifact.
 //! * [`platform`] holds the per-OS library handle, unload check, file locking
 //!   and path rules.
-//! * [`staging`] names the unique hard link of a generation and sweeps
-//!   abandoned links on the next start.
+//! * [`staging`] names the unique staged link or copy of a generation and
+//!   sweeps abandoned files on the next start.
 //! * [`watch`] is a deterministic content watcher for development hosts.
 //!
 //! # Boundary
@@ -130,4 +130,5 @@ pub use reloader::{
     DEFAULT_MAX_GENERATIONS, DEFAULT_TEST_WINDOW_DURATION, DEFAULT_TEST_WINDOW_FAILURE_THRESHOLD,
     DEFAULT_TEST_WINDOW_REQUESTS,
 };
+pub use staging::StageMode;
 pub use watch::{Fingerprint, Watcher};
