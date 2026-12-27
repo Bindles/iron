@@ -1827,7 +1827,7 @@ Four things happen around a swap:
   responses when it provides the identity. The tests cover a stable stage,
   changed size,   changed mtime, same-size rewrite, inode/file replacement and a
   copy fallback that shares no mutable bytes.
-- **Unchanged artifacts skip the load (E4, proven on `feat/hot-reload-e4`).**
+- **Unchanged artifacts skip the load (E4, proven on `feat/hot-reload-e4`, merged to `main`).**
   After a build, the loader stages the artifact and computes its identity
   (`<hash>:<length>`, above). When the identity matches the loaded generation's
   identity, staging discards the staged link and `Reloader::reload_from_outcome`
@@ -1849,6 +1849,40 @@ Four things happen around a swap:
   reloads 0 -> 1) against the 48.00 ms full load p50, within the full-load
   sample range (40.13-55.94 ms): no measurable regression. Raw output:
   `benchmarks/results/2026-12-27-windows-e4-unchanged.txt`.
+- **Empty-body fast path and `Bytes` bodies (E6, proven on `feat/hot-reload-e6`, not merged).**
+  The Axum host tests `body.size_hint().exact()`: `Some(0)` uses `Bytes::new()`
+  directly and never calls or polls `to_bytes`; a non-empty body keeps the
+  `Bytes` returned by `to_bytes` instead of copying it into a `Vec`. The
+  protocol body fields (`Request.body`, `Response.body`, `StreamEvent::Body`,
+  `StreamFrame::Body`) are `bytes::Bytes`, and the host and guest bridges move
+  them without `to_vec()`. This is a public type change: code that builds a
+  request or response struct literal with a `Vec<u8>` adds `.into()` or uses
+  `Bytes::from`; `Response::new` accepts `impl Into<Bytes>`. The workspace has
+  an explicit `bytes = "1"` dependency. The guest builds the Axum request with
+  `Body::from(request.body)` and returns the Axum `to_bytes` result as the
+  response body; the Hyper example uses `Full::new(request.body)` and
+  `body.to_bytes()` without a copy. Tests:
+  `an_empty_body_with_an_exact_zero_hint_is_not_polled` uses a custom
+  `http_body::Body` with an exact zero size hint whose `poll_frame` panics if
+  polled, and the request still returns `GET / (0)`;
+  `bodies_keep_one_allocation_from_host_to_generation_and_back` and
+  `bodies_keep_their_bytes_allocation_through_the_router` prove a 4 KiB
+  request/response keeps the same allocation (pointer equality) across host ->
+  generation -> host and protocol -> Axum -> protocol. The 2026-12-27 boundary
+  bench (5 alternating baseline/branch pairs per row; before `e03801a5`, after
+  `e1aaf3b8`) kept wire and body sizes identical (GET 148/0 B, POST 4 KiB
+  5,580/4,096 B, response 18 KiB 24,712/18,432 B); before/after medians were
+  GET encode 612.6 -> 602.1 ns, GET decode 1,826.1 -> 1,884.1 ns, POST encode
+  10,016.2 -> 9,970.0 ns, POST decode 8,523.9 -> 8,062.0 ns, response encode
+  40,373.1 -> 36,589.1 ns, response decode 36,026.4 -> 28,497.2 ns, copy
+  18 KiB control 210.0 -> 188.6 ns. Every range overlaps and the copy control
+  moved 10% between sides, so the codec shows no measurable change: the removed
+  4 KiB request and 18 KiB response copies cost about 0.2-0.4 us plus allocator
+  work, below bench noise. Raw output:
+  `benchmarks/results/2026-12-27-windows-e6-bytes.txt`. Checks: fmt, clippy and
+  focused tests pass (262 passed, 0 failed, 8 ignored across 22 test binaries
+  and groups); example crates check pass. Not merged to `main`; merge decision
+  is the next card.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread

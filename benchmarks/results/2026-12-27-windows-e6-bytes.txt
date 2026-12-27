@@ -1,0 +1,60 @@
+Hot reload E6 empty-body fast path and Bytes bodies (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Branch: feat/hot-reload-e6 (code commit e1aaf3b8). Baseline: main e03801a5.
+Command: cargo bench -p hotreload-cabi --bench boundary -- --filter <group>
+Groups: GET, POST 4, response 18, copy 18.
+Method: baseline worktree and branch worktree alternated 5 times per group;
+each run uses 5 rounds and iteration scale 1/1. Values are the median ns/op
+from those 5 runs, with the min-max range in parentheses.
+
+case                           wire B    body B  before median (range) ns     after median (range) ns
+encode GET (empty)                148         0  612.6  (427.3-655.0)          602.1  (435.7-640.3)
+decode GET (empty)                148         0  1826.1 (1342.5-1979.2)       1884.1 (1342.7-2036.4)
+encode POST 4 KiB                5580      4096  10016.2 (6887.9-10371.4)     9970.0 (8012.4-10122.0)
+decode POST 4 KiB                5580      4096  8523.9 (6682.1-9632.6)       8062.0 (7053.6-11225.0)
+encode response 18 KiB          24712     18432  40373.1 (35169.2-48851.5)    36589.1 (31444.6-47442.7)
+decode response 18 KiB          24712     18432  36026.4 (24615.0-37979.1)    28497.2 (22823.2-37880.0)
+copy 18 KiB (control)           18432     18432  210.0  (206.2-298.3)          188.6  (128.4-261.3)
+
+Wire and body sizes are identical before and after. Every row's before and
+after ranges overlap, and the copy control itself moved by 10% between the two
+sides, so the protocol codec shows no measurable change or regression on this
+host. That matches the change: the JSON/base64 codec is unchanged. E6 removes
+copies in the Axum host/guest layer and skips polling the empty body. The
+18 KiB copy control is about 189-210 ns, so removing one 4 KiB request copy and
+one 18 KiB response copy saves about 0.2-0.4 us plus allocator work per
+request, below the host's run-to-run bench noise.
+
+Test proof:
+- `an_empty_body_with_an_exact_zero_hint_is_not_polled` (hotreload-axum
+  host::tests): a custom `http_body::Body` returns
+  `SizeHint::with_exact(0)` and panics in `poll_frame`; the request still
+  returns 200 with body `GET / (0)`. This proves the exact-zero fast path takes
+  `Bytes::new()` without constructing or polling the `to_bytes` future.
+- `bodies_keep_one_allocation_from_host_to_generation_and_back`
+  (hotreload-axum host::tests): a 4 KiB `Bytes` enters `Body::from(payload)`
+  and reaches the generation with the same pointer; the response body leaves
+  the host with that pointer again.
+- `bodies_keep_their_bytes_allocation_through_the_router` (hotreload-axum
+  guest::tests): a 4 KiB `protocol::Request.body` pointer is the pointer the
+  Axum handler receives as `Bytes`, and the returned response body keeps the
+  same allocation.
+
+Public shape: `protocol::Request.body`, `protocol::Response.body`,
+`StreamEvent::Body` and `StreamFrame::Body` now hold `bytes::Bytes`;
+`Response::new` takes `impl Into<Bytes>`. The host moves `to_bytes` output
+directly and the guest builds Axum requests with `Body::from(request.body)`,
+returning `to_bytes` output without `to_vec()`. The Hyper guest uses
+`Full::new(request.body)` and `body.to_bytes()` without `.to_vec()`. The
+workspace has an explicit `bytes = "1"` dependency; `http-body = "1"` is a
+dev-dependency only for the unpolled-body test.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --all-targets -- -D warnings` pass;
+`cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli
+--no-fail-fast` pass (262 passed, 0 failed, 8 ignored across 22 test binaries
+and groups; 3 new tests); `cargo check -p hotreload-hyper-guest
+-p hotreload-demo-guest -p hotreload-demo-host -p hotreload-cli
+-p hotreload-testkit -p iron-ruby-live -p hello-hot-reload --all-targets`
+pass (`hotreload-laravel-guest` is not a workspace package).

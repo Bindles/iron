@@ -1422,3 +1422,72 @@ merge decision is the next card. Open: E4 merge decision, the parked E3 staging
 target (< 1 ms; 1.541 ms p50), the parked E1 10k scan target (< 5 ms; 17.47 ms
 p50), the Windows change-time API probe, and the earlier open items (visible
 pointer-click pass, other browsers, auth flows, screens below 320 px).
+
+## Hot reload E4 merged and live docs redeployed (2026-12-27, main)
+
+E4 (`feat/hot-reload-e4`, code `2f48459d`, proof/docs `c9208893`) was merged to
+`main` by fast-forward (`7465a487` -> `c9208893`, 12 files, +734/-48).
+Release records were refreshed in `e03801a5`: release CLI rebuilt 6,836,736
+bytes, sha256
+`f43e8468831083f8a3d71245b78e18d9be40d7ad0dcaed1d9eaba8f5c439c394`; SBOM
+sha256 `692e15e6f58d7eda829718bab989ca76f52c6ab1919f4eefb9ffb361ca3acdab`;
+provenance 1,533 artifacts `dirty=false`; both `release-artifacts.mjs --check`
+and `release-provenance.mjs --check` pass. Live docs were redeployed from
+`e03801a5`: `/build.json` commit
+`e03801a5136cd8e64715e2d4c007b260bd1fde1e` with `dirty:false` and built_at
+`2026-12-27T11:21:47.100Z`; home and `/docs/browser-gate` HTTP 200;
+`check:live` and `check:links` pass (3,183 internal links ok, 56 external links
+ok, no 429 warnings). Preview deploy
+`52c3d11b-431a-429e-8e25-45cc1f20b63a` (request
+`816513a3-0c15-42c5-a83d-69c1236bc230`); production deploy
+`3f71743d-f64d-4b51-9b25-d13da756581e` (request
+`f0d15bc1-8950-4a1e-8ea3-0aea6e1f344a`), both succeeded and production inspect
+shows published.
+
+## Hot reload E6 empty-body fast path and Bytes bodies (2026-12-27, branch)
+
+On `feat/hot-reload-e6` from `main` `e03801a5` (code commit `e1aaf3b8`): the
+Axum host now takes `Bytes::new()` without calling or polling `to_bytes` when
+`body.size_hint().exact()` is `Some(0)`, and keeps the `Bytes` returned by
+`to_bytes` for a non-empty body instead of copying it into a `Vec`. The
+protocol body fields (`Request.body`, `Response.body`, `StreamEvent::Body`,
+`StreamFrame::Body`) are `bytes::Bytes`; the guest builds Axum requests with
+`Body::from(request.body)` and returns the `to_bytes` result without `to_vec()`;
+the Hyper guest uses `Full::new(request.body)` and `body.to_bytes()` without a
+copy. This is a public type change: code that builds a `Request`/`Response`
+literal with `Vec<u8>` needs `.into()` or `Bytes::from`; `Response::new`
+accepts `impl Into<Bytes>`. An explicit `bytes = "1"` workspace dependency and
+a dev-only `http-body = "1"` test dependency were added.
+
+Proof tests: `an_empty_body_with_an_exact_zero_hint_is_not_polled` uses a
+custom `http_body::Body` with an exact zero size hint whose `poll_frame` panics
+if polled, and the request still returns `GET / (0)`;
+`bodies_keep_one_allocation_from_host_to_generation_and_back` and
+`bodies_keep_their_bytes_allocation_through_the_router` prove 4 KiB request and
+response bodies keep the same pointer from host -> generation -> host and from
+the protocol request -> Axum handler -> protocol response. Boundary bench
+`cargo bench -p hotreload-cabi --bench boundary` (5 alternating baseline/branch
+pairs per row group; baseline main `e03801a5`, branch `e1aaf3b8`) kept wire and
+body sizes identical (GET 148/0 B; POST 4 KiB 5,580/4,096 B; response 18 KiB
+24,712/18,432 B); before/after medians were GET encode 612.6 -> 602.1 ns, GET
+decode 1,826.1 -> 1,884.1 ns, POST encode 10,016.2 -> 9,970.0 ns, POST decode
+8,523.9 -> 8,062.0 ns, response encode 40,373.1 -> 36,589.1 ns, response decode
+36,026.4 -> 28,497.2 ns, copy 18 KiB control 210.0 -> 188.6 ns; every range
+overlaps (the copy control moved 10% between sides), so the codec shows no
+measurable change, as expected: the removed 4 KiB request and 18 KiB response
+copies cost about 0.2-0.4 us plus allocator work, below the bench's host noise.
+Raw output: `benchmarks/results/2026-12-27-windows-e6-bytes.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --all-targets -- -D warnings` pass;
+`cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli
+--no-fail-fast` pass (262 passed, 0 failed, 8 ignored across 22 test binaries
+and groups; 3 new tests); `cargo check -p hotreload-hyper-guest
+-p hotreload-demo-guest -p hotreload-demo-host -p hotreload-cli
+-p hotreload-testkit -p iron-ruby-live -p hello-hot-reload --all-targets` pass
+(`hotreload-laravel-guest` is not a workspace package). Branch is not merged
+to `main`; merge decision is the next card. Open: E6 merge decision, the parked
+E3 staging target (< 1 ms; 1.541 ms p50), the parked E1 10k scan target (< 5
+ms; 17.47 ms p50), the Windows change-time API probe, and the earlier open
+items (visible pointer-click pass, other browsers, auth flows, screens below
+320 px).
