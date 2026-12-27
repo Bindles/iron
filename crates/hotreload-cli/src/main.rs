@@ -420,6 +420,31 @@ fn command_process(command: &str) -> Command {
     }
 }
 
+/// What the last `DevHost::load` did, so `success` can report it correctly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoadOutcome {
+    /// A new generation is serving.
+    Swapped,
+    /// A canary generation is ready; the primary is unchanged.
+    Canary,
+    /// The artifact bytes equal the loaded generation; no swap happened.
+    Unchanged,
+}
+
+/// The line printed after a load finishes.
+fn finished_line(outcome: LoadOutcome, tag: &str, elapsed: Duration) -> String {
+    match outcome {
+        LoadOutcome::Swapped => {
+            format!("[{tag}] Swapped generation in {} ms", elapsed.as_millis())
+        }
+        LoadOutcome::Canary => format!(
+            "[{tag}] Canary loaded in {} ms; primary generation unchanged.",
+            elapsed.as_millis()
+        ),
+        LoadOutcome::Unchanged => format!("[{tag}] artifact unchanged; no swap"),
+    }
+}
+
 /// The real host: a content watcher, a builder, and a reloader.
 struct DevHost {
     watcher: Watcher,
@@ -428,7 +453,7 @@ struct DevHost {
     status: LiveReload,
     poll: Duration,
     settle: Duration,
-    last_load_published: bool,
+    last_load: LoadOutcome,
 }
 
 impl Host for DevHost {
@@ -461,13 +486,14 @@ impl Host for DevHost {
     }
 
     fn load(&mut self, artifact: &std::path::Path) -> Result<(), String> {
-        self.last_load_published = false;
+        self.last_load = LoadOutcome::Swapped;
         match self.reloader.reload_from_outcome(artifact) {
             Ok(Reloaded::Swapped(_)) => {
-                self.last_load_published = true;
+                self.last_load = LoadOutcome::Swapped;
                 Ok(())
             }
             Ok(Reloaded::Canary(generation)) => {
+                self.last_load = LoadOutcome::Canary;
                 println!(
                     "Canary generation ABI {:#018x} loaded; normal traffic stays on the primary. Promote with POST /__hotreload/canary/promote or roll back with POST /__hotreload/canary/rollback.",
                     generation.abi()
@@ -475,8 +501,9 @@ impl Host for DevHost {
                 Ok(())
             }
             Ok(Reloaded::Unchanged) => {
-                // Preserve the existing host behavior for an unchanged artifact.
-                self.last_load_published = true;
+                // The loader already skipped the load: this is not a swap and
+                // must not wake open pages or advance the browser generation.
+                self.last_load = LoadOutcome::Unchanged;
                 Ok(())
             }
             Err(error @ LoadError::GenerationLimit { .. }) => {
@@ -493,21 +520,16 @@ impl Host for DevHost {
     }
 
     fn success(&mut self, elapsed: Duration) {
-        // A canary load does not publish a new primary generation, so the
-        // browser is not woken until the canary is promoted. Clear the
-        // building state so a later promotion can publish normally.
-        if !self.last_load_published {
-            self.status.canary_loaded(elapsed);
-            let tag = self.status.last_trace_tag().unwrap_or_default();
-            println!(
-                "[{tag}] Canary loaded in {} ms; primary generation unchanged.",
-                elapsed.as_millis()
-            );
-            return;
+        // Canary and unchanged results do not publish a new primary
+        // generation, so open pages stop showing the building state without
+        // refreshing. A swapped generation advances the browser generation.
+        match self.last_load {
+            LoadOutcome::Swapped => self.status.success(elapsed),
+            LoadOutcome::Canary => self.status.canary_loaded(elapsed),
+            LoadOutcome::Unchanged => self.status.artifact_unchanged(elapsed),
         }
-        self.status.success(elapsed);
         let tag = self.status.last_trace_tag().unwrap_or_default();
-        println!("[{tag}] Swapped generation in {} ms", elapsed.as_millis());
+        println!("{}", finished_line(self.last_load, &tag, elapsed));
     }
 }
 
@@ -528,7 +550,7 @@ fn development_loop(
         status,
         poll,
         settle,
-        last_load_published: true,
+        last_load: LoadOutcome::Swapped,
     };
     drive(&mut host, start);
 }
@@ -2141,6 +2163,16 @@ mod tests {
         assert_eq!(host.successes, 1);
         assert!(host.failures.is_empty());
         std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn load_finish_lines_name_unchanged_and_swap() {
+        let unchanged = finished_line(LoadOutcome::Unchanged, "abc", Duration::from_millis(9));
+        assert_eq!(unchanged, "[abc] artifact unchanged; no swap");
+        let swapped = finished_line(LoadOutcome::Swapped, "def", Duration::from_millis(12));
+        assert_eq!(swapped, "[def] Swapped generation in 12 ms");
+        let canary = finished_line(LoadOutcome::Canary, "ghi", Duration::from_millis(5));
+        assert!(canary.contains("Canary loaded"), "{canary}");
     }
 
     #[test]

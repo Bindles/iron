@@ -310,8 +310,8 @@ pub enum Reloaded {
     /// A new generation is loaded as a canary and is not serving normal
     /// traffic yet.
     Canary(Arc<Generation>),
-    /// The artifact bytes equal the loaded generation; nothing was staged,
-    /// loaded or swapped.
+    /// The artifact bytes equal the loaded generation; the staged link was
+    /// discarded, and nothing was loaded or swapped.
     Unchanged,
 }
 

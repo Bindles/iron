@@ -489,6 +489,19 @@ impl LiveReload {
         self.publish(&mut status, "canary-loaded", "status");
     }
 
+    /// Mark a rebuild whose artifact bytes did not change as finished.
+    ///
+    /// The generation does not change and no swap happened, so an open page
+    /// stops showing the building state without refreshing. The elapsed time
+    /// is still recorded for the status view.
+    pub fn artifact_unchanged(&self, duration: Duration) {
+        let mut status = self.lock();
+        status.building = false;
+        status.error = None;
+        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        self.publish(&mut status, "unchanged", "status");
+    }
+
     /// Mark a build as failed.
     ///
     /// The generation does not change, so the browser keeps the old page. The
@@ -2138,6 +2151,21 @@ mod tests {
         assert_eq!(value["generation"], 1);
         assert_eq!(value["building"], false);
         assert_eq!(value["last_build_ms"], 4);
+    }
+
+    #[test]
+    fn unchanged_artifact_keeps_the_generation_and_clears_building() {
+        let live = LiveReload::new();
+        live.begin();
+        live.artifact_unchanged(Duration::from_millis(7));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(
+            value["generation"], 0,
+            "an unchanged artifact is not a swap"
+        );
+        assert_eq!(value["building"], false);
+        assert_eq!(value["error"], serde_json::Value::Null);
+        assert_eq!(value["last_build_ms"], 7);
     }
 
     #[test]

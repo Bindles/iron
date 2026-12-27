@@ -1,26 +1,30 @@
 //! Reload phase benchmark: build, stage, load, warm and the first request.
 //!
 //! ```text
-//! cargo bench -p hotreload-cabi --bench reload [-- --smoke] [--no-build] [--edit]
+//! cargo bench -p hotreload-cabi --bench reload [-- --smoke] [--no-build] [--edit] [--unchanged]
 //! ```
 //!
 //! By default the worker is built once and then measured, so the run reports
 //! the post-build phases. `--edit` appends a comment to the demo worker between
 //! samples and restores the file afterwards, so the split includes cargo's work.
-//! The file is restored even on panic or early exit.
+//! The file is restored even on panic or early exit. `--unchanged` runs the
+//! E4 lane: each sample appends a comment (the artifact bytes stay identical),
+//! rebuilds, reloads through `Reloader`, and asserts zero swaps with the
+//! first-request latency before and after the save.
 //!
 //! Phases are reported separately because a total tells you nothing about what
 //! to fix. `stage` and `load` include the warm hook, because the loader runs
 //! warm before it publishes a generation.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hotreload::guest::{Buffer, STATUS_OK};
 use hotreload::platform::LibraryHandle;
 use hotreload::protocol;
 use hotreload::staging::artifact_signature;
-use hotreload::{CargoBuilder, Generation, Request, Watcher};
+use hotreload::{CargoBuilder, Generation, Reloaded, Reloader, Request, Watcher};
 
 const PACKAGE: &str = "hotreload-demo-guest";
 
@@ -52,6 +56,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!();
 
     let builder = CargoBuilder::new(&manifest, PACKAGE);
+    if options.unchanged {
+        return run_unchanged(&options, &source, &mut restore, &builder);
+    }
     let mut rows = Vec::with_capacity(options.samples);
     for sample in 0..options.samples {
         let mut detect = Duration::ZERO;
@@ -189,6 +196,193 @@ fn cold_first_request(dylib: &Path, sample: usize) -> Result<Duration, Box<dyn s
     outcome
 }
 
+/// E4 lane: comment-only edits build the same artifact bytes, so the loader
+/// skips the load and keeps the generation. `full load` is the reference path
+/// that a changed artifact still takes.
+fn run_unchanged(
+    options: &Options,
+    source: &Path,
+    restore: &mut Restore,
+    builder: &CargoBuilder,
+) -> Result<(), Box<dyn std::error::Error>> {
+    restore.keep_original();
+    let samples = options.samples;
+    let dylib = builder.build()?;
+    let baseline = artifact_signature(&dylib)?;
+    let reloader = Reloader::open(&dylib)?;
+    let initial = reloader.journal();
+    let current = reloader.current();
+    let mut rows = Vec::with_capacity(options.samples);
+    for sample in 0..options.samples {
+        let started = Instant::now();
+        let before = reloader.handle(Request::new("GET", "/"))?;
+        let first_before = started.elapsed();
+        if before.status != 200 {
+            return Err(format!("worker returned HTTP {} before the edit", before.status).into());
+        }
+
+        // A comment-only edit: cargo rebuilds the worker, but the cdylib bytes
+        // must stay identical to the loaded generation.
+        let original = restore.original.clone();
+        std::fs::write(
+            source,
+            format!("{original}\n// e4 comment-only edit {sample}\n"),
+        )?;
+        let build_started = Instant::now();
+        let rebuilt = builder.build()?;
+        let build = build_started.elapsed();
+        restore.keep_original();
+        let signature = artifact_signature(&rebuilt)?;
+        if signature != baseline {
+            return Err(format!(
+                "comment-only edit changed the artifact bytes: {baseline:?} -> {signature:?}"
+            )
+            .into());
+        }
+
+        let skip_started = Instant::now();
+        let outcome = reloader.reload_from_outcome(&rebuilt)?;
+        let skip = skip_started.elapsed();
+        if !matches!(outcome, Reloaded::Unchanged) {
+            return Err("the reloader did not skip an unchanged artifact".into());
+        }
+        let journal = reloader.journal();
+        if journal.generation != initial.generation || journal.reloads != initial.reloads {
+            return Err(format!(
+                "unchanged save swapped: generation {} -> {}, reloads {} -> {}",
+                initial.generation, journal.generation, initial.reloads, journal.reloads
+            )
+            .into());
+        }
+        if !Arc::ptr_eq(&current, &reloader.current()) {
+            return Err("unchanged save replaced the current generation".into());
+        }
+
+        let started = Instant::now();
+        let after = reloader.handle(Request::new("GET", "/"))?;
+        let first_after = started.elapsed();
+        if after.status != 200 {
+            return Err(format!("worker returned HTTP {} after the edit", after.status).into());
+        }
+
+        // Reference lane: what a changed artifact still pays (stage, load,
+        // warm). It loads the same bytes into a fresh generation and drops it.
+        let full_started = Instant::now();
+        let full = Generation::load_staged(&rebuilt)?;
+        let full_load = full_started.elapsed();
+        let full_response = full.handle(Request::new("GET", "/"))?;
+        if full_response.status != 200 {
+            return Err(format!("full load returned HTTP {}", full_response.status).into());
+        }
+        drop(full);
+
+        rows.push(UnchangedRow {
+            build,
+            skip,
+            full_load,
+            first_before,
+            first_after,
+            bytes: signature.1,
+        });
+    }
+
+    println!();
+    for (index, row) in rows.iter().enumerate() {
+        println!(
+            "sample {index}: comment-only cargo+build {:.1} ms | unchanged skip {:.2} ms | full load (if not skipped) {:.2} ms | first request before {:.3} ms | after {:.3} ms | {} bytes | swaps 0",
+            millis(row.build),
+            millis(row.skip),
+            millis(row.full_load),
+            millis(row.first_before),
+            millis(row.first_after),
+            row.bytes
+        );
+    }
+    let builds = p50(&rows, |row| millis(row.build));
+    let skips = p50(&rows, |row| millis(row.skip));
+    let fulls = p50(&rows, |row| millis(row.full_load));
+    let befores = p50(&rows, |row| millis(row.first_before));
+    let afters = p50(&rows, |row| millis(row.first_after));
+    println!();
+    println!(
+        "p50: comment-only cargo+build {builds:.1} ms | unchanged skip {skips:.2} ms | full load (if not skipped) {fulls:.2} ms | first request before {befores:.3} ms | after {afters:.3} ms"
+    );
+    // Changed artifact lane: one real swap through the same Reloader, to show
+    // the changed path still loads in line with the full-load reference.
+    let original = restore.original.clone();
+    std::fs::write(
+        source,
+        format!(
+            "{original}\n#[no_mangle]\npub extern \"C\" fn e4_changed_marker() -> u32 {{ 1 }}\n"
+        ),
+    )?;
+    let changed_build_started = Instant::now();
+    let changed = builder.build()?;
+    let changed_build = changed_build_started.elapsed();
+    restore.keep_original();
+    let changed_signature = artifact_signature(&changed)?;
+    if changed_signature == baseline {
+        return Err("the changed edit produced identical artifact bytes".into());
+    }
+    let swap_started = Instant::now();
+    let outcome = reloader.reload_from_outcome(&changed)?;
+    let swap_load = swap_started.elapsed();
+    if !matches!(outcome, Reloaded::Swapped(_)) {
+        return Err("the reloader did not load a changed artifact".into());
+    }
+    let final_journal = reloader.journal();
+    if final_journal.generation != initial.generation + 1
+        || final_journal.reloads != initial.reloads + 1
+    {
+        return Err(format!(
+            "changed edit did not swap once: generation {} -> {}, reloads {} -> {}",
+            initial.generation, final_journal.generation, initial.reloads, final_journal.reloads
+        )
+        .into());
+    }
+    let changed_response = reloader.handle(Request::new("GET", "/"))?;
+    if changed_response.status != 200 {
+        return Err(format!("changed worker returned HTTP {}", changed_response.status).into());
+    }
+    println!(
+        "changed edit: cargo+build {:.1} ms | reload (stage+load+warm) {:.2} ms | full load (if not skipped) p50 {:.2} ms | generation {} -> {} | reloads {} -> {} | {} bytes",
+        millis(changed_build),
+        millis(swap_load),
+        fulls,
+        initial.generation,
+        final_journal.generation,
+        initial.reloads,
+        final_journal.reloads,
+        changed_signature.1
+    );
+    println!();
+    println!(
+        "assert: swaps 0 over {samples} comment-only saves | generation {} -> {} | reloads {} -> {} | skip is {:.1}x cheaper than a full load | changed reload is {:.1}x the full load p50",
+        initial.generation,
+        initial.generation + 1,
+        initial.reloads,
+        initial.reloads + 1,
+        fulls / skips,
+        millis(swap_load) / fulls
+    );
+    Ok(())
+}
+
+struct UnchangedRow {
+    build: Duration,
+    skip: Duration,
+    full_load: Duration,
+    first_before: Duration,
+    first_after: Duration,
+    bytes: u64,
+}
+
+fn p50(rows: &[UnchangedRow], value: impl Fn(&UnchangedRow) -> f64) -> f64 {
+    let mut values: Vec<f64> = rows.iter().map(value).collect();
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
 fn prebuilt(manifest: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -234,6 +428,7 @@ struct Options {
     samples: usize,
     build: bool,
     edit: bool,
+    unchanged: bool,
 }
 
 impl Options {
@@ -242,6 +437,7 @@ impl Options {
             samples: 3,
             build: true,
             edit: false,
+            unchanged: false,
         };
         let mut arguments = std::env::args().skip(1);
         while let Some(argument) = arguments.next() {
@@ -250,6 +446,7 @@ impl Options {
                 "--smoke" => options.samples = 1,
                 "--no-build" => options.build = false,
                 "--edit" => options.edit = true,
+                "--unchanged" => options.unchanged = true,
                 "--samples" => {
                     let value = arguments.next().ok_or("--samples needs a count")?;
                     options.samples = value
@@ -257,7 +454,9 @@ impl Options {
                         .map_err(|_| format!("--samples needs a count, got {value}"))?;
                 }
                 "-h" | "--help" => {
-                    println!("Usage: reload [--smoke] [--no-build] [--edit] [--samples N]");
+                    println!(
+                        "Usage: reload [--smoke] [--no-build] [--edit] [--unchanged] [--samples N]"
+                    );
                     std::process::exit(0);
                 }
                 other => return Err(format!("unknown argument {other}").into()),
@@ -265,6 +464,12 @@ impl Options {
         }
         if options.samples == 0 {
             return Err("--samples must be at least 1".into());
+        }
+        if options.unchanged && !options.build {
+            return Err("--unchanged needs a build; drop --no-build".into());
+        }
+        if options.unchanged && options.edit {
+            return Err("--unchanged and --edit do the same edit; pass one".into());
         }
         Ok(options)
     }

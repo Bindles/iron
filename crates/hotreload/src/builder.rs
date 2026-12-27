@@ -212,6 +212,13 @@ impl CargoBuilder {
             for argument in dev_arguments(tuning, host_triple().as_deref(), user_flags) {
                 command.arg(argument);
             }
+            // A fixed timestamp makes repeated fast-dev builds of the same
+            // source byte-identical (comments and formatting do not change
+            // the artifact), so the loader can skip an unchanged artifact.
+            // Respect a SOURCE_DATE_EPOCH the caller already set.
+            if std::env::var_os("SOURCE_DATE_EPOCH").is_none() {
+                command.env("SOURCE_DATE_EPOCH", "0");
+            }
             println!(
                 "fast dev: debuginfo {}, split debuginfo {}, linker {}",
                 if tuning.reduced_debug {
