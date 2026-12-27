@@ -1313,3 +1313,29 @@ Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
 --all-targets -- -D warnings` pass; staging unit tests 18 pass;
 `load_generation` 8 pass. Branch is not merged to `main`. Open: the parked
 E3 staging target, the parked E1 10k scan target, and earlier open items.
+
+## Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)
+
+On `feat/hot-reload-e5` from `main` `7ff75743` (code commit `e617834d`): the
+E5 warm and shutdown hooks already on `main` were checked against issue #1's
+E5 card. This round adds the missing acceptance proof.
+
+Reload bench `cargo bench -p hotreload-cabi --bench reload -- --samples 7`
+first-request phase on the demo guest: p50 0.96 ms before warm (fresh raw
+cdylib dispatch without `hot_reload_warm`) vs 0.16 ms after warm
+(`Generation::load_staged` runs warm); 6x faster, target under 10 ms met.
+Raw output: `benchmarks/results/2026-12-27-windows-reload-first-request.txt`.
+
+Reclaim test `cargo test -p hotreload-cabi --test e5_warm_reclaim
+-- --nocapture`: 20 real loads/warm/request/drop cycles of the Axum demo
+guest gave RSS 21.69 -> 21.73 MiB (+0.04 MiB, limit 8 MiB) and thread count
+5 -> 5 (limit +2). Raw output:
+`benchmarks/results/2026-12-27-windows-e5-reclaim.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --all-targets -- -D warnings` pass;
+`cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli
+--no-fail-fast` pass (254 passed, 0 failed, 8 ignored across 21 test binaries
+and groups); `e5_warm_reclaim` 1 pass; reload bench 7 samples pass. Branch is
+not merged to `main`. Open: E5 merge decision, the parked E3 staging
+target, the parked E1 10k scan target, and earlier open items.

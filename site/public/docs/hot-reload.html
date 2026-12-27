@@ -2216,8 +2216,15 @@ copy fallback that shares no mutable bytes.</p>
 <li><p><strong>Warm and reclaim.</strong> A worker may export <code>hot_reload_warm</code> and
 <code>hot_reload_shutdown</code>. The Axum <code>export!</code> macro emits both; the loader warms
 after the ABI and protocol checks and calls shutdown on a dedicated thread
-before unload. The first request after a load takes 0.64 ms (target: under
-10 ms). 200 handler-shutdown cycles each release one worker; 20 warm/shutdown
+before unload. The reload bench&#39;s first-request phase now measures both
+lanes on the same demo guest: p50 0.96 ms before warm (fresh copy dispatched
+without <code>hot_reload_warm</code>, lazy runtime and router) vs 0.16 ms after warm
+(7 samples; 6x faster; target under 10 ms met; earlier run 0.64 ms). Raw
+output: <code>benchmarks/results/2026-12-27-windows-reload-first-request.txt</code>.
+The 20-reload test <code>twenty_reloads_reclaim_runtime_threads_and_memory</code>
+measured resident memory 21.69 -&gt; 21.73 MiB (+0.04 MiB) and threads 5 -&gt; 5
+(<code>benchmarks/results/2026-12-27-windows-e5-reclaim.txt</code>). Earlier runs:
+200 handler-shutdown cycles each release one worker; 20 warm/shutdown
 cycles leave nothing to shut down; 200 served swaps add 0.02 MiB of resident
 memory.</p>
 </li>

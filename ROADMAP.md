@@ -1324,6 +1324,30 @@ Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
 --all-targets -- -D warnings` pass; staging unit tests 18 pass; `load_generation`
 8 pass. This branch is not merged to `main`.
 
+## Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)
+
+On `feat/hot-reload-e5` from `main` `7ff75743` (code commit `e617834d`): the
+E5 warm and shutdown hooks already on `main` were checked against issue #1's
+E5 card. This round adds the missing acceptance proof:
+
+- `crates/hotreload/benches/reload.rs` now measures first request after load
+  before warm (fresh raw cdylib dispatch, lazy runtime/router) and after warm
+  (`Generation::load_staged` calls `hot_reload_warm`), 7 samples on the demo
+  guest: p50 0.96 ms before warm vs 0.16 ms after warm (6x faster; target
+  under 10 ms met). Raw output:
+  `benchmarks/results/2026-12-27-windows-reload-first-request.txt`.
+- `crates/hotreload/tests/e5_warm_reclaim.rs` loads, warms, serves and drops
+  the real Axum demo guest 20 times: RSS 21.69 -> 21.73 MiB (+0.04 MiB, limit
+  8 MiB), thread count 5 -> 5 (limit +2). Raw output:
+  `benchmarks/results/2026-12-27-windows-e5-reclaim.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --all-targets -- -D warnings` pass;
+`cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli
+--no-fail-fast` pass (254 passed, 0 failed, 8 ignored across 21 test binaries
+and groups); `e5_warm_reclaim` 1 pass; reload bench 7 samples pass. This
+branch is not merged to `main`.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

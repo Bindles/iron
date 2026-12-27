@@ -1,0 +1,22 @@
+Hot reload E5 20-reload reclaim proof (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Command: cargo test -p hotreload-cabi --test e5_warm_reclaim -- --nocapture
+Branch: feat/hot-reload-e5 (code commit e617834d), test profile.
+Worker: examples/hot-reload/guest (hotreload-demo-guest), real Axum guest.
+
+The test does one warm-up load, serve and drop outside the baseline, then 20
+cycles of Generation::load_staged (calls hot_reload_warm), one GET / (HTTP
+200), and drop (calls hot_reload_shutdown before unload). It samples resident
+memory and the process thread count before and after the 20 cycles.
+
+running 1 test
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker system default
+20 reloads: RSS 21.69 MiB -> 21.73 MiB | delta +0.04 MiB
+20 reloads: threads 5 -> 5
+test twenty_reloads_reclaim_runtime_threads_and_memory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s
+
+Result: RSS growth +0.04 MiB over 20 reloads (test limit 8 MiB); thread count
+stayed 5 -> 5 (test limit +2). No runtime leak was observed.

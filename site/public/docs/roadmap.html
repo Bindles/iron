@@ -263,6 +263,7 @@
               <li><a href="#hot-reload-e1-stat-gated-proof-and-parked-10k-target-2026-12-27-main">Hot reload E1 stat-gated proof and parked 10k target (2026-12-27, main)</a></li>
               <li><a href="#hot-reload-e2-settled-wait-proof-2026-12-27-main">Hot reload E2 settled-wait proof (2026-12-27, main)</a></li>
               <li><a href="#hot-reload-e3-staging-copy-mode-and-link-target-2026-12-27-branch">Hot reload E3 staging copy mode and link target (2026-12-27, branch)</a></li>
+              <li><a href="#hot-reload-e5-warm-at-load-and-reclaim-proof-2026-12-27-branch">Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1545,6 +1546,26 @@ output is in <code>benchmarks/results/2026-12-27-windows-stage-link.txt</code>.<
 <p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo test -p hotreload-cabi -p hotreload-cli --no-fail-fast</code> pass (160 passed, 0 failed, 5 ignored across
 15 test binaries and groups); <code>cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings</code> pass; staging unit tests 18 pass; <code>load_generation</code>
 8 pass. This branch is not merged to <code>main</code>.</p>
+<h2 id="hot-reload-e5-warm-at-load-and-reclaim-proof-2026-12-27-branch">Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e5</code> from <code>main</code> <code>7ff75743</code> (code commit <code>e617834d</code>): the
+E5 warm and shutdown hooks already on <code>main</code> were checked against issue #1&#39;s
+E5 card. This round adds the missing acceptance proof:</p>
+<ul>
+<li><code>crates/hotreload/benches/reload.rs</code> now measures first request after load
+before warm (fresh raw cdylib dispatch, lazy runtime/router) and after warm
+(<code>Generation::load_staged</code> calls <code>hot_reload_warm</code>), 7 samples on the demo
+guest: p50 0.96 ms before warm vs 0.16 ms after warm (6x faster; target
+under 10 ms met). Raw output:
+<code>benchmarks/results/2026-12-27-windows-reload-first-request.txt</code>.</li>
+<li><code>crates/hotreload/tests/e5_warm_reclaim.rs</code> loads, warms, serves and drops
+the real Axum demo guest 20 times: RSS 21.69 -&gt; 21.73 MiB (+0.04 MiB, limit
+8 MiB), thread count 5 -&gt; 5 (limit +2). Raw output:
+<code>benchmarks/results/2026-12-27-windows-e5-reclaim.txt</code>.</li>
+</ul>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo clippy -p hotreload-cabi -p hotreload-axum -p hotreload-cli --all-targets -- -D warnings</code> pass;
+<code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (254 passed, 0 failed, 8 ignored across 21 test binaries
+and groups); <code>e5_warm_reclaim</code> 1 pass; reload bench 7 samples pass. This
+branch is not merged to <code>main</code>.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

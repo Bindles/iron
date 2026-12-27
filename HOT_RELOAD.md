@@ -1830,8 +1830,15 @@ Four things happen around a swap:
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread
-  before unload. The first request after a load takes 0.64 ms (target: under
-  10 ms). 200 handler-shutdown cycles each release one worker; 20 warm/shutdown
+  before unload. The reload bench's first-request phase now measures both
+  lanes on the same demo guest: p50 0.96 ms before warm (fresh copy dispatched
+  without `hot_reload_warm`, lazy runtime and router) vs 0.16 ms after warm
+  (7 samples; 6x faster; target under 10 ms met; earlier run 0.64 ms). Raw
+  output: `benchmarks/results/2026-12-27-windows-reload-first-request.txt`.
+  The 20-reload test `twenty_reloads_reclaim_runtime_threads_and_memory`
+  measured resident memory 21.69 -> 21.73 MiB (+0.04 MiB) and threads 5 -> 5
+  (`benchmarks/results/2026-12-27-windows-e5-reclaim.txt`). Earlier runs:
+  200 handler-shutdown cycles each release one worker; 20 warm/shutdown
   cycles leave nothing to shut down; 200 served swaps add 0.02 MiB of resident
   memory.
 - **Fast dev profile.** A dev build adds `debuginfo=1` and

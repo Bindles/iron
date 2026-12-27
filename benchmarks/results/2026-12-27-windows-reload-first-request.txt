@@ -1,0 +1,31 @@
+Hot reload E5 first-request phase (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; Bun 1.4.2.
+Command: cargo bench -p hotreload-cabi --bench reload -- --samples 7
+Branch: feat/hot-reload-e5 (code commit e617834d), bench profile.
+Worker: examples/hot-reload/guest (hotreload-demo-guest), 20,984,983 bytes.
+
+"Before warm" loads a fresh copy of the same cdylib and dispatches its first
+request without calling hot_reload_warm (the lazy runtime and router path).
+"After warm" uses Generation::load_staged, which calls hot_reload_warm before
+the first request.
+
+reload benchmark
+platform: windows x86_64
+worker: examples/hot-reload/guest (hotreload-demo-guest)
+samples: 7
+
+sample 0: detect 0.0 ms | cargo+build 2417.5 ms | stage+load+warm 43.5 ms | first before warm 1.13 ms | after warm 0.27 ms | 20984983 bytes
+sample 1: detect 0.0 ms | cargo+build 2240.9 ms | stage+load+warm 31.5 ms | first before warm 0.83 ms | after warm 0.13 ms | 20984983 bytes
+sample 2: detect 0.0 ms | cargo+build 2378.0 ms | stage+load+warm 33.7 ms | first before warm 0.65 ms | after warm 0.16 ms | 20984983 bytes
+sample 3: detect 0.0 ms | cargo+build 2251.8 ms | stage+load+warm 35.2 ms | first before warm 1.01 ms | after warm 0.13 ms | 20984983 bytes
+sample 4: detect 0.0 ms | cargo+build 2343.8 ms | stage+load+warm 35.4 ms | first before warm 0.96 ms | after warm 0.13 ms | 20984983 bytes
+sample 5: detect 0.0 ms | cargo+build 2278.4 ms | stage+load+warm 34.9 ms | first before warm 0.80 ms | after warm 0.21 ms | 20984983 bytes
+sample 6: detect 0.0 ms | cargo+build 2278.8 ms | stage+load+warm 34.4 ms | first before warm 1.05 ms | after warm 0.18 ms | 20984983 bytes
+
+p50: stage+load+warm 34.9 ms | first request before warm 0.96 ms | after warm 0.16 ms
+ok: every first request after warm was under 10 ms
+
+Result: first request after swap p50 is 0.96 ms before warm and 0.16 ms after
+warm (6x faster). The < 10 ms target is met after warm. Warm cost moved into
+stage+load+warm (34.9 ms p50 in this run).
