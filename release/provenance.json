@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "efcf1703e9b56e28ecd2b14b05a3af00924fb915",
+    "commit": "0acf4bd605ad73a32c5b0648a552667ccb0da92f",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T08:41:27.014Z",
+  "generated_at_utc": "2026-12-27T08:46:51.551Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
