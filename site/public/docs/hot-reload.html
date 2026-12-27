@@ -2229,13 +2229,37 @@ cycles leave nothing to shut down; 200 served swaps add 0.02 MiB of resident
 memory.</p>
 </li>
 <li><p><strong>Fast dev profile.</strong> A dev build adds <code>debuginfo=1</code> and
-<code>split-debuginfo=&quot;unpacked&quot;</code> through <code>--config</code> for that invocation only. It
-uses a probed fast linker even when the worker manifest already has a
-<code>[profile.dev]</code> section. An explicit manifest choice for <code>debug</code> or
-<code>split-debuginfo</code> wins, and an explicit <code>debug = 0</code> skips split info because
-Cargo rejects that pair. It never edits the application manifest. The demo
-worker shrank from 32.2 MiB to 18.5 MiB, and a whole reload cycle measures
-cargo+build 280 ms, stage+load+warm 3.1 ms, first request 0.64 ms.</p>
+<code>split-debuginfo=&quot;unpacked&quot;</code> (<code>&quot;packed&quot;</code> on macOS) through <code>--config</code> for
+that invocation only. It uses a probed fast linker even when the worker
+manifest already has a <code>[profile.dev]</code> section: <code>mold</code> or <code>lld</code> on Unix,
+<code>lld-link</code> on Windows MSVC, and the toolchain&#39;s <code>rust-lld</code> beside std on
+Windows GNU. An explicit <code>CARGO_TARGET_&lt;triple&gt;_LINKER</code> is kept. An explicit
+manifest choice for <code>debug</code> or <code>split-debuginfo</code> wins, and an explicit
+<code>debug = 0</code> skips split info because Cargo rejects that pair. When no fast
+linker is found the build falls back to the system default and prints a
+hint. It never edits the application manifest. The demo worker shrank from
+32.2 MiB to 18.5 MiB, and a whole reload cycle measures cargo+build 280 ms,
+stage+load+warm 3.1 ms, first request 0.64 ms.</p>
+<p>To opt in without the builder, copy these lines into <code>.cargo/config.toml</code>
+(the flags match what the builder passes per invocation):</p>
+<pre><code class="language-toml"># .cargo/config.toml — optional fast development profile
+# [profile.dev]
+# debug = 1
+# split-debuginfo = &quot;unpacked&quot;   # &quot;packed&quot; (dSYM) on macOS
+#
+# Linux: use mold or lld when installed; keep the system linker otherwise.
+# [target.x86_64-unknown-linux-gnu]
+# rustflags = [&quot;-C&quot;, &quot;link-arg=-fuse-ld=lld&quot;]
+#
+# Windows MSVC: lld-link when installed, or /DEBUG:FASTLINK for the default linker.
+# [target.x86_64-pc-windows-msvc]
+# linker = &quot;lld-link&quot;
+</code></pre>
+<p>On an incremental rebuild of the example worker, the fast profile links
+2.02x faster (p50 583.5 ms vs 1,178.9 ms), builds 1.08x faster (p50
+3,150.2 ms vs 3,386.8 ms), and leaves 20,762,112 bytes instead of 37,491,065
+(-44.6%, 15.95 MiB saved). Raw output:
+<code>benchmarks/results/2026-12-27-windows-build-profile.txt</code>.</p>
 </li>
 <li><p><strong>Host-owned routes.</strong> Health checks, assets, the favicon and source maps
 belong on the host router, merged around <code>HotReload</code>. They then never cross

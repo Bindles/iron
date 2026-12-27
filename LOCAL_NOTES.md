@@ -1339,3 +1339,28 @@ Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
 and groups); `e5_warm_reclaim` 1 pass; reload bench 7 samples pass. Branch is
 not merged to `main`. Open: E5 merge decision, the parked E3 staging
 target, the parked E1 10k scan target, and earlier open items.
+
+## Hot reload E8 fast dev profile proof (2026-12-27, branch)
+
+On `feat/hot-reload-e8` from `main` `219e4f15` (code commit `a3002534`): the
+fast dev profile already on `main` was checked against issue #1's E8 card.
+This round closes the gaps and adds the acceptance proof. `CargoBuilder` fast
+dev now probes the toolchain's `rust-lld` beside std on Windows GNU, keeps an
+explicit `CARGO_TARGET_<triple>_LINKER`, uses `packed` split debug on macOS,
+and prints a fallback hint when no fast linker is found. `HOT_RELOAD.md`
+carries the commented `.cargo/config.toml` snippet.
+
+Build profile bench `cargo bench -p hotreload-cabi --bench build_profile --
+--samples 5` default vs fast on the demo guest: link p50 1,178.9 -> 583.5 ms
+(2.02x faster), build p50 3,386.8 -> 3,150.2 ms (1.08x faster), compile p50
+2,207.9 -> 2,566.7 ms; artifact 37,491,065 -> 20,762,112 bytes (-44.6%,
+15.95 MiB saved). Raw output:
+`benchmarks/results/2026-12-27-windows-build-profile.txt`.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo clippy -p hotreload-cabi
+--all-targets -- -D warnings` pass; `cargo test -p hotreload-cabi
+-p hotreload-axum -p hotreload-cli --no-fail-fast` pass (256 passed, 0 failed,
+8 ignored across 21 test binaries and groups); builder unit tests 16 pass;
+`e8_dev_profile` 1 pass; build_profile bench 5 samples pass. Branch is not
+merged to `main`. Open: E8 merge decision, the parked E3 staging target, the
+parked E1 10k scan target, and earlier open items.

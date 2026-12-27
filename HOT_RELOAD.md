@@ -1842,13 +1842,41 @@ Four things happen around a swap:
   cycles leave nothing to shut down; 200 served swaps add 0.02 MiB of resident
   memory.
 - **Fast dev profile.** A dev build adds `debuginfo=1` and
-  `split-debuginfo="unpacked"` through `--config` for that invocation only. It
-  uses a probed fast linker even when the worker manifest already has a
-  `[profile.dev]` section. An explicit manifest choice for `debug` or
-  `split-debuginfo` wins, and an explicit `debug = 0` skips split info because
-  Cargo rejects that pair. It never edits the application manifest. The demo
-  worker shrank from 32.2 MiB to 18.5 MiB, and a whole reload cycle measures
-  cargo+build 280 ms, stage+load+warm 3.1 ms, first request 0.64 ms.
+  `split-debuginfo="unpacked"` (`"packed"` on macOS) through `--config` for
+  that invocation only. It uses a probed fast linker even when the worker
+  manifest already has a `[profile.dev]` section: `mold` or `lld` on Unix,
+  `lld-link` on Windows MSVC, and the toolchain's `rust-lld` beside std on
+  Windows GNU. An explicit `CARGO_TARGET_<triple>_LINKER` is kept. An explicit
+  manifest choice for `debug` or `split-debuginfo` wins, and an explicit
+  `debug = 0` skips split info because Cargo rejects that pair. When no fast
+  linker is found the build falls back to the system default and prints a
+  hint. It never edits the application manifest. The demo worker shrank from
+  32.2 MiB to 18.5 MiB, and a whole reload cycle measures cargo+build 280 ms,
+  stage+load+warm 3.1 ms, first request 0.64 ms.
+
+  To opt in without the builder, copy these lines into `.cargo/config.toml`
+  (the flags match what the builder passes per invocation):
+
+  ```toml
+  # .cargo/config.toml — optional fast development profile
+  # [profile.dev]
+  # debug = 1
+  # split-debuginfo = "unpacked"   # "packed" (dSYM) on macOS
+  #
+  # Linux: use mold or lld when installed; keep the system linker otherwise.
+  # [target.x86_64-unknown-linux-gnu]
+  # rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+  #
+  # Windows MSVC: lld-link when installed, or /DEBUG:FASTLINK for the default linker.
+  # [target.x86_64-pc-windows-msvc]
+  # linker = "lld-link"
+  ```
+
+  On an incremental rebuild of the example worker, the fast profile links
+  2.02x faster (p50 583.5 ms vs 1,178.9 ms), builds 1.08x faster (p50
+  3,150.2 ms vs 3,386.8 ms), and leaves 20,762,112 bytes instead of 37,491,065
+  (-44.6%, 15.95 MiB saved). Raw output:
+  `benchmarks/results/2026-12-27-windows-build-profile.txt`.
 - **Host-owned routes.** Health checks, assets, the favicon and source maps
   belong on the host router, merged around `HotReload`. They then never cross
   the dynamic boundary. The test `a_host_route_never_reaches_a_generation`

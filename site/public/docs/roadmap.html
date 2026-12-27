@@ -264,6 +264,7 @@
               <li><a href="#hot-reload-e2-settled-wait-proof-2026-12-27-main">Hot reload E2 settled-wait proof (2026-12-27, main)</a></li>
               <li><a href="#hot-reload-e3-staging-copy-mode-and-link-target-2026-12-27-branch">Hot reload E3 staging copy mode and link target (2026-12-27, branch)</a></li>
               <li><a href="#hot-reload-e5-warm-at-load-and-reclaim-proof-2026-12-27-branch">Hot reload E5 warm-at-load and reclaim proof (2026-12-27, branch)</a></li>
+              <li><a href="#hot-reload-e8-fast-dev-profile-proof-2026-12-27-branch">Hot reload E8 fast dev profile proof (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1566,6 +1567,25 @@ the real Axum demo guest 20 times: RSS 21.69 -&gt; 21.73 MiB (+0.04 MiB, limit
 <code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (254 passed, 0 failed, 8 ignored across 21 test binaries
 and groups); <code>e5_warm_reclaim</code> 1 pass; reload bench 7 samples pass. This
 branch is not merged to <code>main</code>.</p>
+<h2 id="hot-reload-e8-fast-dev-profile-proof-2026-12-27-branch">Hot reload E8 fast dev profile proof (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e8</code> from <code>main</code> <code>219e4f15</code> (code commit <code>a3002534</code>): the
+fast dev profile already on <code>main</code> was checked against issue #1&#39;s E8 card.
+This round closes the gaps and adds the acceptance proof:</p>
+<ul>
+<li><code>CargoBuilder</code> fast dev now probes the toolchain&#39;s <code>rust-lld</code> beside std on
+Windows GNU, keeps an explicit <code>CARGO_TARGET_&lt;triple&gt;_LINKER</code>, uses <code>packed</code>
+split debug on macOS, and prints a fallback hint when no fast linker is
+found. <code>HOT_RELOAD.md</code> carries the commented <code>.cargo/config.toml</code> snippet.</li>
+<li><code>crates/hotreload/benches/build_profile.rs</code> measures default vs fast on the
+demo guest, 5 samples: link p50 1,178.9 -&gt; 583.5 ms (2.02x faster), build
+p50 3,386.8 -&gt; 3,150.2 ms (1.08x faster), compile p50 2,207.9 -&gt; 2,566.7 ms;
+artifact 37,491,065 -&gt; 20,762,112 bytes (-44.6%, 15.95 MiB saved). Raw
+output: <code>benchmarks/results/2026-12-27-windows-build-profile.txt</code>.</li>
+</ul>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo clippy -p hotreload-cabi --all-targets -- -D warnings</code> pass; <code>cargo test -p hotreload-cabi -p hotreload-axum -p hotreload-cli --no-fail-fast</code> pass (256 passed, 0 failed,
+8 ignored across 21 test binaries and groups); builder unit tests 16 pass;
+<code>e8_dev_profile</code> 1 pass; build_profile bench 5 samples pass. This branch is not
+merged to <code>main</code>.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>

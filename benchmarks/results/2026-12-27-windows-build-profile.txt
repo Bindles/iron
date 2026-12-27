@@ -1,0 +1,47 @@
+Hot reload E8 fast dev profile benchmark (Windows x86_64, 2026-12-27)
+
+Host: Windows x86_64-pc-windows-gnu; rustc 1.100.1; gcc 16.2.0 (MinGW-W64 UCRT); Bun 1.4.2.
+Command: cargo bench -p hotreload-cabi --bench build_profile -- --samples 5
+Branch: feat/hot-reload-e8 (code commit a3002534), bench profile.
+Worker: examples/hot-reload/guest (hotreload-demo-guest).
+
+Each variant is warmed once, then the worker source gets a fresh comment before
+each measured incremental rebuild. `build` is the cargo build wall time, `link`
+is the linker time inside it (measured by a target-linker shim), and `compile`
+is build minus link. Default uses the system MinGW gcc/ld linker with full
+debug info. Fast uses debuginfo=1, split-debuginfo="unpacked" and the
+toolchain's rust-lld (through gcc -fuse-ld=lld in the shim so one Cargo linker
+fingerprint keeps cached build scripts valid).
+
+E8 fast dev profile benchmark
+platform: windows x86_64
+worker: examples/hot-reload/guest (hotreload-demo-guest)
+samples: 5
+linker shim: C:\Users\B1NDL\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin\gcc.exe
+fast linker: C:\Users\B1NDL\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\rust-lld.exe
+
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+fast dev: debuginfo 1 (faster link), split debuginfo unpacked, linker kept (CARGO_TARGET_<triple>_LINKER is set)
+
+sample 0 default: build 3305.4 ms | link 1123.0 ms | compile 2182.4 ms | 37491065 bytes
+sample 1 fast: build 3163.2 ms | link 583.5 ms | compile 2579.7 ms | 20762112 bytes
+sample 2 fast: build 3150.2 ms | link 573.8 ms | compile 2576.4 ms | 20762112 bytes
+sample 3 default: build 3386.8 ms | link 1178.9 ms | compile 2207.9 ms | 37491065 bytes
+sample 4 default: build 3296.6 ms | link 1032.7 ms | compile 2263.9 ms | 37491065 bytes
+sample 5 fast: build 3066.4 ms | link 622.0 ms | compile 2444.4 ms | 20762112 bytes
+sample 6 fast: build 2653.1 ms | link 504.9 ms | compile 2148.2 ms | 20762112 bytes
+sample 7 default: build 3462.5 ms | link 1292.8 ms | compile 2169.6 ms | 37491065 bytes
+sample 8 default: build 3983.7 ms | link 1393.7 ms | compile 2590.0 ms | 37491065 bytes
+sample 9 fast: build 3277.7 ms | link 645.4 ms | compile 2632.3 ms | 20762112 bytes
+
+p50 over 5 incremental rebuilds:
+variant  artifact bytes  build p50 ms  link p50 ms  compile p50 ms
+default        37491065        3386.8       1178.9         2207.9
+fast           20762112        3150.2        583.5         2566.7
+
+artifact: 37491065 bytes default -> 20762112 bytes fast (-44.6% change)
+build: fast is 1.08x default; link: fast is 2.02x default
