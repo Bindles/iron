@@ -1765,7 +1765,11 @@ Four things happen around a swap:
 - **Settled wait.** The loop polls at 16 ms and reports a change only after
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
   change that lands during a build discards that artifact instead of loading a
-  stale generation.
+  stale generation. The proof
+  `a_ten_file_save_burst_produces_one_build_and_one_swap` drives the real
+  watcher and the production `drive` loop with a ten-file burst and asserts
+  one build and one swap. Scripted tests also cover one save burst, a change
+  during a build, and a failed build that keeps the old generation.
 - **Hard-link staging.** A build is hard-linked next to its artifact before
   the load starts. A 100 MiB link takes 0.35 ms on this machine; a whole copy
   takes 32.4 ms, so the link is about 93x faster. It adds no disk bytes. A build

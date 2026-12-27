@@ -1268,3 +1268,20 @@ and doc tests); `cargo clippy -p hotreload-cabi -p hotreload-cli
 test binaries had passed with 0 failures at commit time; the last `iron-cli`
 `deploy_smoke` generated-app tests were still running. Open: the 10k scan
 target, a Windows change-time API probe, and the earlier open items.
+
+## Hot reload E2 settled-wait proof (2026-12-27, branch)
+
+Branch `feat/hot-reload-e2` from `main` `21afd2b2`; not merged to `main`.
+E2 code was already in `main`: `wait_settled(16 ms, 50 ms)`, the synchronous
+single-flight `drive` loop, stale artifact drop before load, and scripted
+tests for burst coalescing, stale builds and failed builds. This round adds
+the real-watcher acceptance proof:
+`a_ten_file_save_burst_produces_one_build_and_one_swap` drives ten files in
+one burst through `Watcher::wait_settled` and production `drive`, holds the
+build for 20 ms, and asserts one settled fingerprint of 10 files, one build
+and one swap. The test passed in 0.36 s and printed one generation.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cli --bin
+hotreload` 36 pass; `cargo clippy -p hotreload-cli --all-targets -- -D
+warnings` pass. Open: E2 branch push/merge decision, the E1 10k scan target,
+a Windows change-time API probe, and the earlier open items.

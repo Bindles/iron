@@ -1286,6 +1286,21 @@ with 0 failures when this commit was made, and the last `iron-cli`
 Open: the 10k scan target, a Windows change-time API probe, and earlier
 roadmap items that need other hosts or Nick.
 
+## Hot reload E2 settled-wait proof (2026-12-27, branch)
+
+On `feat/hot-reload-e2` from `main` `21afd2b2`: E2 was already in `main`
+(`wait_settled(16 ms, 50 ms)`, a synchronous single-flight `drive` loop, and
+a stale-artifact drop before load). The missing proof is now a real-watcher
+test: `a_ten_file_save_burst_produces_one_build_and_one_swap` writes ten
+files in one burst through `Watcher::wait_settled` and production `drive`,
+holds the build for 20 ms, and asserts one settled fingerprint of 10 files,
+one build and one swap. Existing scripted tests cover one save burst, a
+change during a build, and a failed build that keeps the old generation.
+
+Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cli --bin
+hotreload` 36 pass; `cargo clippy -p hotreload-cli --all-targets -- -D
+warnings` pass. This branch is not merged to `main`.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

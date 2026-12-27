@@ -2148,7 +2148,11 @@ mtime; a deliberate rewrite of an older file can be missed there. Unix
 <li><p><strong>Settled wait.</strong> The loop polls at 16 ms and reports a change only after
 50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
 change that lands during a build discards that artifact instead of loading a
-stale generation.</p>
+stale generation. The proof
+<code>a_ten_file_save_burst_produces_one_build_and_one_swap</code> drives the real
+watcher and the production <code>drive</code> loop with a ten-file burst and asserts
+one build and one swap. Scripted tests also cover one save burst, a change
+during a build, and a failed build that keeps the old generation.</p>
 </li>
 <li><p><strong>Hard-link staging.</strong> A build is hard-linked next to its artifact before
 the load starts. A 100 MiB link takes 0.35 ms on this machine; a whole copy

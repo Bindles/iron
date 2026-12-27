@@ -2035,6 +2035,104 @@ mod tests {
         assert!(host.failures.is_empty());
     }
 
+    /// A real watcher and the real `drive` loop, with only build and load
+    /// replaced by counters. This is the issue #1 E2 proof with a 10-file
+    /// save burst: `wait_settled(16 ms, 50 ms)` must coalesce all ten writes
+    /// into one build and one swap.
+    struct RealBurstHost {
+        watcher: Watcher,
+        poll: Duration,
+        quiet: Duration,
+        builds: usize,
+        loaded: Vec<PathBuf>,
+        failures: Vec<String>,
+        successes: usize,
+        detected_files: Option<usize>,
+    }
+
+    impl Host for RealBurstHost {
+        fn detect(&mut self) -> Option<Fingerprint> {
+            if !self.loaded.is_empty() {
+                return None;
+            }
+            let fingerprint = self.watcher.wait_settled(self.poll, self.quiet);
+            self.detected_files = Some(fingerprint.files());
+            Some(fingerprint)
+        }
+
+        fn scan(&self) -> Fingerprint {
+            self.watcher.scan()
+        }
+
+        fn begin(&mut self) {}
+
+        fn build(&mut self) -> Result<PathBuf, String> {
+            self.builds += 1;
+            // Make the build take real time, as cargo does.
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(PathBuf::from("burst.dll"))
+        }
+
+        fn load(&mut self, artifact: &std::path::Path) -> Result<(), String> {
+            self.loaded.push(artifact.to_path_buf());
+            Ok(())
+        }
+
+        fn failure(&mut self, message: String) {
+            self.failures.push(message);
+        }
+
+        fn success(&mut self, _elapsed: Duration) {
+            self.successes += 1;
+        }
+    }
+
+    #[test]
+    fn a_ten_file_save_burst_produces_one_build_and_one_swap() {
+        let temp = tempfile_dir();
+        let root = temp.join("src");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut files = Vec::new();
+        for index in 0..10 {
+            let path = root.join(format!("f{index:02}.rs"));
+            std::fs::write(&path, format!("pub const V{index}: u8 = 0;\n")).unwrap();
+            files.push(path);
+        }
+        let watcher = Watcher::new([root]);
+        let start = watcher.scan();
+        assert_eq!(start.files(), 10);
+
+        // The editor writes all ten files in one save burst.
+        let writer = std::thread::spawn(move || {
+            for (index, path) in files.iter().enumerate() {
+                std::fs::write(path, format!("pub const V{index}: u8 = 1;\n")).unwrap();
+            }
+        });
+        let mut host = RealBurstHost {
+            watcher,
+            poll: Duration::from_millis(16),
+            quiet: Duration::from_millis(50),
+            builds: 0,
+            loaded: Vec::new(),
+            failures: Vec::new(),
+            successes: 0,
+            detected_files: None,
+        };
+        drive(&mut host, start);
+        writer.join().unwrap();
+
+        assert_eq!(
+            host.detected_files,
+            Some(10),
+            "all ten writes settle as one"
+        );
+        assert_eq!(host.builds, 1, "a ten-file burst is one build");
+        assert_eq!(host.loaded, [PathBuf::from("burst.dll")]);
+        assert_eq!(host.successes, 1);
+        assert!(host.failures.is_empty());
+        std::fs::remove_dir_all(temp).ok();
+    }
+
     #[test]
     fn a_change_during_a_build_makes_it_stale() {
         let (a, b, c) = fingerprints();

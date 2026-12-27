@@ -261,6 +261,7 @@
               <li><a href="#docs-link-check-green-2026-12-26">Docs link check green (2026-12-26)</a></li>
               <li><a href="#phone-width-browser-gate-and-shared-mobile-css-2026-12-27">Phone-width browser gate and shared mobile CSS (2026-12-27)</a></li>
               <li><a href="#hot-reload-e1-stat-gated-proof-2026-12-27-branch">Hot reload E1 stat-gated proof (2026-12-27, branch)</a></li>
+              <li><a href="#hot-reload-e2-settled-wait-proof-2026-12-27-branch">Hot reload E2 settled-wait proof (2026-12-27, branch)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1517,6 +1518,16 @@ with 0 failures when this commit was made, and the last <code>iron-cli</code>
 <code>deploy_smoke</code> generated-app tests were still running. See <code>LOCAL_NOTES.md</code>.
 Open: the 10k scan target, a Windows change-time API probe, and earlier
 roadmap items that need other hosts or Nick.</p>
+<h2 id="hot-reload-e2-settled-wait-proof-2026-12-27-branch">Hot reload E2 settled-wait proof (2026-12-27, branch)</h2>
+<p>On <code>feat/hot-reload-e2</code> from <code>main</code> <code>21afd2b2</code>: E2 was already in <code>main</code>
+(<code>wait_settled(16 ms, 50 ms)</code>, a synchronous single-flight <code>drive</code> loop, and
+a stale-artifact drop before load). The missing proof is now a real-watcher
+test: <code>a_ten_file_save_burst_produces_one_build_and_one_swap</code> writes ten
+files in one burst through <code>Watcher::wait_settled</code> and production <code>drive</code>,
+holds the build for 20 ms, and asserts one settled fingerprint of 10 files,
+one build and one swap. Existing scripted tests cover one save burst, a
+change during a build, and a failed build that keeps the old generation.</p>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>cargo test -p hotreload-cli --bin hotreload</code> 36 pass; <code>cargo clippy -p hotreload-cli --all-targets -- -D warnings</code> pass. This branch is not merged to <code>main</code>.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
