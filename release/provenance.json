@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "7b6db00f4e895113875f48bd8f9cb1dc03de414f",
-    "branch": "feat/iron-core-roundtrip",
+    "commit": "efcf1703e9b56e28ecd2b14b05a3af00924fb915",
+    "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T05:51:52.478Z",
+  "generated_at_utc": "2026-12-27T08:41:27.014Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 127373,
-      "sha256": "3862a5b56cdb676fbd444fcb291af253243980c7e896753591be65069c389cda"
+      "bytes": 128879,
+      "sha256": "c6e17909e7ebe30513a6df8e94ebf9649a66d27a791da84785a8c59ef4b11775"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 79287,
-      "sha256": "2874d0d872acdcca82ca2995dd9bea61704aeadb06ffb42864178073cf0d5748"
+      "bytes": 82053,
+      "sha256": "0e3e1a00f95d6448f6483316b876ce7bd1490d7fd95da928252756a22a0c2162"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 87181,
-      "sha256": "75adddb8dd990a491ec56f3c12885b96adead811958bdf6c25d558da380a8d05"
+      "bytes": 89946,
+      "sha256": "ae6ebd5ced47a1652a6a14af6ffd08966f78f957349616f5ed7c50b60e592d37"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1261,6 +1261,11 @@
       "sha256": "dfbfa363b0fe8fc216fcb9d1be0f99f0c2e415bc91976e3e36e9de7152afe0f9"
     },
     {
+      "path": "benchmarks/results/2026-12-27-windows-watch-scan.txt",
+      "bytes": 2552,
+      "sha256": "bba12f6ca1297aa0d3fc6cb3e978748ba8d8739958b33980cf5932d0f4c70c01"
+    },
+    {
       "path": "conformance/README.md",
       "bytes": 8019,
       "sha256": "116bacc4ad904d9076edff6b117881ae39d424c002ef55241d47087efd3280aa"
@@ -1957,8 +1962,8 @@
     },
     {
       "path": "crates/hotreload-cli/src/config.rs",
-      "bytes": 26195,
-      "sha256": "bbc3fc40b4890d59bfa8ce21f9e4c17b50a5f136f27b6b2d75c1ebd7c0d60253"
+      "bytes": 27559,
+      "sha256": "ce86c62ab751801fbfbcb291e3ce41973da270e2e3045ca86684f4477e9e01b9"
     },
     {
       "path": "crates/hotreload-cli/src/init.rs",
@@ -1967,8 +1972,8 @@
     },
     {
       "path": "crates/hotreload-cli/src/main.rs",
-      "bytes": 92319,
-      "sha256": "5e1446b28c2fff807c2e80ad7c5e5f1c23b6b315cc226140cf3f3677acfb60f6"
+      "bytes": 96513,
+      "sha256": "f016de622b4b0e4b66c7bc73e4119f90ccdcaeb383dbfe4c6c622f5676f8d2b9"
     },
     {
       "path": "crates/hotreload-testkit/Cargo.toml",
@@ -2087,8 +2092,8 @@
     },
     {
       "path": "crates/hotreload/src/watch.rs",
-      "bytes": 33351,
-      "sha256": "672d71b775a1bc79c954a3055f53fa570803785f5dedab03f93129476bb831b9"
+      "bytes": 39731,
+      "sha256": "fc253a1b07009811455560fbee834cbbcc39d3c691f2cfa902e9f8c7a8c8baf2"
     },
     {
       "path": "crates/hotreload/tests/c_abi.rs",
@@ -6692,8 +6697,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 156142,
-      "sha256": "db2321286f6878ee5bbf17c24cb9e5bfcfd9f4c5472aa23c85436d6e9083a2b9"
+      "bytes": 157797,
+      "sha256": "efa72a3f3dec13b5aa36acd84186593413a3065c8d56e67e1b97da8b76d1c8cb"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6737,8 +6742,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 119766,
-      "sha256": "88ca96dd01351c68745e85a04de585b628818ab58cc956bf2788a41de4ba8d21"
+      "bytes": 123398,
+      "sha256": "560b1d68ca1defc5cc470545a3070c84d13f8470d634fd2f9be89a8bc641804a"
     },
     {
       "path": "site/public/docs/upgrading.html",
