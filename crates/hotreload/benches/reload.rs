@@ -14,8 +14,11 @@
 //! warm before it publishes a generation.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use hotreload::guest::{Buffer, STATUS_OK};
+use hotreload::platform::LibraryHandle;
+use hotreload::protocol;
 use hotreload::staging::artifact_signature;
 use hotreload::{CargoBuilder, Generation, Request, Watcher};
 
@@ -84,11 +87,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         drop(generation);
         restore.keep_original();
+        // The before-warm lane loads a fresh copy of the same cdylib and
+        // dispatches its first request without calling `hot_reload_warm`.
+        // That is the pre-E5 lazy runtime and router construction path.
+        let cold_first = cold_first_request(&dylib, sample)?;
         rows.push(Row {
             detect,
             build,
             load,
             first,
+            cold_first,
             signature,
         });
     }
@@ -96,30 +104,89 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!();
     for (index, row) in rows.iter().enumerate() {
         println!(
-            "sample {index}: detect {:.1} ms | cargo+build {:.1} ms | stage+load+warm {:.1} ms | first {:.2} ms | {} bytes",
+            "sample {index}: detect {:.1} ms | cargo+build {:.1} ms | stage+load+warm {:.1} ms | first before warm {:.2} ms | after warm {:.2} ms | {} bytes",
             millis(row.detect),
             millis(row.build),
             millis(row.load),
+            millis(row.cold_first),
             millis(row.first),
             row.signature.1
         );
     }
     if rows.len() > 1 {
         let mut loads: Vec<f64> = rows.iter().map(|row| millis(row.load)).collect();
+        let mut colds: Vec<f64> = rows.iter().map(|row| millis(row.cold_first)).collect();
         let mut firsts: Vec<f64> = rows.iter().map(|row| millis(row.first)).collect();
         loads.sort_by(f64::total_cmp);
+        colds.sort_by(f64::total_cmp);
         firsts.sort_by(f64::total_cmp);
         println!();
         println!(
-            "p50: stage+load+warm {:.1} ms | first request {:.2} ms",
+            "p50: stage+load+warm {:.1} ms | first request before warm {:.2} ms | after warm {:.2} ms",
             loads[loads.len() / 2],
+            colds[colds.len() / 2],
             firsts[firsts.len() / 2]
         );
     }
     if rows.iter().all(|row| row.first < Duration::from_millis(10)) {
-        println!("ok: every first request after a load was under 10 ms");
+        println!("ok: every first request after warm was under 10 ms");
     }
     Ok(())
+}
+
+type DispatchFn = unsafe extern "C" fn(*const u8, usize) -> Buffer;
+type FreeFn = unsafe extern "C" fn(Buffer);
+type ShutdownFn = unsafe extern "C" fn() -> usize;
+
+/// First request after load with the lazy path (no `hot_reload_warm` call).
+///
+/// The copy is a separate directory entry so the dynamic loader creates a
+/// fresh image and fresh statics. The worker is shut down and the copy is
+/// removed before return.
+fn cold_first_request(dylib: &Path, sample: usize) -> Result<Duration, Box<dyn std::error::Error>> {
+    let suffix = dylib
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("dll");
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let cold = std::env::temp_dir().join(format!(
+        "hotreload-reload-cold-{}-{sample}-{nanos}.{suffix}",
+        std::process::id()
+    ));
+    std::fs::copy(dylib, &cold)?;
+    let outcome = (|| -> Result<Duration, Box<dyn std::error::Error>> {
+        // SAFETY: the fixture is a trusted cdylib built by this benchmark.
+        let library = unsafe { LibraryHandle::open(&cold)? };
+        // SAFETY: the symbol types match the hotreload C ABI.
+        let dispatch = unsafe { library.get::<DispatchFn>(b"hot_reload_dispatch\0")? };
+        let free = unsafe { library.get::<FreeFn>(b"hot_reload_free\0")? };
+        let shutdown = unsafe { library.get::<ShutdownFn>(b"hot_reload_shutdown\0") }.ok();
+        let request = protocol::encode_request(&Request::new("GET", "/")).map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())
+        })?;
+        let started = Instant::now();
+        // SAFETY: the request bytes stay live across the call, and the returned
+        // buffer is freed once with the worker's own free function.
+        let buffer = unsafe { (*dispatch)(request.as_ptr(), request.len()) };
+        let elapsed = started.elapsed();
+        let status = buffer.status();
+        // SAFETY: `buffer` came from this worker's dispatch and is passed once.
+        unsafe { (*free)(buffer) };
+        if let Some(shutdown) = shutdown {
+            // SAFETY: optional zero-argument hook exported by the worker.
+            let released = unsafe { (*shutdown)() };
+            let _ = released;
+        }
+        if status != STATUS_OK {
+            return Err(format!("cold worker returned status {status}").into());
+        }
+        Ok(elapsed)
+    })();
+    let _ = std::fs::remove_file(&cold);
+    outcome
 }
 
 fn prebuilt(manifest: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -155,6 +222,7 @@ struct Row {
     build: Duration,
     load: Duration,
     first: Duration,
+    cold_first: Duration,
     signature: (u64, u64),
 }
 
