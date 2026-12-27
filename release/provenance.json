@@ -6,12 +6,12 @@
   "subject": {
     "name": "iron",
     "version": "1.0.0",
-    "commit": "c92088936805d2e85c2ec4ed3c27f7c1f3984d3f",
+    "commit": "08f2bf1454be1f38fe21496657181524d9023a2f",
     "branch": "main",
     "dirty": false,
     "dirty_file_count": 0
   },
-  "generated_at_utc": "2026-12-27T11:20:26.884Z",
+  "generated_at_utc": "2026-12-27T12:25:33.820Z",
   "toolchain": {
     "bun": "1.4.2",
     "node": "v26.3.0",
@@ -247,8 +247,8 @@
     },
     {
       "path": "Cargo.lock",
-      "bytes": 147373,
-      "sha256": "875f5da21cea72343b903c2b0a740b5a3e4d27c8f59e276d43c0ac3c176b26f0"
+      "bytes": 153829,
+      "sha256": "f8649611fc4f9e498704d10ad93e7787408d70a8b531a8eecc7a96f1df8a1850"
     },
     {
       "path": "Cargo.toml",
@@ -307,8 +307,8 @@
     },
     {
       "path": "HOT_RELOAD.md",
-      "bytes": 133648,
-      "sha256": "50ad738ae1ef47ccf804ce1eacf7d9ea7744cc841612b56f44ccfd9ec5f05d6a"
+      "bytes": 135077,
+      "sha256": "e7fe55acba153403cacc787074e676b9b5f9202913a21af496e4853b46ac41f5"
     },
     {
       "path": "HOT_RELOAD_ADOPTION.md",
@@ -342,8 +342,8 @@
     },
     {
       "path": "LOCAL_NOTES.md",
-      "bytes": 91725,
-      "sha256": "932407a4ba0c2a09925b7f2d58f7eb0c8f24ab5f10d417fa501026f9857d26fd"
+      "bytes": 95134,
+      "sha256": "917d287f49876b92e2157f80e64d8ce195c54e75c360eb925890ff8831423de1"
     },
     {
       "path": "LONGTERM_GOALS.md",
@@ -397,8 +397,8 @@
     },
     {
       "path": "ROADMAP.md",
-      "bytes": 99713,
-      "sha256": "ff1216b5abac815c546fdfa262bc57c5cb7376cf7ac007b744a71b1484b98804"
+      "bytes": 103120,
+      "sha256": "a69e4f0715c798d81e421a12bbc320d2c7538acbc72b185840ccbb3c68ca295b"
     },
     {
       "path": "ROADMAP_2.0.md",
@@ -1259,6 +1259,11 @@
       "path": "benchmarks/results/2026-12-27-windows-build-profile.txt",
       "bytes": 3235,
       "sha256": "7fb106fd78d48ef94507dd63540ba76129e6e4cdb6598745a75805994970b174"
+    },
+    {
+      "path": "benchmarks/results/2026-12-27-windows-changetime-probe.txt",
+      "bytes": 4781,
+      "sha256": "3abff875479070c4d501bd55146366cbf3c48e739c3a384c2cf0ce72d51590da"
     },
     {
       "path": "benchmarks/results/2026-12-27-windows-e4-unchanged.txt",
@@ -2147,8 +2152,8 @@
     },
     {
       "path": "crates/hotreload/tests/export_macro.rs",
-      "bytes": 4390,
-      "sha256": "fd22e21042c719e7c1dc673b4bfbfa8f074defb8a91cf05a9d76b68952a9e6c1"
+      "bytes": 4511,
+      "sha256": "990ddf0fb6da47b895879356b3223c5437ad71b8e83e58c8f146afa37088330e"
     },
     {
       "path": "crates/hotreload/tests/fixtures/c_worker.c",
@@ -2167,18 +2172,18 @@
     },
     {
       "path": "crates/hotreload/tests/load_generation.rs",
-      "bytes": 11510,
-      "sha256": "0b35fbe88f5864a3d1b83670cd538deff011a2f7581bd9e6d1841113cf4d25ec"
+      "bytes": 11864,
+      "sha256": "a3be7ddad63eb48d0a0d3e0788933743997d11ce423513d5da9e14680789f570"
     },
     {
       "path": "crates/hotreload/tests/manifest_export.rs",
-      "bytes": 14659,
-      "sha256": "d0f9f613ad159bb3a93174232fcca3a56710ce4492baa73b4852c8ce9bff1996"
+      "bytes": 15049,
+      "sha256": "717ffdffe19cdb66fd4abbc9ba380a4fe06e96d481d369a93c54bcbc5f678ccb"
     },
     {
       "path": "crates/hotreload/tests/platform.rs",
-      "bytes": 9822,
-      "sha256": "c17ea9dd03aa49f68962c6dc47d4ed368bfe02083502d4c947dff20afc84965b"
+      "bytes": 10115,
+      "sha256": "9be707da3322f9e4e541c479d7b949ead8c1d63b28e2a6d5da04eb8ba34721cb"
     },
     {
       "path": "crates/hotreload/tests/protocol_fuzz.rs",
@@ -2197,8 +2202,8 @@
     },
     {
       "path": "crates/hotreload/tests/test_window.rs",
-      "bytes": 18751,
-      "sha256": "dc24e3a84a3a3852cf101dd9f69f73f60e55388088a490ba9ba49125ce47a408"
+      "bytes": 19273,
+      "sha256": "90add0123e09a30c5ec29c7ba4519476a719c7e01c193fbcf69b377d1d3643b4"
     },
     {
       "path": "crates/hotreload/tests/tower_hyper_guest.rs",
@@ -6737,8 +6742,8 @@
     },
     {
       "path": "site/public/docs/hot-reload.html",
-      "bytes": 162942,
-      "sha256": "40ca3651b11959b8b3da5d2822ccbe6d7cac6a055b82a702d2c47492a5af7046"
+      "bytes": 164405,
+      "sha256": "83a7d9dbbe280f4211580e3b7a21b5f2573dce8d1c52c0db8950038ad1a669f9"
     },
     {
       "path": "site/public/docs/license.html",
@@ -6782,8 +6787,8 @@
     },
     {
       "path": "site/public/docs/roadmap.html",
-      "bytes": 133888,
-      "sha256": "1b0f4c9a248658a8e855ac60a5e0442eee26c7db6ab832bd9b5ef3a21d9fbdf7"
+      "bytes": 137798,
+      "sha256": "b7df28cb55adb1f0d088f6d07caa862761d3ff24d5f24663cfe5a080970aa2da"
     },
     {
       "path": "site/public/docs/upgrading.html",
