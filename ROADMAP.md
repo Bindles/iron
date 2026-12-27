@@ -1195,6 +1195,64 @@ and `check:links https://iron-docs-hom6sa.freebuff.site/` exits 0. Next open
 card: the external adopters in R14 and the open roadmap items that need other
 hosts or Nick.
 
+## Phone-width browser gate and shared mobile CSS (2026-12-27)
+
+Changes in `b686ab7e`. A fresh app with `iron generate scaffold post
+title:string body:text`, `iron generate admin post` and `iron generate auth`
+was walked in the Freebuff Local browser at 390x844 (~390 px), 768x1024 and
+1280x900. Before the fix `/admin/posts` overflowed sideways: document
+`scrollWidth` 614 against `clientWidth` 390, table 590 px wide from x=24 to
+614, `UPDATED AT` and `ACTIONS` cut off. Tap targets under about 40 px across
+scaffold, auth and admin pages included 19-26 px header/footer/table links,
+21-35 px back/Save links and buttons, 39 px auth buttons and a 13x13 px
+checkbox.
+
+The shared fixes: `crates/iron-cli/src/templates.rs` adds `.table-wrap`
+(`max-width: 100%; overflow-x: auto`) around scaffold index tables and
+`@media (max-width: 40rem)` rules for layout padding, topbar/brand/nav,
+buttons, link buttons, table actions, record details, and back/footer links;
+`crates/iron-admin/src/html.rs` and `render.rs` add the admin `.table-wrap`
+and mobile rules for header, links, buttons, inputs, search, pagination and
+details; `crates/iron-auth-core/src/page.rs` adds mobile rules for card
+padding, inputs, buttons, checkbox row, links and providers;
+`crates/iron-cli/src/auth_views.rs` adds the same rules to the generated auth
+view CSS template. No new dependency.
+
+After the fix at 390x844 all ten pages (home, scaffold list, new post, edit
+form, admin list, admin new, sign-in, sign-up, account, validation error
+page) have document `scrollWidth` equal to `clientWidth`, no element outside
+the viewport outside a scroll box, and all visible controls at least 40 px
+wide and high. The admin list table is 614 px wide inside a 358 px
+`.table-wrap` box that scrolls 256 px to show `UPDATED AT` and `ACTIONS`;
+the page does not scroll sideways. The checkbox uses its 44 px-high label,
+with a 20x20 px box. Screenshots of home, scaffold list, admin list and
+sign-in show no overlap or clipped controls. At 768x1024 all ten pages have
+no sideways scroll and keep the desktop layout (topbar 55 px, admin header
+53 px, admin table 720 px inside a 720 px wrapper, auth card 420 px wide and
+centered). At 1280x900 every measured bounding box is equal before and
+after the fix (home main 1024 px at x=128 and three 315x277 cards; scaffold
+form 544x353 at x=152, y=158; admin list table 912x106 at x=184; admin new
+form 912x209; sign-in card 420x477; register card 420x507; account card
+420x1633).
+
+Checks: `cargo fmt --all -- --check` pass; `iron-admin --lib render::tests`
+6 pass; `iron-cli --bin iron scaffold_views_post_delete_forms` 1 pass;
+`iron-auth-core --lib` 103 pass, 1 ignored; clippy on changed crates
+`--all-targets -- -D warnings` pass. Release rebuild 6,836,736 bytes, sha256
+`60cde845…`, under the 7,815,552 ceiling. Full perf gate passed (routed
+2,682.9 ns, overhead 1,454.4 ns, 19 allocations / 4,869 bytes, CLI
+6,836,736 bytes, `current_user` 1.2 µs, API-token 1.7 µs, cold start
+34.2 ms, browse 0.9 ms, read 0.7 ms, load p50 60.5 µs / p99 257.6 µs /
+13.1 MiB, 0 errors; raw
+`benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json`).
+Browser gate 4 in `docs/BROWSER-GATE.md` records the full before/after and
+walked pages. The site docs were regenerated and checked; the final tree is
+deployed to the live docs site from final HEAD and `check:live` passes. Open:
+full pointer-click pass with a visible window, other browsers, `iron dev
+--refresh`, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
+custom guard, screens below 320 px or high zoom, and earlier roadmap items
+that need other hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.

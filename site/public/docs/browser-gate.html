@@ -241,7 +241,8 @@
               <li><a href="#still-open">Still open</a></li>
               <li><a href="#second-gate-admin-auth-and-validation-2026-12-26">Second gate: admin, auth and validation (2026-12-26)</a></li>
               <li><a href="#third-gate-admin-sign-in-guard-and-app-name-2026-12-26">Third gate: admin sign-in guard and app name (2026-12-26)</a></li>
-              <li><a href="#still-open-after-three-gates">Still open after three gates</a></li>
+              <li><a href="#fourth-gate-phone-width-and-shared-mobile-css-2026-12-27">Fourth gate: phone width and shared mobile CSS (2026-12-27)</a></li>
+              <li><a href="#still-open-after-four-gates">Still open after four gates</a></li>
             </ol>
           </details>
       </aside>
@@ -690,10 +691,168 @@ the rendered page (snapshots and in-page checks); the <code>iron dev</code> log 
 checked for admin requests. Auth routes are mounted separately and do not
 appear in the <code>iron dev</code> request log. Pointer clicks were not verified in this
 run.</p>
-<h2 id="still-open-after-three-gates">Still open after three gates</h2>
+<h2 id="fourth-gate-phone-width-and-shared-mobile-css-2026-12-27">Fourth gate: phone width and shared mobile CSS (2026-12-27)</h2>
+<ul>
+<li><strong>Date:</strong> 2026-12-27</li>
+<li><strong>Commit tested:</strong> <code>b686ab7e</code> (branch <code>feat/iron-core-roundtrip</code>; the
+release CLI was built from this tree; the docs record follows it).</li>
+<li><strong>Host:</strong> Windows 10 x64, Git Bash</li>
+<li><strong>CLI binary:</strong> <code>target/release/iron.exe</code>, 6,836,736 bytes, sha256
+<code>60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794</code></li>
+<li><strong>Browser:</strong> Freebuff Local browser (packaged Chromium, Electron):
+Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64.
+User agent: same as the first gate above.</li>
+<li><strong>Viewports:</strong> 390x844 (~390 px phone), 768x1024 (tablet) and 1280x900
+(desktop before and after).</li>
+<li><strong>Result:</strong> Pass after shared CSS fixes. All ten pages fit the phone screen
+with no sideways scroll and no tap target under 40 px; 768 px and desktop
+keep the existing layout.</li>
+</ul>
+<h3 id="commands-3">Commands</h3>
+<p>Fresh temp app in <code>$TEMP/iron-mobile-gate/final/demo</code> with the same <code>IRON_PATH</code>:</p>
+<pre><code class="language-sh">export IRON_PATH=&quot;C:/Project/ironruby/work/iron-auth-mail/crates/iron&quot;
+IRON=/c/Project/ironruby/work/iron-auth-mail/target/release/iron.exe
+rm -rf &quot;$TEMP/iron-mobile-gate/final&quot; &amp;&amp; mkdir -p &quot;$TEMP/iron-mobile-gate/final&quot;
+cd &quot;$TEMP/iron-mobile-gate/final&quot;
+&quot;$IRON&quot; new demo
+cd demo
+&quot;$IRON&quot; generate scaffold post title:string body:text
+&quot;$IRON&quot; generate admin post
+&quot;$IRON&quot; generate auth
+PORT=3000 &quot;$IRON&quot; dev
+</code></pre>
+<p>Output: every command exited 0. <code>iron dev</code> listened on
+<code>http://127.0.0.1:3000</code> with 19 routes and database
+<code>file:db/development.json</code>.</p>
+<h3 id="before-and-after-at-390x844">Before and after at 390x844</h3>
+<p>Before the fix, on the same kind of fresh app:</p>
+<ul>
+<li><code>/admin/posts</code> broke the page width: the document had <code>scrollWidth</code> 614
+against <code>clientWidth</code> 390, the table was 590 px wide from x=24 to 614, and
+the <code>UPDATED AT</code> and <code>ACTIONS</code> columns were cut off.</li>
+<li>Tap targets were under about 40 px: the scaffold topbar brand was 26 px
+high, nav links 21 px high and the footer <code>iron</code> link 19 px high; scaffold
+table actions <code>Show</code>, <code>Edit</code> and <code>Delete</code> were 26 px high; <code>Save</code> was 35 px
+high and back links 21 px high; auth buttons were 39 px high, auth links
+20 px high, and the <code>Keep me signed in</code> checkbox was 13x13 px; admin header
+links were 24/21 px high and admin table action links 21 px high.</li>
+</ul>
+<p>After the fix, on the fresh app built from <code>60cde845…</code>:</p>
+<ul>
+<li><code>/admin/posts</code>: the document stays at the viewport width (<code>scrollWidth</code>
+equals <code>clientWidth</code>, 390); the table is 614 px wide inside a <code>.table-wrap</code>
+box 358 px wide (<code>overflow-x: auto</code>, <code>scrollWidth</code> 614, <code>clientWidth</code> 358).
+The box scrolls 256 px to the right to show <code>UPDATED AT</code> and <code>ACTIONS</code>; the
+page itself does not scroll sideways.</li>
+<li>All visible controls on all ten pages are at least 40 px wide and 40 px
+high. The checkbox uses its 44 px-high label as the tap target; the box is
+now 20x20 px.</li>
+<li>At 390 px: home cards stack in one column (343 px wide) and the command
+text wraps; scaffold list actions are <code>Show</code> 50x44, <code>Edit</code> 44x44 and
+<code>Delete</code> 57x44; scaffold form fields are 324 px wide and <code>Save</code> is 44 px
+high; admin new inputs are 358x44 and its buttons are 44 px high; sign-in
+card is 366 px wide with 46 px inputs, a 44 px button and 40 px links;
+account inputs are 309x46, its buttons 309x44 and its links 40 px high;
+admin header links are 44 px high and admin table actions are 40 to 44 px
+high.</li>
+<li>Screenshots of the home, scaffold list, admin list and sign-in pages show
+no overlapping text and no clipped controls. The admin table scrolls inside
+its own box.</li>
+</ul>
+<h3 id="pages-walked-fresh-app-390x844">Pages walked (fresh app, 390x844)</h3>
+<ul>
+<li><strong>Home <code>/</code></strong>: loaded; 3 cards stacked; no sideways scroll.</li>
+<li><strong>Scaffold list <code>/posts</code></strong>: empty state and one-row table fit; actions are
+44 px high; no sideways scroll.</li>
+<li><strong>New post <code>/posts/new</code></strong>: title and body fields are 324 px wide; <code>Save</code> is
+44 px high; no sideways scroll.</li>
+<li><strong>Edit form <code>/posts/1/edit</code></strong>: saved title and body values shown; fields
+and buttons fit; no sideways scroll.</li>
+<li><strong>Validation error page</strong>: empty submit gave <code>POST /posts</code> 422, heading
+<code>New post</code>, <code>Please fix the following:</code>, <code>Title can&#39;t be blank</code> and
+<code>Body can&#39;t be blank</code>; no sideways scroll.</li>
+<li><strong>Sign-in <code>/auth/login?next=%2Fadmin%2Fposts</code></strong>: signed-out <code>/admin/posts</code>
+redirected here with hidden <code>next</code> <code>/admin/posts</code>; card is 366 px wide; no
+sideways scroll.</li>
+<li><strong>Sign-up <code>/auth/register?next=%2Fadmin%2Fposts</code></strong>: three 46 px fields, a
+44 px button and a 40 px link; registering <code>gate@example.com</code> returned to
+<code>/admin/posts</code>; no sideways scroll.</li>
+<li><strong>Account <code>/auth/account</code></strong>: all six sections render in a 351 px-wide card
+(375 px layout width with the scrollbar); inputs, buttons and links meet
+the tap target size; no sideways scroll.</li>
+<li><strong>Admin list <code>/admin/posts</code></strong>: signed in; table scrolls inside <code>.table-wrap</code>
+as above; header brand and <code>New Post</code> are 44 px high; no page overflow.</li>
+<li><strong>Admin new <code>/admin/posts/new</code></strong>: two 358x44 inputs, <code>Create Post</code> and
+<code>Cancel</code> 44 px high; no sideways scroll.</li>
+</ul>
+<h3 id="768-px-and-desktop">768 px and desktop</h3>
+<ul>
+<li>At 768x1024 all ten pages have no sideways scroll. The app topbar keeps its
+desktop 55 px height, the admin header 53 px, the admin table is 720 px
+wide inside a 720 px wrapper (no scroll needed), and the auth card stays
+420 px wide and centered. The mobile rules apply only below 40rem (640 px),
+so 768 px uses the desktop layout.</li>
+<li>At 1280x900 every measured bounding box is equal before and after the fix:
+home topbar 55 px high, main 1024 px wide at x=128, three 315x277 cards;
+scaffold <code>New post</code> form 544x353 at x=152, y=158; admin list header 53 px
+high, main 960x160 at x=160, table 912x106 at x=184; admin new form
+912x209 at x=184; sign-in card 420x477 at x=430; register card 420x507 at
+x=430; account card 420x1633 at x=423. The <code>.table-wrap</code> boxes match their
+tables exactly, so they add no desktop change.</li>
+</ul>
+<h3 id="what-broke-what-changed">What broke, what changed</h3>
+<ul>
+<li><strong>Broke:</strong> the admin list overflowed sideways at 390 px, and shared
+controls and links across generated scaffold, auth and admin pages had tap
+targets under 40 px.</li>
+<li><strong>Fixed in shared CSS and markup (no new dependency):</strong><ul>
+<li><code>crates/iron-cli/src/templates.rs</code>: app CSS <code>@media (max-width: 40rem)</code>
+rules for padding, topbar/brand/nav, buttons, link buttons, table actions,
+record details and back/footer links; <code>.table-wrap</code> box around scaffold
+index tables; test checks.</li>
+<li><code>crates/iron-admin/src/html.rs</code> and <code>render.rs</code>: admin CSS mobile rules
+for header, links, buttons, inputs, search, pagination and details; the
+<code>.table-wrap</code> box around the admin index table; test checks.</li>
+<li><code>crates/iron-auth-core/src/page.rs</code>: built-in auth CSS mobile rules for
+card padding, inputs, buttons, the checkbox row, links and providers.</li>
+<li><code>crates/iron-cli/src/auth_views.rs</code>: the generated auth view CSS template
+gets the same mobile rules.</li>
+</ul>
+</li>
+<li><strong>Still open:</strong> a full pointer-click pass with the Freebuff window visible,
+other browsers (Firefox, WebKit), <code>iron dev --refresh</code>, auth
+emails/OAuth/passkeys/TOTP/API tokens, an admin guarded only by a named
+auth scope, screens below 320 px or high zoom, and the earlier roadmap items
+that need other hosts or Nick.</li>
+</ul>
+<h3 id="checks-2">Checks</h3>
+<ul>
+<li><code>cargo fmt --all -- --check</code>: pass.</li>
+<li><code>cargo test -p iron-admin --offline --lib render::tests</code>: 6 passed, 0
+failed (40 filtered out).</li>
+<li><code>cargo test -p iron-cli --offline --bin iron scaffold_views_post_delete_forms</code>:
+1 passed, 0 failed (346 filtered out).</li>
+<li><code>cargo test -p iron-auth-core --offline --lib</code>: 103 passed, 0 failed, 1
+ignored.</li>
+<li><code>cargo clippy --offline -p iron-admin -p iron-auth-core -p iron-cli --all-targets -- -D warnings</code>: pass.</li>
+<li>Release rebuild <code>cargo build --release --offline -p iron-cli --bin iron</code> at
+<code>b686ab7e</code>: 6,836,736 bytes, sha256 <code>60cde845…</code>, under the 7,815,552
+ceiling.</li>
+<li>Full perf gate
+<code>node scripts/perf-budget.mjs --json benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json</code>
+passed every row: routed 2,682.9 ns, overhead 1,454.4 ns, 19 allocations /
+4,869 bytes, CLI 6,836,736 bytes, <code>current_user</code> 1.2 µs, API-token 1.7 µs,
+cold start 34.2 ms, DB fixture browse 0.9 ms / read 0.7 ms, load p50
+60.5 µs / p99 257.6 µs / 13.1 MiB / 0 errors.</li>
+<li>Site docs <code>bun run docs</code>, <code>bun run test:docs</code>, <code>bun run check:docs</code>: pass.
+Release artifact and provenance checks: pass after the records-only refresh.</li>
+</ul>
+<h2 id="still-open-after-four-gates">Still open after four gates</h2>
 <ul>
 <li>Full pointer-click pass with the Freebuff window visible.</li>
-<li>Other browsers (Firefox, WebKit), small screens, <code>iron dev --refresh</code>.</li>
+<li>Other browsers (Firefox, WebKit), <code>iron dev --refresh</code>.</li>
+<li>Screens below 320 px wide, high zoom, and pages for a named auth scope were
+not tested in this gate.</li>
 <li>Auth password reset, confirmation and magic-link emails (the generated
 default uses <code>NoopMailer</code> and discards mail), OAuth, passkeys, TOTP and
 API-token pages.</li>

@@ -1180,3 +1180,62 @@ the external adopters in R14 and open roadmap items that need other hosts or
 Nick. Not run: Cargo tests (docs-only change), full workspace gate,
 Linux/macOS checks, browser pointer-click pass with a visible window, other
 browsers, small screens.
+
+## Phone-width browser gate and shared mobile CSS (2026-12-27)
+
+Changes in `b686ab7e`; previous tip `666de8ea`. A fresh app with
+`iron generate scaffold post title:string body:text`, `iron generate admin
+post` and `iron generate auth` was built from release CLI `60cde845…`
+(6,836,736 bytes) and walked in the Freebuff Local browser (Chromium
+156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64) at
+390x844, 768x1024 and 1280x900. Before the fix `/admin/posts` overflowed
+sideways (`scrollWidth` 614 against `clientWidth` 390; table 590 px wide from
+x=24 to 614, `UPDATED AT` and `ACTIONS` cut off). Tap targets under about
+40 px existed on scaffold, auth and admin pages (19-26 px links, 21-35 px
+back/Save links and buttons, 39 px auth buttons, 13x13 px checkbox).
+
+Shared fixes in five files, no new dependency: `.table-wrap`
+(`max-width: 100%; overflow-x: auto`) around scaffold and admin index tables;
+mobile `@media (max-width: 40rem)` rules in generated app CSS
+(`crates/iron-cli/src/templates.rs`), embedded admin CSS
+(`crates/iron-admin/src/html.rs`), built-in auth CSS
+(`crates/iron-auth-core/src/page.rs`) and the generated auth view template
+(`crates/iron-cli/src/auth_views.rs`). Admin table markup is wrapped in
+`crates/iron-admin/src/render.rs`; scaffold index template and admin render
+tests assert the wrapper and mobile CSS.
+
+After the fix at 390x844 all ten pages (home, scaffold list, new post, edit
+form, admin list, admin new, sign-in, sign-up, account, validation error
+page) have document `scrollWidth` equal to `clientWidth`, no element outside
+the viewport outside a scroll box, and all visible controls at least 40 px
+wide and high. Admin list: table 614 px wide inside a 358 px `.table-wrap`
+box; box scrolls 256 px to show `UPDATED AT` and `ACTIONS`; page width stays
+390. Checkbox label is 44 px high with a 20x20 px box. Screenshots of home,
+scaffold list, admin list and sign-in show no overlap or clipped controls.
+At 768x1024 all ten pages have no sideways scroll and use the desktop layout
+(topbar 55 px, admin header 53 px, admin table 720 px inside a 720 px
+wrapper, auth card 420 px wide and centered). At 1280x900 every measured
+bounding box equals the before measurement (home main 1024 px at x=128 and
+three 315x277 cards; scaffold form 544x353; admin list table 912x106; admin
+new form 912x209; sign-in card 420x477; register card 420x507; account card
+420x1633).
+
+Checks: `cargo fmt --all -- --check` pass; `iron-admin --lib render::tests`
+6 pass; `iron-cli --bin iron scaffold_views_post_delete_forms` 1 pass;
+`iron-auth-core --lib` 103 pass, 1 ignored; clippy on changed crates
+`--all-targets -- -D warnings` pass; release rebuild 6,836,736 bytes sha256
+`60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794`, under the
+7,815,552 ceiling; full perf gate
+`node scripts/perf-budget.mjs --json benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json`
+passed every row (routed 2,682.9 ns, overhead 1,454.4 ns, 19 allocations /
+4,869 bytes, CLI 6,836,736 bytes, `current_user` 1.2 µs, API-token 1.7 µs,
+cold start 34.2 ms, DB fixture browse 0.9 ms / read 0.7 ms, load p50
+60.5 µs / p99 257.6 µs / 13.1 MiB / 0 errors). Site docs regenerated and
+checked; release records refreshed in a records-only follow-up and checked.
+The final tree is pushed to `main` and `feat/iron-core-roundtrip` (no force
+push) and deployed to the live docs site; `check:live` and `check:links`
+pass on <https://iron-docs-hom6sa.freebuff.site/>. Open: full pointer-click
+pass with a visible window, other browsers (Firefox, WebKit), `iron dev
+--refresh`, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
+custom guard, screens below 320 px or high zoom, and earlier roadmap items
+that need other hosts or Nick.

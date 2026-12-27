@@ -476,10 +476,173 @@ checked for admin requests. Auth routes are mounted separately and do not
 appear in the `iron dev` request log. Pointer clicks were not verified in this
 run.
 
-## Still open after three gates
+## Fourth gate: phone width and shared mobile CSS (2026-12-27)
+
+- **Date:** 2026-12-27
+- **Commit tested:** `b686ab7e` (branch `feat/iron-core-roundtrip`; the
+  release CLI was built from this tree; the docs record follows it).
+- **Host:** Windows 10 x64, Git Bash
+- **CLI binary:** `target/release/iron.exe`, 6,836,736 bytes, sha256
+  `60cde84582fdc2bdf6af0b7deb838bdf5f763592dd1bdb20fb59eac399211794`
+- **Browser:** Freebuff Local browser (packaged Chromium, Electron):
+  Chromium 156.0.8078.109, Electron 45.5.0, Freebuff 0.0.213, Windows 10 x64.
+  User agent: same as the first gate above.
+- **Viewports:** 390x844 (~390 px phone), 768x1024 (tablet) and 1280x900
+  (desktop before and after).
+- **Result:** Pass after shared CSS fixes. All ten pages fit the phone screen
+  with no sideways scroll and no tap target under 40 px; 768 px and desktop
+  keep the existing layout.
+
+### Commands
+
+Fresh temp app in `$TEMP/iron-mobile-gate/final/demo` with the same `IRON_PATH`:
+
+```sh
+export IRON_PATH="C:/Project/ironruby/work/iron-auth-mail/crates/iron"
+IRON=/c/Project/ironruby/work/iron-auth-mail/target/release/iron.exe
+rm -rf "$TEMP/iron-mobile-gate/final" && mkdir -p "$TEMP/iron-mobile-gate/final"
+cd "$TEMP/iron-mobile-gate/final"
+"$IRON" new demo
+cd demo
+"$IRON" generate scaffold post title:string body:text
+"$IRON" generate admin post
+"$IRON" generate auth
+PORT=3000 "$IRON" dev
+```
+
+Output: every command exited 0. `iron dev` listened on
+`http://127.0.0.1:3000` with 19 routes and database
+`file:db/development.json`.
+
+### Before and after at 390x844
+
+Before the fix, on the same kind of fresh app:
+
+- `/admin/posts` broke the page width: the document had `scrollWidth` 614
+  against `clientWidth` 390, the table was 590 px wide from x=24 to 614, and
+  the `UPDATED AT` and `ACTIONS` columns were cut off.
+- Tap targets were under about 40 px: the scaffold topbar brand was 26 px
+  high, nav links 21 px high and the footer `iron` link 19 px high; scaffold
+  table actions `Show`, `Edit` and `Delete` were 26 px high; `Save` was 35 px
+  high and back links 21 px high; auth buttons were 39 px high, auth links
+  20 px high, and the `Keep me signed in` checkbox was 13x13 px; admin header
+  links were 24/21 px high and admin table action links 21 px high.
+
+After the fix, on the fresh app built from `60cde845…`:
+
+- `/admin/posts`: the document stays at the viewport width (`scrollWidth`
+  equals `clientWidth`, 390); the table is 614 px wide inside a `.table-wrap`
+  box 358 px wide (`overflow-x: auto`, `scrollWidth` 614, `clientWidth` 358).
+  The box scrolls 256 px to the right to show `UPDATED AT` and `ACTIONS`; the
+  page itself does not scroll sideways.
+- All visible controls on all ten pages are at least 40 px wide and 40 px
+  high. The checkbox uses its 44 px-high label as the tap target; the box is
+  now 20x20 px.
+- At 390 px: home cards stack in one column (343 px wide) and the command
+  text wraps; scaffold list actions are `Show` 50x44, `Edit` 44x44 and
+  `Delete` 57x44; scaffold form fields are 324 px wide and `Save` is 44 px
+  high; admin new inputs are 358x44 and its buttons are 44 px high; sign-in
+  card is 366 px wide with 46 px inputs, a 44 px button and 40 px links;
+  account inputs are 309x46, its buttons 309x44 and its links 40 px high;
+  admin header links are 44 px high and admin table actions are 40 to 44 px
+  high.
+- Screenshots of the home, scaffold list, admin list and sign-in pages show
+  no overlapping text and no clipped controls. The admin table scrolls inside
+  its own box.
+
+### Pages walked (fresh app, 390x844)
+
+- **Home `/`**: loaded; 3 cards stacked; no sideways scroll.
+- **Scaffold list `/posts`**: empty state and one-row table fit; actions are
+  44 px high; no sideways scroll.
+- **New post `/posts/new`**: title and body fields are 324 px wide; `Save` is
+  44 px high; no sideways scroll.
+- **Edit form `/posts/1/edit`**: saved title and body values shown; fields
+  and buttons fit; no sideways scroll.
+- **Validation error page**: empty submit gave `POST /posts` 422, heading
+  `New post`, `Please fix the following:`, `Title can't be blank` and
+  `Body can't be blank`; no sideways scroll.
+- **Sign-in `/auth/login?next=%2Fadmin%2Fposts`**: signed-out `/admin/posts`
+  redirected here with hidden `next` `/admin/posts`; card is 366 px wide; no
+  sideways scroll.
+- **Sign-up `/auth/register?next=%2Fadmin%2Fposts`**: three 46 px fields, a
+  44 px button and a 40 px link; registering `gate@example.com` returned to
+  `/admin/posts`; no sideways scroll.
+- **Account `/auth/account`**: all six sections render in a 351 px-wide card
+  (375 px layout width with the scrollbar); inputs, buttons and links meet
+  the tap target size; no sideways scroll.
+- **Admin list `/admin/posts`**: signed in; table scrolls inside `.table-wrap`
+  as above; header brand and `New Post` are 44 px high; no page overflow.
+- **Admin new `/admin/posts/new`**: two 358x44 inputs, `Create Post` and
+  `Cancel` 44 px high; no sideways scroll.
+
+### 768 px and desktop
+
+- At 768x1024 all ten pages have no sideways scroll. The app topbar keeps its
+  desktop 55 px height, the admin header 53 px, the admin table is 720 px
+  wide inside a 720 px wrapper (no scroll needed), and the auth card stays
+  420 px wide and centered. The mobile rules apply only below 40rem (640 px),
+  so 768 px uses the desktop layout.
+- At 1280x900 every measured bounding box is equal before and after the fix:
+  home topbar 55 px high, main 1024 px wide at x=128, three 315x277 cards;
+  scaffold `New post` form 544x353 at x=152, y=158; admin list header 53 px
+  high, main 960x160 at x=160, table 912x106 at x=184; admin new form
+  912x209 at x=184; sign-in card 420x477 at x=430; register card 420x507 at
+  x=430; account card 420x1633 at x=423. The `.table-wrap` boxes match their
+  tables exactly, so they add no desktop change.
+
+### What broke, what changed
+
+- **Broke:** the admin list overflowed sideways at 390 px, and shared
+  controls and links across generated scaffold, auth and admin pages had tap
+  targets under 40 px.
+- **Fixed in shared CSS and markup (no new dependency):**
+  - `crates/iron-cli/src/templates.rs`: app CSS `@media (max-width: 40rem)`
+    rules for padding, topbar/brand/nav, buttons, link buttons, table actions,
+    record details and back/footer links; `.table-wrap` box around scaffold
+    index tables; test checks.
+  - `crates/iron-admin/src/html.rs` and `render.rs`: admin CSS mobile rules
+    for header, links, buttons, inputs, search, pagination and details; the
+    `.table-wrap` box around the admin index table; test checks.
+  - `crates/iron-auth-core/src/page.rs`: built-in auth CSS mobile rules for
+    card padding, inputs, buttons, the checkbox row, links and providers.
+  - `crates/iron-cli/src/auth_views.rs`: the generated auth view CSS template
+    gets the same mobile rules.
+- **Still open:** a full pointer-click pass with the Freebuff window visible,
+  other browsers (Firefox, WebKit), `iron dev --refresh`, auth
+  emails/OAuth/passkeys/TOTP/API tokens, an admin guarded only by a named
+  auth scope, screens below 320 px or high zoom, and the earlier roadmap items
+  that need other hosts or Nick.
+
+### Checks
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo test -p iron-admin --offline --lib render::tests`: 6 passed, 0
+  failed (40 filtered out).
+- `cargo test -p iron-cli --offline --bin iron scaffold_views_post_delete_forms`:
+  1 passed, 0 failed (346 filtered out).
+- `cargo test -p iron-auth-core --offline --lib`: 103 passed, 0 failed, 1
+  ignored.
+- `cargo clippy --offline -p iron-admin -p iron-auth-core -p iron-cli
+  --all-targets -- -D warnings`: pass.
+- Release rebuild `cargo build --release --offline -p iron-cli --bin iron` at
+  `b686ab7e`: 6,836,736 bytes, sha256 `60cde845…`, under the 7,815,552
+  ceiling.
+- Full perf gate
+  `node scripts/perf-budget.mjs --json benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json`
+  passed every row: routed 2,682.9 ns, overhead 1,454.4 ns, 19 allocations /
+  4,869 bytes, CLI 6,836,736 bytes, `current_user` 1.2 µs, API-token 1.7 µs,
+  cold start 34.2 ms, DB fixture browse 0.9 ms / read 0.7 ms, load p50
+  60.5 µs / p99 257.6 µs / 13.1 MiB / 0 errors.
+- Site docs `bun run docs`, `bun run test:docs`, `bun run check:docs`: pass.
+  Release artifact and provenance checks: pass after the records-only refresh.
+
+## Still open after four gates
 
 - Full pointer-click pass with the Freebuff window visible.
-- Other browsers (Firefox, WebKit), small screens, `iron dev --refresh`.
+- Other browsers (Firefox, WebKit), `iron dev --refresh`.
+- Screens below 320 px wide, high zoom, and pages for a named auth scope were
+  not tested in this gate.
 - Auth password reset, confirmation and magic-link emails (the generated
   default uses `NoopMailer` and discards mail), OAuth, passkeys, TOTP and
   API-token pages.

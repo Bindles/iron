@@ -259,6 +259,7 @@
               <li><a href="#admin-sign-in-guard-and-app-name-2026-12-26">Admin sign-in guard and app name (2026-12-26)</a></li>
               <li><a href="#live-docs-site-deploy-and-url-cleanup-2026-12-26">Live docs site deploy and URL cleanup (2026-12-26)</a></li>
               <li><a href="#docs-link-check-green-2026-12-26">Docs link check green (2026-12-26)</a></li>
+              <li><a href="#phone-width-browser-gate-and-shared-mobile-css-2026-12-27">Phone-width browser gate and shared mobile CSS (2026-12-27)</a></li>
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
@@ -1437,6 +1438,57 @@ preview and production from the final HEAD; production <code>check:live</code> p
 and <code>check:links https://iron-docs-hom6sa.freebuff.site/</code> exits 0. Next open
 card: the external adopters in R14 and the open roadmap items that need other
 hosts or Nick.</p>
+<h2 id="phone-width-browser-gate-and-shared-mobile-css-2026-12-27">Phone-width browser gate and shared mobile CSS (2026-12-27)</h2>
+<p>Changes in <code>b686ab7e</code>. A fresh app with <code>iron generate scaffold post title:string body:text</code>, <code>iron generate admin post</code> and <code>iron generate auth</code>
+was walked in the Freebuff Local browser at 390x844 (~390 px), 768x1024 and
+1280x900. Before the fix <code>/admin/posts</code> overflowed sideways: document
+<code>scrollWidth</code> 614 against <code>clientWidth</code> 390, table 590 px wide from x=24 to
+614, <code>UPDATED AT</code> and <code>ACTIONS</code> cut off. Tap targets under about 40 px across
+scaffold, auth and admin pages included 19-26 px header/footer/table links,
+21-35 px back/Save links and buttons, 39 px auth buttons and a 13x13 px
+checkbox.</p>
+<p>The shared fixes: <code>crates/iron-cli/src/templates.rs</code> adds <code>.table-wrap</code>
+(<code>max-width: 100%; overflow-x: auto</code>) around scaffold index tables and
+<code>@media (max-width: 40rem)</code> rules for layout padding, topbar/brand/nav,
+buttons, link buttons, table actions, record details, and back/footer links;
+<code>crates/iron-admin/src/html.rs</code> and <code>render.rs</code> add the admin <code>.table-wrap</code>
+and mobile rules for header, links, buttons, inputs, search, pagination and
+details; <code>crates/iron-auth-core/src/page.rs</code> adds mobile rules for card
+padding, inputs, buttons, checkbox row, links and providers;
+<code>crates/iron-cli/src/auth_views.rs</code> adds the same rules to the generated auth
+view CSS template. No new dependency.</p>
+<p>After the fix at 390x844 all ten pages (home, scaffold list, new post, edit
+form, admin list, admin new, sign-in, sign-up, account, validation error
+page) have document <code>scrollWidth</code> equal to <code>clientWidth</code>, no element outside
+the viewport outside a scroll box, and all visible controls at least 40 px
+wide and high. The admin list table is 614 px wide inside a 358 px
+<code>.table-wrap</code> box that scrolls 256 px to show <code>UPDATED AT</code> and <code>ACTIONS</code>;
+the page does not scroll sideways. The checkbox uses its 44 px-high label,
+with a 20x20 px box. Screenshots of home, scaffold list, admin list and
+sign-in show no overlap or clipped controls. At 768x1024 all ten pages have
+no sideways scroll and keep the desktop layout (topbar 55 px, admin header
+53 px, admin table 720 px inside a 720 px wrapper, auth card 420 px wide and
+centered). At 1280x900 every measured bounding box is equal before and
+after the fix (home main 1024 px at x=128 and three 315x277 cards; scaffold
+form 544x353 at x=152, y=158; admin list table 912x106 at x=184; admin new
+form 912x209; sign-in card 420x477; register card 420x507; account card
+420x1633).</p>
+<p>Checks: <code>cargo fmt --all -- --check</code> pass; <code>iron-admin --lib render::tests</code>
+6 pass; <code>iron-cli --bin iron scaffold_views_post_delete_forms</code> 1 pass;
+<code>iron-auth-core --lib</code> 103 pass, 1 ignored; clippy on changed crates
+<code>--all-targets -- -D warnings</code> pass. Release rebuild 6,836,736 bytes, sha256
+<code>60cde845…</code>, under the 7,815,552 ceiling. Full perf gate passed (routed
+2,682.9 ns, overhead 1,454.4 ns, 19 allocations / 4,869 bytes, CLI
+6,836,736 bytes, <code>current_user</code> 1.2 µs, API-token 1.7 µs, cold start
+34.2 ms, browse 0.9 ms, read 0.7 ms, load p50 60.5 µs / p99 257.6 µs /
+13.1 MiB, 0 errors; raw
+<code>benchmarks/results/2026-12-27-windows-phone-layout-perf-budget.json</code>).
+Browser gate 4 in <code>docs/BROWSER-GATE.md</code> records the full before/after and
+walked pages. The site docs were regenerated and checked; the final tree is
+deployed to the live docs site from final HEAD and <code>check:live</code> passes. Open:
+full pointer-click pass with a visible window, other browsers, <code>iron dev --refresh</code>, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
+custom guard, screens below 320 px or high zoom, and earlier roadmap items
+that need other hosts or Nick.</p>
 <h2 id="update-rule">Update rule</h2>
 <p><strong>Every finished round updates this file (<code>ROADMAP.md</code>) and <code>LOCAL_NOTES.md</code> in the same turn.</strong> State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (<code>cd site &amp;&amp; bun run docs</code>) when <code>README.md</code> or <code>ROADMAP.md</code> changes. A round is not finished until both files match the tree.</p>
 <h2 id="verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</h2>
