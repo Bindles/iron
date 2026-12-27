@@ -1253,11 +1253,11 @@ full pointer-click pass with a visible window, other browsers, `iron dev
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.
 
-## Hot reload E1 stat-gated proof (2026-12-27, branch)
+## Hot reload E1 stat-gated proof and parked 10k target (2026-12-27, main)
 
-On `feat/hot-reload-e1` (not merged to `main`; live docs stay at `6408bae7`):
-the stat-gated `Watcher` cache already in `crates/hotreload/src/watch.rs` was
-checked against issue #1's E1 card and completed with the missing pieces.
+On `main` (`21afd2b2`, now `8e9ef172` after E2): the stat-gated `Watcher` cache
+already in `crates/hotreload/src/watch.rs` was checked against issue #1's E1
+card and completed with the missing pieces.
 Repeatable `--ignore <glob>` (and `ignore = [...]` in `hotreload.toml`) now
 skips extra files and folders by name or relative path, with `*`, `**` and
 `?` glob matching; skip-list coverage now checks all nine built-in names.
@@ -1268,27 +1268,27 @@ still reuse the cached hash.
 Proof: `cargo bench -p hotreload-cabi --bench watch_scan` reports zero files
 re-read on every warm scan. Final run: 1,000 files p50 2.03 ms (1 KiB) and
 1.63 ms (10 KiB); 10,000 files p50 17.47 ms (earlier runs 10.10 ms and
-32.41 ms during a disk cleanup), p99 25.82 ms. The 10,000-file < 5 ms target
-misses and E1's target is parked open; raw output is in
-`benchmarks/results/2026-12-27-windows-watch-scan.txt`. Windows keeps the 2 s
-window as the guard (an older restored-mtime rewrite can be missed there).
-The watcher polls every 16 ms and waits for 50 ms of quiet (E2, already on
-`main`).
+32.41 ms during a disk cleanup), p99 25.82 ms. Raw output is in
+`benchmarks/results/2026-12-27-windows-watch-scan.txt`.
+
+**Parked item, open and not done:** the 10,000-file scan target. Measured
+17.47 ms p50 on 10,000 files (2.03 ms p50 on 1,000 files). Why parked:
+Windows uses the 2 s window, not a change-time API probe. The watcher polls
+every 16 ms and waits for 50 ms of quiet (E2, on `main`).
 
 Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cabi
 -p hotreload-cli --no-fail-fast` pass (75 hotreload lib, 35 CLI, integration
 and doc tests as before); `cargo clippy -p hotreload-cabi -p hotreload-cli
 --all-targets -- -D warnings` pass; watch unit tests 13 pass (the Unix
-`ctime` test is compiled on Unix only). The full workspace suite was started
-with `cargo test --workspace --no-fail-fast`; 102 test binaries had passed
-with 0 failures when this commit was made, and the last `iron-cli`
-`deploy_smoke` generated-app tests were still running. See `LOCAL_NOTES.md`.
-Open: the 10k scan target, a Windows change-time API probe, and earlier
+`ctime` test is compiled on Unix only). Full workspace suite
+`cargo test --workspace --no-fail-fast` exited 0: 4,572 passed, 0 failed,
+57 ignored across 267 test binaries and doc-test groups. Open: the parked
+10k scan target (not done), a Windows change-time API probe, and earlier
 roadmap items that need other hosts or Nick.
 
-## Hot reload E2 settled-wait proof (2026-12-27, branch)
+## Hot reload E2 settled-wait proof (2026-12-27, main)
 
-On `feat/hot-reload-e2` from `main` `21afd2b2`: E2 was already in `main`
+Merged to `main` as `8e9ef172` (fast-forward from `21afd2b2`): E2 was already in `main`
 (`wait_settled(16 ms, 50 ms)`, a synchronous single-flight `drive` loop, and
 a stale-artifact drop before load). The missing proof is now a real-watcher
 test: `a_ten_file_save_burst_produces_one_build_and_one_swap` writes ten
@@ -1299,7 +1299,7 @@ change during a build, and a failed build that keeps the old generation.
 
 Checks: `cargo fmt --all -- --check` pass; `cargo test -p hotreload-cli --bin
 hotreload` 36 pass; `cargo clippy -p hotreload-cli --all-targets -- -D
-warnings` pass. This branch is not merged to `main`.
+warnings` pass.
 
 ## Update rule
 

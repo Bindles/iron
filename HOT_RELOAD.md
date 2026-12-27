@@ -1534,7 +1534,7 @@ none of those are hidden behind the current feature.
 |---|---|---|
 | Host refresh | generation counter, SSE push, HTML injection, stylesheet swap, `--refresh`, CSP-scoped injection and body guards | landed |
 | Build feedback | `/__hotreload/events` and `/__hotreload/status`, build timing, pushed error overlay | landed |
-| Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; recent-window A/B 7.7x/18.5x; warm steady state 1.2 ms at 1k; 10k <5 ms target parked (2026-12-27: 10.1–17.5 ms) | landed, target parked |
+| Watch scan | one walk per root into a sorted vector, bounded parallel hashing, 128 KiB read blocks, four-lane mix; recent-window A/B 7.7x/18.5x; warm p50 2.03 ms at 1,000 files and 17.47 ms at 10,000 files; 10k <5 ms target parked open | partial: 10k target parked, not done |
 | Browser state | scroll restore on a full reload; a style swap keeps form state and scroll; a markup patch keeps text, attributes, keyed inserted/removed/reordered nodes, focus, selection, form values, scroll and page script state | landed |
 | Reusable adapter | `hotreload-axum::LiveReload` for custom Axum hosts | landed |
 | iron dev | optional refresh proxy in front of the thin-plugin host (source-only edits) or supervised child restart fallback; style-only refresh lane | landed |
@@ -1592,10 +1592,12 @@ Acceptance criteria for the landed lanes:
   steady-state scan of 1.2 ms at 1,000 files and a 4.95 ms median at 10,000
   (4.83–5.25 ms across five runs; one earlier run 5.97 ms). The 2026-12-27
   E1 proof measured 1,000 files at 2.03 ms (1 KiB) and 1.63 ms (10 KiB), and
-  10,000 files at 17.47 ms (earlier runs that day 10.10 ms and 32.41 ms while
-  a disk cleanup ran), with zero files re-read. The 10,000-file < 5 ms target
-  misses on that proof and is parked open. A same-size rewrite still changes
-  the fingerprint.
+  10,000 files at 17.47 ms p50 (p99 25.82 ms; earlier runs that day 10.10 ms
+  and 32.41 ms while a disk cleanup ran), with zero files re-read. **Parked
+  open, not done:** the 10,000-file < 5 ms target misses at 17.47 ms p50 on
+  10,000 files (2.03 ms p50 on 1,000 files). Why: Windows uses the 2 s window,
+  not a change-time API probe. A same-size rewrite still changes the
+  fingerprint.
 
 The Laravel Rust fixture now builds, renders and swaps:
 `crates/hotreload/tests/laravel_guest.rs` boots a real `Application`, exports
@@ -1756,9 +1758,11 @@ Four things happen around a swap:
   per file; the remaining cost is directory enumeration. The spare buffer set
   is capped, so a tree that shrinks does not keep the old tree's allocations.
   The earlier host recorded 1.2 ms at 1,000 files and a 4.95 ms median at
-  10,000. The 2026-12-27 E1 proof recorded 2.03 ms at 1,000 files and 17.47 ms
-  at 10,000 (earlier runs that day 10.10 ms and 32.41 ms), with zero files
-  re-read; the 10,000-file < 5 ms target misses and is parked open. On Windows
+  10,000. The 2026-12-27 E1 proof recorded 2.03 ms p50 at 1,000 files and
+  17.47 ms p50 at 10,000 (p99 25.82 ms; earlier runs that day 10.10 ms and
+  32.41 ms), with zero files re-read. **Parked open, not done:** the
+  10,000-file < 5 ms target misses; it stays open with this negative result.
+  Why: Windows uses the 2 s window, not a change-time API probe. On Windows
   the 2 s recent window is the guard for a same-size rewrite that restores
   mtime; a deliberate rewrite of an older file can be missed there. Unix
   `ctime` changes and catches it.
