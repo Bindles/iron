@@ -81,6 +81,13 @@
 //! variable is set, and at `target/debug/<package>` otherwise. A target
 //! directory configured only in `.cargo/config.toml` is not read; generated
 //! applications do not use one.
+//!
+//! ## Change classification
+//!
+//! The decision after each scan (restart with a reason and whether to replay
+//! captured rustc calls, reload the page, swap styles, or do nothing) lives in
+//! the pure `iron-dev-plan` crate; bounded Kani harnesses live in
+//! `verification/kani`.
 
 mod build;
 #[cfg(windows)]
@@ -114,6 +121,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::core::{self, CoreChange, CoreState, SyncReport};
+use iron_dev_plan::{classify, Action, ChangeSet};
 
 /// How often the watched tree is re-read. The reload budget allows 40 ms to
 /// detect a save, so the scan must run at least that often.
@@ -297,7 +305,9 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
         } else {
             next
         };
-        let rebuild_pending = restart_needed(&stamp, &next);
+        let next_changes = changes(&stamp, &next);
+        let next_action = classify(&next_changes);
+        let rebuild_pending = matches!(next_action, Action::Restart { .. });
         if let Some(report) = synced {
             // Adopt the running child as serving the new revision only when
             // the sync left the runtime alone and no rebuild is pending (for
@@ -316,58 +326,10 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
             }
         }
 
-        if rebuild_pending {
-            let reason = restart_reason(&stamp, &next).unwrap_or("watched files changed");
-            println!("Restarting: {reason}");
-            let rust_only = stamp.rust_only_changed(&next);
-            stamp = next;
-            let generation = status.generation();
-            build_and_start(
-                root,
-                &package,
-                proxy.as_ref(),
-                &status,
-                &trace_port,
-                &mut child,
-                rust_only,
-            );
-            mark_serving_if_built(&status, &core_state, generation);
-            continue;
-        }
-        if routes_data_changed(&stamp, &next) {
-            println!("Restarting: route data changed");
-            let reload_started = Instant::now();
-            let path = root.join(ROUTES_DATA_FILE);
-            let mut handled = false;
-            match std::fs::read_to_string(&path) {
-                Ok(source) => {
-                    if let Some(running) = child.as_mut() {
-                        if let Some(host) = running.thin.as_mut() {
-                            handled = true;
-                            match thin::activate_routes_data(host, &source) {
-                                Ok(_routes) => {
-                                    let elapsed = reload_started.elapsed();
-                                    println!("Routes loaded in {:.1} ms", millis(elapsed));
-                                    status.success(elapsed);
-                                }
-                                Err(error) => {
-                                    status.failure(error.clone());
-                                    eprintln!("{error}");
-                                }
-                            }
-                        }
-                    }
-                }
-                Err(error) => {
-                    handled = true;
-                    let message = format!("could not read {}: {error}", path.display());
-                    status.failure(message.clone());
-                    eprintln!("{message}");
-                }
-            }
-            if !handled {
-                // No live thin host: restart the child so it reads the new
-                // data file at boot. The old child keeps serving on failure.
+        match next_action {
+            Action::Restart { reason, replay } => {
+                println!("Restarting: {}", reason.message());
+                stamp = next;
                 let generation = status.generation();
                 build_and_start(
                     root,
@@ -376,62 +338,110 @@ pub fn run(refresh: bool, trace_file: Option<&str>) -> Result<u8, String> {
                     &status,
                     &trace_port,
                     &mut child,
-                    false,
+                    replay,
                 );
                 mark_serving_if_built(&status, &core_state, generation);
+                continue;
             }
-            stamp = next;
-            continue;
-        }
-        let views = views_changed(&stamp, &next);
-        let assets = assets_changed(&stamp, &next);
-        let styles = styles_changed(&stamp, &next);
-        let view_paths = if views {
-            changed_view_paths(root, &stamp, &next)
-        } else {
-            Vec::new()
-        };
-        if assets {
-            // A non-CSS asset has no markup patch and can change anything the
-            // page runs, so a full reload is the safe lane even when a view or
-            // stylesheet changed in the same scan.
-            status.bump();
-            let tag = status.last_trace_tag().unwrap_or_default();
-            if proxy.is_some() {
-                println!("[{tag}] Public asset changed; the page reloads.");
-            } else {
-                println!("[{tag}] Public asset changed; reload the page to see it.");
+            Action::RoutesData => {
+                println!("Restarting: route data changed");
+                let reload_started = Instant::now();
+                let path = root.join(ROUTES_DATA_FILE);
+                let mut handled = false;
+                match std::fs::read_to_string(&path) {
+                    Ok(source) => {
+                        if let Some(running) = child.as_mut() {
+                            if let Some(host) = running.thin.as_mut() {
+                                handled = true;
+                                match thin::activate_routes_data(host, &source) {
+                                    Ok(_routes) => {
+                                        let elapsed = reload_started.elapsed();
+                                        println!("Routes loaded in {:.1} ms", millis(elapsed));
+                                        status.success(elapsed);
+                                    }
+                                    Err(error) => {
+                                        status.failure(error.clone());
+                                        eprintln!("{error}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        handled = true;
+                        let message = format!("could not read {}: {error}", path.display());
+                        status.failure(message.clone());
+                        eprintln!("{message}");
+                    }
+                }
+                if !handled {
+                    // No live thin host: restart the child so it reads the new
+                    // data file at boot. The old child keeps serving on failure.
+                    let generation = status.generation();
+                    build_and_start(
+                        root,
+                        &package,
+                        proxy.as_ref(),
+                        &status,
+                        &trace_port,
+                        &mut child,
+                        false,
+                    );
+                    mark_serving_if_built(&status, &core_state, generation);
+                }
+                stamp = next;
+                continue;
             }
-        } else if views && styles {
-            // One generation swaps stylesheet links first and then patches
-            // markup, so a template plus stylesheet edit keeps page state.
-            status.markup_styles_paths(view_paths);
-            let tag = status.last_trace_tag().unwrap_or_default();
-            if proxy.is_some() {
-                println!(
-                    "[{tag}] Template and stylesheet changed; the page swaps styles and patches changed markup in place."
-                );
-            } else {
-                println!("[{tag}] Template and stylesheet changed; reload the page to see them.");
+            Action::Reload => {
+                // A non-CSS asset has no markup patch and can change anything the
+                // page runs, so a full reload is the safe lane even when a view or
+                // stylesheet changed in the same scan.
+                status.bump();
+                let tag = status.last_trace_tag().unwrap_or_default();
+                if proxy.is_some() {
+                    println!("[{tag}] Public asset changed; the page reloads.");
+                } else {
+                    println!("[{tag}] Public asset changed; reload the page to see it.");
+                }
             }
-        } else if views {
-            status.markup_paths(view_paths);
-            let tag = status.last_trace_tag().unwrap_or_default();
-            if proxy.is_some() {
-                println!("[{tag}] Template changed; the page patches changed markup in place.");
-            } else {
-                println!("[{tag}] Template changed; reload the page to see it.");
+            Action::MarkupStyles => {
+                let view_paths = changed_view_paths(root, &stamp, &next);
+                // One generation swaps stylesheet links first and then patches
+                // markup, so a template plus stylesheet edit keeps page state.
+                status.markup_styles_paths(view_paths);
+                let tag = status.last_trace_tag().unwrap_or_default();
+                if proxy.is_some() {
+                    println!(
+                        "[{tag}] Template and stylesheet changed; the page swaps styles and patches changed markup in place."
+                    );
+                } else {
+                    println!(
+                        "[{tag}] Template and stylesheet changed; reload the page to see them."
+                    );
+                }
             }
-        } else if styles {
-            status.styles();
-            let tag = status.last_trace_tag().unwrap_or_default();
-            if proxy.is_some() {
-                println!(
-                    "[{tag}] Stylesheet changed; the page updates its styles without a reload."
-                );
-            } else {
-                println!("[{tag}] Stylesheet changed; reload the page to see it.");
+            Action::Markup => {
+                let view_paths = changed_view_paths(root, &stamp, &next);
+                status.markup_paths(view_paths);
+                let tag = status.last_trace_tag().unwrap_or_default();
+                if proxy.is_some() {
+                    println!("[{tag}] Template changed; the page patches changed markup in place.");
+                } else {
+                    println!("[{tag}] Template changed; reload the page to see it.");
+                }
             }
+            Action::Styles => {
+                status.styles();
+                let tag = status.last_trace_tag().unwrap_or_default();
+                if proxy.is_some() {
+                    println!(
+                        "[{tag}] Stylesheet changed; the page updates its styles without a reload."
+                    );
+                } else {
+                    println!("[{tag}] Stylesheet changed; reload the page to see it.");
+                }
+            }
+            Action::Idle => {}
         }
         stamp = next;
     }
@@ -1306,21 +1316,30 @@ fn fingerprint_public(root: &Path) -> (Fingerprint, Fingerprint) {
     (styles, assets)
 }
 
+/// Which watched lanes differ between two snapshots.
+///
+/// The decision order, replay rule and messages live in `iron-dev-plan`;
+/// this adapter only compares the fingerprinted lanes.
+fn changes(old: &ChangeStamp, new: &ChangeStamp) -> ChangeSet {
+    ChangeSet {
+        rust: old.rust != new.rust,
+        manifest: old.manifest != new.manifest,
+        config: old.config != new.config,
+        env: old.env != new.env,
+        views: views_changed(old, new),
+        styles: styles_changed(old, new),
+        assets: assets_changed(old, new),
+        routes_data: routes_data_changed(old, new),
+    }
+}
+
 /// Why the application must restart, or `None` when it can keep running.
 ///
-/// `views_changed` is separate because a template edit must not restart the
-/// server; [`run`] prints it and keeps the process.
+/// The decision order, replay rule and messages live in `iron-dev-plan`.
 pub fn restart_reason(old: &ChangeStamp, new: &ChangeStamp) -> Option<&'static str> {
-    if old.manifest != new.manifest {
-        Some("Cargo.toml changed")
-    } else if old.rust != new.rust {
-        Some("Rust source changed")
-    } else if old.config != new.config {
-        Some("config changed")
-    } else if old.env != new.env {
-        Some(".env changed")
-    } else {
-        None
+    match classify(&changes(old, new)) {
+        Action::Restart { reason, .. } => Some(reason.message()),
+        _ => None,
     }
 }
 
@@ -1393,12 +1412,12 @@ fn settle_core_snapshot(
 /// Whether only `src/**/*.rs` changed, so the captured rustc calls can be
 /// replayed instead of starting cargo again.
 impl ChangeStamp {
+    #[cfg(test)]
     pub fn rust_only_changed(&self, new: &ChangeStamp) -> bool {
-        self.rust != new.rust
-            && self.manifest == new.manifest
-            && self.config == new.config
-            && self.env == new.env
-            && self.routes_data == new.routes_data
+        matches!(
+            classify(&changes(self, new)),
+            Action::Restart { replay: true, .. }
+        )
     }
 
     /// Whether only `routes.iron` changed, so the data load skips the
@@ -1959,6 +1978,7 @@ fn mix8(hash: &mut u64, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iron_dev_plan::RestartReason;
 
     struct Temp(PathBuf);
 
@@ -2003,9 +2023,15 @@ mod tests {
         temp.write("src/main.rs", "fn main() { println!(\"hi\"); }");
         let after = ChangeStamp::scan(&temp.0);
 
-        assert_eq!(restart_reason(&before, &after), Some("Rust source changed"));
-        assert!(restart_needed(&before, &after));
-        assert!(!views_changed(&before, &after));
+        let changes = changes(&before, &after);
+        assert_eq!(
+            classify(&changes),
+            Action::Restart {
+                reason: RestartReason::Rust,
+                replay: true
+            }
+        );
+        assert!(!changes.views);
     }
 
     #[test]
@@ -2018,14 +2044,18 @@ mod tests {
 
         temp.write("views/posts/index.html.erb", "<p>two</p>");
         let after_view = ChangeStamp::scan(&temp.0);
-        assert!(!restart_needed(&before, &after_view));
-        assert!(views_changed(&before, &after_view));
+        let view_changes = changes(&before, &after_view);
+        assert_eq!(classify(&view_changes), Action::Markup);
+        assert!(view_changes.views);
 
         temp.write("src/controllers/posts.rs", "pub fn index() { }\n");
         let after_rust = ChangeStamp::scan(&temp.0);
         assert_eq!(
-            restart_reason(&after_view, &after_rust),
-            Some("Rust source changed")
+            classify(&changes(&after_view, &after_rust)),
+            Action::Restart {
+                reason: RestartReason::Rust,
+                replay: true
+            }
         );
     }
 
@@ -2040,19 +2070,25 @@ mod tests {
         temp.write("config/app.toml", "port = 3000\n");
         let config = ChangeStamp::scan(&temp.0);
         assert_eq!(
-            restart_reason(&before, &config),
-            Some("config changed"),
+            classify(&changes(&before, &config)),
+            Action::Restart {
+                reason: RestartReason::Config,
+                replay: false
+            },
             "a new config file is a change"
         );
 
         temp.write(".env", "IRON_DATABASE=sqlite:two.db\n");
         let environment = ChangeStamp::scan(&temp.0);
         assert_eq!(
-            restart_reason(&config, &environment),
-            Some(".env changed"),
+            classify(&changes(&config, &environment)),
+            Action::Restart {
+                reason: RestartReason::Env,
+                replay: false
+            },
             "a database URL change must restart the app"
         );
-        assert!(!views_changed(&config, &environment));
+        assert!(!changes(&config, &environment).views);
 
         temp.write(
             "Cargo.toml",
@@ -2060,8 +2096,11 @@ mod tests {
         );
         let manifest = ChangeStamp::scan(&temp.0);
         assert_eq!(
-            restart_reason(&environment, &manifest),
-            Some("Cargo.toml changed")
+            classify(&changes(&environment, &manifest)),
+            Action::Restart {
+                reason: RestartReason::Manifest,
+                replay: false
+            }
         );
 
         let dotenv = Temp::new("dotenv");
@@ -2105,7 +2144,10 @@ mod tests {
         temp.write("src/main.rs", "bb");
         let after = ChangeStamp::scan(&temp.0);
         assert_ne!(before, after);
-        assert!(restart_needed(&before, &after));
+        assert!(matches!(
+            classify(&changes(&before, &after)),
+            Action::Restart { .. }
+        ));
     }
 
     #[test]
@@ -2118,7 +2160,7 @@ mod tests {
         assert_eq!(stamp.views.files(), 0);
         assert_eq!(stamp.styles.files(), 0);
         assert_eq!(stamp.assets.files(), 0);
-        assert!(!restart_needed(&stamp, &stamp));
+        assert_eq!(classify(&changes(&stamp, &stamp)), Action::Idle);
     }
 
     #[test]
@@ -2131,10 +2173,11 @@ mod tests {
         temp.write("public/assets/app.js", "console.log('two');");
         let after = ChangeStamp::scan(&temp.0);
 
-        assert!(!restart_needed(&before, &after));
-        assert!(!views_changed(&before, &after));
-        assert!(assets_changed(&before, &after));
-        assert!(!styles_changed(&before, &after));
+        let changes = changes(&before, &after);
+        assert_eq!(classify(&changes), Action::Reload);
+        assert!(!changes.views);
+        assert!(changes.assets);
+        assert!(!changes.styles);
     }
 
     #[test]
@@ -2147,10 +2190,11 @@ mod tests {
         temp.write("public/assets/app.css", "body { color: blue; }");
         let after = ChangeStamp::scan(&temp.0);
 
-        assert!(!restart_needed(&before, &after));
-        assert!(!views_changed(&before, &after));
-        assert!(!assets_changed(&before, &after));
-        assert!(styles_changed(&before, &after));
+        let changes = changes(&before, &after);
+        assert_eq!(classify(&changes), Action::Styles);
+        assert!(!changes.views);
+        assert!(!changes.assets);
+        assert!(changes.styles);
     }
 
     #[test]
@@ -2163,13 +2207,13 @@ mod tests {
 
         temp.write("public/assets/app.css", "body { color: blue; }");
         let style_only = ChangeStamp::scan(&temp.0);
-        assert!(styles_changed(&before, &style_only));
-        assert!(!assets_changed(&before, &style_only));
+        assert_eq!(classify(&changes(&before, &style_only)), Action::Styles);
+        assert!(!changes(&before, &style_only).assets);
 
         temp.write("public/assets/app.js", "console.log('two');");
         let mixed = ChangeStamp::scan(&temp.0);
-        assert!(styles_changed(&before, &mixed));
-        assert!(assets_changed(&before, &mixed), "the caller must reload");
+        assert_eq!(classify(&changes(&before, &mixed)), Action::Reload);
+        assert!(changes(&before, &mixed).assets, "the caller must reload");
     }
 
     #[test]
@@ -2505,19 +2549,37 @@ mod tests {
         let before = ChangeStamp::scan(&temp.0);
         temp.write("src/main.rs", "fn main() { println!(\"hi\"); }");
         let after_rust = ChangeStamp::scan(&temp.0);
-        assert!(before.rust_only_changed(&after_rust));
+        assert_eq!(
+            classify(&changes(&before, &after_rust)),
+            Action::Restart {
+                reason: RestartReason::Rust,
+                replay: true
+            }
+        );
         temp.write(
             "Cargo.toml",
             "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n",
         );
         let after_manifest = ChangeStamp::scan(&temp.0);
         assert!(
-            !after_rust.rust_only_changed(&after_manifest),
+            matches!(
+                classify(&changes(&after_rust, &after_manifest)),
+                Action::Restart {
+                    reason: RestartReason::Manifest,
+                    replay: false
+                }
+            ),
             "manifest edits must run cargo"
         );
         temp.write("config/app.toml", "x = 1");
         let after_config = ChangeStamp::scan(&temp.0);
-        assert!(!after_manifest.rust_only_changed(&after_config));
+        assert_eq!(
+            classify(&changes(&after_manifest, &after_config)),
+            Action::Restart {
+                reason: RestartReason::Config,
+                replay: false
+            }
+        );
     }
 
     #[test]
@@ -2544,7 +2606,9 @@ mod tests {
         let before = ChangeStamp::scan(&temp.0);
         temp.write("src/notes.txt", "two");
         let after = ChangeStamp::scan(&temp.0);
-        assert!(!restart_needed(&before, &after));
+        let changes = changes(&before, &after);
+        assert!(!changes.rust);
+        assert_eq!(classify(&changes), Action::Idle);
     }
 
     #[test]
@@ -2591,7 +2655,7 @@ mod tests {
             loop {
                 std::thread::sleep(POLL);
                 let after = ChangeStamp::scan(&temp.0);
-                if restart_needed(&before, &after) {
+                if matches!(classify(&changes(&before, &after)), Action::Restart { .. }) {
                     latencies.push(saved.elapsed());
                     break;
                 }

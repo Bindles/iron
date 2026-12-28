@@ -1,16 +1,20 @@
-//! Bounded Kani proofs for pure auth kernels.
+//! Bounded Kani proofs for pure kernels.
 //!
 //! Kani is not a replacement for the test suite. These proofs cover small
-//! functions with no I/O, no clock and no database. Run them with
-//! `cargo kani --manifest-path verification/kani/Cargo.toml`.
+//! functions with no I/O, no clock and no database. They cover the public
+//! email normalizer and the pure `iron dev` change classification. Run them
+//! with `cargo kani --manifest-path verification/kani/Cargo.toml`.
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
 
-/// Keep the dependency visible to a normal `cargo check`; Kani uses it from the
-/// proof module below.
+/// Keep the dependencies visible to a normal `cargo check`; Kani uses them
+/// from the proof modules below.
 #[cfg(not(kani))]
-fn _dependency_is_used() -> &'static str {
-    std::any::type_name::<iron_auth_core::AuthUser>()
+fn _dependencies_are_used() -> (&'static str, &'static str) {
+    (
+        std::any::type_name::<iron_auth_core::AuthUser>(),
+        std::any::type_name::<iron_dev_plan::ChangeSet>(),
+    )
 }
 
 #[cfg(kani)]
@@ -50,3 +54,6 @@ mod proofs {
         }
     }
 }
+
+#[cfg(kani)]
+mod dev_plan_proofs;
