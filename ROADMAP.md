@@ -1505,9 +1505,8 @@ hotreload-cabi --bench watch_scan` pass; `cargo test -p hotreload-cabi -p
 hotreload-cli` pass; `cargo clippy -p hotreload-cabi -p hotreload-cli
 --all-targets -- -D warnings` pass.
 
-Open: E6 merge decision, the parked E3 staging target (< 1 ms; 1.541 ms p50),
-the Windows change-time probe follow-up, and earlier open items that need
-other hosts or Nick.
+Open: E6 merge decision, the Windows change-time probe follow-up, and earlier
+open items that need other hosts or Nick. (E3 is done; see its section.)
 
 ## Update rule
 
@@ -1654,8 +1653,7 @@ measured cases are recorded in
 `benchmarks/results/2026-12-28-windows-created-time-stamp.txt`.
 
 Open: Nick decides whether to keep the created-time stamp and whether to
-revisit the E3 staging target and the change-time probe. E6 and
-`feat/hot-reload-e6` stay untouched.
+revisit the change-time probe. E6 and `feat/hot-reload-e6` stay untouched.
 
 ## Hot reload E3 staging target (2026-12-28, main)
 
