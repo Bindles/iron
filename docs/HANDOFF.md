@@ -8,9 +8,8 @@ branches in the order below. One merge for Nick instead of fourteen.
 Checks on the integration branch (Windows, core.autocrlf=true):
 - cargo fmt --check: pass
 - workspace clippy -D warnings: pass
-- cargo test --workspace could not finish (disk full during linking); key crates
-  green: iron-i18n 17+10 passed, iron-view 133+3+79 passed, iron-mail 104 passed,
-  iron-cable 61 passed, hotreload-cabi all pass. No failures.
+- cargo test --workspace -j 2 (CARGO_PROFILE_TEST_DEBUG=false): full pass,
+  269 test result lines, 0 failed. Disk held at ~33G free at peak.
 - check:docs: pass (current)
 - check:links: pass (0 failed)
 - hotreload suite: pass (all test results ok)
