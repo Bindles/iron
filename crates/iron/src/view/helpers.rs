@@ -220,6 +220,8 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         // ----- forms ---------------------------------------------------------
         "form_end" => form_end(),
         "text_field" => text_field(arguments)?,
+        "password_field" => password_field(arguments)?,
+        "email_field" => email_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -467,7 +469,9 @@ pub fn form_end() -> Json {
 ///     json!("<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Hello\">")
 /// );
 /// ```
-pub fn text_field(arguments: &[Json]) -> Option<Json> {
+/// Build an `<input>` of the given `input_type`, sharing the text field's
+/// argument shape: object name, attribute name, value, placeholder.
+fn typed_field(arguments: &[Json], input_type: &str) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
     let value = arguments.get(2).map(display).unwrap_or_default();
     let placeholder = arguments.get(3).map(display).unwrap_or_default();
@@ -481,8 +485,25 @@ pub fn text_field(arguments: &[Json]) -> Option<Json> {
         format!(" placeholder=\"{}\"", escaped(&placeholder))
     };
     Some(Json::String(format!(
-        "<input type=\"text\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
+        "<input type=\"{input_type}\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
     )))
+}
+
+/// `<%- text_field("post", "title", @post.title) %>` — a text input.
+///
+/// Same argument shape as before.
+pub fn text_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "text")
+}
+
+/// `<%- password_field("user", "password", @user.password) %>` — a password input.
+pub fn password_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "password")
+}
+
+/// `<%- email_field("user", "email", @user.email) %>` — an email input.
+pub fn email_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "email")
 }
 
 /// `<%- text_area("post", "body", @post.body, "Write", 10) %>` — a textarea.
