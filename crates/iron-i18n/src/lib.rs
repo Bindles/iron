@@ -402,7 +402,7 @@ impl Translations {
         count: Option<i64>,
         variables: &JsonMap<String, Json>,
     ) -> Result<String> {
-        self.translate_in(locale, key, count, variables, &[])
+        self.translate_in(locale, key, count, variables, &[], &[])
     }
 
     /// [`translate`](Translations::translate) with a per-call fallback.
@@ -418,15 +418,21 @@ impl Translations {
         count: Option<i64>,
         variables: &JsonMap<String, Json>,
         defaults: &[&str],
+        scopes: &[&str],
     ) -> Result<String> {
+        let full_key = if scopes.is_empty() {
+            key.to_string()
+        } else {
+            format!("{}.{}", scopes.join("."), key)
+        };
         let requested = locale
             .filter(|locale| !locale.is_empty())
             .unwrap_or(&self.default_locale);
-        if let Some(text) = self.message(requested, key, count, variables) {
+        if let Some(text) = self.message(requested, &full_key, count, variables) {
             return Ok(text);
         }
         if requested != self.default_locale {
-            if let Some(text) = self.message(&self.default_locale, key, count, variables) {
+            if let Some(text) = self.message(&self.default_locale, &full_key, count, variables) {
                 return Ok(text);
             }
         }
@@ -449,7 +455,7 @@ impl Translations {
             }
         }
         Err(Error::template(format!(
-            "missing translation `{key}` for locale `{requested}`"
+            "missing translation `{full_key}` for locale `{requested}`"
         )))
     }
 
@@ -500,7 +506,7 @@ pub fn translate(
     count: Option<i64>,
     variables: &JsonMap<String, Json>,
 ) -> Result<String> {
-    translate_in(key, count, variables, None, &[])
+    translate_in(key, count, variables, None, &[], &[])
 }
 
 /// [`translate`] with a per-call locale and default.
@@ -513,6 +519,7 @@ pub fn translate_in(
     variables: &JsonMap<String, Json>,
     locale: Option<&str>,
     defaults: &[&str],
+    scopes: &[&str],
 ) -> Result<String> {
     let (translations, current_locale) = current().ok_or_else(|| {
         Error::template(format!(
@@ -522,7 +529,7 @@ pub fn translate_in(
     let locale = locale
         .filter(|locale| !locale.is_empty())
         .unwrap_or(&current_locale);
-    translations.translate_in(Some(locale), key, count, variables, defaults)
+    translations.translate_in(Some(locale), key, count, variables, defaults, scopes)
 }
 
 /// The visible marker the `t` helper returns for a missing message.
@@ -868,7 +875,7 @@ mod tests {
 
         assert_eq!(
             translations
-                .translate_in(Some("fr"), "greeting", None, &variables, &["Bonjour"])
+                .translate_in(Some("fr"), "greeting", None, &variables, &["Bonjour"], &[])
                 .unwrap(),
             "Hello, Grace"
         );
@@ -879,7 +886,8 @@ mod tests {
                     "posts.empty",
                     Some(0),
                     &JsonMap::new(),
-                    &["No posts, %{count}"]
+                    &["No posts, %{count}"],
+                    &[]
                 )
                 .unwrap(),
             "No posts, 0"
@@ -894,11 +902,19 @@ mod tests {
         let translations = Arc::new(translations());
         with_context(translations, "en", || {
             assert_eq!(
-                translate_in("greeting", None, &JsonMap::new(), Some("en"), &[]).unwrap(),
+                translate_in("greeting", None, &JsonMap::new(), Some("en"), &[], &[]).unwrap(),
                 "Hello, %{name}"
             );
             assert_eq!(
-                translate_in("posts.empty", None, &JsonMap::new(), Some("fr"), &["Rien"]).unwrap(),
+                translate_in(
+                    "posts.empty",
+                    None,
+                    &JsonMap::new(),
+                    Some("fr"),
+                    &["Rien"],
+                    &[]
+                )
+                .unwrap(),
                 "Rien"
             );
         });
@@ -966,7 +982,8 @@ mod tests {
                     "missing",
                     None,
                     &JsonMap::new(),
-                    &["missing.first", "farewell"]
+                    &["missing.first", "farewell"],
+                    &[]
                 )
                 .unwrap(),
             "Goodbye"
@@ -979,10 +996,38 @@ mod tests {
                     "missing",
                     None,
                     &JsonMap::new(),
-                    &["missing.first", "fallback literal"]
+                    &["missing.first", "fallback literal"],
+                    &[]
                 )
                 .unwrap(),
             "fallback literal"
+        );
+    }
+
+    #[test]
+    fn a_scope_prefixes_the_key() {
+        let mut translations = Translations::new("en");
+        translations.insert("en", "posts.title", "Posts");
+        translations.insert("en", "admin.users.title", "Admin users");
+
+        assert_eq!(
+            translations
+                .translate_in(Some("en"), "title", None, &JsonMap::new(), &[], &["posts"])
+                .unwrap(),
+            "Posts"
+        );
+        assert_eq!(
+            translations
+                .translate_in(
+                    Some("en"),
+                    "title",
+                    None,
+                    &JsonMap::new(),
+                    &[],
+                    &["admin", "users"]
+                )
+                .unwrap(),
+            "Admin users"
         );
     }
 
