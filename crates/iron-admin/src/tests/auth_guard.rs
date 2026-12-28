@@ -1,7 +1,14 @@
 //! Generated admin routes sit behind `RequireSignIn` when auth is installed.
 
-use iron::auth::{AuthConfig, RequireSignIn};
+use std::sync::Arc;
+
+use iron::auth::{AuthConfig, AuthScope, RequireSignIn};
 use iron::prelude::*;
+
+struct AdminScope;
+impl AuthScope for AdminScope {
+    const SCOPE: &'static str = "admin";
+}
 
 use super::{table, Post, PostsAdmin};
 use crate::AdminController;
@@ -170,4 +177,63 @@ async fn app_without_auth_keeps_admin_open() {
     let page = app.call(Request::get("/admin/posts")).await;
     assert_eq!(page.status, Status::OK);
     assert!(page.body_string().contains("No records yet."));
+}
+
+async fn named_scope_app() -> Application {
+    let mut app = Application::new("admin-auth-gate-tests");
+    app.database()
+        .adapter()
+        .ensure_table(&table())
+        .await
+        .expect("the test table is created");
+    let mut admin = AuthConfig::for_scope("admin").expect("admin config");
+    admin.app_name = "demo".to_string();
+    app.install_auth_in("admin", admin, Arc::new(iron::auth::NoopMailer))
+        .expect("auth installs");
+    app.migrate().await.expect("auth tables migrate");
+    app.routes().namespace("admin", |routes| {
+        routes.resources::<RequireSignIn<AdminController<Post, PostsAdmin>, AdminScope>>("posts");
+    });
+    app
+}
+
+#[tokio::test]
+async fn named_scope_signed_out_admin_redirects_to_named_sign_in() {
+    let app = named_scope_app().await;
+    let blocked = app.call(Request::get("/admin/posts?q=gate")).await;
+    assert_eq!(blocked.status, Status::FOUND);
+    assert_eq!(
+        blocked.location(),
+        Some("/admin/auth/login?next=%2Fadmin%2Fposts%3Fq%3Dgate")
+    );
+}
+
+#[tokio::test]
+async fn named_scope_signed_in_admin_passes_through() {
+    let app = named_scope_app().await;
+    let auth = app.auth_in("admin").expect("admin auth");
+    let cookie_name = auth.sessions().cookie_name().to_string();
+
+    let page = app.call(Request::get("/admin/auth/register")).await;
+    assert_eq!(page.status, Status::OK);
+    let token = csrf(&page.body_string());
+    let session = cookie(&page, &cookie_name);
+
+    let registered = app
+        .call(
+            Request::post("/admin/auth/register")
+                .header("cookie", &session)
+                .form(format!(
+                    "authenticity_token={token}&email=ada%40example.com&password=correct+horse+battery+staple&password_confirmation=correct+horse+battery+staple"
+                )),
+        )
+        .await;
+    assert_eq!(registered.status, Status::SEE_OTHER);
+
+    let signed_in_session = cookie(&registered, &cookie_name);
+    let returned = app
+        .call(Request::get("/admin/posts").header("cookie", &signed_in_session))
+        .await;
+    assert_eq!(returned.status, Status::OK);
+    assert!(returned.body_string().contains("No records yet."));
 }

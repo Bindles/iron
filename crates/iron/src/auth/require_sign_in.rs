@@ -1,6 +1,7 @@
 //! A controller wrapper that requires a signed-in user when auth is installed.
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use std::marker::PhantomData;
 
 use crate::controller::{AroundDecision, AroundFilter, Context, Controller, Filter, FilterSkip};
 use crate::http::Response;
@@ -8,31 +9,58 @@ use crate::Result;
 
 const SIGN_IN_FILTER: &str = "require_sign_in";
 
+/// A scope that `RequireSignIn` can guard against.
+///
+/// The default scope is [`DefaultScope`]. An application that installs a
+/// named auth scope can implement this trait for a small marker type and
+/// pass that type as the second parameter of [`RequireSignIn`].
+pub trait AuthScope: Send + Sync {
+    /// The installed auth scope name, for example `"user"` or `"admin"`.
+    const SCOPE: &'static str;
+}
+
+/// The default auth scope (`"user"`).
+pub struct DefaultScope;
+
+impl AuthScope for DefaultScope {
+    const SCOPE: &'static str = "user";
+}
+
 /// Wrap a controller so signed-out visitors must sign in first.
 ///
-/// The guard is active only when the application installed the default auth
-/// scope (`Application::install_auth` / `iron generate auth`). A signed-out
-/// request is redirected to `<auth prefix>/login?next=<encoded path and query>`;
-/// the sign-in page carries `next` through the form, and a successful sign-in
-/// returns the visitor to the page they asked for.
+/// `RequireSignIn<C>` guards the default auth scope (`"user"`), exactly as
+/// before. `RequireSignIn<C, S>` guards the scope named by `S::SCOPE`, so an
+/// admin that is protected by a named scope can use the built-in guard instead
+/// of a hand-written one.
 ///
-/// Without the default auth service installed, every request passes through
-/// to the wrapped controller unchanged, so an application with no auth keeps
-/// its old behaviour. A named auth scope alone is not the default scope and
-/// does not activate this guard.
+/// The guard is active only when the application installed that auth scope.
+/// A signed-out request is redirected to `<auth prefix>/login?next=<encoded
+/// path and query>`; the sign-in page carries `next` through the form, and a
+/// successful sign-in returns the visitor to the page they asked for.
+///
+/// Without that auth service installed, every request passes through to the
+/// wrapped controller unchanged, so an application with no auth keeps its old
+/// behaviour.
 ///
 /// ```ignore
+/// struct AdminScope;
+/// impl iron::auth::AuthScope for AdminScope {
+///     const SCOPE: &'static str = "admin";
+/// }
+///
 /// app.routes().namespace("admin", |routes| {
 ///     routes.resources::<iron::auth::RequireSignIn<
 ///         iron_admin::AdminController<Post, PostsAdmin>,
+///         AdminScope,
 ///     >>("posts");
 /// });
 /// ```
-pub struct RequireSignIn<C> {
+pub struct RequireSignIn<C, S = DefaultScope> {
     inner: Option<C>,
+    _scope: PhantomData<S>,
 }
 
-impl<C: Controller> RequireSignIn<C> {
+impl<C: Controller, S: AuthScope + 'static> RequireSignIn<C, S> {
     fn inner(&self) -> &C {
         self.inner
             .as_ref()
@@ -47,10 +75,11 @@ impl<C: Controller> RequireSignIn<C> {
 }
 
 #[crate::async_trait]
-impl<C: Controller> Controller for RequireSignIn<C> {
+impl<C: Controller, S: AuthScope + 'static> Controller for RequireSignIn<C, S> {
     fn new(context: Context) -> Self {
         Self {
             inner: Some(C::new(context)),
+            _scope: PhantomData,
         }
     }
 
@@ -89,11 +118,18 @@ impl<C: Controller> Controller for RequireSignIn<C> {
 
     async fn around_filter(&mut self, name: &'static str) -> Result<AroundDecision> {
         if name == SIGN_IN_FILTER {
-            let login_path = match self.context().auth() {
-                Some(auth) => auth.config().path("/login"),
+            let auth = match self.context().auth_scope(S::SCOPE) {
+                Some(auth) => auth,
                 None => return Ok(AroundDecision::Continue),
             };
-            if self.context().current_user().await?.is_none() {
+            let login_path = auth.config().path("/login");
+            let session = auth.sessions().load(self.context().request());
+            let signed_in = auth
+                .current_user(&session)
+                .await
+                .map_err(|error| crate::Error::internal(error.to_string()))?
+                .is_some();
+            if !signed_in {
                 let request = self.context().request();
                 let mut next = request.path.clone();
                 if !request.query_string.is_empty() {

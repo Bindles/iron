@@ -1562,6 +1562,41 @@ Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.
 
+## Built-in guard for a named auth scope (2026-12-28)
+
+`RequireSignIn` now takes an optional scope marker type:
+`RequireSignIn<C, S>` guards the scope named by `S::SCOPE`. `RequireSignIn<C>`
+still guards the default `"user"` scope exactly as before. A small
+`AuthScope` trait supplies the scope name, and the guard loads the session from
+that scope's own session store before checking `current_user`.
+
+Usage:
+
+```rust
+struct AdminScope;
+impl iron::auth::AuthScope for AdminScope {
+    const SCOPE: &'static str = "admin";
+}
+
+app.routes().namespace("admin", |routes| {
+    routes.resources::<iron::auth::RequireSignIn<
+        iron_admin::AdminController<Post, PostsAdmin>,
+        AdminScope,
+    >>("posts");
+});
+```
+
+Tests: `iron-admin` auth_guard suite 48 passed, including
+`named_scope_signed_out_admin_redirects_to_named_sign_in` and
+`named_scope_signed_in_admin_passes_through`.
+
+Checks: `cargo fmt --check` pass; `cargo clippy -p iron-framework -p iron-admin
+--all-targets -- -D warnings` pass; `cargo test -p iron-admin --lib` pass.
+
+Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.
+
 ## Doc map
 
 - [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.

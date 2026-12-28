@@ -271,6 +271,7 @@
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#generated-app-small-screen-layout-2026-12-28">Generated app small-screen layout (2026-12-28)</a></li>
               <li><a href="#named-auth-scope-access-from-request-context-2026-12-28">Named auth scope access from request context (2026-12-28)</a></li>
+              <li><a href="#built-in-guard-for-a-named-auth-scope-2026-12-28">Built-in guard for a named auth scope (2026-12-28)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
             </ol>
           </details>
@@ -1799,6 +1800,32 @@ custom-guard note and added a test
 <p>Checks: <code>cargo fmt --check</code> pass; <code>cargo build -p iron-framework</code> pass;
 <code>cargo test -p iron-framework --lib auth::tests::named_auth_scope_is_visible_to_request_context</code>
 pass (1 test).</p>
+<p>Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.</p>
+<h2 id="built-in-guard-for-a-named-auth-scope-2026-12-28">Built-in guard for a named auth scope (2026-12-28)</h2>
+<p><code>RequireSignIn</code> now takes an optional scope marker type:
+<code>RequireSignIn&lt;C, S&gt;</code> guards the scope named by <code>S::SCOPE</code>. <code>RequireSignIn&lt;C&gt;</code>
+still guards the default <code>&quot;user&quot;</code> scope exactly as before. A small
+<code>AuthScope</code> trait supplies the scope name, and the guard loads the session from
+that scope&#39;s own session store before checking <code>current_user</code>.</p>
+<p>Usage:</p>
+<pre><code class="language-rust">struct AdminScope;
+impl iron::auth::AuthScope for AdminScope {
+    const SCOPE: &amp;&#39;static str = &quot;admin&quot;;
+}
+
+app.routes().namespace(&quot;admin&quot;, |routes| {
+    routes.resources::&lt;iron::auth::RequireSignIn&lt;
+        iron_admin::AdminController&lt;Post, PostsAdmin&gt;,
+        AdminScope,
+    &gt;&gt;(&quot;posts&quot;);
+});
+</code></pre>
+<p>Tests: <code>iron-admin</code> auth_guard suite 48 passed, including
+<code>named_scope_signed_out_admin_redirects_to_named_sign_in</code> and
+<code>named_scope_signed_in_admin_passes_through</code>.</p>
+<p>Checks: <code>cargo fmt --check</code> pass; <code>cargo clippy -p iron-framework -p iron-admin --all-targets -- -D warnings</code> pass; <code>cargo test -p iron-admin --lib</code> pass.</p>
 <p>Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.</p>

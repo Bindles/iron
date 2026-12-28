@@ -142,7 +142,7 @@ pub use oauth::{
     GitHubOAuth, GoogleApi, GoogleOAuth, GoogleProfile, MicrosoftOAuth, OAuthApi, OAuthClient,
     OAuthProfile, OAuthProvider,
 };
-pub use require_sign_in::RequireSignIn;
+pub use require_sign_in::{AuthScope, RequireSignIn};
 pub use service::{Auth, AuthResult, Resumed, SignIn};
 pub use store::IronStore;
 pub use totp::totp_code;

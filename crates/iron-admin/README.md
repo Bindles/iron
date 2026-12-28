@@ -171,12 +171,15 @@ The generated route uses
   `after_sign_in_path`.
 - When the app does **not** install the default auth scope (no
   `iron generate auth`), no auth service is present, so `RequireSignIn` passes
-  every request through and the admin stays open as before. A named scope
-  installed only with `install_auth_in` is not the default scope and also
-  leaves the admin open; mount that admin behind a custom guard such as the one
-  above. That guard can reach the named auth service through
-  `Context::auth_scope("admin")` (and call `current_user` on it) instead of
-  `Context::auth()`.
+  every request through and the admin stays open as before.
+- A named scope installed only with `install_auth_in` is not the default
+  scope. Guard it with the built-in named variant:
+  `iron::auth::RequireSignIn<AdminController<Model, Resource>, ScopeMarker>`,
+  where `ScopeMarker` implements `iron::auth::AuthScope` with
+  `const SCOPE: &'static str = "admin"` (or the scope name). It redirects to
+  that scope's login path and returns after sign-in. The hand-written guard
+  from the example above still works when you need a custom policy; it can
+  reach the named auth service through `Context::auth_scope("admin")`.
 
 The generator sets `app_name` in `src/auth.rs` from the `APP_NAME` constant in
 `src/main.rs`, so generated auth pages name the app instead of "iron".
