@@ -352,8 +352,9 @@ impl Worker {
         eprintln!("iron-debug: stop_runtime direct");
         // Not in a runtime: drive shutdown on this thread so a
         // current-thread runtime can actually stop.
-        if let Ok(runtime) = Arc::try_unwrap(runtime) {
-            runtime.shutdown_timeout(SHUTDOWN_GRACE);
+        match Arc::try_unwrap(runtime) {
+            Ok(runtime) => { eprintln!("iron-debug: try_unwrap ok"); runtime.shutdown_timeout(SHUTDOWN_GRACE); eprintln!("iron-debug: shutdown_timeout done"); }
+            Err(_) => { eprintln!("iron-debug: try_unwrap FAILED (clone held)"); }
         }
     }
 }
