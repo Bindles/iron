@@ -19,7 +19,10 @@ const RELOADS: usize = 20;
 const RSS_GROWTH_LIMIT: u64 = 8 * 1024 * 1024;
 const THREAD_GROWTH_LIMIT: usize = 2;
 
-#[cfg_attr(target_os = "linux", ignore = "glibc keeps retired images mapped; dlopen reuses them")]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "glibc keeps retired images mapped; dlopen reuses them"
+)]
 #[test]
 fn twenty_reloads_reclaim_runtime_threads_and_memory() {
     let manifest =
