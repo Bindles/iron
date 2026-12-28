@@ -12,14 +12,17 @@
 //! per path, and re-reads a file only when its stamp moved.
 //!
 //! A stamp is the length, the modification time and, on Unix, the inode change
-//! time (`ctime`, which a user cannot set back). Windows has no change time in
-//! `std`, so a file whose mtime is inside [`RECENT_WINDOW`] is hashed again.
-//! That window is the guard for a same-size rewrite inside one filesystem clock
-//! tick: a save is seen whether or not the clock moved. The cost is bounded —
-//! only files touched in the last two seconds are read again, not the tree.
-//! A Windows file older than the window whose mtime is deliberately restored
-//! after a same-size rewrite can still be missed; Unix does not have that hole
-//! because `ctime` cannot be restored.
+//! time (`ctime`, which a user cannot set back). On Windows, where `std` has no
+//! change time, the stamp also carries the creation time that `std` already
+//! reads for free. A replaced file gets a new creation time even when its mtime
+//! is restored, so that case is caught. A file whose mtime is inside
+//! [`RECENT_WINDOW`] is hashed again too. That window is the guard for a
+//! same-size rewrite inside one filesystem clock tick: a save is seen whether or
+//! not the clock moved. The cost is bounded — only files touched in the last
+//! two seconds are read again, not the tree. A Windows file older than the
+//! window whose mtime and creation time are both restored after a same-size
+//! rewrite can still be missed; Unix does not have that hole because `ctime`
+//! cannot be restored.
 //!
 //! The listing buffer, the stamp map and the scan buffers are reused between
 //! scans. A [`Watcher`] clone starts with an empty cache, so two threads never
@@ -113,6 +116,11 @@ struct Stamp {
     /// read one. It is part of the stamp comparison, so a matched stamp means
     /// a matched change time too.
     changed: Option<i128>,
+    /// Creation time on Windows, where `std` exposes it for free. It is part
+    /// of the stamp comparison, so an atomic replacement with a restored mtime
+    /// still changes the stamp. `None` on other targets.
+    #[cfg(windows)]
+    created: Option<SystemTime>,
 }
 
 impl Stamp {
@@ -122,6 +130,8 @@ impl Stamp {
             len: metadata.len(),
             modified,
             changed: crate::platform::change_time(metadata),
+            #[cfg(windows)]
+            created: metadata.created().ok(),
         }
     }
 
@@ -1098,5 +1108,86 @@ mod tests {
             "a quiet window is observed, took {elapsed:?}"
         );
         writer.join().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_atomic_replace_with_an_old_mtime_is_caught_on_windows() {
+        let temp = Temp::new("atomic-replace");
+        let file = temp.write("src/main.rs", "aa");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        set_modified(&file, old);
+        let original = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        assert_eq!(watcher.last_hashed(), 0);
+
+        let replacement = temp.0.join("replacement.rs");
+        std::fs::write(&replacement, "bb").unwrap();
+        std::fs::rename(&replacement, &file).unwrap();
+        set_modified(&file, original);
+
+        let after = watcher.scan();
+        assert_ne!(
+            before, after,
+            "an atomic replace changes creation time even with the old mtime"
+        );
+        assert!(watcher.last_hashed() >= 1, "the replaced file is re-read");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_in_place_write_with_a_restored_mtime_stays_missed_on_windows() {
+        let temp = Temp::new("in-place-miss");
+        let file = temp.write("src/main.rs", "aa");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        set_modified(&file, old);
+        let restored = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        assert_eq!(watcher.last_hashed(), 0);
+
+        std::fs::write(&file, "bb").unwrap();
+        set_modified(&file, restored);
+
+        let after = watcher.scan();
+        assert_eq!(
+            before, after,
+            "an in-place write with restored mtime and creation time stays missed"
+        );
+        assert_eq!(watcher.last_hashed(), 0, "the old file is not re-read");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_normal_write_rename_and_move_still_behave_on_windows() {
+        let temp = Temp::new("normal-write");
+        let file = temp.write("src/main.rs", "aa");
+        let watcher = Watcher::new([file.clone()]);
+        let before = watcher.scan();
+        std::fs::write(&file, "bb").unwrap();
+        let after = watcher.scan();
+        assert_ne!(before, after, "a normal write changes the fingerprint");
+
+        // Rename within the tree changes the path set.
+        let temp2 = Temp::new("rename-move");
+        let dir = temp2.0.join("src");
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.rs");
+        let b = dir.join("b.rs");
+        std::fs::write(&a, "x").unwrap();
+        let watcher = Watcher::new([dir.clone()]);
+        let before = watcher.scan();
+        std::fs::rename(&a, &b).unwrap();
+        let after = watcher.scan();
+        assert_ne!(before, after, "a rename changes the path set");
+
+        // Move across directories in the tree changes the path set.
+        let other = dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let c = other.join("c.rs");
+        std::fs::rename(&b, &c).unwrap();
+        let after2 = watcher.scan();
+        assert_ne!(after, after2, "a move changes the path set");
     }
 }
