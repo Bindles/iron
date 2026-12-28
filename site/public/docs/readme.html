@@ -4242,7 +4242,7 @@ call <code>starttls()</code> or <code>implicit_tls()</code>.</p>
 </li>
 <li><p><strong>A broker-backed cable adapter.</strong> <code>FileBus</code> broadcasts across processes on
 one host through a shared JSON-lines file; there is no Redis or NATS
-adapter, and a same-length file rotation is not detected. The connection
+adapter, and an aligned same-length rotation (same byte length, mtime and creation time) is not detected. The connection
 authentication hook and the per-connection <code>ping</code> timer are implemented.</p>
 </li>
 <li><p><strong>Spooled uploads and per-route fallback caps.</strong> <code>multipart/form-data</code> is

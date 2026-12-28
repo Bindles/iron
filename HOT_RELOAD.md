@@ -608,7 +608,7 @@ the URL, summary and bad-tag tests are in `trace_replay.test.mjs`.
 The refresh client takes its markup patch design from Open Rattle
 ([`openrattleorg/rattle`](https://github.com/openrattleorg/rattle)), the open
 community fork of Rattle. Its `app serve` hot reload is in
-[`stack/app/src/watch.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rs)
+[`stack/app/src/watch.rt`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rt)
 and
 [`stack/app/src/run.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/run.rs),
 with a headless browser proof in [`stack/app/test.py`](https://github.com/openrattleorg/rattle/blob/main/stack/app/test.py)

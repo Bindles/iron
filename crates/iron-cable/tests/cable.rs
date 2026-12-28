@@ -586,3 +586,72 @@ async fn a_client_ping_is_answered_with_pong() {
     send_json(&mut client, json!({ "type": "ping" })).await;
     assert_eq!(read(&mut client).await["type"], "pong");
 }
+
+#[test]
+fn a_same_length_rotation_is_detected() {
+    use iron_cable::FileBus;
+    use serde_json::json;
+    use std::io::Write;
+
+    let dir = std::env::temp_dir().join(format!(
+        "iron-cable-rot-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("bus.jsonl");
+
+    let bus = FileBus::new(&path);
+    // First record.
+    bus.publish("s", &json!({"body": "one"})).unwrap();
+    let (cursor, records) = bus.poll(0).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(cursor, std::fs::metadata(&path).unwrap().len());
+
+    // Rotate: replace with a same-length file (different content, same byte count).
+    // Build a replacement record of the same total length.
+    let original_len = std::fs::metadata(&path).unwrap().len();
+    let mut replacement = String::new();
+    // Pad body until length matches.
+    let mut n = 1usize;
+    loop {
+        let candidate = format!(
+            "{{\"stream\":\"s\",\"message\":{{\"body\":\"{}\"}}}}\n",
+            "x".repeat(n)
+        );
+        if candidate.len() as u64 == original_len {
+            replacement = candidate;
+            break;
+        }
+        if candidate.len() as u64 > original_len {
+            // adjust by trimming trailing newline handling: just break
+            break;
+        }
+        n += 1;
+        if n > 10_000 {
+            break;
+        }
+    }
+    assert!(
+        !replacement.is_empty(),
+        "could not build a same-length replacement"
+    );
+    // Write replacement (rotate) with a distinct mtime by sleeping briefly.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let mut f = std::fs::File::create(&path).unwrap();
+    f.write_all(replacement.as_bytes()).unwrap();
+    f.flush().unwrap();
+    drop(f);
+
+    // Poll at the old cursor: identity changed and cursor >= new length,
+    // so it must reset to 0 and read the new record.
+    let (_, records) = bus.poll(cursor).unwrap();
+    assert!(
+        !records.is_empty(),
+        "rotation was not detected: {records:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
