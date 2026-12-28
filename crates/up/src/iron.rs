@@ -95,7 +95,9 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
         .any(|unit| !unit.model.filters.is_empty() || !unit.model.sorts.is_empty())
     {
         out.push_str(
-            "type CoreQuery = (u32, u64, Vec<(String, String)>, Option<(String, bool)>);\n\n",
+            "type CoreQuery = (u32, u64, Vec<(String, String)>, Option<(String, bool)>);
+
+",
         );
     }
 
