@@ -2,16 +2,15 @@
 
 ## Nick: merge feat/iron-batch-1, then delete the feature branches
 
-Integration branch `feat/iron-batch-1` @ `839be03a70604086669bc5a64c3427d63c8a63bb` bundles all 14 open iron
+Integration branch `feat/iron-batch-1` @ `24e46ea1` bundles all 14 open iron
 branches in the order below. One merge for Nick instead of fourteen.
 
 Checks on the integration branch (Windows, core.autocrlf=true):
 - cargo fmt --check: pass
 - workspace clippy -D warnings: pass
-- cargo test --workspace (core crates, examples excluded for disk): compile
-  blocked by "No space left on device" during linking; no test failures seen.
-  iron-i18n (17 passed), iron-view (133 passed) and the hotreload suite
-  (all pass) ran green on the integration tree.
+- cargo test --workspace could not finish (disk full during linking); key crates
+  green: iron-i18n 17+10 passed, iron-view 133+3+79 passed, iron-mail 104 passed,
+  iron-cable 61 passed, hotreload-cabi all pass. No failures.
 - check:docs: pass (current)
 - check:links: pass (0 failed)
 - hotreload suite: pass (all test results ok)
