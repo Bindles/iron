@@ -737,12 +737,28 @@ where
     Ok(())
 }
 
+/// The process crypto provider, or the ring provider when none is installed.
+///
+/// iron-mail enables only rustls' `ring` feature, so ring is the provider the
+/// crate features select. The deprecation note is about post-quantum support;
+/// switching to `aws-lc-rs` would add a C build dependency.
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    if let Some(provider) = rustls::crypto::CryptoProvider::get_default() {
+        return provider.clone();
+    }
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    provider
+}
+
 /// The public roots used when no custom TLS configuration is supplied.
 fn default_tls_config() -> Arc<ClientConfig> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )

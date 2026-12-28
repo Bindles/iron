@@ -298,6 +298,7 @@ fn self_signed_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
     let cert_der = CertificateDer::from(certificate.der().to_vec());
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
 
+    #[allow(deprecated)]
     let server = ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(vec![cert_der.clone()], key_der)
@@ -305,9 +306,13 @@ fn self_signed_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
 
     let mut roots = RootCertStore::empty();
     roots.add(cert_der).unwrap();
-    let client = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    #[allow(deprecated)]
+    let client =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     (Arc::new(client), Arc::new(server))
 }
 
