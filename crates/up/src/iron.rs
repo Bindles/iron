@@ -89,7 +89,17 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
         "const CORE_REVISION: &str = {};\n\n",
         rust_string(&revision)
     ));
-    out.push_str("type CoreQuery = (u32, u64, Vec<(String, String)>, Option<(String, bool)>);\n\n");
+    if program
+        .units
+        .iter()
+        .any(|unit| !unit.model.filters.is_empty() || !unit.model.sorts.is_empty())
+    {
+        out.push_str(
+            "type CoreQuery = (u32, u64, Vec<(String, String)>, Option<(String, bool)>);
+
+",
+        );
+    }
 
     // Shared store, lock and response helpers.
     out.push_str("struct Store<T> {\n    records: Vec<T>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}\n\n");
