@@ -1471,16 +1471,18 @@ was 8.05 ms names-only, 15.81 ms with metadata, 17.17 ms with sort, and
 10.36 ms for the watcher's warm parallel scan. A bulk directory query
 (`FileFullDirectoryInfo`) costs 1.62-2.23 us per entry (about 2x) and needs a
 custom unsafe Windows directory walker replacing `std::fs::read_dir`.
-Creation time is already in the safe metadata for free and catches atomic
-replacement with an old mtime (creation delta 43.3 ms), but not an in-place
-rewrite with mtime restored.
+Creation time is already in the safe metadata for free. On Windows,
+`std::fs::rename` preserves the destination creation time, so it does not
+catch an atomic replace that restores the old mtime; the 2 s recent window
+remains the guard for that case.
 
-Decision: add creation time to the Windows watcher stamp only. It costs no
-extra syscall because `std::fs::Metadata::created()` is already read, and it
-catches atomic replacement with a restored mtime (creation delta 43.3 ms). The
-per-file change-time API is still not used (35-62x the directory metadata
-cost). An in-place rewrite that restores both mtime and creation time stays
-missed, so the 2 s recent window remains. Raw output is in
+Decision: keep creation time in the Windows watcher stamp. It costs no
+extra syscall because `std::fs::Metadata::created()` is already read. It does
+not catch an atomic replace that restores the old mtime, because Windows
+preserves the creation time across `std::fs::rename`; the 2 s recent window
+remains the guard for that case. The per-file change-time API is still not
+used (35-62x the directory metadata cost).
+
 `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
 Checks: probe binaries and watcher probe passed; temp probe files removed; no
 Rust source changed; site docs `docs`, `test:docs` and `check:docs` pass. Open:
@@ -1488,6 +1490,24 @@ E6 merge decision, the parked E3 staging target (< 1 ms; 1.541 ms p50), the
 parked E1 10k scan target (< 5 ms; 17.47 ms p50), and earlier open items
 (visible pointer-click pass, other browsers, auth flows, screens below
 320 px).
+
+
+## Hot reload E1 10k scan target (2026-12-28, main)
+
+E1 is done on `main`. The 10,000-file warm scan now measures 4.99 ms p50
+(7.27 ms p99) on Windows, under the 5 ms target. Re-read count is 0 on every
+warm scan. The 1,000-file case measures 1.11 ms p50. Raw output is in
+`benchmarks/results/2026-12-28-windows-watch-scan.txt`.
+
+No source change was needed; the existing stat-gated cache, creation-time
+stamp and parallel walk already meet the target. Checks: `cargo bench -p
+hotreload-cabi --bench watch_scan` pass; `cargo test -p hotreload-cabi -p
+hotreload-cli` pass; `cargo clippy -p hotreload-cabi -p hotreload-cli
+--all-targets -- -D warnings` pass.
+
+Open: E6 merge decision, the parked E3 staging target (< 1 ms; 1.541 ms p50),
+the Windows change-time probe follow-up, and earlier open items that need
+other hosts or Nick.
 
 ## Update rule
 

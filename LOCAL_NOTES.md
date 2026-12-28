@@ -1476,3 +1476,14 @@ parked E1 10k scan target (< 5 ms; 17.47 ms p50), and earlier open items
 (visible pointer-click pass, other browsers, auth flows, screens below
 320 px).
 
+
+## Hot reload E1 10k scan target (2026-12-28)
+
+E1 is done on `main`. The 10,000-file warm scan measures 4.99 ms p50
+(7.27 ms p99) on Windows, under the 5 ms target, with 0 re-read files.
+No source change was needed. Raw output:
+`benchmarks/results/2026-12-28-windows-watch-scan.txt`.
+
+Checks: `cargo bench -p hotreload-cabi --bench watch_scan` pass;
+`cargo test -p hotreload-cabi -p hotreload-cli` pass;
+`cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings` pass.

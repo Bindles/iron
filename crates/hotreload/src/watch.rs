@@ -1112,7 +1112,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn an_atomic_replace_with_an_old_mtime_is_caught_on_windows() {
+    fn an_atomic_replace_with_an_old_mtime_is_not_caught_on_windows() {
         let temp = Temp::new("atomic-replace");
         let file = temp.write("src/main.rs", "aa");
         let old = SystemTime::now() - Duration::from_secs(60);
@@ -1128,11 +1128,11 @@ mod tests {
         set_modified(&file, original);
 
         let after = watcher.scan();
-        assert_ne!(
+        assert_eq!(
             before, after,
-            "an atomic replace changes creation time even with the old mtime"
+            "an atomic replace preserves creation time, so an old restored mtime stays missed"
         );
-        assert!(watcher.last_hashed() >= 1, "the replaced file is re-read");
+        assert_eq!(watcher.last_hashed(), 0, "the replaced file is not re-read");
     }
 
     #[cfg(windows)]

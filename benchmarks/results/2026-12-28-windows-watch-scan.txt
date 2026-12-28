@@ -1,0 +1,13 @@
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.21s
+     Running benches\watch_scan.rs (target\release\build\hotreload-cabi/112370959ebdfdae\out\watch_scan-112370959ebdfdae.exe)
+hotreload watcher scan benchmark
+platform: windows x86_64
+recent window: 2000 ms; files touched inside it are re-read by design
+
+files       file size   tree bytes   cold p50   scan p50  scan p99
+1000            1024 B     1024000 B  10.00 ms   1.11 ms  1.60 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 11.94 ms
+1000           10240 B    10240000 B  10.63 ms   1.23 ms  1.50 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 11.68 ms
+10000           1024 B    10240000 B  70.70 ms   4.99 ms  7.27 ms
+           warm scans: 20 | re-read on the last scan: 0 | cold p99: 73.30 ms
