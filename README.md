@@ -3656,7 +3656,8 @@ large policy scope adds those conditions to its own query.
   call `starttls()` or `implicit_tls()`.
 - **A broker-backed cable adapter.** `FileBus` broadcasts across processes on
   one host through a shared JSON-lines file; there is no Redis or NATS
-  adapter, and an aligned same-length rotation (same byte length, mtime and creation time) is not detected. The connection
+  adapter. Same-length rotations (matched on byte length, mtime and creation
+  time) are now detected. The connection
   authentication hook and the per-connection `ping` timer are implemented.
 - **Spooled uploads and per-route fallback caps.** `multipart/form-data` is
   parsed into fields and file parts, but the body is read whole into memory
@@ -3668,8 +3669,9 @@ large policy scope adds those conditions to its own query.
   image library ships, so the application supplies one.
 - **i18n beyond nine plural rules and flat JSON.** English, French, Russian,
   Arabic, Japanese, Polish, Czech, Ukrainian and Chinese are implemented;
-  another locale falls back to English. Locale files are JSON, not YAML, there
-  now supports `scope:` (a string or an array of keys), and `default:` is a chain of keys or a literal.
+  another locale falls back to English. Locale files are JSON, not YAML. `scope:`
+  (a string or an array of keys) and `default:` (a chain of keys or a literal)
+  are both supported.
 - **A `rails console` that evaluates application code.** `iron console` is a
   typed command language (`routes`, `migrate`, `db`, `help`), not a Rust REPL.
 - **A cross-framework benchmark ranking.** The suite measures more than twenty

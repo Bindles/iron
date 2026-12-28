@@ -220,6 +220,9 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "text_field" => text_field(arguments)?,
         "password_field" => password_field(arguments)?,
         "email_field" => email_field(arguments)?,
+        "number_field" => number_field(arguments)?,
+        "url_field" => url_field(arguments)?,
+        "tel_field" => tel_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -527,6 +530,54 @@ pub fn password_field(arguments: &[Json]) -> Option<Json> {
 /// ```
 pub fn email_field(arguments: &[Json]) -> Option<Json> {
     typed_field(arguments, "email")
+}
+
+/// `<%- number_field("post", "views", @post.views) %>` — a number input.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::number_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     number_field(&[json!("post"), json!("views"), json!(42)]).unwrap(),
+///     json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\">")
+/// );
+/// ```
+pub fn number_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "number")
+}
+
+/// `<%- url_field("user", "website", @user.website) %>` — a URL input.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::url_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     url_field(&[json!("user"), json!("website"), json!("https://example.com")]).unwrap(),
+///     json!("<input type=\"url\" name=\"user[website]\" id=\"user_website\" value=\"https://example.com\">")
+/// );
+/// ```
+pub fn url_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "url")
+}
+
+/// `<%- tel_field("user", "phone", @user.phone) %>` — a telephone input.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::tel_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     tel_field(&[json!("user"), json!("phone"), json!("555-0100")]).unwrap(),
+///     json!("<input type=\"tel\" name=\"user[phone]\" id=\"user_phone\" value=\"555-0100\">")
+/// );
+/// ```
+pub fn tel_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "tel")
 }
 
 /// `<%- text_area("post", "body", @post.body, "Write", 10) %>` — a textarea.

@@ -222,6 +222,9 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "text_field" => text_field(arguments)?,
         "password_field" => password_field(arguments)?,
         "email_field" => email_field(arguments)?,
+        "number_field" => number_field(arguments)?,
+        "url_field" => url_field(arguments)?,
+        "tel_field" => tel_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -504,6 +507,21 @@ pub fn password_field(arguments: &[Json]) -> Option<Json> {
 /// `<%- email_field("user", "email", @user.email) %>` — an email input.
 pub fn email_field(arguments: &[Json]) -> Option<Json> {
     typed_field(arguments, "email")
+}
+
+/// `<%- number_field("post", "views", @post.views) %>` — a number input.
+pub fn number_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "number")
+}
+
+/// `<%- url_field("user", "website", @user.website) %>` — a URL input.
+pub fn url_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "url")
+}
+
+/// `<%- tel_field("user", "phone", @user.phone) %>` — a telephone input.
+pub fn tel_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "tel")
 }
 
 /// `<%- text_area("post", "body", @post.body, "Write", 10) %>` — a textarea.
