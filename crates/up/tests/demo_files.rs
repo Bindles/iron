@@ -9,8 +9,15 @@ fn demo_files_match_canonical_printing() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (language, relative) in DEMO_FILES {
         let path = root.join(relative);
-        let on_disk = std::fs::read_to_string(&path)
+        let raw = std::fs::read(&path)
             .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()));
+        if raw.iter().any(|b| *b == 13) {
+            panic!(
+                "{relative} contains a carriage return; the .up demo files must use LF line endings (see .gitattributes `*.up text eol=lf`)"
+            );
+        }
+        let on_disk = String::from_utf8(raw)
+            .unwrap_or_else(|error| panic!("could not read {} as UTF-8: {error}", path.display()));
         let expected = print(&program, *language).unwrap();
         assert_eq!(
             on_disk, expected,
