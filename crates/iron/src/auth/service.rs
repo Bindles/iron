@@ -729,6 +729,15 @@ impl Auth {
             .map_err(AuthError::from_core)
     }
 
+    /// Report whether TOTP is enabled for an account.
+    pub async fn totp_enabled(&self, user_id: i64) -> AuthResult<bool> {
+        self.inner
+            .core
+            .totp_enabled(user_id)
+            .await
+            .map_err(AuthError::from_core)
+    }
+
     /// Confirm enrollment and return the recovery codes.
     pub async fn confirm_totp(&self, user_id: i64, code: &str) -> AuthResult<Vec<String>> {
         self.inner

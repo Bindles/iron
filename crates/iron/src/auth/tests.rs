@@ -2089,3 +2089,28 @@ async fn named_auth_scope_is_visible_to_request_context() {
     assert!(context.auth_scope("admin").is_some());
     assert!(context.auth_scope("user").is_none());
 }
+
+#[tokio::test]
+async fn totp_enabled_reports_enrollment_state() {
+    let db = Database::memory();
+    db.migrate(&migrations()).await.unwrap();
+    let sessions = Arc::new(SessionStore::new("_test_totp_enabled", 3600));
+    let auth = Auth::new(db.clone(), sessions.clone(), AuthConfig::default()).unwrap();
+    register(&auth).await;
+
+    let user = AuthUser::find_by(&db, "email", "ada@example.com".to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    let user_id = user.id.unwrap();
+
+    assert!(!auth.totp_enabled(user_id).await.unwrap());
+
+    let (secret, _) = enable_totp(&auth).await;
+
+    assert!(auth.totp_enabled(user_id).await.unwrap());
+    let code = crate::auth::totp_code(&secret, crate::time::now_unix()).unwrap();
+    auth.disable_totp(user_id, &code).await.unwrap();
+
+    assert!(!auth.totp_enabled(user_id).await.unwrap());
+}

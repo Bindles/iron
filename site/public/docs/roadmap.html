@@ -272,6 +272,7 @@
               <li><a href="#generated-app-small-screen-layout-2026-12-28">Generated app small-screen layout (2026-12-28)</a></li>
               <li><a href="#named-auth-scope-access-from-request-context-2026-12-28">Named auth scope access from request context (2026-12-28)</a></li>
               <li><a href="#built-in-guard-for-a-named-auth-scope-2026-12-28">Built-in guard for a named auth scope (2026-12-28)</a></li>
+              <li><a href="#totp-enrollment-status-helper-2026-12-28">TOTP enrollment status helper (2026-12-28)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
             </ol>
           </details>
@@ -1826,6 +1827,15 @@ app.routes().namespace(&quot;admin&quot;, |routes| {
 <code>named_scope_signed_out_admin_redirects_to_named_sign_in</code> and
 <code>named_scope_signed_in_admin_passes_through</code>.</p>
 <p>Checks: <code>cargo fmt --check</code> pass; <code>cargo clippy -p iron-framework -p iron-admin --all-targets -- -D warnings</code> pass; <code>cargo test -p iron-admin --lib</code> pass.</p>
+<p>Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.</p>
+<h2 id="totp-enrollment-status-helper-2026-12-28">TOTP enrollment status helper (2026-12-28)</h2>
+<p>Exposed the core&#39;s enrollment check as a public method: <code>Auth::totp_enabled(user_id)</code>
+(and the matching <code>Auth::totp_enabled</code> in <code>iron-auth-core</code>). It returns whether
+an account has confirmed TOTP enrollment, so applications and tests can branch
+on it without loading the full user record.</p>
+<p>Checks: <code>cargo fmt --check</code> pass; <code>cargo clippy -p iron-auth-core -p iron-framework --all-targets -- -D warnings</code> pass; <code>cargo test -p iron-framework --lib auth::tests::totp_enabled_reports_enrollment_state</code> pass (1 test).</p>
 <p>Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.</p>

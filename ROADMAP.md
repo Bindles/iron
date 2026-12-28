@@ -1597,6 +1597,21 @@ Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.
 
+## TOTP enrollment status helper (2026-12-28)
+
+Exposed the core's enrollment check as a public method: `Auth::totp_enabled(user_id)`
+(and the matching `Auth::totp_enabled` in `iron-auth-core`). It returns whether
+an account has confirmed TOTP enrollment, so applications and tests can branch
+on it without loading the full user record.
+
+Checks: `cargo fmt --check` pass; `cargo clippy -p iron-auth-core -p iron-framework
+--all-targets -- -D warnings` pass; `cargo test -p iron-framework --lib
+auth::tests::totp_enabled_reports_enrollment_state` pass (1 test).
+
+Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.
+
 ## Doc map
 
 - [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.

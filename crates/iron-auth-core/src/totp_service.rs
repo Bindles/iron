@@ -33,7 +33,7 @@ enum TotpCheck {
 }
 
 impl Auth {
-    pub(crate) async fn totp_enabled(&self, user_id: i64) -> AuthResult<bool> {
+    pub async fn totp_enabled(&self, user_id: i64) -> AuthResult<bool> {
         Ok(self
             .inner
             .store
