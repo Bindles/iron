@@ -339,3 +339,23 @@ async fn the_test_transport_captures_clears_and_never_needs_a_socket() {
     assert!(transport.is_empty());
     assert!(transport.last().is_none());
 }
+
+#[test]
+fn a_reply_to_header_is_rendered_and_validated() {
+    let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+        .with_text("Hello")
+        .with_reply_to("support@example.com");
+    let message = mail.to_message().unwrap();
+    assert!(
+        message.contains("Reply-To: support@example.com"),
+        "{message}"
+    );
+
+    let bad = Mail::new("a@example.com", ["b@example.com"], "Hi")
+        .with_text("Hello")
+        .with_reply_to("");
+    assert!(
+        bad.to_message().is_err(),
+        "an empty Reply-To must fail validation"
+    );
+}

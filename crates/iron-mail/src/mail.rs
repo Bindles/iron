@@ -27,6 +27,7 @@ use iron::{Error, Result};
 pub struct Mail {
     from: String,
     to: Vec<String>,
+    reply_to: Option<String>,
     subject: String,
     text: Option<String>,
     html: Option<String>,
@@ -63,6 +64,7 @@ impl Mail {
         Mail {
             from: from.into(),
             to: to.into_iter().map(Into::into).collect(),
+            reply_to: None,
             subject: subject.into(),
             text: None,
             html: None,
@@ -128,6 +130,26 @@ impl Mail {
     pub fn with_html(mut self, body: impl Into<String>) -> Mail {
         self.html = Some(body.into());
         self
+    }
+
+    /// Set the `Reply-To` header. A reply goes to this address rather than
+    /// `From`, which is what a mailing list or support mailbox needs.
+    ///
+    /// ```rust
+    /// use iron_mail::Mail;
+    ///
+    /// let mail = Mail::new("a@example.com", ["b@example.com"], "Hi")
+    ///     .with_reply_to("support@example.com");
+    /// assert_eq!(mail.reply_to(), Some("support@example.com"));
+    /// ```
+    pub fn with_reply_to(mut self, address: impl Into<String>) -> Mail {
+        self.reply_to = Some(address.into());
+        self
+    }
+
+    /// The `Reply-To` address, if one was set.
+    pub fn reply_to(&self) -> Option<&str> {
+        self.reply_to.as_deref()
     }
 
     /// Add a header (`Reply-To`, `X-Application`, ...).
@@ -247,6 +269,9 @@ impl Mail {
     /// ```
     pub fn validate(&self) -> Result<()> {
         validate_address("From", &self.from)?;
+        if let Some(reply_to) = &self.reply_to {
+            validate_address("Reply-To", reply_to)?;
+        }
         if self.to.is_empty() {
             return Err(Error::internal("mail has no recipients"));
         }
@@ -317,6 +342,15 @@ impl Mail {
                 .collect::<Vec<_>>()
                 .join(", "),
         );
+        let has_reply_to_header = self
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("reply-to"));
+        if !has_reply_to_header {
+            if let Some(reply_to) = &self.reply_to {
+                push_header(&mut message, "Reply-To", &format_address(reply_to));
+            }
+        }
         push_header(&mut message, "Subject", &encode_header_value(&self.subject));
         push_header(&mut message, "MIME-Version", "1.0");
         push_header(&mut message, "Date", &rfc5322_date(SystemTime::now()));
