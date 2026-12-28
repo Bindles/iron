@@ -17,6 +17,7 @@ members = [
     "crates/iron-derive-spec",
     "crates/iron-derive",
     "crates/iron-cli",
+    "crates/iron-dev-plan",
     "crates/iron-mail",
     "crates/iron-jobs",
     "crates/iron-schedule",
