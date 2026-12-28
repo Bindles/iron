@@ -160,3 +160,45 @@ async fn the_password_change_form_sends_the_current_password() {
         StatusCode::SEE_OTHER
     );
 }
+
+#[tokio::test]
+async fn account_page_shows_two_step_status() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let auth = service();
+    let mut session = signed_in(&auth, "status-off@example.com").await;
+    let reply = auth
+        .handle(RequestData::new(Method::GET, "/account"), &mut session)
+        .await;
+    let page = html(&reply);
+    assert!(
+        page.contains("Two-step sign-in: off."),
+        "unenrolled account page: {page}"
+    );
+
+    let auth = service();
+    auth.register("status-on@example.com", PASSWORD, PASSWORD)
+        .await
+        .unwrap();
+    let mut session = MemorySession::new();
+    auth.sign_in("status-on@example.com", PASSWORD, false, None, &mut session)
+        .await
+        .unwrap();
+
+    let (secret, _) = auth.begin_totp(1).await.unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let code = iron_auth_core::totp_code(&secret, now).unwrap();
+    auth.confirm_totp(1, &code).await.unwrap();
+
+    let reply = auth
+        .handle(RequestData::new(Method::GET, "/account"), &mut session)
+        .await;
+    let page = html(&reply);
+    assert!(
+        page.contains("Two-step sign-in: on."),
+        "enrolled account page: {page}"
+    );
+}

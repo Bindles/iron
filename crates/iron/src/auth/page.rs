@@ -113,8 +113,9 @@ pub(crate) fn account(
     let logout_url = config.path("/logout");
     let action = logout_url.clone();
     let content = format!(
-        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p>{error}{email_section}{totp_section}{provider_sections}{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
+        "<h1>Your account</h1><p class=\"muted\">Signed in as <strong>{}</strong>.</p><p class=\"muted\">Two-step sign-in: {}.</p>{error}{email_section}{totp_section}{provider_sections}{delete_section}<h2>Session</h2><form method=\"post\" action=\"{}\">{}<button type=\"submit\" class=\"secondary\">Sign out</button></form><p class=\"links\">{}</p>",
         escape_html(&user.email),
+        if user.totp_enabled { "on" } else { "off" },
         escape_html(&action),
         csrf_field(csrf),
         link(&config.after_sign_in_path, "Continue")

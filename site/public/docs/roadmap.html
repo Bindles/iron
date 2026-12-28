@@ -272,6 +272,7 @@
               <li><a href="#generated-app-small-screen-layout-2026-12-28">Generated app small-screen layout (2026-12-28)</a></li>
               <li><a href="#named-auth-scope-access-from-request-context-2026-12-28">Named auth scope access from request context (2026-12-28)</a></li>
               <li><a href="#built-in-guard-for-a-named-auth-scope-2026-12-28">Built-in guard for a named auth scope (2026-12-28)</a></li>
+              <li><a href="#account-page-two-step-status-2026-12-28">Account page two-step status (2026-12-28)</a></li>
               <li><a href="#totp-enrollment-status-helper-2026-12-28">TOTP enrollment status helper (2026-12-28)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
             </ol>
@@ -1830,6 +1831,11 @@ app.routes().namespace(&quot;admin&quot;, |routes| {
 <p>Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.</p>
+<h2 id="account-page-two-step-status-2026-12-28">Account page two-step status (2026-12-28)</h2>
+<p>Account pages in <code>iron-auth-core</code> and <code>iron</code> now show a plain line, &quot;Two-step sign-in: on/off.&quot;,
+so a person can see whether two-step sign-in is enabled.</p>
+<p>Checks: <code>cargo fmt --check</code> pass; <code>cargo clippy -p iron-auth-core -p iron-framework --all-targets -- -D warnings</code>
+pass; <code>cargo test -p iron-auth-core --test totp_routes account_page_shows_two_step_status</code> pass (1 test).</p>
 <h2 id="totp-enrollment-status-helper-2026-12-28">TOTP enrollment status helper (2026-12-28)</h2>
 <p>Exposed the core&#39;s enrollment check as a public method: <code>Auth::totp_enabled(user_id)</code>
 (and the matching <code>Auth::totp_enabled</code> in <code>iron-auth-core</code>). It returns whether

@@ -1597,6 +1597,14 @@ Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.
 
+## Account page two-step status (2026-12-28)
+
+Account pages in `iron-auth-core` and `iron` now show a plain line, "Two-step sign-in: on/off.",
+so a person can see whether two-step sign-in is enabled.
+
+Checks: `cargo fmt --check` pass; `cargo clippy -p iron-auth-core -p iron-framework --all-targets -- -D warnings`
+pass; `cargo test -p iron-auth-core --test totp_routes account_page_shows_two_step_status` pass (1 test).
+
 ## TOTP enrollment status helper (2026-12-28)
 
 Exposed the core's enrollment check as a public method: `Auth::totp_enabled(user_id)`
