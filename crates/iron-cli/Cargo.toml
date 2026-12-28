@@ -23,6 +23,7 @@ sha2 = "0.10"
 serde_json.workspace = true
 axum = { version = "0.8", features = ["http1", "tokio"] }
 hotreload-axum = { version = "1.0.0", path = "../hotreload-axum" }
+iron-dev-plan = { version = "1.0.0", path = "../iron-dev-plan" }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 tokio.workspace = true
 
