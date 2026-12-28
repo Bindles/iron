@@ -117,7 +117,7 @@ fn get(reloader: &Reloader, uri: &str) -> Result<hotreload::Response, HandleErro
 }
 
 fn body(reloader: &Reloader, uri: &str) -> Vec<u8> {
-    get(reloader, uri).expect("request succeeds").body
+    get(reloader, uri).expect("request succeeds").body.to_vec()
 }
 
 fn now_ms() -> u64 {

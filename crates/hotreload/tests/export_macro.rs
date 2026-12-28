@@ -3,6 +3,7 @@
 
 use std::ffi::c_void;
 
+use bytes::Bytes;
 use hotreload::guest::STATUS_OK;
 use hotreload::protocol::{self, StreamEvent, StreamReader};
 use hotreload::{Request, Response};
@@ -90,7 +91,7 @@ fn the_exported_macro_streams_a_real_request() {
     ));
     assert_eq!(
         collected.events[1],
-        StreamEvent::Body(b"GET /stream".to_vec())
+        StreamEvent::Body(Bytes::from_static(b"GET /stream"))
     );
 }
 
@@ -115,7 +116,7 @@ fn the_exported_macro_dispatches_a_real_request() {
     let response =
         protocol::decode_response(unsafe { buffer.bytes() }).expect("macro response is valid");
     assert_eq!(response.status, 200);
-    assert_eq!(response.body, b"GET /macro");
+    assert_eq!(&response.body[..], b"GET /macro");
     // SAFETY: the buffer came from this dispatch and is freed once.
     unsafe { hot_reload_free(buffer) };
 }
