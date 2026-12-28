@@ -5,6 +5,7 @@ members = [
     "crates/abi-fingerprint",
     "crates/hotreload",
     "crates/hotreload-cli",
+    "crates/hotreload-csp",
     "crates/hotreload-axum",
     "crates/hotreload-testkit",
     "crates/iron",
