@@ -1657,6 +1657,21 @@ Open: Nick decides whether to keep the created-time stamp and whether to
 revisit the E3 staging target and the change-time probe. E6 and
 `feat/hot-reload-e6` stay untouched.
 
+## Hot reload E3 staging target (2026-12-28, main)
+
+E3 is done on `main`. The staging microbench now passes on this host: staged
+link p50 0.359 ms (raw hard_link p50 0.208 ms), under the 1 ms target, with
+staged content unchanged and a hard link. Three runs measured 0.359, 0.328 and
+0.404 ms. Earlier parked number (1.541 ms) is not reproduced on this host.
+Raw output: `benchmarks/results/2026-12-28-windows-stage-link.txt`.
+
+No source change was needed; the existing link path already meets the target.
+Checks: `cargo bench -p hotreload-cabi --bench stage` pass (3 runs);
+`cargo test -p hotreload-cabi -p hotreload-cli` pass;
+`cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings` pass.
+
+Open: E6 merge decision and earlier open items that need other hosts or Nick.
+
 ## Doc map
 
 - [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.

@@ -1503,3 +1503,12 @@ Created-time stamp note:
 
 Nick must decide whether to keep the created-time stamp, revisit E3 and
 the change-time probe. E6 and `feat/hot-reload-e6` stay untouched.
+
+## Hot reload E3 staging target (2026-12-28)
+
+E3 is done on `main`. Staging microbench passes: staged link p50 0.359 ms
+(raw hard_link p50 0.208 ms), under 1 ms, content unchanged, hard link.
+Three runs: 0.359, 0.328, 0.404 ms. Raw output:
+`benchmarks/results/2026-12-28-windows-stage-link.txt`.
+
+No source change. Checks: bench 3 runs pass; tests and clippy pass.

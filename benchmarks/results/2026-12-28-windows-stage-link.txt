@@ -1,0 +1,13 @@
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.21s
+     Running benches\stage.rs (target\release\build\hotreload-cabi/ad1558791e4a451b\out\stage-ad1558791e4a451b.exe)
+stage benchmark
+platform: windows x86_64
+artifact: 100.0 MiB
+target: hard link p50 < 1.0 ms, staged content unchanged
+
+staged content: e3701c89dd0b26b8:104857600 matches source (hard link)
+raw hard_link p50 0.208 ms | min 0.181 ms | max 0.244 ms
+staged link p50 0.359 ms | min 0.314 ms | max 0.481 ms
+whole copy p50 38.0 ms | min 28.7 ms | max 44.2 ms
+link is 106x faster than copy on this machine
+assert: content unchanged, p50 < 1.000 ms
