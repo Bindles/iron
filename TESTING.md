@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts). It does not cover HTTP, HTML scanning, SHA-256 or the whole server, and Kani needs Linux or WSL. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds), the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip) and the pure `iron dev` change classification (every combination of the eight watched lanes matches the restart/replay/route-data/reload/markup/styles/idle table and its messages). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts, eight boolean dev lanes). It does not cover HTTP, HTML scanning, file scanning, fingerprint hashing, the watcher loop, SHA-256 or the whole server, and Kani needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -100,3 +100,24 @@ directive has at most two sources from eight tokens, hosts are at most seven
 characters from a small alphabet, and parse inputs are at most six characters.
 They do not model HTTP, the meta-tag scanner, HTML escaping or SHA-256; those
 stay with their integration tests.
+
+## iron dev change classification tests
+
+The `iron dev` change classification lives in the pure `crates/iron-dev-plan`
+crate, not in the watcher loop. `cargo test -p iron-dev-plan` runs the
+specification tests in `tests/spec.rs` (named cases, messages and all 256 lane
+combinations) and the contract-mutation tests in `tests/contract_mutations.rs`.
+Each mutation checker accepts the real table and rejects wrong implementations:
+an ignored lane, swapped restart or refresh precedence, reload or styles
+winning over a restart, a wrong replay flag and changed messages.
+
+`crates/iron-cli/src/dev.rs` keeps only the adapter that compares the
+fingerprinted lanes and the watcher loop that applies the returned `Action`.
+The existing filesystem tests (`cargo test -p iron-cli --bin iron dev::`) still
+cover the scans and the wiring.
+
+`verification/kani/src/dev_plan_proofs.rs` has two bounded proofs over all 256
+combinations of the eight boolean lanes; they run in the Linux `deep-checks`
+job with `cargo kani --manifest-path verification/kani/Cargo.toml`. Kani cannot
+run natively on Windows; the Windows stub compile only checks that the harness
+type-checks, never that a proof holds.

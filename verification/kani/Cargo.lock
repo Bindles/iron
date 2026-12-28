@@ -272,6 +272,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-dev-plan"
+version = "1.0.0"
+
+[[package]]
 name = "iron-foundation"
 version = "1.0.0"
 dependencies = [
@@ -293,6 +297,7 @@ version = "0.1.0"
 dependencies = [
  "hotreload-csp",
  "iron-auth-core",
+ "iron-dev-plan",
 ]
 
 [[package]]
