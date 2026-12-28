@@ -761,6 +761,16 @@ dl.record dd { margin: 0; }
   .footer a { justify-content: center; min-width: 40px; margin: 0 -8px; }
   .footer { padding: 1rem; }
 }
+
+@media (max-width: 20rem) {
+  main { padding: 1rem 0.75rem 2rem; }
+  h1 { font-size: 1.6rem; }
+  .topbar { padding: 0.5rem 0.75rem; }
+  .topbar nav a { padding: 0 0.25rem; font-size: 0.9rem; }
+  .form { padding: 0.75rem; }
+  .table th, .table td { padding: 0.45rem 0.5rem; }
+  dl.record { padding: 0.75rem; }
+}
 "#
     .to_string()
 }
@@ -1987,6 +1997,7 @@ mod tests {
         assert!(css.contains(".link-button"));
         assert!(css.contains(".table-wrap { max-width: 100%; overflow-x: auto;"));
         assert!(css.contains("@media (max-width: 40rem)"));
+        assert!(css.contains("@media (max-width: 20rem)"));
         assert!(css.contains("min-height: 44px"));
         assert!(
             css.contains(".card pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}")
