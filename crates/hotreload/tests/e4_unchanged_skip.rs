@@ -69,6 +69,7 @@ fn body(reloader: &Reloader) -> Vec<u8> {
         .handle(Request::new("GET", "/"))
         .expect("request succeeds")
         .body
+        .to_vec()
 }
 
 fn staged_files(artifact: &Path) -> usize {

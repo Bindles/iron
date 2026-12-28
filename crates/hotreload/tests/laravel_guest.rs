@@ -45,7 +45,7 @@ fn body(reloader: &Reloader, path: &str) -> String {
         .handle(Request::new("GET", path))
         .expect("the Laravel worker answers");
     assert_eq!(response.status, 200, "GET {path}");
-    String::from_utf8(response.body).expect("the fixture returns UTF-8")
+    String::from_utf8(response.body.to_vec()).expect("the fixture returns UTF-8")
 }
 
 /// Put the template back even when an assertion panics.

@@ -13,6 +13,7 @@
 //! Axum's `WebSocketUpgrade` extractor: that extractor's upgrade future belongs
 //! to the guest connection, which the host cannot take over.
 
+use bytes::Bytes;
 use std::convert::Infallible;
 use std::error::Error as _;
 use std::pin::Pin;
@@ -152,11 +153,11 @@ where
             // Every GET, HEAD and empty POST has no body. Reading it would
             // still create a future, poll it, and copy a zero-length buffer,
             // so the common case takes a direct empty `Vec`.
-            let body: Vec<u8> = if body.size_hint().exact() == Some(0) {
-                Vec::new()
+            let body: Bytes = if body.size_hint().exact() == Some(0) {
+                Bytes::new()
             } else {
                 match to_bytes(body, MAX_BODY_BYTES).await {
-                    Ok(body) => body.to_vec(),
+                    Ok(body) => body,
                     Err(error) => {
                         return Ok(error_response(
                             body_error_status(&error),
@@ -272,7 +273,7 @@ fn streaming_response(
     })
     .filter_map(|event| async move {
         match event {
-            StreamEvent::Body(bytes) => Some(Ok::<Vec<u8>, std::io::Error>(bytes)),
+            StreamEvent::Body(bytes) => Some(Ok::<Bytes, std::io::Error>(bytes)),
             StreamEvent::Error(error) => Some(Err(std::io::Error::other(error))),
             StreamEvent::Head(_) => None,
         }
@@ -293,7 +294,7 @@ async fn pump_websocket(upgrade: OnUpgrade, mut receiver: mpsc::Receiver<StreamE
         tokio::select! {
             event = receiver.recv() => match event {
                 Some(StreamEvent::Body(bytes)) => {
-                    if sink.send(Message::Binary(bytes.into())).await.is_err() {
+                    if sink.send(Message::Binary(bytes)).await.is_err() {
                         break;
                     }
                 }

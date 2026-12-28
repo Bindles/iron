@@ -84,14 +84,14 @@ fn main() {
             ("accept-encoding".into(), "gzip, br".into()),
             ("user-agent".into(), "boundary-bench/1".into()),
         ],
-        body: Vec::new(),
+        body: Vec::new().into(),
     };
     let mut post = Request::new("POST", "/posts");
     post.headers = vec![
         ("content-type".into(), "application/json".into()),
         ("content-length".into(), "4096".into()),
     ];
-    post.body = vec![b'a'; 4096];
+    post.body = vec![b'a'; 4096].into();
     let page = Response {
         status: 200,
         headers: vec![
@@ -99,7 +99,7 @@ fn main() {
             ("content-length".into(), "18432".into()),
             ("cache-control".into(), "no-store".into()),
         ],
-        body: vec![b'h'; 18 * 1024],
+        body: vec![b'h'; 18 * 1024].into(),
     };
 
     let get_wire = protocol::encode_request(&get).expect("encode GET");

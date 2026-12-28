@@ -85,7 +85,7 @@ fn app(request: Request) -> Response {
     Response {
         status: parts.status.as_u16(),
         headers,
-        body: body.to_bytes().to_vec(),
+        body: body.to_bytes(),
     }
 }
 
