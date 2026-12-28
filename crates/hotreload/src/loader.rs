@@ -709,14 +709,12 @@ impl Drop for Generation {
             // runtime, fall back to a plain spawned thread (the runtime-context
             // case, rare and tested separately).
             let in_rt = tokio::runtime::Handle::try_current().is_ok();
-            eprintln!("iron-debug: in_runtime={in_rt}");
             let finished = if in_rt {
                 run_shutdown_within(shutdown, SHUTDOWN_TIMEOUT)
             } else {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
                     shutdown()
                 }));
-                eprintln!("iron-debug: direct result={:?}", result.is_ok());
                 result.is_ok()
             };
             if !finished {
