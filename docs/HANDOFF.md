@@ -1,5 +1,29 @@
 # Iron handoff
 
+## Nick: merge feat/iron-batch-1, then delete the feature branches
+
+Integration branch `feat/iron-batch-1` @ `0318c3bb` bundles all 14 open iron
+branches in the order below. One merge for Nick instead of fourteen.
+
+Checks on the integration branch (Windows, core.autocrlf=true):
+- cargo fmt --check: pass
+- workspace clippy -D warnings: pass
+- cargo test --workspace (core crates, examples excluded for disk): compile
+  blocked by "No space left on device" during linking; no test failures seen.
+  iron-i18n (17 passed), iron-view (133 passed) and the hotreload suite
+  (all pass) ran green on the integration tree.
+- check:docs: pass (current)
+- check:links: pass (0 failed)
+- hotreload suite: pass (all test results ok)
+
+What comes after the batch: the next card should be a documentation refresh
+that rewrites the README "Not implemented" list to drop the items now shipped
+(i18n scope/default chain, FileBus same-length rotation, up demo LF, mail
+Reply-To, password/email fields), and a small follow-up adding `number_field`,
+`url_field` and `tel_field` helpers to match the password/email pair. After
+that, the remaining open items all wait on Nick or outside parties (external
+adopters, security review, canonical Go auth/brief, WebAuthn, live S3).
+
 ## What iron is now
 Iron is a Rust web framework with auth, an ORM, views, admin, and hot reload.
 It ships as crates and a CLI. The hot reload path stages a build artifact and
