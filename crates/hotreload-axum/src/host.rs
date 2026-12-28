@@ -457,7 +457,7 @@ mod tests {
                     return Ok(());
                 }
                 for _ in 0..100 {
-                    if !emit(StreamEvent::Body(vec![7; 1024])) {
+                    if !emit(StreamEvent::Body(vec![7; 1024].into())) {
                         return Ok(());
                     }
                     self.0.fetch_add(1, Ordering::SeqCst);
