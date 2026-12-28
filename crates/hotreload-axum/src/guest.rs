@@ -339,6 +339,7 @@ impl Worker {
             return;
         };
         if tokio::runtime::Handle::try_current().is_ok() {
+            eprintln!("iron-debug: stop_runtime inside runtime");
             // Inside a runtime: cannot call shutdown_timeout here (panic).
             // Detach a thread to shut down in the background.
             let _ = std::thread::spawn(move || {
@@ -348,6 +349,7 @@ impl Worker {
             });
             return;
         }
+        eprintln!("iron-debug: stop_runtime direct");
         // Not in a runtime: drive shutdown on this thread so a
         // current-thread runtime can actually stop.
         if let Ok(runtime) = Arc::try_unwrap(runtime) {
