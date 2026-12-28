@@ -1051,6 +1051,12 @@ mod tests {
         file.seek(SeekFrom::Start(0)).unwrap();
         file.write_all(b"builder changed!").unwrap();
         file.flush().unwrap();
+        file.set_modified(
+            SystemTime::now()
+                .checked_add(Duration::from_secs(60))
+                .unwrap(),
+        )
+        .unwrap();
         drop(file);
         assert_eq!(
             fs::read(staged.path()).unwrap(),

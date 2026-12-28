@@ -872,6 +872,44 @@ mod tests {
         file.set_modified(time).unwrap();
     }
 
+    #[cfg(windows)]
+    fn set_created(path: &Path, time: SystemTime) {
+        use std::os::windows::io::AsRawHandle;
+        #[repr(C)]
+        struct FileTime {
+            dw_low_date_time: u32,
+            dw_high_date_time: u32,
+        }
+        extern "system" {
+            fn SetFileTime(
+                h_file: *mut std::ffi::c_void,
+                lp_creation_time: *const FileTime,
+                lp_last_access_time: *const FileTime,
+                lp_last_write_time: *const FileTime,
+            ) -> i32;
+        }
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        const EPOCH_DIFF_100NS: u64 = 116444736000000000;
+        let duration = time
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let intervals = duration.as_secs() * 10_000_000
+            + u64::from(duration.subsec_nanos()) / 100
+            + EPOCH_DIFF_100NS;
+        let filetime = FileTime {
+            dw_low_date_time: (intervals & 0xFFFFFFFF) as u32,
+            dw_high_date_time: (intervals >> 32) as u32,
+        };
+        unsafe {
+            SetFileTime(
+                file.as_raw_handle() as _,
+                &filetime,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
     #[test]
     fn a_restored_mtime_same_size_rewrite_changes_the_fingerprint_in_the_window() {
         let temp = Temp::new("restored-mtime-recent");
@@ -1118,6 +1156,8 @@ mod tests {
         let old = SystemTime::now() - Duration::from_secs(60);
         set_modified(&file, old);
         let original = std::fs::metadata(&file).unwrap().modified().unwrap();
+        #[cfg(windows)]
+        let created_original = std::fs::metadata(&file).unwrap().created().unwrap();
         let watcher = Watcher::new([file.clone()]);
         let before = watcher.scan();
         assert_eq!(watcher.last_hashed(), 0);
@@ -1126,6 +1166,8 @@ mod tests {
         std::fs::write(&replacement, "bb").unwrap();
         std::fs::rename(&replacement, &file).unwrap();
         set_modified(&file, original);
+        #[cfg(windows)]
+        set_created(&file, created_original);
 
         let after = watcher.scan();
         assert_eq!(

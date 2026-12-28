@@ -1640,6 +1640,23 @@ Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.
 
+## Hot reload Windows tests and created-time stamp (2026-12-28, main)
+
+Two flaky Windows tests in `hotreload-cabi` are now deterministic:
+- `watch::an_atomic_replace_with_an_old_mtime_is_not_caught_on_windows` forces
+  the creation time to stay unchanged after the rename.
+- `staging::copy_mode_copies_instead_of_linking` forces the mtime to move
+  after the in-place rewrite.
+
+The full `hotreload-cabi` library suite passed three runs in a row (81 tests,
+0 failures). The created-time stamp stays in place; its behaviour and the
+measured cases are recorded in
+`benchmarks/results/2026-12-28-windows-created-time-stamp.txt`.
+
+Open: Nick decides whether to keep the created-time stamp and whether to
+revisit the E3 staging target and the change-time probe. E6 and
+`feat/hot-reload-e6` stay untouched.
+
 ## Doc map
 
 - [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.

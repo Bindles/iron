@@ -1,0 +1,48 @@
+Created-time stamp: what it catches and what it does not
+========================================================
+
+Context
+-------
+The watcher stamp on Windows is (size, mtime, creation time). It is used to
+skip re-reading a file when nothing changed. No change to watcher behaviour
+is made here; Nick decides whether to keep it.
+
+Measured cases (today, Windows)
+-------------------------------
+1. Atomic replace, old mtime kept:
+   - size same, mtime restored to the old value, creation time unchanged.
+   - Result: NOT caught. The stamp matches, so the file is not re-read.
+   - This is the known blind spot.
+
+2. Atomic replace, new mtime:
+   - size same, mtime is the new file's mtime, creation time changed.
+   - Result: caught. The stamp differs, so the file is re-read.
+
+3. In-place write, mtime restored:
+   - size same, mtime restored to the old value, creation time unchanged.
+   - Result: NOT caught. The stamp matches, so the file is not re-read.
+
+What it catches
+---------------
+- Any change that moves size, mtime or creation time.
+- In-place writes that do not restore mtime.
+- Atomic replaces that change mtime or creation time.
+
+What it does not catch
+----------------------
+- An atomic replace that keeps the old mtime and the old creation time.
+- An in-place rewrite that keeps size and restores mtime (and creation time).
+- A same-size, same-mtime, same-creation-time rewrite in one clock tick.
+
+Mitigation already in place
+--------------------------
+- The 2 second recent window re-reads files whose mtime is within 2 s of
+  now, so a fresh in-place write is re-read even if its mtime looks old.
+- The change-time probe on Unix covers the same gap there.
+
+Nick must decide
+----------------
+- Keep or drop the created-time stamp.
+- Whether to widen or keep the 2 s window.
+- Whether to revisit the E3 staging target and the change-time probe.
+EOF

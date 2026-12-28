@@ -375,7 +375,7 @@ fn every_random_program_emits_its_names_fields_and_guard() {
                         );
                     }
                     iron_up::ValidationRule::Unique => {
-                        assert!(source.contains(&format!("if unique_taken {{")));
+                        assert!(source.contains("if unique_taken {"));
                     }
                 }
             }

@@ -1487,3 +1487,19 @@ No source change was needed. Raw output:
 Checks: `cargo bench -p hotreload-cabi --bench watch_scan` pass;
 `cargo test -p hotreload-cabi -p hotreload-cli` pass;
 `cargo clippy -p hotreload-cabi -p hotreload-cli --all-targets -- -D warnings` pass.
+
+## Hot reload Windows tests and created-time stamp (2026-12-28)
+
+Two flaky hotreload-cabi tests made deterministic:
+- `watch::an_atomic_replace_with_an_old_mtime_is_not_caught_on_windows`
+  now forces the creation time to stay unchanged after rename.
+- `staging::copy_mode_copies_instead_of_linking` now forces the mtime to
+  move after the in-place rewrite.
+
+Full `hotreload-cabi` library suite: 3 runs, 81 tests, 0 failures.
+
+Created-time stamp note:
+`benchmarks/results/2026-12-28-windows-created-time-stamp.txt`.
+
+Nick must decide whether to keep the created-time stamp, revisit E3 and
+the change-time probe. E6 and `feat/hot-reload-e6` stay untouched.

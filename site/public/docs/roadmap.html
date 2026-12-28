@@ -275,6 +275,7 @@
               <li><a href="#built-in-guard-for-a-named-auth-scope-2026-12-28">Built-in guard for a named auth scope (2026-12-28)</a></li>
               <li><a href="#account-page-two-step-status-2026-12-28">Account page two-step status (2026-12-28)</a></li>
               <li><a href="#totp-enrollment-status-helper-2026-12-28">TOTP enrollment status helper (2026-12-28)</a></li>
+              <li><a href="#hot-reload-windows-tests-and-created-time-stamp-2026-12-28-main">Hot reload Windows tests and created-time stamp (2026-12-28, main)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
             </ol>
           </details>
@@ -1857,6 +1858,21 @@ on it without loading the full user record.</p>
 <p>Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
 other hosts or Nick.</p>
+<h2 id="hot-reload-windows-tests-and-created-time-stamp-2026-12-28-main">Hot reload Windows tests and created-time stamp (2026-12-28, main)</h2>
+<p>Two flaky Windows tests in <code>hotreload-cabi</code> are now deterministic:</p>
+<ul>
+<li><code>watch::an_atomic_replace_with_an_old_mtime_is_not_caught_on_windows</code> forces
+the creation time to stay unchanged after the rename.</li>
+<li><code>staging::copy_mode_copies_instead_of_linking</code> forces the mtime to move
+after the in-place rewrite.</li>
+</ul>
+<p>The full <code>hotreload-cabi</code> library suite passed three runs in a row (81 tests,
+0 failures). The created-time stamp stays in place; its behaviour and the
+measured cases are recorded in
+<code>benchmarks/results/2026-12-28-windows-created-time-stamp.txt</code>.</p>
+<p>Open: Nick decides whether to keep the created-time stamp and whether to
+revisit the E3 staging target and the change-time probe. E6 and
+<code>feat/hot-reload-e6</code> stay untouched.</p>
 <h2 id="doc-map">Doc map</h2>
 <ul>
 <li><a href="/docs/roadmap"><code>ROADMAP.md</code></a> — source of truth: this file.</li>
