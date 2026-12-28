@@ -317,12 +317,9 @@ impl Generation {
         expected_identity: Option<ArtifactIdentity>,
     ) -> Result<Generation, LoadError> {
         staged.verify().map_err(LoadError::Stage)?;
-        #[cfg(windows)]
         if let Some(expected) = expected_identity {
             staged.verify_identity(expected).map_err(LoadError::Stage)?;
         }
-        #[cfg(not(windows))]
-        let _ = expected_identity;
         let path = staged.path();
         // SAFETY: the path came from this crate's staging step, and the caller
         // asked for it to be loaded.
@@ -338,7 +335,6 @@ impl Generation {
             drop(generation);
             return Err(LoadError::Stage(error));
         }
-        #[cfg(windows)]
         if let Some(expected) = expected_identity {
             if let Err(error) = staged.verify_identity(expected) {
                 drop(generation);
