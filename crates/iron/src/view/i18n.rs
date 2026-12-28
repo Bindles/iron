@@ -227,10 +227,10 @@ impl Translations {
         key: &str,
         count: Option<i64>,
         variables: &JsonMap<String, Json>,
-        default: Option<&str>,
+        defaults: &[&str],
     ) -> Result<String> {
         self.inner
-            .translate_in(locale, key, count, variables, default)
+            .translate_in(locale, key, count, variables, defaults)
             .map_err(map_error)
     }
 }
@@ -271,9 +271,9 @@ pub fn translate_in(
     count: Option<i64>,
     variables: &JsonMap<String, Json>,
     locale: Option<&str>,
-    default: Option<&str>,
+    defaults: &[&str],
 ) -> Result<String> {
-    iron_i18n::translate_in(key, count, variables, locale, default).map_err(map_error)
+    iron_i18n::translate_in(key, count, variables, locale, defaults).map_err(map_error)
 }
 
 /// Run `work` with the render's translations and locale.

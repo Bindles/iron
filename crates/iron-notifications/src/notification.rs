@@ -556,10 +556,10 @@ impl Notification {
         }
         match translations {
             Some(translations) => {
-                let default = if literal.is_empty() {
-                    None
+                let defaults: Vec<&str> = if literal.is_empty() {
+                    Vec::new()
                 } else {
-                    Some(literal)
+                    vec![literal]
                 };
                 translations
                     .translate_in(
@@ -567,7 +567,7 @@ impl Notification {
                         key,
                         self.count,
                         &self.variables,
-                        default,
+                        &defaults,
                     )
                     .map_err(|error| {
                         Error::template(format!(
