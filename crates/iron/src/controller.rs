@@ -89,7 +89,7 @@ use crate::view::{Assigns, ViewEngine};
 ///     audit: MemoryAuditStore::new(),
 ///     host: HostServices::default(),
 ///     #[cfg(feature = "auth")]
-///     auth: None,
+///     auths: Default::default(),
 /// };
 /// assert_eq!(state.config.app_name, "blog");
 /// ```
@@ -138,7 +138,7 @@ pub struct AppState {
 ///         audit: MemoryAuditStore::new(),
 ///         host: HostServices::default(),
 ///         #[cfg(feature = "auth")]
-///         auth: None,
+///         auths: Default::default(),
 ///     })
 /// }
 /// ```
