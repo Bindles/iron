@@ -558,7 +558,7 @@ fn post_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Post> 
 }
 
 fn post_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Post>, String> {
-    conn.query_row("SELECT id, title, published FROM posts WHERE id = ?1", params![id], |row| post_sql_from_row(row))
+    conn.query_row("SELECT id, title, published FROM posts WHERE id = ?1", params![id], post_sql_from_row)
         .optional()
         .map_err(|error| format!("sqlite: {error}"))
 }
@@ -590,7 +590,7 @@ fn post_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
 fn post_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Post>, String> {
     let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| post_sql_from_row(row))
+        .query_map(params_from_iter(bindings.iter()), post_sql_from_row)
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
