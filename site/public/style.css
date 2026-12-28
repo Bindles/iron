@@ -488,7 +488,7 @@ h1 em { font-style: italic; font-size: 0.76em; color: var(--accent); }
   .metrics div:nth-child(3) { border-left: 0; padding-left: 0; }
   .hero, .section, .metrics, .cta, .site-footer { width: calc(100% - 40px); }
   .step pre { font-size: 11px; }
-  .hero-code pre { font-size: 12px; }
+  .hero-code pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   h1 { font-size: clamp(36px, 9.7vw, 46px); }
 }
 
