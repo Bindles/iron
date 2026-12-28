@@ -36,6 +36,7 @@ use std::time::Duration;
 use axum::body::{to_bytes, Body};
 use axum::http::{HeaderName, HeaderValue, Method, Request as HttpRequest};
 use axum::Router;
+use bytes::Bytes;
 use futures_util::StreamExt as _;
 use hotreload::guest::{
     Handler, StreamHandler, StreamSink, STATUS_BAD_RESPONSE, STATUS_OK, STATUS_STREAM_CLOSED,
@@ -383,7 +384,7 @@ async fn dispatch(
     Ok(protocol::Response {
         status,
         headers,
-        body: body.to_vec(),
+        body,
     })
 }
 
@@ -416,7 +417,7 @@ async fn stream_dispatch(
     let head = protocol::Response {
         status,
         headers,
-        body: Vec::new(),
+        body: Bytes::new(),
     };
     if !sink.head(&head) {
         return Ok(());
@@ -486,7 +487,7 @@ mod tests {
         let handler = handler(app());
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"hello");
+        assert_eq!(&response.body[..], b"hello");
         shutdown();
     }
 
@@ -496,10 +497,10 @@ mod tests {
         shutdown();
         let handler = handler(app());
         let mut request = protocol::Request::new("POST", "/echo");
-        request.body = b"round trip".to_vec();
+        request.body = Bytes::from_static(b"round trip");
         let response = handler(request);
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"round trip");
+        assert_eq!(&response.body[..], b"round trip");
 
         let missing = handler(protocol::Request::new("GET", "/missing"));
         assert_eq!(missing.status, 404);
@@ -522,7 +523,7 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"hello");
+        assert_eq!(&response.body[..], b"hello");
         // A second warm is a no-op and still succeeds.
         assert_eq!(warm(), 0);
         shutdown();
@@ -559,7 +560,7 @@ mod tests {
             let handler = handler(app());
             let response = handler(protocol::Request::new("GET", "/"));
             assert_eq!(response.status, 200, "round {round}");
-            assert_eq!(response.body, b"hello", "round {round}");
+            assert_eq!(&response.body[..], b"hello", "round {round}");
             assert_eq!(shutdown(), 1, "round {round}");
             if round == 199 {
                 released = Some(handler);
@@ -618,7 +619,7 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"one");
+        assert_eq!(&response.body[..], b"one");
 
         let swapped = swap_route_table(
             RouteTable::new()
@@ -633,10 +634,10 @@ mod tests {
 
         let response = handler(protocol::Request::new("GET", "/"));
         assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"two");
+        assert_eq!(&response.body[..], b"two");
         let added = handler(protocol::Request::new("GET", "/new"));
         assert_eq!(added.status, 200);
-        assert_eq!(added.body, b"new");
+        assert_eq!(&added.body[..], b"new");
         let gone = handler(protocol::Request::new("GET", "/old"));
         assert_eq!(gone.status, 404);
         shutdown();

@@ -143,6 +143,7 @@ fn body(reloader: &Reloader, uri: &str) -> Vec<u8> {
         .handle(Request::new("GET", uri))
         .expect("request succeeds")
         .body
+        .to_vec()
 }
 
 fn canary_body(reloader: &Reloader, header: &str, value: &str) -> Vec<u8> {
@@ -154,6 +155,7 @@ fn canary_body(reloader: &Reloader, header: &str, value: &str) -> Vec<u8> {
         .handle(request)
         .expect("canary request succeeds")
         .body
+        .to_vec()
 }
 
 fn wait_until(mut predicate: impl FnMut() -> bool) {
@@ -571,6 +573,7 @@ fn drain_bound_warns_once_kills_on_timeout_and_clears_after_in_flight_finishes()
             .handle(Request::new("GET", "/slow"))
             .expect("slow request succeeds")
             .body
+            .to_vec()
     });
     wait_until(|| reloader.journal().in_flight == 1);
     let before_swap = reloader.journal();

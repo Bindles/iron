@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use bytes::Bytes;
 use hotreload::protocol::StreamEvent;
 use hotreload::{Generation, LoadError, Reloader, Request};
 
@@ -106,7 +107,11 @@ fn two_staged_generations_load_and_the_first_drops_cleanly() {
     let reloader = Reloader::open(&library).expect("first generation loads");
     let first = reloader.current();
     assert_eq!(
-        first.handle(Request::new("GET", "/")).unwrap().body,
+        first
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"hello"
     );
 
@@ -117,18 +122,30 @@ fn two_staged_generations_load_and_the_first_drops_cleanly() {
         .reload_from(&library)
         .expect("second generation loads");
     assert_eq!(
-        second.handle(Request::new("GET", "/")).unwrap().body,
+        second
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"new"
     );
     assert_eq!(
-        first.handle(Request::new("GET", "/")).unwrap().body,
+        first
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"hello",
         "the first generation still serves while it is held"
     );
 
     drop(first);
     assert_eq!(
-        second.handle(Request::new("GET", "/")).unwrap().body,
+        second
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"new",
         "the second generation serves after the first drops"
     );
@@ -151,7 +168,7 @@ fn a_loaded_staged_generation_survives_a_source_replacement() {
         .handle(Request::new("GET", "/"))
         .expect("the staged generation still serves");
     assert_eq!(response.status, 200);
-    assert_eq!(response.body, b"hello");
+    assert_eq!(&response.body[..], b"hello");
 }
 
 #[test]
@@ -171,7 +188,7 @@ fn a_raw_cdylib_can_be_loaded_and_called() {
         .handle(Request::new("GET", "/"))
         .expect("fixture returns a response");
     assert_eq!(response.status, 200);
-    assert_eq!(response.body, b"hello");
+    assert_eq!(&response.body[..], b"hello");
 
     let mut events = Vec::new();
     generation
@@ -181,7 +198,7 @@ fn a_raw_cdylib_can_be_loaded_and_called() {
         })
         .expect("a v1 worker streams through the fallback");
     assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
-    assert_eq!(events[1], StreamEvent::Body(b"hello".to_vec()));
+    assert_eq!(events[1], StreamEvent::Body(Bytes::from_static(b"hello")));
 }
 
 fn compile_stream_guest(temp: &Temp) -> PathBuf {
@@ -273,8 +290,14 @@ fn a_v2_cdylib_streams_through_the_loader() {
         .expect("the v2 stream succeeds");
     assert_eq!(events.len(), 3);
     assert!(matches!(&events[0], StreamEvent::Head(head) if head.status == 200));
-    assert_eq!(events[1], StreamEvent::Body(b"data: one\n\n".to_vec()));
-    assert_eq!(events[2], StreamEvent::Body(b"data: two\n\n".to_vec()));
+    assert_eq!(
+        events[1],
+        StreamEvent::Body(Bytes::from_static(b"data: one\n\n"))
+    );
+    assert_eq!(
+        events[2],
+        StreamEvent::Body(Bytes::from_static(b"data: two\n\n"))
+    );
 }
 
 #[test]
@@ -331,7 +354,11 @@ fn a_reload_updates_the_path_and_keeps_an_old_generation_alive() {
     assert_eq!(reloader.path(), first);
     let in_flight = reloader.current();
     assert_eq!(
-        in_flight.handle(Request::new("GET", "/")).unwrap().body,
+        in_flight
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"old"
     );
 
@@ -343,11 +370,19 @@ fn a_reload_updates_the_path_and_keeps_an_old_generation_alive() {
     reloader.reload_from(&second).unwrap();
     assert_eq!(reloader.path(), second);
     assert_eq!(
-        reloader.handle(Request::new("GET", "/")).unwrap().body,
+        reloader
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"new"
     );
     assert_eq!(
-        in_flight.handle(Request::new("GET", "/")).unwrap().body,
+        in_flight
+            .handle(Request::new("GET", "/"))
+            .unwrap()
+            .body
+            .to_vec(),
         b"old",
         "an already-cloned generation stays usable after the swap"
     );

@@ -270,7 +270,7 @@ fn a_real_reload_checks_the_old_image_before_the_next_load() {
         .handle(Request::new("GET", "/"))
         .expect("the new generation serves");
     assert_eq!(response.status, 200);
-    assert_eq!(response.body, b"new");
+    assert_eq!(&response.body[..], b"new");
 
     let new_staged = fs::read_dir(staging::staging_directory(&artifact))
         .expect("staged directory exists")

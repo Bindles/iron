@@ -28,7 +28,7 @@ fn body(reloader: &Reloader, path: &str) -> String {
         .handle(Request::new("GET", path))
         .expect("the Hyper worker answers");
     assert_eq!(response.status, 200, "GET {path}");
-    String::from_utf8(response.body).expect("the fixture returns UTF-8")
+    String::from_utf8(response.body.to_vec()).expect("the fixture returns UTF-8")
 }
 
 #[test]
