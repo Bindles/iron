@@ -338,16 +338,21 @@ impl Worker {
         let Some(runtime) = runtime else {
             return;
         };
-        // The hook runs after the last request, so this normally succeeds. If
-        // a request still holds a clone, dropping the last Arc stops the
-        // runtime when that request ends. The join is bounded because
-        // `shutdown_timeout` is bounded.
-        let _ = std::thread::spawn(move || {
-            if let Ok(runtime) = Arc::try_unwrap(runtime) {
-                runtime.shutdown_timeout(SHUTDOWN_GRACE);
-            }
-        })
-        .join();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            // Inside a runtime: cannot call shutdown_timeout here (panic).
+            // Detach a thread to shut down in the background.
+            let _ = std::thread::spawn(move || {
+                if let Ok(runtime) = Arc::try_unwrap(runtime) {
+                    runtime.shutdown_timeout(SHUTDOWN_GRACE);
+                }
+            });
+            return;
+        }
+        // Not in a runtime: drive shutdown on this thread so a
+        // current-thread runtime can actually stop.
+        if let Ok(runtime) = Arc::try_unwrap(runtime) {
+            runtime.shutdown_timeout(SHUTDOWN_GRACE);
+        }
     }
 }
 

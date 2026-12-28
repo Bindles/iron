@@ -20,7 +20,7 @@ name = "hotreload"
 default = ["loader", "builder"]
 # The dynamic-library host. Workers compile with `default-features = false`,
 # because they only need the protocol and guest exports.
-loader = ["dep:libloading"]
+loader = ["dep:libloading", "dep:tokio"]
 # `cargo build` orchestration for a development host.
 builder = []
 
@@ -29,6 +29,7 @@ base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 libloading = { version = "0.8", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
 
 [dev-dependencies]
 hotreload-testkit = { path = "../hotreload-testkit" }

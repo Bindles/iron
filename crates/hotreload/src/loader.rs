@@ -702,7 +702,21 @@ impl Drop for Generation {
         // library must stop while its code is still mapped.
         let mut leaked = false;
         if let Some(shutdown) = self.shutdown.take() {
-            if !run_shutdown_within(shutdown, SHUTDOWN_TIMEOUT) {
+            // Run the hook on this thread when it is not inside a Tokio
+            // runtime. A current-thread runtime can only be shut down by its
+            // owner thread; running the hook on a spawned thread blocks that
+            // owner and deadlocks on Linux. When this thread is inside a
+            // runtime, fall back to a plain spawned thread (the runtime-context
+            // case, rare and tested separately).
+            let finished = if tokio::runtime::Handle::try_current().is_ok() {
+                run_shutdown_within(shutdown, SHUTDOWN_TIMEOUT)
+            } else {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                    shutdown()
+                }));
+                result.is_ok()
+            };
+            if !finished {
                 // The hook is still running. Unloading now would free code it
                 // is executing, so keep the mapping instead. One deliberately
                 // leaked generation is a bounded cost; a use-after-free is not.
