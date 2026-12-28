@@ -2,7 +2,7 @@
 
 ## Nick: merge feat/iron-batch-1, then delete the feature branches
 
-Integration branch `feat/iron-batch-1` @ `24e46ea1` bundles all 14 open iron
+Integration branch `feat/iron-batch-1` @ `ebae886981ef7f80269f75c999a2d904b6523987` bundles all 14 open iron
 branches in the order below. One merge for Nick instead of fourteen.
 
 Checks on the integration branch (Windows, core.autocrlf=true):
