@@ -872,8 +872,12 @@ fn translate_helper(arguments: &[Json]) -> Option<Json> {
         .get(3)
         .and_then(Json::as_str)
         .filter(|locale| !locale.is_empty());
-    let default = arguments.get(4).and_then(Json::as_str);
-    let translated = super::i18n::translate_in(key, count, &variables, locale, default)
+    let defaults: Vec<&str> = match arguments.get(4) {
+        Some(Json::Array(values)) => values.iter().filter_map(Json::as_str).collect(),
+        Some(value) => value.as_str().map(|text| vec![text]).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let translated = super::i18n::translate_in(key, count, &variables, locale, &defaults)
         .unwrap_or_else(|_| match locale {
             Some(locale) => super::i18n::missing_marker_in(locale, key),
             None => super::i18n::missing_marker(key),
