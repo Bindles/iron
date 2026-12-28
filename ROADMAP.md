@@ -1475,13 +1475,13 @@ Creation time is already in the safe metadata for free and catches atomic
 replacement with an old mtime (creation delta 43.3 ms), but not an in-place
 rewrite with mtime restored.
 
-Decision: no watcher change and no branch. The change-time call works, but a
-small safe per-file call would add roughly 0.35-0.62 s to a 10,000-file scan
-(35-62x the directory metadata cost); the only faster path is a larger unsafe
-bulk directory walker with about 2x walk cost, and change time still shares
-mtime's clock tick. Creation time is a partial replacement-only gain, not a
-close of the residual hole. The residual window stays in `HOT_RELOAD.md`; raw
-output is in `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
+Decision: add creation time to the Windows watcher stamp only. It costs no
+extra syscall because `std::fs::Metadata::created()` is already read, and it
+catches atomic replacement with a restored mtime (creation delta 43.3 ms). The
+per-file change-time API is still not used (35-62x the directory metadata
+cost). An in-place rewrite that restores both mtime and creation time stays
+missed, so the 2 s recent window remains. Raw output is in
+`benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
 Checks: probe binaries and watcher probe passed; temp probe files removed; no
 Rust source changed; site docs `docs`, `test:docs` and `check:docs` pass. Open:
 E6 merge decision, the parked E3 staging target (< 1 ms; 1.541 ms p50), the

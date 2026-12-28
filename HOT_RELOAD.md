@@ -1604,8 +1604,11 @@ Acceptance criteria for the landed lanes:
   window. The 2026-12-27 change-time probe found `GetFileInformationByHandleEx`
   change time works, but costs 61.56 us per file through a handle (35-40 us
   through `NtQueryAttributesFile`) versus about 1.0 us for directory-listing
-  metadata, so it is not used in the scan. A same-size rewrite still changes
-  the fingerprint.
+  metadata, so it is not used in the scan. The watcher now adds creation time
+  to the Windows stamp for free, which catches atomic replacement with a
+  restored mtime; a same-size in-place rewrite that restores both mtime and
+  creation time still changes only inside the window. A same-size rewrite in
+  the window still changes the fingerprint.
 
 The Laravel Rust fixture now builds, renders and swaps:
 `crates/hotreload/tests/laravel_guest.rs` boots a real `Application`, exports
@@ -1780,14 +1783,16 @@ Four things happen around a swap:
   61.56 us through a handle or 35-40 us through `NtQueryAttributesFile`, versus
   about 1.0 us for directory-listing metadata; the bulk directory query
   (`FileFullDirectoryInfo`) cost 1.62-2.23 us per entry and needs a custom
-  unsafe Windows directory walker. It is not used. Rename and move are already
+  unsafe Windows directory walker.   It is not used. Rename and move are already
   caught by the path set; an attribute-only edit does not change the
-  path+bytes fingerprint even if a re-read is forced. Creation time is free in
-  the existing metadata and catches atomic replacement (creation time moved
-  43.3 ms) but not an in-place rewrite with mtime restored. The residual window
-  stays: on Windows the 2 s recent window is the guard for a same-size rewrite
-  that restores mtime; a deliberate rewrite of an older file can be missed
-  there. Unix `ctime` changes and catches it. Raw output:
+  path+bytes fingerprint even if a re-read is forced. Creation time is now part
+  of the Windows stamp (free in the existing metadata) and catches atomic
+  replacement (creation time moved 43.3 ms) even when the old mtime is
+  restored. An in-place rewrite that restores both mtime and creation time is
+  still missed. The residual window stays: on Windows the 2 s recent window is
+  the guard for a same-size rewrite that restores mtime and creation time; a
+  deliberate rewrite of an older file can be missed there. Unix `ctime` changes
+  and catches it. Raw output:
   `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
 - **Settled wait.** The loop polls at 16 ms and reports a change only after
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
