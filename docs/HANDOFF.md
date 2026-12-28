@@ -46,5 +46,6 @@ reloads it without restarting the host.
 11. fix/up-demo-crlf (869f0c29) — LF for .up demo files + CRLF test guard.
 12. feat/i18n-scope (be13d15a) — i18n scope: as a string or array of keys.
 13. docs/handoff-merge-order (deadde2e) — this merge-order list.
+14. feat/form-password-email-fields (8986f66e) — password_field and email_field view helpers.
 
 All branches merge cleanly in this order on a scratch clone (verified 2026-12-28). Each branch is based on main (scope builds on default-chain).
