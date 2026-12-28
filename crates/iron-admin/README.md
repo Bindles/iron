@@ -174,7 +174,9 @@ The generated route uses
   every request through and the admin stays open as before. A named scope
   installed only with `install_auth_in` is not the default scope and also
   leaves the admin open; mount that admin behind a custom guard such as the one
-  above.
+  above. That guard can reach the named auth service through
+  `Context::auth_scope("admin")` (and call `current_user` on it) instead of
+  `Context::auth()`.
 
 The generator sets `app_name` in `src/auth.rs` from the `APP_NAME` constant in
 `src/main.rs`, so generated auth pages name the app instead of "iron".

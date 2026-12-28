@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -111,7 +112,11 @@ async fn context_current_user_loads_once_per_request() {
         logger: Logger::disabled(),
         audit: Default::default(),
         host: Default::default(),
-        auth: Some(Arc::new(auth)),
+        auths: {
+            let mut auths = BTreeMap::new();
+            auths.insert(iron_auth_core::DEFAULT_SCOPE.to_string(), Arc::new(auth));
+            auths
+        },
     });
     let mut context = Context::new(
         Request::get("/"),
@@ -2042,4 +2047,45 @@ async fn emails_are_normalized_and_validated() {
         .await
         .unwrap_err();
     assert_eq!(error.field_error("email"), Some("is invalid"));
+}
+
+#[tokio::test]
+async fn named_auth_scope_is_visible_to_request_context() {
+    let db = Database::memory();
+    let sessions = Arc::new(SessionStore::new("_test_scope", 3600));
+    let auth = Auth::new(
+        db,
+        sessions.clone(),
+        AuthConfig::for_scope("admin").unwrap(),
+    )
+    .expect("named auth installs");
+
+    let mut auths = BTreeMap::new();
+    auths.insert("admin".to_string(), Arc::new(auth));
+
+    let state = Arc::new(AppState {
+        config: Config::new("test")
+            .with_environment(Environment::Test)
+            .without_csrf(),
+        db: Database::memory(),
+        views: Arc::new(ViewEngine::new("does-not-exist", false)),
+        sessions: sessions.clone(),
+        logger: Logger::disabled(),
+        audit: Default::default(),
+        host: Default::default(),
+        auths,
+    });
+
+    let context = Context::new(
+        Request::get("/admin/posts"),
+        Params::new(),
+        sessions.load(&Request::get("/")),
+        state,
+        Arc::new(RouteTable::new()),
+        Action::new("posts", "index"),
+    );
+
+    assert!(context.auth().is_none());
+    assert!(context.auth_scope("admin").is_some());
+    assert!(context.auth_scope("user").is_none());
 }

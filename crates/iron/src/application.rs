@@ -1269,7 +1269,7 @@ impl Application {
             audit: self.audit.clone(),
             host: self.host.clone(),
             #[cfg(feature = "auth")]
-            auth: self.auths.get(iron_auth_core::DEFAULT_SCOPE).cloned(),
+            auths: self.auths.clone(),
         });
 
         let trace_buffer = self.trace.clone();
@@ -2124,7 +2124,11 @@ async fn handle_request_inner(
     #[cfg(feature = "auth")]
     let mut renewed_remember: Option<Box<str>> = None;
     #[cfg(feature = "auth")]
-    if let Some(auth) = state.auth.as_deref() {
+    if let Some(auth) = state
+        .auths
+        .get(iron_auth_core::DEFAULT_SCOPE)
+        .map(Arc::as_ref)
+    {
         if let Some(raw) = request.cookie(auth.remember_cookie_name()) {
             if !raw.is_empty() {
                 // The resume path is cold: a public request carries no
@@ -2181,7 +2185,13 @@ async fn handle_request_inner(
     // A resume rotates the remember token. The browser must receive the new
     // value here, because the old one is already deleted.
     #[cfg(feature = "auth")]
-    if let (Some(raw), Some(auth)) = (renewed_remember, state.auth.as_deref()) {
+    if let (Some(raw), Some(auth)) = (
+        renewed_remember,
+        state
+            .auths
+            .get(iron_auth_core::DEFAULT_SCOPE)
+            .map(Arc::as_ref),
+    ) {
         let name = auth.remember_cookie_name();
         let already_set = response
             .headers

@@ -46,6 +46,7 @@
 //! the module docs on [`Controller::around_filter`] explain why, and what
 //! that keeps of Rails' `around_action`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -108,9 +109,10 @@ pub struct AppState {
     pub audit: crate::audit::MemoryAuditStore,
     /// The host-adapter stores shared by every generation.
     pub host: crate::host_services::HostServices,
-    /// The installed authentication service, when the app has one.
+    /// The installed authentication services, keyed by scope name. The default
+    /// scope is `"user"`.
     #[cfg(feature = "auth")]
-    pub auth: Option<Arc<crate::auth::Auth>>,
+    pub auths: BTreeMap<String, Arc<crate::auth::Auth>>,
 }
 
 /// Shared handle to [`AppState`].
@@ -639,7 +641,17 @@ impl Context {
     /// ```
     #[cfg(feature = "auth")]
     pub fn auth(&self) -> Option<&crate::auth::Auth> {
-        self.state.auth.as_deref()
+        self.state
+            .auths
+            .get(iron_auth_core::DEFAULT_SCOPE)
+            .map(Arc::as_ref)
+    }
+
+    /// The installed authentication service for one named scope, when the app
+    /// has that scope.
+    #[cfg(feature = "auth")]
+    pub fn auth_scope(&self, scope: &str) -> Option<&crate::auth::Auth> {
+        self.state.auths.get(scope).map(Arc::as_ref)
     }
 
     /// The signed-in user for this request, loaded through the installed auth
@@ -2529,7 +2541,7 @@ mod tests {
             host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
         })
     }
 
@@ -2545,7 +2557,7 @@ mod tests {
             host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
         })
     }
 
@@ -2667,7 +2679,7 @@ mod tests {
             host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
         });
         let ctx = context(state.clone(), Method::Post, "/posts");
         let response = dispatch::<Probe>(ctx).await.unwrap();
@@ -2827,7 +2839,7 @@ mod tests {
             host: crate::host_services::HostServices::default(),
             config,
             #[cfg(feature = "auth")]
-            auth: None,
+            auths: BTreeMap::new(),
         });
 
         // Mint a session so there is a token to submit.

@@ -270,6 +270,7 @@
               <li><a href="#update-rule">Update rule</a></li>
               <li><a href="#verification-snapshot-windows-2026-12-24">Verification snapshot (Windows, 2026-12-24)</a></li>
               <li><a href="#generated-app-small-screen-layout-2026-12-28">Generated app small-screen layout (2026-12-28)</a></li>
+              <li><a href="#named-auth-scope-access-from-request-context-2026-12-28">Named auth scope access from request context (2026-12-28)</a></li>
               <li><a href="#doc-map">Doc map</a></li>
             </ol>
           </details>
@@ -1783,6 +1784,24 @@ pass; <code>cargo test -p iron-cli --bin iron scaffold_views_post_delete_forms</
 <p>Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin custom guard,
 and earlier roadmap items that need other hosts or Nick.</p>
+<h2 id="named-auth-scope-access-from-request-context-2026-12-28">Named auth scope access from request context (2026-12-28)</h2>
+<p><code>Context</code> now carries every installed auth service keyed by scope name, so a
+request can ask for one with <code>Context::auth_scope(name)</code> instead of only the
+default scope via <code>Context::auth()</code>. This gives applications a supported way to
+write a custom guard for an admin that is protected by a named auth scope
+(<code>install_auth_in</code>), instead of the default scope.</p>
+<p>Changed: <code>AppState.auth</code> became <code>AppState.auths: BTreeMap&lt;String, Arc&lt;Auth&gt;&gt;</code>;
+<code>Application</code> now clones that map into request state; <code>Context::auth()</code> reads
+the <code>&quot;user&quot;</code> scope from it; new <code>Context::auth_scope(name)</code> returns any scope.
+<code>RequireSignIn</code> keeps its default-scope behaviour. Updated the iron-admin README
+custom-guard note and added a test
+(<code>auth::tests::named_auth_scope_is_visible_to_request_context</code>).</p>
+<p>Checks: <code>cargo fmt --check</code> pass; <code>cargo build -p iron-framework</code> pass;
+<code>cargo test -p iron-framework --lib auth::tests::named_auth_scope_is_visible_to_request_context</code>
+pass (1 test).</p>
+<p>Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.</p>
 <h2 id="doc-map">Doc map</h2>
 <ul>
 <li><a href="/docs/roadmap"><code>ROADMAP.md</code></a> — source of truth: this file.</li>

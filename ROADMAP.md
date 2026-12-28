@@ -1539,6 +1539,29 @@ Open: full pointer-click pass with a visible window, other browsers, auth
 emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin custom guard,
 and earlier roadmap items that need other hosts or Nick.
 
+## Named auth scope access from request context (2026-12-28)
+
+`Context` now carries every installed auth service keyed by scope name, so a
+request can ask for one with `Context::auth_scope(name)` instead of only the
+default scope via `Context::auth()`. This gives applications a supported way to
+write a custom guard for an admin that is protected by a named auth scope
+(`install_auth_in`), instead of the default scope.
+
+Changed: `AppState.auth` became `AppState.auths: BTreeMap<String, Arc<Auth>>`;
+`Application` now clones that map into request state; `Context::auth()` reads
+the `"user"` scope from it; new `Context::auth_scope(name)` returns any scope.
+`RequireSignIn` keeps its default-scope behaviour. Updated the iron-admin README
+custom-guard note and added a test
+(`auth::tests::named_auth_scope_is_visible_to_request_context`).
+
+Checks: `cargo fmt --check` pass; `cargo build -p iron-framework` pass;
+`cargo test -p iron-framework --lib auth::tests::named_auth_scope_is_visible_to_request_context`
+pass (1 test).
+
+Open: full pointer-click pass with a visible window, other browsers, auth
+emails/OAuth/passkeys/TOTP/API tokens, and earlier roadmap items that need
+other hosts or Nick.
+
 ## Doc map
 
 - [`ROADMAP.md`](ROADMAP.md) — source of truth: this file.
