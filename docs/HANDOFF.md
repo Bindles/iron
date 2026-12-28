@@ -31,3 +31,17 @@ reloads it without restarting the host.
 - Revisit the change-time probe.
 - Merge E6 when CI is green.
 - Deploy the docs site to pick up commit 2e82dfca (needs Nick's yes).
+## Merge order (Nick can follow this)
+
+1. feat/clean-core-catalog (a904437d) — clean core catalog example.
+2. feat/clippy-clean (0b53849d) — workspace clippy clean (ring provider allow).
+3. feat/hotreload-bytes (ef0b61cb) — hot reload byte handling.
+4. feat/drop-created-time-stamp (22e9a89d) — drop Windows created-time stamp from watcher.
+5. feat/e3-staging (1fa2ae66) — E3 staged identity verification on all platforms.
+6. feat/mail-reply-to (e791a55b) — Mail::with_reply_to builder.
+7. feat/mail-reply-to-mailer (a7cb43c9) — Mailer::reply_to() trait method.
+8. feat/cable-same-length-rotation (f08d1509) — FileBus same-length rotation detection.
+9. fix/up-demo-crlf (869f0c29) — LF for .up demo files + CRLF test guard.
+10. feat/i18n-default-chain (32d977a2) — i18n default: chain of keys/strings.
+
+All ten branches merge cleanly in this order on a scratch clone (verified 2026-12-28). Each branch is based on main.
