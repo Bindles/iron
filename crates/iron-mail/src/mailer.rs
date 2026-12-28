@@ -181,6 +181,28 @@ pub trait Mailer {
         Vec::new()
     }
 
+    /// The `Reply-To` address, if the mailer sets one.
+    ///
+    /// Defaults to `None`, so replies go to `from()`. Override it for a
+    /// mailing list or support mailbox.
+    ///
+    /// ```rust
+    /// use iron_mail::Mailer;
+    /// # struct Welcome;
+    /// # impl Mailer for Welcome {
+    /// #     fn action(&self) -> &'static str { "welcome" }
+    /// #     fn from(&self) -> String { "hello@example.com".into() }
+    /// #     fn to(&self) -> Vec<String> { vec!["you@example.com".into()] }
+    /// #     fn subject(&self) -> String { "Welcome".into() }
+    /// #     fn reply_to(&self) -> Option<String> { Some("support@example.com".into()) }
+    /// #     fn text_body(&self) -> Option<String> { Some("Hello".into()) }
+    /// # }
+    /// assert_eq!(Welcome.reply_to().as_deref(), Some("support@example.com"));
+    /// ```
+    fn reply_to(&self) -> Option<String> {
+        None
+    }
+
     /// The directory under `views/`, defaulting from the type name.
     ///
     /// `Welcome` and `WelcomeMailer` both give `welcome`;
@@ -263,6 +285,9 @@ pub trait Mailer {
         }
         if let Some(html) = html {
             mail = mail.with_html(html);
+        }
+        if let Some(reply_to) = self.reply_to() {
+            mail = mail.with_reply_to(reply_to);
         }
         for (name, value) in self.headers() {
             mail = mail.with_header(name, value);
