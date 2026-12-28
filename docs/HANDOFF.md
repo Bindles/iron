@@ -43,5 +43,8 @@ reloads it without restarting the host.
 8. feat/cable-same-length-rotation (f08d1509) — FileBus same-length rotation detection.
 9. fix/up-demo-crlf (869f0c29) — LF for .up demo files + CRLF test guard.
 10. feat/i18n-default-chain (32d977a2) — i18n default: chain of keys/strings.
+11. fix/up-demo-crlf (869f0c29) — LF for .up demo files + CRLF test guard.
+12. feat/i18n-scope (be13d15a) — i18n scope: as a string or array of keys.
+13. docs/handoff-merge-order (deadde2e) — this merge-order list.
 
-All ten branches merge cleanly in this order on a scratch clone (verified 2026-12-28). Each branch is based on main.
+All branches merge cleanly in this order on a scratch clone (verified 2026-12-28). Each branch is based on main (scope builds on default-chain).
