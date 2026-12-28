@@ -1206,7 +1206,6 @@ impl Reloader {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             journal.state = "loading".into();
         }
-        self.loaded_generations.fetch_add(1, Ordering::Relaxed);
         let mut generation = match Generation::adopt_staged(
             &staged,
             Some(Arc::clone(&self.unloads)),
@@ -1214,10 +1213,12 @@ impl Reloader {
         ) {
             Ok(generation) => generation,
             Err(error) => {
+                staged.discard();
                 self.record_failure(error.to_string());
                 return Err(error);
             }
         };
+        self.loaded_generations.fetch_add(1, Ordering::Relaxed);
         generation.track_live(Arc::clone(&self.live_generations));
         let generation = Arc::new(generation);
         self.pending.fetch_add(1, Ordering::Relaxed);
@@ -1246,6 +1247,7 @@ impl Reloader {
                     journal.push_event("quarantined");
                 }
                 eprintln!("hotreload: pre-promotion {error}; candidate unloaded, keeping the old generation");
+                self.loaded_generations.fetch_sub(1, Ordering::Relaxed);
                 // Dropping the candidate runs its shutdown hook and unloads it.
                 return Err(error);
             }

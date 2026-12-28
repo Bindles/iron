@@ -142,3 +142,43 @@ fn unchanged_artifact_skips_load_and_keeps_the_generation() {
     assert_eq!(reloader.journal().generation, swapped.generation);
     assert_eq!(reloader.journal().reloads, swapped.reloads);
 }
+
+#[test]
+fn a_bad_staged_build_leaves_the_running_code_untouched() {
+    let first = TempProject::new("e4-bad-v1");
+    let second = TempProject::new("e4-bad-v2");
+    let v1 = compile_worker(&first, "djE=");
+    let v2 = compile_worker(&second, "djI=");
+
+    let reloader = Reloader::open(&v1).unwrap();
+    assert_eq!(body(&reloader), b"v1");
+    let current_before = Arc::clone(&reloader.current());
+    let generation_before = reloader.journal().generation;
+
+    // Corrupt the staged build in place so it can never be mapped. A bad
+    // staged build must not reach the live process: the running generation
+    // stays, and the reload reports an error.
+    std::fs::write(&v2, b"not a valid library").unwrap();
+    let result = reloader.reload_from_outcome(&v2);
+    assert!(result.is_err(), "a corrupt staged build must fail to load");
+    assert!(Arc::ptr_eq(&current_before, &reloader.current()));
+    assert_eq!(reloader.journal().generation, generation_before);
+    assert_eq!(body(&reloader), b"v1");
+}
+
+#[test]
+fn a_good_staged_build_swaps_cleanly() {
+    let first = TempProject::new("e4-good-v1");
+    let second = TempProject::new("e4-good-v2");
+    let v1 = compile_worker(&first, "djE=");
+    let v2 = compile_worker(&second, "djI=");
+
+    let reloader = Reloader::open(&v1).unwrap();
+    assert_eq!(body(&reloader), b"v1");
+    let generation_before = reloader.journal().generation;
+
+    let outcome = reloader.reload_from_outcome(&v2).unwrap();
+    assert!(matches!(outcome, Reloaded::Swapped(_)));
+    assert_eq!(reloader.journal().generation, generation_before + 1);
+    assert_eq!(body(&reloader), b"v2");
+}
