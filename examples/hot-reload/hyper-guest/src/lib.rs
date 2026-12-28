@@ -59,7 +59,7 @@ fn app(request: Request) -> Response {
     for (name, value) in &request.headers {
         builder = builder.header(name, value);
     }
-    let Ok(hyper_request) = builder.body(Full::new(Bytes::from(request.body))) else {
+    let Ok(hyper_request) = builder.body(Full::new(request.body)) else {
         return Response::text(400, "the Hyper fixture rejected the request");
     };
 
