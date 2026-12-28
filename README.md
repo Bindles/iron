@@ -3657,7 +3657,7 @@ large policy scope adds those conditions to its own query.
   call `starttls()` or `implicit_tls()`.
 - **A broker-backed cable adapter.** `FileBus` broadcasts across processes on
   one host through a shared JSON-lines file; there is no Redis or NATS
-  adapter, and a same-length file rotation is not detected. The connection
+  adapter, and an aligned same-length rotation (same byte length, mtime and creation time) is not detected. The connection
   authentication hook and the per-connection `ping` timer are implemented.
 - **Spooled uploads and per-route fallback caps.** `multipart/form-data` is
   parsed into fields and file parts, but the body is read whole into memory

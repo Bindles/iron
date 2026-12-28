@@ -16,6 +16,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -157,6 +158,10 @@ pub struct FileBus {
     /// end of the file; the lines are small enough for that to be one write
     /// on the platforms this crate supports.
     appends: Mutex<()>,
+    /// The file identity seen on the last poll, so a file that is replaced
+    /// with one of the same length (a rotation) is detected instead of
+    /// silently reading nothing. `None` until the first poll.
+    last_seen: Mutex<Option<(u64, SystemTime, Option<SystemTime>)>>,
 }
 
 impl FileBus {
@@ -175,6 +180,7 @@ impl FileBus {
         FileBus {
             path: path.into(),
             appends: Mutex::new(()),
+            last_seen: Mutex::new(None),
         }
     }
 
@@ -255,14 +261,34 @@ impl Bus for FileBus {
                 )))
             }
         };
-        let length = file
+        let metadata = file
             .metadata()
-            .map_err(|error| Error::internal(format!("could not stat the bus file: {error}")))?
-            .len();
+            .map_err(|error| Error::internal(format!("could not stat the bus file: {error}")))?;
+        let length = metadata.len();
+        let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let created = metadata.created().ok();
+        let identity = (length, modified, created);
+
         // A cursor past the end means the file was truncated or replaced;
         // start over rather than waiting for a position that will never
-        // exist again.
-        let start = if cursor > length { 0 } else { cursor };
+        // exist again. A cursor that lands exactly at the end of a file
+        // whose identity changed since the last poll means a same-length
+        // rotation: start over instead of reading nothing.
+        let mut last_seen = self
+            .last_seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let rotated_same_length = last_seen
+            .map(|previous| previous != identity && cursor >= length)
+            .unwrap_or(false);
+        *last_seen = Some(identity);
+        drop(last_seen);
+
+        let start = if cursor > length || rotated_same_length {
+            0
+        } else {
+            cursor
+        };
         file.seek(SeekFrom::Start(start))
             .map_err(|error| Error::internal(format!("could not seek the bus file: {error}")))?;
         let mut data = Vec::new();
