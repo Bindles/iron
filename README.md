@@ -2098,7 +2098,7 @@ error. Locale files are JSON, not YAML — the tree is the same, and a YAML file
 converts with
 `ruby -ryaml -rjson -e 'puts JSON.pretty_generate(YAML.load_file(ARGV[0]))'`;
 parsing YAML would be a dependency for a format the tree does not need.
-`scope:` is not implemented. `default:` is now a chain of keys or a literal.
+`scope:` is now supported (a string or an array of keys). `default:` is a chain of keys or a literal.
 
 ---
 
@@ -3669,7 +3669,7 @@ large policy scope adds those conditions to its own query.
 - **i18n beyond nine plural rules and flat JSON.** English, French, Russian,
   Arabic, Japanese, Polish, Czech, Ukrainian and Chinese are implemented;
   another locale falls back to English. Locale files are JSON, not YAML, there
-  is no `scope:`, and `default:` is now a chain of keys or a literal.
+  now supports `scope:` (a string or an array of keys), and `default:` is a chain of keys or a literal.
 - **A `rails console` that evaluates application code.** `iron console` is a
   typed command language (`routes`, `migrate`, `db`, `help`), not a Rust REPL.
 - **A cross-framework benchmark ranking.** The suite measures more than twenty

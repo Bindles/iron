@@ -568,6 +568,7 @@ impl Notification {
                         self.count,
                         &self.variables,
                         &defaults,
+                        &[],
                     )
                     .map_err(|error| {
                         Error::template(format!(
