@@ -220,6 +220,8 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         // ----- forms ---------------------------------------------------------
         "form_end" => form_end(),
         "text_field" => text_field(arguments)?,
+        "password_field" => password_field(arguments)?,
+        "email_field" => email_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -453,23 +455,22 @@ pub fn form_end() -> Json {
 
 /// `<%- text_field("post", "title", @post.title) %>` — a text input.
 ///
-/// The name is Rails' bracket form, `post[title]`, which `Params` nests into
-/// `params[:post][:title]`, and the id is `post_title`, which
-/// [`label`] points at. The fourth argument is a placeholder.
-///
-/// # Examples
-///
-/// ```
-/// # use iron::view::helpers::text_field;
-/// # use serde_json::json;
-/// assert_eq!(
-///     text_field(&[json!("post"), json!("title"), json!("Hello")]).unwrap(),
-///     json!("<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Hello\">")
-/// );
-/// ```
+/// Same argument shape as before.
 pub fn text_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "text", true)
+}
+
+/// Build an `<input>` of the given `input_type`, sharing the text field's
+/// argument shape: object name, attribute name, value, placeholder.
+/// When `echo_value` is false the value argument is ignored, so a password
+/// never reaches the HTML.
+fn typed_field(arguments: &[Json], input_type: &str, echo_value: bool) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
-    let value = arguments.get(2).map(display).unwrap_or_default();
+    let value = if echo_value {
+        arguments.get(2).map(display).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let placeholder = arguments.get(3).map(display).unwrap_or_default();
 
     let name = escaped(&name);
@@ -481,8 +482,46 @@ pub fn text_field(arguments: &[Json]) -> Option<Json> {
         format!(" placeholder=\"{}\"", escaped(&placeholder))
     };
     Some(Json::String(format!(
-        "<input type=\"text\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
+        "<input type=\"{input_type}\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
     )))
+}
+
+/// `<%- password_field("user", "password", @user.password) %>` — a password input.
+///
+/// The value argument is ignored on purpose: a password is never written back
+/// into the HTML, even when the form is redisplayed after an error. The fourth
+/// argument is still the placeholder.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::password_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     password_field(&[json!("user"), json!("password"), json!("secret")]).unwrap(),
+///     json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">")
+/// );
+/// ```
+pub fn password_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "password", false)
+}
+
+/// `<%- email_field("user", "email", @user.email) %>` — an email input.
+///
+/// Same argument shape as `text_field`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::email_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     email_field(&[json!("user"), json!("email"), json!("a@b.com")]).unwrap(),
+///     json!("<input type=\"email\" name=\"user[email]\" id=\"user_email\" value=\"a@b.com\">")
+/// );
+/// ```
+pub fn email_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "email", true)
 }
 
 /// `<%- text_area("post", "body", @post.body, "Write", 10) %>` — a textarea.
@@ -1622,6 +1661,29 @@ mod tests {
         assert!(call("select", &[json!("post"), json!("status")]).is_none());
         assert!(call("label", &[json!("post")]).is_none());
         assert!(call("hidden_field", &[json!("post")]).is_none());
+    }
+
+    #[test]
+    fn password_field_never_echoes_the_value() {
+        let html = call(
+            "password_field",
+            &[json!("user"), json!("password"), json!("secret")],
+        )
+        .unwrap();
+        assert_eq!(
+            html,
+            json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">")
+        );
+        assert!(!html.as_str().unwrap().contains("secret"));
+        let with_placeholder = call(
+            "password_field",
+            &[json!("user"), json!("password"), json!("secret"), json!("Repeat")],
+        )
+        .unwrap();
+        assert_eq!(
+            with_placeholder,
+            json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\" placeholder=\"Repeat\">")
+        );
     }
 
     #[test]
