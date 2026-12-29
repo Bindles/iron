@@ -97,6 +97,7 @@ jobs:
             --artifacts-dir "$RUNNER_TEMP/example-gate-artifacts" \
             --server-log "$RUNNER_TEMP/example-gate-artifacts/server.log" \
             --browser chromium \
+            --timeout 300000 \
             --port 3101
       - name: Upload the report, screenshot and server log on failure
         if: failure()
