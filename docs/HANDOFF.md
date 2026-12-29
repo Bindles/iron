@@ -10,8 +10,11 @@ Checks on the integration branch (Windows, core.autocrlf=true):
 - workspace clippy -D warnings: pass
 - cargo test --workspace -j 2 (CARGO_PROFILE_TEST_DEBUG=false): full pass,
   269 test result lines, 0 failed. Disk held at ~33G free at peak.
-- check:docs: not verified. README.md and HOT_RELOAD.md changed and the site
-  pages are stale; run `cd site && bun run docs` then `bun run check:docs`.
+- check:docs: not verified. README.md and HOT_RELOAD.md changed and the rendered
+  HTML pages (`readme.html`, `hot-reload.html`) are stale; run
+  `cd site && bun run docs` then `bun run check:docs`. The simple generated text
+  files (`robots.txt`, `sitemap.xml`, `llms.txt`) are pinned to LF in
+  `.gitattributes`.
 - check:links: pass (0 failed)
 - hotreload suite: pass (all test results ok)
 

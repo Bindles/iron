@@ -222,6 +222,7 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         "text_field" => text_field(arguments)?,
         "password_field" => password_field(arguments)?,
         "email_field" => email_field(arguments)?,
+        "number_field" => number_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -522,6 +523,57 @@ pub fn password_field(arguments: &[Json]) -> Option<Json> {
 /// ```
 pub fn email_field(arguments: &[Json]) -> Option<Json> {
     typed_field(arguments, "email", true)
+}
+
+/// `<%- number_field("post", "views", @post.views) %>` — a number input.
+///
+/// The third argument is the value and the step defaults to `1`. With four or
+/// five arguments the third is the step, the fourth the value and the fifth the
+/// placeholder: `number_field("post", "views", 5, @post.views)`. That matches
+/// the form builder's `number_field(field, step?, value?)`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron::view::helpers::number_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     number_field(&[json!("post"), json!("views"), json!(42)]).unwrap(),
+///     json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"1\">")
+/// );
+/// assert_eq!(
+///     number_field(&[json!("post"), json!("views"), json!(5), json!(42)]).unwrap(),
+///     json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"5\">")
+/// );
+/// ```
+pub fn number_field(arguments: &[Json]) -> Option<Json> {
+    let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
+    let (step, value, placeholder) = if arguments.len() >= 4 {
+        let step = arguments
+            .get(2)
+            .map(display)
+            .filter(|step| !step.trim().is_empty())
+            .unwrap_or_else(|| "1".to_string());
+        let value = arguments.get(3).map(display).unwrap_or_default();
+        let placeholder = arguments.get(4).map(display).unwrap_or_default();
+        (step, value, placeholder)
+    } else {
+        let value = arguments.get(2).map(display).unwrap_or_default();
+        ("1".to_string(), value, String::new())
+    };
+
+    let name = escaped(&name);
+    let id = escaped(&id);
+    let value = escaped(&value);
+    let step = escaped(&step);
+    let placeholder = if placeholder.is_empty() {
+        String::new()
+    } else {
+        format!(" placeholder=\"{}\"", escaped(&placeholder))
+    };
+    Some(Json::String(format!(
+        "<input type=\"number\" name=\"{name}\" id=\"{id}\" value=\"{value}\" step=\"{step}\"{placeholder}>"
+    )))
 }
 
 /// `<%- text_area("post", "body", @post.body, "Write", 10) %>` — a textarea.
@@ -1683,6 +1735,43 @@ mod tests {
         assert_eq!(
             with_placeholder,
             json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\" placeholder=\"Repeat\">")
+        );
+    }
+
+    #[test]
+    fn number_field_pins_its_step() {
+        let with_default_step = call(
+            "number_field",
+            &[json!("post"), json!("views"), json!(42)],
+        )
+        .unwrap();
+        assert_eq!(
+            with_default_step,
+            json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"1\">")
+        );
+        let explicit = call(
+            "number_field",
+            &[json!("post"), json!("views"), json!(5), json!(42)],
+        )
+        .unwrap();
+        assert_eq!(
+            explicit,
+            json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"5\">")
+        );
+        let decimal = call(
+            "number_field",
+            &[
+                json!("product"),
+                json!("price"),
+                json!("0.01"),
+                json!("9.99"),
+                json!("Price"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            decimal,
+            json!("<input type=\"number\" name=\"product[price]\" id=\"product_price\" value=\"9.99\" step=\"0.01\" placeholder=\"Price\">")
         );
     }
 
