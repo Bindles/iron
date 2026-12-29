@@ -1194,6 +1194,7 @@ nine routes of a generated scaffold app, and check the failure envelope.</li>
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Iron review batch (2026-12-29, <code>feat/iron-batch-1</code>): the workspace passes <code>clippy</code> with warnings as errors. <code>iron up</code> writes clippy-clean <code>generated_core.rs</code>, and the <code>core-catalog</code> <code>CoreQuery</code> alias is emitted only when filter or sort uses it. <code>.up</code> demo files are pinned to LF and the demo test rejects a carriage return. The mail TLS config uses the process crypto provider, or ring when none is set.</li>
 <li>Windows CI fixes (2026-12-24, <code>e95df055</code>, <code>eb80fb77</code>): the hot-slice rustc
 worker resolves the Rust 1.101 renamed driver export
 <code>rustc_driver_impl::compiler_entrypoint</code> as well as <code>run_compiler</code>;
@@ -1239,6 +1240,14 @@ comparison (<code>WAIT_OBJECT_0</code> is 0) that failed the
 </ul>
 <h3 id="changed">Changed</h3>
 <ul>
+<li>Iron review batch (2026-12-29, <code>feat/iron-batch-1</code>):<ul>
+<li>View helpers gain <code>password_field</code>, <code>email_field</code>, <code>number_field</code>, <code>url_field</code> and <code>tel_field</code> in <code>iron-view</code> and the <code>iron</code> mirror.</li>
+<li>i18n: <code>translate_in</code> takes a list of defaults (<code>default:</code> chain of keys or one literal) and a list of scopes (<code>scope:</code> as one key or several); notifications pass their literal default through the new signature.</li>
+<li>Mail: <code>Mail::with_reply_to</code> sets a reply-to address, and <code>Mailer</code> has a <code>reply_to()</code> method.</li>
+<li>Cable: <code>FileBus</code> detects a same-length file rotation by file identity and restarts at the start of the file.</li>
+<li>Hot reload: request, response and stream bodies use <code>bytes::Bytes</code>; the reloader prepares a staged build fully before the swap and discards the stage if adoption fails; the Windows watcher drops the file creation time stamp.</li>
+</ul>
+</li>
 <li>Session check fast path (2026-12-26, <code>444f324a</code>): the <code>auth.v2</code> session
 envelope parser scans the canonical compact JSON that <code>to_json</code> writes
 without building a <code>Value</code> tree, and falls back to a borrowed serde path
@@ -1376,6 +1385,10 @@ budget), total 228.6 ms; both safety checks passed.</li>
 <li>Docs polish: README documents the <code>--json</code> error envelope; KANBAN, the
 card-board README and <code>ROADMAP_2.0.md</code> record the 18 December 2026 closure
 and that A2-02 is shipped.</li>
+</ul>
+<h3 id="docs">Docs</h3>
+<ul>
+<li>Iron review batch (2026-12-29, <code>feat/iron-batch-1</code>): README &quot;Not implemented&quot; list updated for i18n <code>scope:</code>/<code>default:</code> and cable same-length rotation; <code>HOT_RELOAD.md</code> updates the watcher notes and the <code>watch.rt</code> link; <code>docs/HANDOFF.md</code> records the branch list and merge order; rendered <code>site/public/docs/readme.html</code> and <code>hot-reload.html</code> pages updated.</li>
 </ul>
 <h2 id="100--2026-12-18">1.0.0 — 2026-12-18</h2>
 <h3 id="added-1">Added</h3>
