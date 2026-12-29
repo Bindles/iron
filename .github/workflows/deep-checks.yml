@@ -1,11 +1,11 @@
 name: Deep checks
 
-# These checks are deliberately not on every pull request. Miri and fuzzing
-# need a nightly toolchain and more time than the normal gate, and Kani has its
-# own solver install. A weekly run plus a manual dispatch gives a repeatable
-# signal without making the fast feedback loop slower.
+# Kani runs on every pull request on a Linux runner, plus the weekly schedule
+# and manual dispatch. Miri and fuzzing need a nightly toolchain and more time
+# than the normal gate, so they run only on the schedule and manual dispatch.
 
 on:
+  pull_request:
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * 1"
@@ -23,6 +23,7 @@ env:
 jobs:
   miri:
     name: Miri (protocol codec)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -53,6 +54,7 @@ jobs:
 
   fuzz-smoke:
     name: Fuzz smoke (60 seconds)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
