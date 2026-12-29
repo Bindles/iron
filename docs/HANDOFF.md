@@ -10,11 +10,11 @@ Checks on the integration branch (Windows, core.autocrlf=true):
 - workspace clippy -D warnings: pass
 - cargo test --workspace -j 2 (CARGO_PROFILE_TEST_DEBUG=false): full pass,
   269 test result lines, 0 failed. Disk held at ~33G free at peak.
-- check:docs: not verified. README.md and HOT_RELOAD.md changed and the rendered
-  HTML pages (`readme.html`, `hot-reload.html`) are stale; run
-  `cd site && bun run docs` then `bun run check:docs`. The simple generated text
-  files (`robots.txt`, `sitemap.xml`, `llms.txt`) are pinned to LF in
-  `.gitattributes`.
+- check:docs: passes on this branch (`roadmap-2.html` regenerated). The batch's
+  in-progress `README.md` and `HOT_RELOAD.md` edits still leave `readme.html` and
+  `hot-reload.html` stale; run `cd site && bun run docs` then `bun run check:docs`
+  after the batch is merged. The simple generated text files (`robots.txt`,
+  `sitemap.xml`, `llms.txt`) are pinned to LF in `.gitattributes`.
 - check:links: pass (0 failed)
 - hotreload suite: pass (all test results ok)
 
@@ -41,10 +41,10 @@ reloads it without restarting the host.
 - Hot reload E1: 10,000-file warm scan 4.99 ms p50 on Windows.
 - Hot reload E3: staged link 0.359 ms p50, under 1 ms.
 - Hot reload tests: flaky Windows tests fixed; 81 tests pass three runs.
-- Docs site built from main commit 2e82dfca (live site still at 7ccd0f01, behind).
+- Docs site built from main commit b041588e (live site still at 7ccd0f01, behind).
 
 ## What is open
-- E6 and `feat/hot-reload-e6` are not merged (main is 2e82dfca).
+- E6 and `feat/hot-reload-e6` are not merged (main is b041588e).
 - CI run 52263338360: Test, Clippy, Format, Docs, Reload gate and the ubuntu
   hot-reload swap all pass. The macOS swap job was cancelled by the runner and
   was re-run as job 161654188226 (queued, not yet started).
@@ -55,7 +55,7 @@ reloads it without restarting the host.
 - Keep or drop the Windows created-time stamp.
 - Revisit the change-time probe.
 - Merge E6 when CI is green.
-- Deploy the docs site to pick up commit 2e82dfca (needs Nick's yes).
+- Deploy the docs site to pick up commit b041588e (needs Nick's yes).
 
 ## Merge order (Nick can follow this)
 
@@ -77,3 +77,8 @@ reloads it without restarting the host.
 All branches merge cleanly in this order on a scratch clone (verified 2026-12-28).
 `feat/i18n-scope`, `fix/up-demo-crlf` and `docs/handoff-merge-order` build on
 `feat/i18n-default-chain`, so merge item 9 before items 10 to 12.
+
+After the merge on an existing autocrlf checkout, run
+`git checkout -- crates/up/demo`: `.gitattributes` does not rewrite the four
+unchanged demo files, and the new CRLF guard in `crates/up/tests/demo_files.rs`
+fails until they are re-checked-out as LF.

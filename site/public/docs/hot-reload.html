@@ -2240,7 +2240,7 @@ responses when it provides the identity. The tests cover a stable stage,
 changed size,   changed mtime, same-size rewrite, inode/file replacement and a
 copy fallback that shares no mutable bytes.</p>
 </li>
-<li><p><strong>Unchanged artifacts skip the load (E4, proven on <code>feat/hot-reload-e4</code>).</strong>
+<li><p><strong>Unchanged artifacts skip the load (E4, proven in <code>c9208893</code>, merged to <code>main</code>).</strong>
 After a build, the loader stages the artifact and computes its identity
 (<code>&lt;hash&gt;:&lt;length&gt;</code>, above). When the identity matches the loaded generation&#39;s
 identity, staging discards the staged link and <code>Reloader::reload_from_outcome</code>

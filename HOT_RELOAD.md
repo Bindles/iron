@@ -1851,7 +1851,7 @@ Four things happen around a swap:
   responses when it provides the identity. The tests cover a stable stage,
   changed size,   changed mtime, same-size rewrite, inode/file replacement and a
   copy fallback that shares no mutable bytes.
-- **Unchanged artifacts skip the load (E4, proven on `feat/hot-reload-e4`).**
+- **Unchanged artifacts skip the load (E4, proven in `c9208893`, merged to `main`).**
   After a build, the loader stages the artifact and computes its identity
   (`<hash>:<length>`, above). When the identity matches the loaded generation's
   identity, staging discards the staged link and `Reloader::reload_from_outcome`
