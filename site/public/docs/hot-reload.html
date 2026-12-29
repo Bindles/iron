@@ -877,7 +877,7 @@ the URL, summary and bad-tag tests are in <code>trace_replay.test.mjs</code>.</p
 <p>The refresh client takes its markup patch design from Open Rattle
 (<a href="https://github.com/openrattleorg/rattle" target="_blank" rel="noreferrer"><code>openrattleorg/rattle</code></a>), the open
 community fork of Rattle. Its <code>app serve</code> hot reload is in
-<a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rs" target="_blank" rel="noreferrer"><code>stack/app/src/watch.rs</code></a>
+<a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rt" target="_blank" rel="noreferrer"><code>stack/app/src/watch.rt</code></a>
 and
 <a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/src/run.rs" target="_blank" rel="noreferrer"><code>stack/app/src/run.rs</code></a>,
 with a headless browser proof in <a href="https://github.com/openrattleorg/rattle/blob/main/stack/app/test.py" target="_blank" rel="noreferrer"><code>stack/app/test.py</code></a>
@@ -1972,15 +1972,9 @@ E1 proof measured 1,000 files at 2.03 ms (1 KiB) and 1.63 ms (10 KiB), and
 10,000 files at 17.47 ms p50 (p99 25.82 ms; earlier runs that day 10.10 ms
 and 32.41 ms while a disk cleanup ran), with zero files re-read. <strong>Parked
 open, not done:</strong> the 10,000-file &lt; 5 ms target misses at 17.47 ms p50 on
-10,000 files (2.03 ms p50 on 1,000 files). Why: Windows keeps the 2 s recent
-window. The 2026-12-27 change-time probe found <code>GetFileInformationByHandleEx</code>
-change time works, but costs 61.56 us per file through a handle (35-40 us
-through <code>NtQueryAttributesFile</code>) versus about 1.0 us for directory-listing
-metadata, so it is not used in the scan. The watcher now adds creation time
-to the Windows stamp for free, which catches atomic replacement with a
-restored mtime; a same-size in-place rewrite that restores both mtime and
-creation time still changes only inside the window. A same-size rewrite in
-the window still changes the fingerprint.</li>
+10,000 files (2.03 ms p50 on 1,000 files). Why: Windows uses the 2 s window,
+not a change-time API probe. A same-size rewrite still changes the
+fingerprint.</li>
 </ul>
 <p>The Laravel Rust fixture now builds, renders and swaps:
 <code>crates/hotreload/tests/laravel_guest.rs</code> boots a real <code>Application</code>, exports
@@ -2159,27 +2153,10 @@ The earlier host recorded 1.2 ms at 1,000 files and a 4.95 ms median at
 17.47 ms p50 at 10,000 (p99 25.82 ms; earlier runs that day 10.10 ms and
 32.41 ms), with zero files re-read. <strong>Parked open, not done:</strong> the
 10,000-file &lt; 5 ms target misses; it stays open with this negative result.
-Why: Windows keeps the 2 s recent window. The 2026-12-27 probe measured the
-Windows change-time API (<code>GetFileInformationByHandleEx</code> <code>FileBasicInfo</code> and
-<code>NtQueryAttributesFile</code>): it catches a same-size write with an old mtime
-restored (change time moved 22.3 ms while mtime stayed 0), rename (47.5 ms),
-cross-directory move (41.8 ms) and read-only attribute change (20.8 ms). It
-moves on the same clock tick as mtime (375 of 500 rapid writes left both
-unchanged), so the 2 s window is still needed. Per-file change time cost
-61.56 us through a handle or 35-40 us through <code>NtQueryAttributesFile</code>, versus
-about 1.0 us for directory-listing metadata; the bulk directory query
-(<code>FileFullDirectoryInfo</code>) cost 1.62-2.23 us per entry and needs a custom
-unsafe Windows directory walker.   It is not used. Rename and move are already
-caught by the path set; an attribute-only edit does not change the
-path+bytes fingerprint even if a re-read is forced. Creation time is now part
-of the Windows stamp (free in the existing metadata) and catches atomic
-replacement (creation time moved 43.3 ms) even when the old mtime is
-restored. An in-place rewrite that restores both mtime and creation time is
-still missed. The residual window stays: on Windows the 2 s recent window is
-the guard for a same-size rewrite that restores mtime and creation time; a
-deliberate rewrite of an older file can be missed there. Unix <code>ctime</code> changes
-and catches it. Raw output:
-<code>benchmarks/results/2026-12-27-windows-changetime-probe.txt</code>.</p>
+Why: Windows uses the 2 s window, not a change-time API probe. On Windows
+the 2 s recent window is the guard for a same-size rewrite that restores
+mtime; a deliberate rewrite of an older file can be missed there. Unix
+<code>ctime</code> changes and catches it.</p>
 </li>
 <li><p><strong>Settled wait.</strong> The loop polls at 16 ms and reports a change only after
 50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
@@ -2262,6 +2239,41 @@ swaps, generation 1 -&gt; 1 and reloads 0 -&gt; 0; comment-only cargo+build p50
 reloads 0 -&gt; 1) against the 48.00 ms full load p50, within the full-load
 sample range (40.13-55.94 ms): no measurable regression. Raw output:
 <code>benchmarks/results/2026-12-27-windows-e4-unchanged.txt</code>.</p>
+</li>
+<li><p><strong>Empty-body fast path and <code>Bytes</code> bodies (E6, proven on <code>feat/hot-reload-e6</code>, not merged).</strong>
+The Axum host tests <code>body.size_hint().exact()</code>: <code>Some(0)</code> uses <code>Bytes::new()</code>
+directly and never calls or polls <code>to_bytes</code>; a non-empty body keeps the
+<code>Bytes</code> returned by <code>to_bytes</code> instead of copying it into a <code>Vec</code>. The
+protocol body fields (<code>Request.body</code>, <code>Response.body</code>, <code>StreamEvent::Body</code>,
+<code>StreamFrame::Body</code>) are <code>bytes::Bytes</code>, and the host and guest bridges move
+them without <code>to_vec()</code>. This is a public type change: code that builds a
+request or response struct literal with a <code>Vec&lt;u8&gt;</code> adds <code>.into()</code> or uses
+<code>Bytes::from</code>; <code>Response::new</code> accepts <code>impl Into&lt;Bytes&gt;</code>. The workspace has
+an explicit <code>bytes = &quot;1&quot;</code> dependency. The guest builds the Axum request with
+<code>Body::from(request.body)</code> and returns the Axum <code>to_bytes</code> result as the
+response body; the Hyper example uses <code>Full::new(request.body)</code> and
+<code>body.to_bytes()</code> without a copy. Tests:
+<code>an_empty_body_with_an_exact_zero_hint_is_not_polled</code> uses a custom
+<code>http_body::Body</code> with an exact zero size hint whose <code>poll_frame</code> panics if
+polled, and the request still returns <code>GET / (0)</code>;
+<code>bodies_keep_one_allocation_from_host_to_generation_and_back</code> and
+<code>bodies_keep_their_bytes_allocation_through_the_router</code> prove a 4 KiB
+request/response keeps the same allocation (pointer equality) across host -&gt;
+generation -&gt; host and protocol -&gt; Axum -&gt; protocol. The 2026-12-27 boundary
+bench (5 alternating baseline/branch pairs per row; before <code>e03801a5</code>, after
+<code>e1aaf3b8</code>) kept wire and body sizes identical (GET 148/0 B, POST 4 KiB
+5,580/4,096 B, response 18 KiB 24,712/18,432 B); before/after medians were
+GET encode 612.6 -&gt; 602.1 ns, GET decode 1,826.1 -&gt; 1,884.1 ns, POST encode
+10,016.2 -&gt; 9,970.0 ns, POST decode 8,523.9 -&gt; 8,062.0 ns, response encode
+40,373.1 -&gt; 36,589.1 ns, response decode 36,026.4 -&gt; 28,497.2 ns, copy
+18 KiB control 210.0 -&gt; 188.6 ns. Every range overlaps and the copy control
+moved 10% between sides, so the codec shows no measurable change: the removed
+4 KiB request and 18 KiB response copies cost about 0.2-0.4 us plus allocator
+work, below bench noise. Raw output:
+<code>benchmarks/results/2026-12-27-windows-e6-bytes.txt</code>. Checks: fmt, clippy and
+focused tests pass (262 passed, 0 failed, 8 ignored across 22 test binaries
+and groups); example crates check pass. Not merged to <code>main</code>; merge decision
+is the next card.</p>
 </li>
 <li><p><strong>Warm and reclaim.</strong> A worker may export <code>hot_reload_warm</code> and
 <code>hot_reload_shutdown</code>. The Axum <code>export!</code> macro emits both; the loader warms

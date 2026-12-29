@@ -609,7 +609,7 @@ the URL, summary and bad-tag tests are in `trace_replay.test.mjs`.
 The refresh client takes its markup patch design from Open Rattle
 ([`openrattleorg/rattle`](https://github.com/openrattleorg/rattle)), the open
 community fork of Rattle. Its `app serve` hot reload is in
-[`stack/app/src/watch.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rs)
+[`stack/app/src/watch.rt`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/watch.rt)
 and
 [`stack/app/src/run.rs`](https://github.com/openrattleorg/rattle/blob/main/stack/app/src/run.rs),
 with a headless browser proof in [`stack/app/test.py`](https://github.com/openrattleorg/rattle/blob/main/stack/app/test.py)
@@ -1601,15 +1601,9 @@ Acceptance criteria for the landed lanes:
   10,000 files at 17.47 ms p50 (p99 25.82 ms; earlier runs that day 10.10 ms
   and 32.41 ms while a disk cleanup ran), with zero files re-read. **Parked
   open, not done:** the 10,000-file < 5 ms target misses at 17.47 ms p50 on
-  10,000 files (2.03 ms p50 on 1,000 files). Why: Windows keeps the 2 s recent
-  window. The 2026-12-27 change-time probe found `GetFileInformationByHandleEx`
-  change time works, but costs 61.56 us per file through a handle (35-40 us
-  through `NtQueryAttributesFile`) versus about 1.0 us for directory-listing
-  metadata, so it is not used in the scan. The watcher now adds creation time
-  to the Windows stamp for free, which catches atomic replacement with a
-  restored mtime; a same-size in-place rewrite that restores both mtime and
-  creation time still changes only inside the window. A same-size rewrite in
-  the window still changes the fingerprint.
+  10,000 files (2.03 ms p50 on 1,000 files). Why: Windows uses the 2 s window,
+  not a change-time API probe. A same-size rewrite still changes the
+  fingerprint.
 
 The Laravel Rust fixture now builds, renders and swaps:
 `crates/hotreload/tests/laravel_guest.rs` boots a real `Application`, exports
@@ -1774,27 +1768,10 @@ Four things happen around a swap:
   17.47 ms p50 at 10,000 (p99 25.82 ms; earlier runs that day 10.10 ms and
   32.41 ms), with zero files re-read. **Parked open, not done:** the
   10,000-file < 5 ms target misses; it stays open with this negative result.
-  Why: Windows keeps the 2 s recent window. The 2026-12-27 probe measured the
-  Windows change-time API (`GetFileInformationByHandleEx` `FileBasicInfo` and
-  `NtQueryAttributesFile`): it catches a same-size write with an old mtime
-  restored (change time moved 22.3 ms while mtime stayed 0), rename (47.5 ms),
-  cross-directory move (41.8 ms) and read-only attribute change (20.8 ms). It
-  moves on the same clock tick as mtime (375 of 500 rapid writes left both
-  unchanged), so the 2 s window is still needed. Per-file change time cost
-  61.56 us through a handle or 35-40 us through `NtQueryAttributesFile`, versus
-  about 1.0 us for directory-listing metadata; the bulk directory query
-  (`FileFullDirectoryInfo`) cost 1.62-2.23 us per entry and needs a custom
-  unsafe Windows directory walker.   It is not used. Rename and move are already
-  caught by the path set; an attribute-only edit does not change the
-  path+bytes fingerprint even if a re-read is forced. Creation time is now part
-  of the Windows stamp (free in the existing metadata) and catches atomic
-  replacement (creation time moved 43.3 ms) even when the old mtime is
-  restored. An in-place rewrite that restores both mtime and creation time is
-  still missed. The residual window stays: on Windows the 2 s recent window is
-  the guard for a same-size rewrite that restores mtime and creation time; a
-  deliberate rewrite of an older file can be missed there. Unix `ctime` changes
-  and catches it. Raw output:
-  `benchmarks/results/2026-12-27-windows-changetime-probe.txt`.
+  Why: Windows uses the 2 s window, not a change-time API probe. On Windows
+  the 2 s recent window is the guard for a same-size rewrite that restores
+  mtime; a deliberate rewrite of an older file can be missed there. Unix
+  `ctime` changes and catches it.
 - **Settled wait.** The loop polls at 16 ms and reports a change only after
   50 ms of quiet, so a save burst is one wake-up. One build is in flight; a
   change that lands during a build discards that artifact instead of loading a
@@ -1873,6 +1850,40 @@ Four things happen around a swap:
   reloads 0 -> 1) against the 48.00 ms full load p50, within the full-load
   sample range (40.13-55.94 ms): no measurable regression. Raw output:
   `benchmarks/results/2026-12-27-windows-e4-unchanged.txt`.
+- **Empty-body fast path and `Bytes` bodies (E6, proven on `feat/hot-reload-e6`, not merged).**
+  The Axum host tests `body.size_hint().exact()`: `Some(0)` uses `Bytes::new()`
+  directly and never calls or polls `to_bytes`; a non-empty body keeps the
+  `Bytes` returned by `to_bytes` instead of copying it into a `Vec`. The
+  protocol body fields (`Request.body`, `Response.body`, `StreamEvent::Body`,
+  `StreamFrame::Body`) are `bytes::Bytes`, and the host and guest bridges move
+  them without `to_vec()`. This is a public type change: code that builds a
+  request or response struct literal with a `Vec<u8>` adds `.into()` or uses
+  `Bytes::from`; `Response::new` accepts `impl Into<Bytes>`. The workspace has
+  an explicit `bytes = "1"` dependency. The guest builds the Axum request with
+  `Body::from(request.body)` and returns the Axum `to_bytes` result as the
+  response body; the Hyper example uses `Full::new(request.body)` and
+  `body.to_bytes()` without a copy. Tests:
+  `an_empty_body_with_an_exact_zero_hint_is_not_polled` uses a custom
+  `http_body::Body` with an exact zero size hint whose `poll_frame` panics if
+  polled, and the request still returns `GET / (0)`;
+  `bodies_keep_one_allocation_from_host_to_generation_and_back` and
+  `bodies_keep_their_bytes_allocation_through_the_router` prove a 4 KiB
+  request/response keeps the same allocation (pointer equality) across host ->
+  generation -> host and protocol -> Axum -> protocol. The 2026-12-27 boundary
+  bench (5 alternating baseline/branch pairs per row; before `e03801a5`, after
+  `e1aaf3b8`) kept wire and body sizes identical (GET 148/0 B, POST 4 KiB
+  5,580/4,096 B, response 18 KiB 24,712/18,432 B); before/after medians were
+  GET encode 612.6 -> 602.1 ns, GET decode 1,826.1 -> 1,884.1 ns, POST encode
+  10,016.2 -> 9,970.0 ns, POST decode 8,523.9 -> 8,062.0 ns, response encode
+  40,373.1 -> 36,589.1 ns, response decode 36,026.4 -> 28,497.2 ns, copy
+  18 KiB control 210.0 -> 188.6 ns. Every range overlaps and the copy control
+  moved 10% between sides, so the codec shows no measurable change: the removed
+  4 KiB request and 18 KiB response copies cost about 0.2-0.4 us plus allocator
+  work, below bench noise. Raw output:
+  `benchmarks/results/2026-12-27-windows-e6-bytes.txt`. Checks: fmt, clippy and
+  focused tests pass (262 passed, 0 failed, 8 ignored across 22 test binaries
+  and groups); example crates check pass. Not merged to `main`; merge decision
+  is the next card.
 - **Warm and reclaim.** A worker may export `hot_reload_warm` and
   `hot_reload_shutdown`. The Axum `export!` macro emits both; the loader warms
   after the ABI and protocol checks and calls shutdown on a dedicated thread

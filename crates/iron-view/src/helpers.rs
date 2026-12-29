@@ -957,18 +957,30 @@ fn localized_time_ago(timestamp: &str) -> String {
         .unwrap_or_else(|_| time::time_ago_in_words(timestamp))
 }
 
-/// `t("posts.count", 3, @vars, "fr", "Posts")` — the translation helper.
+/// `t("posts.count", 3, @vars, "fr", "Posts", "posts")` — the translation helper.
 ///
 /// The key is the first argument, the count the optional second, the
 /// variables the optional third (a JSON object, `@vars`), a per-call locale
 /// the optional fourth and a fallback the optional fifth. The engine passes
 /// positional arguments, so named variables are one object rather than
 /// Rails' keyword arguments; that is documented in [`crate::i18n`].
-/// An empty fourth argument means the render's locale. A missing message is
-/// Rails' visible `translation missing: locale.key` marker rather than an
-/// empty string or a failed page; the module function returns the error for
-/// a caller that needs it. The rendered value is escaped by the engine as
-/// any other `<%= %>` value is.
+/// An empty fourth argument means the render's locale.
+///
+/// The fallback and scope arguments each take either one string or an array
+/// of strings: the last fallback entry is a literal string, earlier entries
+/// are keys tried in order. The optional sixth argument is the scope: one
+/// key or an array of keys joined with dots in front of the key, so
+/// `t("count", 3, @vars, "fr", "Posts", "posts")` looks up
+/// `posts.count` first. Two public forms match the helper. If Nick keeps
+/// the new API, `translate_in` takes the slice form `defaults: &[&str]` and
+/// `scopes: &[&str]` (`&[]` when unused). If Nick keeps the old API,
+/// `translate_in` takes `default: Option<&str>` and there is no scope
+/// argument; the chain and scope move to separate functions.
+///
+/// A missing message is Rails' visible `translation missing: locale.key`
+/// marker rather than an empty string or a failed page; the module function
+/// returns the error for a caller that needs it. The rendered value is
+/// escaped by the engine as any other `<%= %>` value is.
 fn translate_helper(arguments: &[Json]) -> Option<Json> {
     let key = arguments.first()?.as_str()?;
     let count = arguments.get(1).and_then(|value| {
