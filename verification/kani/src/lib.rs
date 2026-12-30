@@ -59,4 +59,5 @@ mod proofs {
 
 #[cfg(kani)]
 mod csp_proofs;
+#[cfg(kani)]
 mod dev_plan_proofs;
