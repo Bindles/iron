@@ -1629,12 +1629,19 @@ mod tests {
         .unwrap();
         assert_eq!(
             html,
-            json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">")
+            json!(
+                "<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">"
+            )
         );
         assert!(!html.as_str().unwrap().contains("secret"));
         let with_placeholder = call(
             "password_field",
-            &[json!("user"), json!("password"), json!("secret"), json!("Repeat")],
+            &[
+                json!("user"),
+                json!("password"),
+                json!("secret"),
+                json!("Repeat"),
+            ],
         )
         .unwrap();
         assert_eq!(
@@ -1645,11 +1652,8 @@ mod tests {
 
     #[test]
     fn number_field_pins_its_step() {
-        let with_default_step = call(
-            "number_field",
-            &[json!("post"), json!("views"), json!(42)],
-        )
-        .unwrap();
+        let with_default_step =
+            call("number_field", &[json!("post"), json!("views"), json!(42)]).unwrap();
         assert_eq!(
             with_default_step,
             json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"1\">")
