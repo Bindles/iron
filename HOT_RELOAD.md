@@ -39,6 +39,7 @@ checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md).
 | [`hotreload-cabi`](crates/hotreload) | protocol, guest exports, loader, atomic `Reloader`, cargo builder, content watcher (imported as `hotreload`) |
 | [`hotreload-axum`](crates/hotreload-axum) | Axum fallback service and `export!` macro for a worker `Router` |
 | [`hotreload-csp`](crates/hotreload-csp) | pure Content-Security-Policy record and edit rules for the live-refresh middleware |
+| [`hotreload-plan`](crates/hotreload-plan) | pure host status transitions and error truncation for the live-refresh middleware |
 | [`hotreload-cli`](crates/hotreload-cli) | the `hotreload` server: build, watch and serve any worker without a bespoke host |
 | [`hotreload-testkit`](crates/hotreload-testkit) | dev-only test helpers: temp projects, worker start/ready/stop, browserless HTTP client and fake manifest |
 

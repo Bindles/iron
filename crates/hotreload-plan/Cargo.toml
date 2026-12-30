@@ -1,0 +1,13 @@
+[package]
+name = "hotreload-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure hot-reload host status transitions and error truncation"
+repository.workspace = true
+keywords = ["hot-reload", "axum", "verification"]
+categories = ["development-tools", "web-programming"]
+
+[dependencies]
