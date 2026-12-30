@@ -1260,6 +1260,10 @@ Also:
 - Keep auth routes in the live `RouteTable`: a route-table or full-plugin
   generation swap replaces the table in the built router without rebuilding
   axum, and the old table drops when its last request ends (`591f998b`).
+- Route data (`routes.iron`, `Application::apply_routes_data`) builds the same
+  live `RouteTable` as the compiled DSL. Auth and host routes swap into the
+  built router without compiling, and a bad file keeps the old table serving
+  (`3073d93d`).
 - Keep the two existing migrations in the refactor. The TOTP step migration is
   a separate follow-up.
 - Keep the Go contract untouched. This split is Rust-only.

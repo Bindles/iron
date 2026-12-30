@@ -914,6 +914,11 @@ on the old table and it then drops (`591f998b`). The same table swap is
 available to a generic `hotreload-axum` worker through
 `hotreload_axum::routes::RouteTable` and `guest::swap_route_table`.
 
+The same live table can come from `routes.iron` data. `Application::apply_routes_data`
+parses and validates the file into a fallible `RouteTable`, so an edit swaps auth
+and host routes without compiling; a malformed file returns an error and the old
+table keeps serving (`3073d93d`).
+
 ## Security model
 
 - **Passwords:** Argon2id with a fresh random salt; a 15-character minimum and

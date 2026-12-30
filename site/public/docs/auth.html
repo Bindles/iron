@@ -1418,6 +1418,10 @@ routes and handlers update without a router rebuild; in-flight requests finish
 on the old table and it then drops (<code>591f998b</code>). The same table swap is
 available to a generic <code>hotreload-axum</code> worker through
 <code>hotreload_axum::routes::RouteTable</code> and <code>guest::swap_route_table</code>.</p>
+<p>The same live table can come from <code>routes.iron</code> data. <code>Application::apply_routes_data</code>
+parses and validates the file into a fallible <code>RouteTable</code>, so an edit swaps auth
+and host routes without compiling; a malformed file returns an error and the old
+table keeps serving (<code>3073d93d</code>).</p>
 <h2 id="security-model">Security model</h2>
 <ul>
 <li><strong>Passwords:</strong> Argon2id with a fresh random salt; a 15-character minimum and

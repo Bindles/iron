@@ -137,6 +137,23 @@ runs; the live CI Reload gate passed on 2026-12-20 in run `50629977150` (job
 total 12.9 ms vs 270 ms, both safety checks and the `reload-live` artifact;
 A2-08 is closed.
 
+Routes as data have their own benchmark, [`reload/routes.mjs`](reload/routes.mjs).
+It adds and removes `/about` in `examples/reference/routes.iron` through
+`iron dev --refresh --skip-prebuild`. A clean seven-trial run at `3073d93d` on
+2026-12-26 measured total 5.5 ms median (detect 2.0, load/swap 0.5, request
+3.0) against 313.9 ms for the full-plugin fallback; `cargo bench -p
+iron-framework --bench request -- --filter route` at `3073d93d` measured route
+data build 16,706.1 ns/op and apply 16,878.5 ns/op. Raw runs:
+[reload](results/2026-12-26-windows-routes-data-reload.json),
+[request](results/2026-12-26-windows-routes-data.txt). A clean re-run at
+`6408bae7` on 2026-12-29 measured total 6.7 ms median (detect 2.0, load/swap
+0.7, request 4.0; range 6.6-8.7) against 550.2 ms for the full-plugin fallback
+(detect 14, rebuild 531.5, swap 4.7), with route data build 16,887.1 ns/op and
+apply 17,543.2 ns/op on the same host. Raw runs:
+[reload](results/2026-12-29-windows-routes-data-reload.json),
+[request](results/2026-12-29-windows-routes-data.txt). No perf-budget gate
+runs for this lane.
+
 ## Harness
 
 ```sh

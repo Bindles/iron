@@ -1240,3 +1240,45 @@ pass with a visible window, other browsers (Firefox, WebKit), `iron dev
 --refresh`, auth emails/OAuth/passkeys/TOTP/API tokens, named-scope-only admin
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.
+
+## Routes-as-data re-verification (2026-12-29)
+
+Verified the routes-as-data work (`3073d93d`, docs `1a1be70b`) on
+`feat/iron-core-roundtrip` at `6408bae7`. No source change.
+
+Checks on `6408bae7` (Windows x86_64-pc-windows-gnu, rustc 1.100.1):
+`cargo test -p iron-cli --bin iron` 347 passed, 0 failed, 0 ignored; auth
+suites (`iron-auth-core`, `-http`, `-axum`, `-actix`, `-poem`, `-rocket`) exit
+0; `cargo test -p iron-auth-sqlx --features sqlite` 17 passed (1 unit, 2 schema
+parity, 14 SQLite store), 1 doctest ignored, 0 failed; `cargo test -p
+iron-framework --test auth_http_parity` 3 passed; scoped `cargo check`
+(iron-framework, iron-cli, hotreload-axum, hotreload-cli, hotreload-cabi),
+clippy on all targets with `-D warnings`, and `cargo fmt --all -- --check` exit
+0. `cargo build --locked -p iron-cli -p reference` pass.
+
+Clean-tree route-data reload bench at `6408bae7` passed: 7 data-path trials,
+page intact in all. Medians: detect 2.0 ms, load/swap 0.7 ms, request 4.0 ms,
+total 6.7 ms (range 6.6-8.7); warmup add 12.7 ms and remove 11.8 ms.
+Full-plugin fallback (models edit): detect 14 ms, rebuild 531.5 ms, swap
+4.7 ms, total 550.2 ms. Raw
+`benchmarks/results/2026-12-29-windows-routes-data-reload.json`.
+
+Release request bench `cargo bench -p iron-framework --bench request --
+--filter route` at `6408bae7` passed: route helper `post_path` 107.5 ns/op,
+route table swap 474.5 ns/op, router rebuild 3,037.0 ns/op, route data build
+16,887.1 ns/op, route data apply 17,543.2 ns/op (2026-12-26 at `3073d93d`:
+85.6, 442.0, 2,640.6, 16,706.1, 16,878.5). Raw
+`benchmarks/results/2026-12-29-windows-routes-data.txt`. The perf-budget gate
+was not re-run (shared host). Build cache cleanup freed about 6 GB this session
+(`target/debug/incremental`, `target/debug/examples`; free space 23G to 29G),
+after about 32.7 GB freed earlier.
+
+Docs: routes-as-data notes added to `AUTH_CRATES.md`, `AUTH.md`,
+`HOT_RELOAD_ADOPTION.md` and `benchmarks/README.md`; `LISTX.md` M-01 records
+`routes.iron` data loads and keeps the 1,000-reload leak soak open. Site docs
+regenerated and checked. Committed and pushed to `feat/iron-core-roundtrip`
+only; `main` not pushed. Open: external adopters R14, jemalloc host, Go
+passkeys/ADR-001, 30-day fuzz, long Miri/Kani, PGO/BOLT, static musl, WASI
+policy, Rocket session listing, 1,000-reload leak soak, and earlier roadmap
+items that need other hosts or Nick. Not run: perf-budget gate, Linux/macOS
+checks, browser gates.

@@ -202,7 +202,7 @@ before a database-backed host can replace one without changing
 
 | ID | Card | Exit test | Status |
 |---|---|---|---|
-| M-01 | Route-table reload and state epochs | Add a route without a host restart; 1,000 reloads leak nothing | partial: route table swaps in place (`591f998b`); 1,000-reload leak soak still open |
+| M-01 | Route-table reload and state epochs | Add a route without a host restart; 1,000 reloads leak nothing | partial: route table swaps in place (`591f998b`) and `routes.iron` data loads without a compile (`3073d93d`); 1,000-reload leak soak still open |
 | M-02 | Prover in CI on every card | A skipped stage is never reported as proved | todo |
 | M-03 | Framework-neutral auth, cache and reload | Same contract passes through two frameworks | todo |
 

@@ -93,6 +93,12 @@ route-table-only change can use `hotreload_axum::routes::RouteTable` with
 `guest::route_handlers` and `guest::swap_route_table` to replace the table in a
 built router without rebuilding it (`591f998b`).
 
+For an iron worker, register controllers without compiled routes
+(`Application::register_controller`) and load `routes.iron` with
+`Application::apply_routes_data`. A route edit swaps the live table with no
+compile or plugin generation; a malformed file returns an error and the old
+table keeps serving (`3073d93d`).
+
 For a non-Axum worker, see `examples/hot-reload/hyper-guest`. It adapts a Tower
 service with Hyper request and response values through
 `hotreload::export_handler!`.

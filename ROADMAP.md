@@ -1253,6 +1253,31 @@ full pointer-click pass with a visible window, other browsers, `iron dev
 custom guard, screens below 320 px or high zoom, and earlier roadmap items
 that need other hosts or Nick.
 
+## Routes-as-data re-verification (2026-12-29)
+
+Verified `3073d93d` (docs `1a1be70b`) at commit `6408bae7`; no source change.
+Checks on Windows: `cargo test -p iron-cli --bin iron` 347 passed, 0 failed;
+auth crates (`core`, `http`, `axum`, `actix`, `poem`, `rocket`) exit 0;
+`iron-auth-sqlx --features sqlite` 17 passed, 1 doctest ignored;
+`auth_http_parity` 3 passed; scoped check, clippy `-D warnings` and fmt pass.
+
+Clean-tree route-data reload bench at `6408bae7` passed: 7 data-path trials,
+total median 6.7 ms (detect 2.0, load/swap 0.7, request 4.0; range 6.6-8.7)
+against 550.2 ms for the full-plugin fallback (detect 14, rebuild 531.5, swap
+4.7). Release request bench: route table swap 474.5 ns/op, router rebuild
+3,037.0 ns/op, route data build 16,887.1 ns/op, route data apply 17,543.2
+ns/op. Raw files: `benchmarks/results/2026-12-29-windows-routes-data-reload.json`
+and `benchmarks/results/2026-12-29-windows-routes-data.txt`. The perf-budget
+gate was not re-run (shared host).
+
+Docs: routes-as-data notes added to `AUTH_CRATES.md`, `AUTH.md`,
+`HOT_RELOAD_ADOPTION.md` and `benchmarks/README.md`; `LISTX.md` M-01 updated
+and the 1,000-reload leak soak stays open. Site docs regenerated and checked.
+Committed and pushed to `feat/iron-core-roundtrip` only; `main` not pushed.
+Open: R14 external adopters, jemalloc host, Go passkeys/ADR-001, 30-day fuzz,
+long Miri/Kani, PGO/BOLT, static musl, WASI policy, Rocket session listing,
+1,000-reload leak soak, and earlier items that need other hosts or Nick.
+
 ## Update rule
 
 **Every finished round updates this file (`ROADMAP.md`) and `LOCAL_NOTES.md` in the same turn.** State the round, the commit, what changed, the checks run and their results, and the next open card. Also regenerate the site docs (`cd site && bun run docs`) when `README.md` or `ROADMAP.md` changes. A round is not finished until both files match the tree.
