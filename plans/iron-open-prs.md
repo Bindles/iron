@@ -9,6 +9,7 @@ Date: 2026-12-29. Repo: `Bindles/iron`. No build, no tests, no merge, no branch 
 - **D3 i18n `translate_in`:** take the new signature (A) or keep the old one and add new functions (B)?
 - **D4 branch history:** rewrite `feat/clippy-clean` and `fix/iron-mail-clippy` (A) or leave history as is (B)?
 - **Merge #6 yes:** `feat/hotreload-html` — 0 conflicts vs `main` (`b041588e`).
+- **Merge #13 yes:** `fix/up-demo-line-endings` — fixes the `iron-up` demo line-ending test: forces LF for `crates/up/demo/` files (`d849ff20`), 0 conflicts vs `main`; clean-clone tests pass.
 - **Merge #10 yes:** `fix/docs-render-stale` — docs only, fixes stale `roadmap-2.html`, 0 conflicts; merge before #11.
 - **Merge #11 yes:** `docs/batch-changelog` — docs only, batch changelog + `changelog.html`, 0 conflicts; merge after #10.
 - **#3 close or fix:** rebase `feat/contract-spec-kani` (9 files conflict, 26 hunks) plus Linux Kani run, or close it.
@@ -75,7 +76,7 @@ Run from the repo root on `main` with a clean tree (`git switch main && git fetc
 
 Then run `cd site && bun run docs && bun run check:docs`.
 
-## Every open PR (7)
+## Every open PR (8)
 
 | PR | Branch | State | Waits on |
 |---|---|---|---|
@@ -86,6 +87,7 @@ Then run `cd site && bun run docs && bun run check:docs`.
 | #9 | `fix/hotreload-csp-rebased` | Open, draft, ready for review; rebased on `main` | Review, and Nick's choice between #9 and #7. |
 | #10 | `fix/docs-render-stale` | Open, draft, docs only; fixes stale `roadmap-2.html` | Nick's merge yes. |
 | #11 | `docs/batch-changelog` | Open, draft, docs only; batch changelog + `changelog.html` | Nick's merge yes. |
+| #13 | `fix/up-demo-line-endings` | Open, not draft, ready; clean vs `main` | Waits on Nick: one yes. |
 
 ## Can merge with no risk (ready now)
 
