@@ -1185,6 +1185,40 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Browser client state-machine fuzz (R11)
+
+`crates/hotreload-axum/tests/live_fuzz.test.mjs` runs the shipped
+`src/live.js` inside a fake browser: fake DOM and DOMParser, controllable and
+delayed fetch responses, fake EventSource, virtual timers, animation frames and
+`location.reload`. A seeded generator mixes status events (generations, change
+kinds, build/runtime errors, building state, route paths), stylesheet load and
+error events, page-fetch success/failure/delay/redirect resolutions, out-of-
+order stale responses and timer ticks. Each step checks these invariants:
+
+- after a settled stylesheet update, one source has one stylesheet link; an old
+  sheet is never removed before a replacement for the same source has loaded;
+- one generation causes at most one full reload while the page stays alive;
+- a stale page-fetch response never changes the page or causes a reload;
+- an error shows the overlay with its text, a fresh error replaces an older
+  one, and a successful update clears it;
+- every reload reports exactly one valid reason from `RELOAD_REASONS`.
+
+The default bounded run uses seeds `1, 7, 42, 101, 314, 1337, 20261231` and 36
+events each; it runs in about 0.1 seconds in Bun (the test fails above 5 seconds).
+Saved regression scenarios cover overlapping stylesheet generations, stale
+fetch, overlay transitions and a repeated `markup-style` burst. Replay one seed
+deterministically with:
+
+```bash
+HOTRELOAD_FUZZ_SEED=7 bun test crates/hotreload-axum/tests/live_fuzz.test.mjs
+```
+
+The fuzz test runs in the CI `live-client` Bun job and the browser-gate workflow.
+Limits: the fake DOM does not model real browser layout, paint, CSP enforcement
+or network buffering. The HTML snapshot parser understands the fixture's
+tags/attributes, not arbitrary malformed HTML; real layout and CSP stay covered
+by the browser gate and server tests.
+
 ## Unix fast path, generation cap and unload check (R10)
 
 The persistent thin-plugin host and the guarded hot-slice fast path stay

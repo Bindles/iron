@@ -32,6 +32,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+      - name: Refresh client seeded fuzz gate
+        run: bun test crates/hotreload-axum/tests/live_fuzz.test.mjs
       - name: Install Playwright outside the repository
         run: |
           mkdir -p "$RUNNER_TEMP/gate-tools"

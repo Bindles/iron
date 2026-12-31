@@ -96,8 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Run the refresh client decision table and DOM patch tests
-        run: bun test crates/hotreload-axum/tests/live_client.test.mjs
+      - name: Run the refresh client decision table, DOM patch and seeded fuzz tests
+        run: bun test crates/hotreload-axum/tests/live_client.test.mjs crates/hotreload-axum/tests/live_fuzz.test.mjs
 
   docs:
     name: Docs

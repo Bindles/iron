@@ -297,13 +297,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Separate the browser client's decision/state logic from DOM side effects, or build a fake DOM/fetch/EventSource/timer harness around the shipped client code.
-- [ ] Write a seeded generator for random event sequences: status events, generation changes, timer ticks, fetch successes/failures/delays, stylesheet load/error, DOM shape and template changes.
-- [ ] Check the invariants: one source has at most one stylesheet link; one generation causes at most one full reload; a successful update clears the error overlay; a stale fetch response is dropped; no old stylesheet is removed before its replacement is ready.
-- [ ] Assert that every reload reports one valid reason and that overlay/clear transitions do not lose a fresh error.
-- [ ] Minimize and save failing seeds as regression cases; make the seed replayable by one command.
-- [ ] Add the fuzz/randomized test to the Bun test gate and the browser gate; measure a bounded runtime.
-- [ ] Record the explored event domain and known limits (real browser layout and CSP not modeled by the fake DOM).
+- [x] Separate the browser client's decision/state logic from DOM side effects, or build a fake DOM/fetch/EventSource/timer harness around the shipped client code.
+- [x] Write a seeded generator for random event sequences: status events, generation changes, timer ticks, fetch successes/failures/delays, stylesheet load/error, DOM shape and template changes.
+- [x] Check the invariants: one source has at most one stylesheet link; one generation causes at most one full reload; a successful update clears the error overlay; a stale fetch response is dropped; no old stylesheet is removed before its replacement is ready.
+- [x] Assert that every reload reports one valid reason and that overlay/clear transitions do not lose a fresh error.
+- [x] Minimize and save failing seeds as regression cases; make the seed replayable by one command.
+- [x] Add the fuzz/randomized test to the Bun test gate and the browser gate; measure a bounded runtime.
+- [x] Record the explored event domain and known limits (real browser layout and CSP not modeled by the fake DOM).
 
 **Exit checks:** A bounded randomized Bun run passes in CI; seeded failures reproduce deterministically; the recent stylesheet/burst fixes have regression seeds.
 
