@@ -275,13 +275,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Audit the persistent thin-plugin and guarded hot-slice code paths for Windows-only APIs, PE loading, COFF parsing and GNU assumptions.
-- [ ] Choose the Unix fast-path design: port the thin plugin, port the guarded hot slice, or declare a supported fallback with a measured gap; record the decision.
-- [ ] Add the generation cap and restart path for Unix in the generic host (port the hotspike behavior, coordinate with R04).
+- [x] Audit the persistent thin-plugin and guarded hot-slice code paths for Windows-only APIs, PE loading, COFF parsing and GNU assumptions.
+- [x] Choose the Unix fast-path design: port the thin plugin, port the guarded hot slice, or declare a supported fallback with a measured gap; record the decision.
+- [x] Add the generation cap and restart path for Unix in the generic host (port the hotspike behavior, coordinate with R04).
 - [ ] Add a real unload check on Linux and macOS: show whether old images are unmapped, or show mapped image count/RSS growth and the restart bound behind the documented limit.
 - [ ] Measure fast-path latency on Linux x86_64 and macOS arm64 with the same harness and budgets used for Windows; record commit, machine and raw trials.
-- [ ] Expand CI from the short hotspike profile to a bounded soak with the cap and unload assertions; state the exact reload count.
-- [ ] Update `HOT_RELOAD.md`, `PERFORMANCE_BUDGET.md` and the doctrine so Windows is not presented as the only number.
+- [x] Expand CI from the short hotspike profile to a bounded soak with the cap and unload assertions; state the exact reload count.
+- [x] Update `HOT_RELOAD.md`, `PERFORMANCE_BUDGET.md` and the doctrine so Windows is not presented as the only number.
 
 **Exit checks:** Linux and macOS have recorded fast-path latency, generation-cap behavior and unload evidence; docs name the remaining gap and no longer imply Windows-only parity.
 

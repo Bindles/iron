@@ -85,6 +85,10 @@ jobs:
         run: cargo test -p hotreload-cabi --features loader --test load_generation
       - name: Shared worker test kit on all six fixtures
         run: bash scripts/hot-reload-kit.sh
+      - name: Generation cap keeps the serving generation
+        run: cargo test -p hotreload-cabi --features loader --test generation_cap
+      - name: Unix unload check and eight-generation soak
+        run: cargo test -p hotreload-cabi --features loader --test unix_unload
 
   live-client:
     name: Refresh client patch

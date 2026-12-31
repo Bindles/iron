@@ -1298,7 +1298,9 @@ These are decisions, not a backlog:
 - **Hot code reloading for Rust without a rebuild.** `iron dev` rebuilds and
   restarts on Rust changes; templates reload in place. Live Rust state is not
   preserved across a restart, and pretending otherwise would be a lie about
-  the language.
+  the language. The Windows GNU thin-plugin and guarded hot-slice fast path is
+  not ported to Unix; Linux and macOS use the supported replay/child-process
+  restart fallback until measurements justify a port.
 - **Performance claims without measurement.** The suite is small and
   machine-dependent and makes no cross-framework ranking, so the README makes
   no "fastest" claim. The model is not a result.

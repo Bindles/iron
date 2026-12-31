@@ -97,6 +97,7 @@ pub mod manifest;
 pub mod protocol;
 pub mod safeguards;
 pub mod spec;
+pub mod unload;
 pub mod staging;
 pub mod watch;
 

@@ -35,7 +35,8 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use hotreload::{
     CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate, HostJournal,
-    MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy, Watcher, WorkerManifest,
+    LoadError, MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy, Watcher,
+    WorkerManifest,
 };
 use hotreload_axum::{HotReload, LiveReload};
 
@@ -108,6 +109,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     // an external builder to replace its output path; an in-place rewrite is
     // not safe on Unix. Windows denies that write while the image is loaded.
     let reloader = Arc::new(Reloader::open(dylib)?);
+    reloader.set_max_generations(options.max_generations);
     let health_gate = match (&options.health_gate, &options.worker_manifest) {
         (Some(gate), _) => Some(gate.clone()),
         (None, Some(path)) => WorkerManifest::load(path)?
@@ -144,7 +146,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         let routes = RouteState::from_manifest(Some(&manifest));
         let mut ledger = MigrationLedger::new(true);
         let migrations = ledger.apply(&manifest.migrations).unwrap_or_default();
-        let limiter = GenerationLimiter::new(options.max_generations);
+        let mut limiter = GenerationLimiter::new(options.max_generations);
+        limiter.loaded = reloader.loaded_generations();
         let drain = DrainTracker::new(options.drain_warn_ms, options.drain_kill_ms);
         let canary = CanaryState::new(0);
         let mut journal = HostJournal::new(options.max_generations);
@@ -165,6 +168,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             status_for_watch,
             poll,
             settle,
+            options.restart_on_cap,
         )
     });
     if let Some(refresh) = refresh_watcher {
@@ -271,6 +275,7 @@ struct DevHost {
     status: LiveReload,
     poll: Duration,
     settle: Duration,
+    restart_on_cap: bool,
 }
 
 impl Host for DevHost {
@@ -294,10 +299,17 @@ impl Host for DevHost {
     }
 
     fn load(&mut self, artifact: &std::path::Path) -> Result<(), String> {
-        self.reloader
-            .reload_from(artifact)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+        match self.reloader.reload_from(artifact) {
+            Ok(_) => Ok(()),
+            Err(LoadError::GenerationCapReached { limit }) if self.restart_on_cap => {
+                eprintln!(
+                    "hotreload: generation cap {limit} reached; the current generation keeps serving; restarting the host"
+                );
+                restart_host()?;
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     fn failure(&mut self, message: String) {
@@ -322,6 +334,7 @@ fn development_loop(
     status: LiveReload,
     poll: Duration,
     settle: Duration,
+    restart_on_cap: bool,
 ) {
     let mut host = DevHost {
         watcher,
@@ -330,8 +343,27 @@ fn development_loop(
         status,
         poll,
         settle,
+        restart_on_cap,
     };
     drive(&mut host, start);
+}
+
+/// Re-exec this host with the same arguments so a generation cap or a pinned
+/// old image does not leak mappings forever. Unix replaces the process image;
+/// other platforms report that an external restart is needed.
+fn restart_host() -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let error = Command::new(exe).args(args).exec();
+        Err(format!("could not restart the host: {error}"))
+    }
+    #[cfg(not(unix))]
+    {
+        Err("restart-on-cap needs an external supervisor on this platform".to_string())
+    }
 }
 
 /// Detect a settled change, build it, and publish only a current generation.
@@ -469,6 +501,7 @@ struct Options {
     health_gate: Option<HealthGate>,
     canary: bool,
     max_generations: u64,
+    restart_on_cap: bool,
     drain_warn_ms: u64,
     drain_kill_ms: u64,
     test_window: Option<TestWindowPolicy>,
@@ -495,6 +528,7 @@ impl Options {
         let mut health_retries = 0_u32;
         let mut canary = false;
         let mut max_generations = 0_u64;
+        let mut restart_on_cap = false;
         let mut drain_warn_ms = 10_000_u64;
         let mut drain_kill_ms = 120_000_u64;
         let mut test_window_ms = 0_u64;
@@ -546,6 +580,7 @@ impl Options {
                         .map_err(|_| format!("--health-retries needs a number, got {value}"))?;
                 }
                 "--canary" => canary = true,
+                "--restart-on-cap" => restart_on_cap = true,
                 "--max-generations" => {
                     let value = args.next().ok_or("--max-generations needs a count")?;
                     max_generations = value.parse().map_err(|_| {
@@ -636,6 +671,7 @@ impl Options {
                 health_gate,
                 canary,
                 max_generations,
+                restart_on_cap,
                 drain_warn_ms,
                 drain_kill_ms,
                 test_window,
@@ -667,6 +703,7 @@ impl Options {
                 health_gate,
                 canary,
                 max_generations,
+                restart_on_cap,
                 drain_warn_ms,
                 drain_kill_ms,
                 test_window,
@@ -693,6 +730,7 @@ impl Options {
             health_gate,
             canary,
             max_generations,
+            restart_on_cap,
             drain_warn_ms,
             drain_kill_ms,
             test_window,
@@ -762,7 +800,10 @@ Options:
                      promotion; a failed gate keeps the old generation serving
   --canary           load rebuilt candidates as a canary before promotion
   --max-generations <count>
-                     cap loaded generations (0 disables the cap)
+                     cap loaded generations (0 disables the cap); a refused load
+                     keeps the current generation serving
+  --restart-on-cap   on Unix, re-exec the host when the cap refuses a load
+                     (requires the same arguments to work on restart)
   --drain-warn-ms <ms>
   --drain-kill-ms <ms>
                      drain warnings and restart bound for pinned old generations
@@ -795,6 +836,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         Options::parse(args.iter().map(|argument| argument.to_string()))
+    }
+
+    #[test]
+    fn restart_on_cap_is_an_opt_in_flag() {
+        let temp = tempfile_dir();
+        let library = temp.join("worker.dll");
+        std::fs::write(&library, b"fake worker").unwrap();
+        let library = library.to_string_lossy().into_owned();
+        let options = parse(&[
+            "--library",
+            &library,
+            "--max-generations",
+            "4",
+            "--restart-on-cap",
+        ])
+        .expect("parse");
+        assert_eq!(options.max_generations, 4);
+        assert!(options.restart_on_cap);
+        assert!(!parse(&["--library", &library]).unwrap().restart_on_cap);
     }
 
     #[test]

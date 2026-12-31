@@ -1185,6 +1185,38 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Unix fast path, generation cap and unload check (R10)
+
+The persistent thin-plugin host and the guarded hot-slice fast path stay
+Windows GNU only. They use PE loading, COFF object preflight and a Windows
+GNU import library; porting them needs a Mach-O/ELF mapper and loader and is
+not part of R10. The selected Unix design is the supported replay and
+child-process restart fallback already used outside Windows GNU. On Linux and
+macOS a Rust edit keeps the replay build and swaps a fresh child on a new
+loopback port; the old child serves until the new one answers. The measured
+gap between that fallback and the Windows thin-plugin fast path on Linux and
+macOS is not recorded yet: the reload harness must be run on those machines
+before any Unix latency claim is made.
+
+The generic host now enforces a loaded-generation cap. `--max-generations N`
+reaches `Reloader::set_max_generations`; a changed artifact past the cap
+returns `LoadError::GenerationCapReached { limit }` without staging or loading
+a new library, and the serving generation keeps answering. An unchanged
+artifact does not spend cap budget. The limiter recorded in the journal (when
+a worker manifest is supplied) reports loaded count and cap. `--restart-on-cap`
+makes the Unix host re-exec itself with the same arguments after the refusal
+so old mappings and cap state reset; on other platforms the flag returns a
+named error and needs an external supervisor.
+
+The `hotreload::unload` module probes mapped images: Linux reads unique
+file-backed paths in `/proc/self/maps`, macOS asks dyld for loaded image
+names, and other platforms return `None`. `Generation::staged_path` plus
+`is_image_mapped` let a test hold an old generation and see its image stay
+mapped while pinned, then unmap after its last `Arc` drops. The
+`unix_unload` test runs an eight-generation soak with those assertions and CI
+runs it on Linux and macOS. On Windows only the synthetic maps-parser unit
+test runs; the Unix unload evidence still needs a CI run on those runners.
+
 ## Stream cancellation (R08, first slice)
 
 Protocol v3 adds an optional `hot_reload_dispatch_stream_cancel` export. The

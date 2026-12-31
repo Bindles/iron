@@ -317,7 +317,15 @@ bun benchmarks/reload/measure.mjs --playwright-dir /path/to/gate-tools \
   --out benchmarks/reload/results/$(git rev-parse --short HEAD).json
 ```
 
-The harness is a baseline, not a CI gate yet.
+The harness is a baseline, not a CI gate yet. The Windows GNU thin-plugin
+host and guarded hot slice are not ported to Linux or macOS (R10 decision):
+Unix uses the supported replay and child-process restart fallback, with the
+same reload harness and budgets. Linux x86_64 and macOS arm64 latency numbers
+are not recorded yet; run the harness on those machines before claiming Unix
+fast-path parity. The generation cap is enforced in `Reloader` on every host,
+and the Unix unload probe (`hotreload::unload`) checks `/proc/self/maps` on
+Linux and dyld image names on macOS; the eight-generation unload soak runs in
+CI on those runners.
 
 ## Override
 

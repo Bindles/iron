@@ -175,6 +175,10 @@ struct State {
     /// came from. `None` when the signature could not be read, which forces a
     /// load rather than a skipped one.
     signature: Option<spec::ArtifactSignature>,
+    /// Maximum loaded generations; zero means unlimited.
+    max_generations: u64,
+    /// Generations admitted since this host opened, including failed loads.
+    loaded_generations: u64,
 }
 
 struct TestWindowRuntime {
@@ -378,6 +382,8 @@ impl Reloader {
                 last_rollback_reason: None,
                 events: Vec::new(),
                 signature,
+                max_generations: 0,
+                loaded_generations: 1,
             }),
             in_flight: AtomicU64::new(0),
             cancelled_calls: AtomicU64::new(0),
@@ -412,6 +418,46 @@ impl Reloader {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .path
             .clone()
+    }
+
+    /// Set the loaded-generation cap. Zero disables the cap. The cap is
+    /// checked before a new generation is loaded; a refusal leaves the current
+    /// generation serving.
+    pub fn set_max_generations(&self, max: u64) {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .max_generations = max;
+    }
+
+    /// Configured generation cap (zero means unlimited).
+    pub fn max_generations(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .max_generations
+    }
+
+    /// Generations admitted since open, including failed loads.
+    pub fn loaded_generations(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .loaded_generations
+    }
+
+    fn admit_generation(&self) -> Result<(), LoadError> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.max_generations > 0 && state.loaded_generations >= state.max_generations {
+            return Err(LoadError::GenerationCapReached {
+                limit: state.max_generations,
+            });
+        }
+        state.loaded_generations = state.loaded_generations.saturating_add(1);
+        Ok(())
     }
 
     /// A snapshot of the current generation.
@@ -636,6 +682,7 @@ impl Reloader {
                 return Ok(Reloaded::Unchanged);
             }
         }
+        self.admit_generation()?;
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
         let configured = self
             .state
@@ -950,6 +997,7 @@ impl Reloader {
     /// Load a candidate as a canary without changing normal traffic. The
     /// configured health gate runs before the canary becomes ready.
     pub fn load_canary_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
+        self.admit_generation()?;
         let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
         let configured = self

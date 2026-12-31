@@ -114,6 +114,12 @@ pub enum LoadError {
     Manifest(ManifestError),
     /// The candidate failed the configured health gate.
     Unhealthy(String),
+    /// The generation cap refused a new load; the current generation keeps
+    /// serving and the host should restart.
+    GenerationCapReached {
+        /// Configured maximum loaded generations.
+        limit: u64,
+    },
 }
 
 impl fmt::Display for LoadError {
@@ -145,6 +151,10 @@ impl fmt::Display for LoadError {
                 formatter,
                 "candidate failed the health gate: {reason}; keeping the old generation"
             ),
+            LoadError::GenerationCapReached { limit } => write!(
+                formatter,
+                "generation cap {limit} reached; the current generation keeps serving; restart the host"
+            ),
         }
     }
 }
@@ -159,6 +169,7 @@ impl std::error::Error for LoadError {
             | LoadError::ProtocolMismatch { .. }
             | LoadError::Warm(_) => None,
             LoadError::Unhealthy(_) => None,
+            LoadError::GenerationCapReached { .. } => None,
         }
     }
 }
@@ -531,6 +542,12 @@ impl Generation {
     /// The worker's protocol version.
     pub fn protocol(&self) -> u32 {
         self.protocol
+    }
+
+    /// The staged link this generation was loaded from, when it was staged by
+    /// a [`Reloader`](crate::Reloader). Used by the unload diagnostic.
+    pub fn staged_path(&self) -> Option<&Path> {
+        self.staged.as_deref()
     }
 
     /// Whether this generation exports the optional `hot_reload_shutdown`
