@@ -582,16 +582,284 @@
     return attributesEqual(before, after);
   }
 
+  // The identity of an element across template edits. `data-key` and a
+  // non-empty `id` are stable author keys; classes, text and other attributes
+  // are values, not identity. A duplicate key inside one parent is ambiguous
+  // and falls back to a reload.
+  function patchKey(node) {
+    if (!node || node.nodeType !== 1) return null;
+    for (const name of ["data-key", "id"]) {
+      const value = node.getAttribute(name);
+      if (typeof value === "string" && value.length > 0) return name + ":" + value;
+    }
+    return null;
+  }
+
+  // The live DOM must still have the shape of the baseline it was built from.
+  // Script-added or script-removed nodes make the diff unsafe.
+  function liveShapeMatches(live, before) {
+    if (!live || !before) return false;
+    if (live.nodeType !== before.nodeType || live.nodeName !== before.nodeName) return false;
+    if (before.nodeType === 8) return true;
+    if (before.nodeType === 1) {
+      const name = String(before.nodeName).toUpperCase();
+      if (name === "SCRIPT") return true;
+      if (name === "TEMPLATE") {
+        if (live.content && before.content) return liveShapeMatches(live.content, before.content);
+        return true;
+      }
+    }
+    const liveChildren = live.childNodes || [];
+    const beforeChildren = before.childNodes || [];
+    if (liveChildren.length !== beforeChildren.length) return false;
+    for (let index = 0; index < beforeChildren.length; index += 1) {
+      if (!liveShapeMatches(liveChildren[index], beforeChildren[index])) return false;
+    }
+    return true;
+  }
+
+  function containsScript(node) {
+    if (!node) return false;
+    if (node.nodeType === 1) {
+      const name = String(node.nodeName).toUpperCase();
+      if (name === "SCRIPT") return true;
+      if (name === "TEMPLATE" && node.content) return containsScript(node.content);
+    }
+    for (const child of Array.from(node.childNodes || [])) {
+      if (containsScript(child)) return true;
+    }
+    return false;
+  }
+
+  function cloneForLive(live, node) {
+    try {
+      const owner = live.ownerDocument || (typeof document !== "undefined" ? document : null);
+      if (owner && typeof owner.importNode === "function") return owner.importNode(node, true);
+      if (typeof node.cloneNode === "function") return node.cloneNode(true);
+    } catch (_) {
+      // Fall through to the shape-changed reload.
+    }
+    return null;
+  }
+
+  // Give every child an identity for a structural diff. Keyed elements use
+  // their author key. Unkeyed elements use their tag and ordinal occurrence;
+  // their counts must match on both sides. Text and comments are anchored to
+  // the preceding element, so whitespace around an inserted keyed element does
+  // not shift the text nodes inside other elements.
+  function describeChildren(children) {
+    const entries = [];
+    const explicit = new Map();
+    const unkeyedByTag = new Map();
+    const anchorCounts = new Map();
+    let anchor = "lead";
+    for (let index = 0; index < children.length; index += 1) {
+      const node = children[index];
+      const type = node && node.nodeType;
+      if (type === 1) {
+        const tag = String(node.nodeName).toUpperCase();
+        const key = patchKey(node);
+        if (key) {
+          // The key is scoped to one parent. A repeated key cannot be matched
+          // safely, even when the elements look alike.
+          if (explicit.has(key)) return null;
+          const entry = { index, node, kind: "element", tag, identity: key };
+          explicit.set(key, entry);
+          entries.push(entry);
+          anchor = key;
+          anchorCounts.clear();
+        } else {
+          const list = unkeyedByTag.get(tag) || [];
+          const occurrence = list.length;
+          list.push(index);
+          unkeyedByTag.set(tag, list);
+          const identity = "u:" + tag + "#" + occurrence;
+          entries.push({ index, node, kind: "unkeyed", tag, identity });
+          anchor = identity;
+          anchorCounts.clear();
+        }
+      } else if (type === 3 || type === 8) {
+        const kind = type === 3 ? "text" : "comment";
+        const slot = anchor + "|" + kind;
+        const ordinal = anchorCounts.get(slot) || 0;
+        anchorCounts.set(slot, ordinal + 1);
+        entries.push({ index, node, kind, tag: null, identity: "c:" + slot + "#" + ordinal });
+      } else {
+        return null;
+      }
+    }
+    return { entries, explicit, unkeyedByTag };
+  }
+
+  // Reconcile the children of a matched element. A same-length run of matching
+  // node types keeps the old positional patch. Any other edit uses the keyed
+  // diff: keyed elements can be inserted, removed or reordered, unkeyed
+  // elements keep their ordinal identity and must keep their tag counts, and
+  // new nodes containing a script ask for a real reload. Nodes that remain
+  // keep their identity, focus, selection, form values and scroll position.
+  function patchChildren(live, before, after) {
+    const liveChildren = Array.from(live.childNodes || []);
+    const beforeChildren = Array.from(before.childNodes || []);
+    const afterChildren = Array.from(after.childNodes || []);
+    if (liveChildren.length !== beforeChildren.length) return "shape-changed";
+    for (let index = 0; index < liveChildren.length; index += 1) {
+      if (!liveShapeMatches(liveChildren[index], beforeChildren[index])) return "shape-changed";
+    }
+    let hasKey = false;
+    for (const child of beforeChildren) {
+      if (patchKey(child)) {
+        hasKey = true;
+        break;
+      }
+    }
+    if (!hasKey) {
+      for (const child of afterChildren) {
+        if (patchKey(child)) {
+          hasKey = true;
+          break;
+        }
+      }
+    }
+    let positional = !hasKey && beforeChildren.length === afterChildren.length;
+    if (positional) {
+      for (let index = 0; index < beforeChildren.length; index += 1) {
+        if (
+          beforeChildren[index].nodeType !== afterChildren[index].nodeType ||
+          beforeChildren[index].nodeName !== afterChildren[index].nodeName
+        ) {
+          positional = false;
+          break;
+        }
+      }
+    }
+    if (positional) {
+      for (let index = 0; index < beforeChildren.length; index += 1) {
+        const reason = patchNode(liveChildren[index], beforeChildren[index], afterChildren[index]);
+        if (reason) return reason;
+      }
+      return null;
+    }
+    if (
+      typeof live.insertBefore !== "function" ||
+      typeof live.removeChild !== "function"
+    ) {
+      return "shape-changed";
+    }
+    const beforePlan = describeChildren(beforeChildren);
+    const afterPlan = describeChildren(afterChildren);
+    if (!beforePlan || !afterPlan) return "shape-changed";
+    // Without an author key, adding or removing an element is ambiguous.
+    if (beforePlan.unkeyedByTag.size !== afterPlan.unkeyedByTag.size) return "shape-changed";
+    for (const [tag, indexes] of beforePlan.unkeyedByTag) {
+      const afterIndexes = afterPlan.unkeyedByTag.get(tag);
+      if (!afterIndexes || afterIndexes.length !== indexes.length) return "shape-changed";
+    }
+    // A key that stays must keep the same element name; a key cannot turn one
+    // node type into another.
+    for (const [key, entry] of beforePlan.explicit) {
+      const other = afterPlan.explicit.get(key);
+      if (other && entry.tag !== other.tag) return "shape-changed";
+    }
+    const beforeByIdentity = new Map();
+    for (const entry of beforePlan.entries) beforeByIdentity.set(entry.identity, entry);
+    const desired = [];
+    for (const afterEntry of afterPlan.entries) {
+      const beforeEntry = beforeByIdentity.get(afterEntry.identity);
+      if (beforeEntry) {
+        const liveNode = liveChildren[beforeEntry.index];
+        if (liveNode.nodeType !== afterEntry.node.nodeType || liveNode.nodeName !== afterEntry.node.nodeName) {
+          return "shape-changed";
+        }
+        desired.push(liveNode);
+      } else {
+        if (containsScript(afterEntry.node)) return "script-changed";
+        const created = cloneForLive(live, afterEntry.node);
+        if (!created) return "shape-changed";
+        desired.push(created);
+      }
+    }
+    for (const afterEntry of afterPlan.entries) {
+      const beforeEntry = beforeByIdentity.get(afterEntry.identity);
+      if (!beforeEntry) continue;
+      const reason = patchNode(
+        liveChildren[beforeEntry.index],
+        beforeEntry.node,
+        afterEntry.node,
+      );
+      if (reason) return reason;
+    }
+    const view = typeof window !== "undefined" ? window : null;
+    const doc = live.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const active = doc ? doc.activeElement : null;
+    let selection = null;
+    if (
+      active &&
+      typeof active.selectionStart === "number" &&
+      typeof active.selectionEnd === "number"
+    ) {
+      selection = {
+        start: active.selectionStart,
+        end: active.selectionEnd,
+        direction: active.selectionDirection || "none",
+      };
+    }
+    const scrollX = view && typeof view.scrollX === "number" ? view.scrollX : null;
+    const scrollY = view && typeof view.scrollY === "number" ? view.scrollY : null;
+    try {
+      for (let index = 0; index < desired.length; index += 1) {
+        const node = desired[index];
+        if (live.childNodes[index] === node) continue;
+        live.insertBefore(node, live.childNodes[index] || null);
+      }
+      const keep = new Set(desired);
+      for (const child of Array.from(live.childNodes)) {
+        if (!keep.has(child)) live.removeChild(child);
+      }
+    } catch (_) {
+      return "shape-changed";
+    }
+    // Moving or removing a focused node can blur it. Put focus, selection and
+    // window scroll back only when the structural edit disturbed them.
+    try {
+      if (active && doc && active !== doc.body && doc.activeElement !== active && typeof active.focus === "function") {
+        active.focus({ preventScroll: true });
+        if (selection && typeof active.setSelectionRange === "function") {
+          active.setSelectionRange(selection.start, selection.end, selection.direction);
+        }
+      }
+    } catch (_) {
+      // Focus restoration is best effort; the DOM patch itself succeeded.
+    }
+    try {
+      if (
+        view &&
+        scrollY !== null &&
+        scrollX !== null &&
+        (view.scrollY !== scrollY || view.scrollX !== scrollX) &&
+        typeof view.scrollTo === "function"
+      ) {
+        view.scrollTo(scrollX, scrollY);
+      }
+    } catch (_) {
+      // Scroll restoration is best effort; the viewport is not page state.
+    }
+    return null;
+  }
+
   // Patch a changed served HTML tree into the live DOM. Returns null on
   // success, or the reload reason that makes the patch unsafe. Text and
   // attributes change only where the old and new HTML differ, so text and
   // attributes a script changed survive an unrelated template edit. A
-  // different node type, element name or child count in the live DOM or
-  // between the old and new HTML needs a reload. An unchanged script element
-  // is kept; a changed script returns script-changed so the new script runs
-  // after reload. A <template> owns a content fragment, so its content is
-  // patched with the same tree diff; a template without a content fragment
-  // falls back to template-changed when its markup differs.
+  // different node type or element name in the live DOM needs a reload.
+  // Child lists reconcile by key: elements with `data-key` or a non-empty `id`
+  // can be inserted, removed or reordered; unkeyed elements match by tag and
+  // ordinal and keep their tag counts. Ambiguous keys, unkeyed element adds or
+  // removes, and script-added DOM shape changes return shape-changed. An
+  // unchanged script element is kept; a changed or newly inserted script
+  // returns script-changed so the new script runs after reload. A <template>
+  // owns a content fragment, so its content is patched with the same tree
+  // diff; a template without a content fragment falls back to template-changed
+  // when its markup differs.
   function patchNode(live, before, after) {
     if (!live || !before || !after) return "shape-changed";
     if (
@@ -626,18 +894,8 @@
         return before.innerHTML === after.innerHTML ? null : "template-changed";
       }
     }
-    if (
-      live.childNodes.length !== before.childNodes.length ||
-      before.childNodes.length !== after.childNodes.length
-    ) {
-      return "shape-changed";
-    }
     if (before.nodeType === 1) patchAttributes(live, before, after);
-    for (let index = 0; index < before.childNodes.length; index += 1) {
-      const reason = patchNode(live.childNodes[index], before.childNodes[index], after.childNodes[index]);
-      if (reason) return reason;
-    }
-    return null;
+    return patchChildren(live, before, after);
   }
 
   // The injection stamp identifies the generation that produced an HTML

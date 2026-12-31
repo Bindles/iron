@@ -203,15 +203,15 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Inventory the current patch algorithm in `live.js`: matching path, text/attribute rules, head handling, template fallback and the exact reload reasons.
-- [ ] Add a keyed DOM diff for node insertion, removal and reordering on matched body elements while preserving existing text and attribute patches.
-- [ ] Define a safe key/identity rule for repeated elements; reload when node identity is ambiguous.
-- [ ] Keep the reload fallback for unclear diffs, scripts, inline-style CSP cases, `template-changed` and `shape-changed` cases that cannot be matched safely.
-- [ ] Preserve focus, selection, form values, scroll position and the open EventSource when patching in place.
-- [ ] Keep one stylesheet link per source and do not disturb the existing stylesheet load/removal sequence.
-- [ ] Add tests in `live_client.test.mjs` for insert, remove, reorder, nested conditional, template change, ambiguous keys and fallback reload.
+- [x] Inventory the current patch algorithm in `live.js`: matching path, text/attribute rules, head handling, template fallback and the exact reload reasons.
+- [x] Add a keyed DOM diff for node insertion, removal and reordering on matched body elements while preserving existing text and attribute patches.
+- [x] Define a safe key/identity rule for repeated elements; reload when node identity is ambiguous.
+- [x] Keep the reload fallback for unclear diffs, scripts, inline-style CSP cases, `template-changed` and `shape-changed` cases that cannot be matched safely.
+- [x] Preserve focus, selection, form values, scroll position and the open EventSource when patching in place.
+- [x] Keep one stylesheet link per source and do not disturb the existing stylesheet load/removal sequence.
+- [x] Add tests in `live_client.test.mjs` for insert, remove, reorder, nested conditional, template change, ambiguous keys and fallback reload.
 - [ ] Add a browser-gate fixture for a conditional block and a reordered list; assert page state survives and no duplicate nodes remain.
-- [ ] Document the new patch capability and remaining reload reasons in `HOT_RELOAD.md`.
+- [x] Document the new patch capability and remaining reload reasons in `HOT_RELOAD.md`.
 
 **Exit checks:** Insert/remove/reorder templates patch in place with preserved page state; ambiguous changes reload; every existing patch/style test still passes.
 

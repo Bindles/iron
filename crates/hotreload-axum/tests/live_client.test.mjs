@@ -194,6 +194,12 @@ class FakeNode {
     if (this.parentNode) this.parentNode.removeChild(this);
   }
 
+  cloneNode(deep = false) {
+    const copy = clone(this);
+    if (!deep) copy.childNodes = [];
+    return copy;
+  }
+
   addEventListener(type, listener, options = {}) {
     const list = this.listeners.get(type) || [];
     list.push({ listener, once: Boolean(options && options.once) });
@@ -516,6 +522,130 @@ describe("state-preserving markup patch", () => {
     expect(live.getAttribute("data-script")).toBe("kept");
     expect(attributesEqual(before, clone(before))).toBe(true);
     expect(attributesEqual(before, after)).toBe(false);
+  });
+
+  test("a keyed insert, remove and reorder patch in place and keep page state", () => {
+    const list = (keys) =>
+      element("UL", {}, keys.map((key) => element("LI", { "data-key": key }, [text(key.toUpperCase())])));
+    const before = element("SECTION", {}, [
+      element("INPUT", { "data-key": "name", name: "name" }),
+      list(["a", "b", "c"]),
+    ]);
+    const after = element("SECTION", {}, [
+      element("INPUT", { "data-key": "name", name: "name" }),
+      element("P", { "data-key": "notice" }, [text("new note")]),
+      list(["c", "a", "d"]),
+    ]);
+    const live = clone(before);
+    const liveInput = live.childNodes[0];
+    const liveList = live.childNodes[1];
+    const liveA = liveList.childNodes[0];
+    const liveC = liveList.childNodes[2];
+    liveInput.value = "typed by hand";
+    liveA.setAttribute("data-script", "kept");
+
+    expect(patchNode(live, before, after)).toBeNull();
+    expect(live.childNodes[0]).toBe(liveInput);
+    expect(liveInput.value).toBe("typed by hand");
+    expect(live.childNodes[1].getAttribute("data-key")).toBe("notice");
+    expect(live.childNodes[2]).toBe(liveList);
+    expect(liveList.childNodes.map((node) => node.getAttribute("data-key"))).toEqual(["c", "a", "d"]);
+    expect(liveList.childNodes[0]).toBe(liveC);
+    expect(liveList.childNodes[1]).toBe(liveA);
+    expect(liveA.getAttribute("data-script")).toBe("kept");
+    expect(liveList.childNodes.length).toBe(3);
+    const nodes = [];
+    const walk = (node) => {
+      if (node.getAttribute && node.getAttribute("data-key") === "c") nodes.push(node);
+      for (const child of node.childNodes || []) walk(child);
+    };
+    walk(live);
+    expect(nodes.length).toBe(1);
+  });
+
+  test("a nested conditional inserts and removes inside a keyed parent", () => {
+    const pane = (notice) =>
+      element("SECTION", { "data-key": "pane" }, [
+        element("H2", {}, [text("Pane")]),
+        ...(notice ? [element("P", { "data-key": "notice" }, [text("note")])] : []),
+        element("INPUT", { "data-key": "field", name: "field" }),
+      ]);
+    const before = element("DIV", {}, [pane(false)]);
+    const added = element("DIV", {}, [pane(true)]);
+    const live = clone(before);
+    const livePane = live.childNodes[0];
+    const liveField = livePane.childNodes[1];
+    liveField.value = "kept";
+
+    expect(patchNode(live, before, added)).toBeNull();
+    expect(live.childNodes[0]).toBe(livePane);
+    expect(livePane.childNodes[1].getAttribute("data-key")).toBe("notice");
+    expect(livePane.childNodes[2]).toBe(liveField);
+    expect(liveField.value).toBe("kept");
+
+    expect(patchNode(live, added, before)).toBeNull();
+    expect(livePane.childNodes.length).toBe(2);
+    expect(livePane.childNodes[1]).toBe(liveField);
+  });
+
+  test("keyed template content inserts and removes without replacing the template", () => {
+    const templateWith = (keys) =>
+      templateElement(keys.map((key) => element("LI", { "data-key": key }, [text(key.toUpperCase())])));
+    const before = templateWith(["a", "b"]);
+    const added = templateWith(["a", "c", "b"]);
+    const live = clone(before);
+    const liveTemplate = live;
+    const liveA = live.content.childNodes[0];
+    const liveB = live.content.childNodes[1];
+    liveA.setAttribute("data-state", "kept");
+
+    expect(patchNode(live, before, added)).toBeNull();
+    expect(live).toBe(liveTemplate);
+    expect(live.content.childNodes.map((node) => node.getAttribute("data-key"))).toEqual(["a", "c", "b"]);
+    expect(live.content.childNodes[0]).toBe(liveA);
+    expect(live.content.childNodes[2]).toBe(liveB);
+    expect(liveA.getAttribute("data-state")).toBe("kept");
+
+    expect(patchNode(live, added, before)).toBeNull();
+    expect(live.content.childNodes.length).toBe(2);
+    expect(live.content.childNodes[0]).toBe(liveA);
+  });
+
+  test("ambiguous keys, unkeyed edits and new scripts reload", () => {
+    const keyedList = (entries) =>
+      element("UL", {}, entries.map(([key, label]) => element("LI", { "data-key": key }, [text(label)])));
+    const duplicateBefore = keyedList([
+      ["a", "one"],
+      ["a", "two"],
+    ]);
+    const duplicateAfter = keyedList([
+      ["a", "one"],
+      ["a", "two"],
+      ["b", "three"],
+    ]);
+    expect(patchNode(clone(duplicateBefore), duplicateBefore, duplicateAfter)).toBe("shape-changed");
+
+    const before = keyedList([["a", "A"]]);
+    const renamed = clone(before);
+    renamed.childNodes[0] = element("DIV", { "data-key": "a" }, [text("A")]);
+    expect(patchNode(clone(before), before, renamed)).toBe("shape-changed");
+
+    const unkeyedBefore = element("DIV", {}, [element("P", {}, [text("one")])]);
+    const unkeyedAdded = element("DIV", {}, [
+      element("P", {}, [text("one")]),
+      element("P", {}, [text("two")]),
+    ]);
+    expect(patchNode(clone(unkeyedBefore), unkeyedBefore, unkeyedAdded)).toBe("shape-changed");
+    expect(patchNode(clone(unkeyedAdded), unkeyedAdded, unkeyedBefore)).toBe("shape-changed");
+
+    const scriptBefore = element("DIV", {}, [
+      element("P", { "data-key": "copy" }, [text("before")]),
+    ]);
+    const withScript = element("DIV", {}, [
+      element("P", { "data-key": "copy" }, [text("before")]),
+      element("SCRIPT", { "data-key": "script" }, [text("run()")]),
+    ]);
+    expect(patchNode(clone(scriptBefore), scriptBefore, withScript)).toBe("script-changed");
   });
 });
 

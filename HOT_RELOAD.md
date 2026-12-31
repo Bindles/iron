@@ -1168,6 +1168,21 @@ The panic contract follows the host capture rules: a worker panic that becomes
 a handle error rolls back, but a foreign abort or process crash still needs an
 external supervisor.
 
+## Shape-preserving browser patch (R07)
+
+The refresh client patches template shape changes in place when a safe key is
+present. Elements with `data-key` or a non-empty `id` can be inserted, removed
+or reordered inside a matched parent; unkeyed elements match by tag and ordinal
+and must keep their tag counts. Text and comments are anchored to the preceding
+element, so whitespace around a keyed insert does not shift script text inside
+other elements. Unchanged nodes keep their identity, form values, focus,
+selection and scroll position, and `<template>` content uses the same diff.
+Ambiguous duplicate keys, unkeyed element additions or removals, a key that
+changes its tag, and script-added DOM shape changes still return
+`shape-changed` and reload the page. A changed or newly inserted script returns
+`script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
+not disturbed by an in-place patch.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents
