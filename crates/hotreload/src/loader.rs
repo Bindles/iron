@@ -15,6 +15,7 @@ use std::time::Duration;
 use libloading::Library;
 
 use crate::guest::{self, Buffer, EmitFn};
+use crate::manifest::{ManifestError, WorkerManifest};
 use crate::protocol::{
     self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
     PROTOCOL_VERSION,
@@ -26,6 +27,9 @@ const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
 const DISPATCH_SYMBOL: &[u8] = b"hot_reload_dispatch\0";
 const STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream\0";
 const FREE_SYMBOL: &[u8] = b"hot_reload_free\0";
+/// An optional manifest export. A worker that publishes JSON routes, health and
+/// migrations exports it; the host validates it before the generation loads.
+const MANIFEST_SYMBOL: &[u8] = b"hot_reload_manifest\0";
 /// An optional hook. A worker that owns a runtime, a thread pool or a
 /// connection can export it; the host calls it after the last request is done
 /// and before the library is unloaded.
@@ -43,6 +47,7 @@ type ProtocolFn = unsafe extern "C" fn() -> u32;
 type DispatchFn = unsafe extern "C" fn(*const u8, usize) -> Buffer;
 type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void) -> i32;
 type FreeFn = unsafe extern "C" fn(Buffer);
+type ManifestFn = unsafe extern "C" fn() -> Buffer;
 type ShutdownFn = unsafe extern "C" fn() -> usize;
 type WarmFn = unsafe extern "C" fn() -> i32;
 
@@ -71,6 +76,8 @@ pub enum LoadError {
     Stage(std::io::Error),
     /// The worker's optional warm hook refused to initialise.
     Warm(i32),
+    /// The worker's optional manifest export was present but invalid.
+    Manifest(ManifestError),
 }
 
 impl fmt::Display for LoadError {
@@ -97,6 +104,7 @@ impl fmt::Display for LoadError {
                 formatter,
                 "generation warm hook failed with status {status}; keeping the old generation"
             ),
+            LoadError::Manifest(error) => write!(formatter, "invalid worker manifest: {error}"),
         }
     }
 }
@@ -106,6 +114,7 @@ impl std::error::Error for LoadError {
         match self {
             LoadError::Open(error) | LoadError::Symbol(_, error) => Some(error),
             LoadError::Stage(error) => Some(error),
+            LoadError::Manifest(error) => Some(error),
             LoadError::AbiMismatch { .. }
             | LoadError::ProtocolMismatch { .. }
             | LoadError::Warm(_) => None,
@@ -177,6 +186,7 @@ pub struct Generation {
     free: FreeFn,
     // The optional reclaim hook, copied out while the library is loaded.
     shutdown: Option<ShutdownFn>,
+    manifest: Option<WorkerManifest>,
     abi: u64,
     protocol: u32,
     staged: Option<PathBuf>,
@@ -380,6 +390,31 @@ impl Generation {
                 Err(_) => None,
             }
         };
+        let manifest = {
+            // SAFETY: an optional symbol with the manifest export signature.
+            // A worker without a manifest simply does not export it.
+            match unsafe { library.get::<ManifestFn>(MANIFEST_SYMBOL) } {
+                Ok(symbol) => {
+                    // SAFETY: the export takes no arguments and returns a buffer
+                    // owned by this loaded library.
+                    let buffer = unsafe { symbol() };
+                    let status = buffer.status();
+                    // SAFETY: the buffer came from this library and is copied
+                    // before the worker frees it.
+                    let bytes = unsafe { buffer.bytes() }.to_vec();
+                    // SAFETY: the free symbol was resolved above and the buffer
+                    // is freed exactly once.
+                    unsafe { free(buffer) };
+                    if status != guest::STATUS_OK {
+                        return Err(LoadError::Manifest(ManifestError::MalformedJson(
+                            format!("manifest export failed with status {status}"),
+                        )));
+                    }
+                    Some(WorkerManifest::parse(&bytes).map_err(LoadError::Manifest)?)
+                }
+                Err(_) => None,
+            }
+        };
         let warm = match unsafe { library.get::<WarmFn>(WARM_SYMBOL) } {
             // SAFETY: an optional symbol with the declared hook signature.
             Ok(symbol) => Some(*symbol),
@@ -409,6 +444,7 @@ impl Generation {
             stream,
             free,
             shutdown,
+            manifest,
             abi,
             protocol,
             staged,
@@ -481,6 +517,11 @@ impl Generation {
         let response = protocol::decode_response(unsafe { guard.buffer.bytes() })?;
         // `guard` frees the worker allocation after the bytes have been copied.
         Ok(response)
+    }
+
+    /// The optional validated worker manifest.
+    pub fn manifest(&self) -> Option<&WorkerManifest> {
+        self.manifest.as_ref()
     }
 
     /// Whether this generation exports the v2 streaming symbol.

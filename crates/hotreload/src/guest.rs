@@ -220,6 +220,12 @@ impl Buffer {
     }
 }
 
+/// Build a buffer from manifest JSON for the optional `hot_reload_manifest`
+/// export.
+pub fn manifest_buffer(json: &str) -> Buffer {
+    Buffer::from_vec(json.as_bytes().to_vec())
+}
+
 /// Dispatch succeeded; the bytes are a serialized [`Response`].
 pub const STATUS_OK: i32 = 0;
 /// The request bytes were not a valid protocol request.
@@ -510,6 +516,27 @@ macro_rules! export_symbols {
     };
 }
 
+/// Export the optional `hot_reload_manifest` symbol with a JSON manifest.
+///
+/// The host reads this symbol when present, validates it, and otherwise treats
+/// the worker as having no manifest. The argument must be a JSON string literal
+/// (or another `&'static str`) using schema version 1.
+///
+/// ```ignore
+/// hotreload::export_manifest!(r#"{"schema_version":1,"routes":[]}"#);
+/// ```
+#[macro_export]
+macro_rules! export_manifest {
+    ($json:expr) => {
+        const __HOTRELOAD_MANIFEST_JSON: &str = $json;
+
+        #[no_mangle]
+        pub extern "C" fn hot_reload_manifest() -> $crate::guest::Buffer {
+            $crate::guest::manifest_buffer(__HOTRELOAD_MANIFEST_JSON)
+        }
+    };
+}
+
 /// Export the optional v2 streaming symbol around a [`StreamHandler`].
 ///
 /// A v1 host never looks for this symbol. A v2 host calls it for every request;
@@ -612,6 +639,15 @@ mod tests {
             protocol::decode_response(unsafe { buffer.bytes() }).expect("response encoded");
         assert_eq!(response.status, 200);
         assert_eq!(response.body, b"GET /hello");
+        unsafe { free(buffer) };
+    }
+
+    #[test]
+    fn manifest_buffer_exports_utf8_json_bytes() {
+        let buffer = manifest_buffer(r#"{"schema_version":1}"#);
+        assert_eq!(buffer.status(), STATUS_OK);
+        let bytes = unsafe { buffer.bytes() }.to_vec();
+        assert_eq!(bytes, br#"{"schema_version":1}"#);
         unsafe { free(buffer) };
     }
 

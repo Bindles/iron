@@ -1078,6 +1078,40 @@ malicious worker code, OS file locks, the shutdown-hook timeout/leak path, a
 stream future that outlives the synchronous dispatch call, or process teardown.
 The host also has no canary routing, so the model has no `Canary` state.
 
+## Optional worker manifest
+
+A worker may publish a versioned JSON manifest as the optional
+`hot_reload_manifest` export. `hotreload::export_manifest!` emits the symbol;
+the host reads it when loading the generation and rejects an invalid manifest
+with a named error before the swap. Workers that do not export the symbol keep
+working without a manifest.
+
+The schema is version 1:
+
+```json
+{
+  "schema_version": 1,
+  "routes": [{ "method": "GET", "path": "/" }],
+  "health": { "method": "GET", "path": "/health" },
+  "migrations": ["0001_init"],
+  "capabilities": ["stream", "styles"]
+}
+```
+
+`routes` are unique uppercase-method/path pairs; paths must start with `/`.
+`health` is optional and must use `GET` or `HEAD`. `migrations` and
+`capabilities` are optional string lists. Unknown capabilities are accepted and
+warned about; unknown schema versions, malformed JSON, duplicate routes, invalid
+paths and non-read-only health methods are rejected with named errors.
+
+When a reload swaps generations, routes present in the serving manifest but
+missing from the candidate produce non-fatal warnings on stderr. A manifest's
+`status.paths` are published in `/__hotreload/status` so route-scoped browser
+refresh can skip those paths; without a manifest `paths` is an empty list. The
+`hotreload` CLI also accepts `--worker-manifest <path>` for workers that publish
+the JSON out of band. The manifest does not run a pre-swap health gate yet;
+that is the R04/R05 follow-up.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents

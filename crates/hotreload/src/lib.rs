@@ -93,6 +93,7 @@ compile_error!(
 
 pub mod guest;
 pub mod lifecycle;
+pub mod manifest;
 pub mod protocol;
 pub mod spec;
 pub mod staging;
@@ -123,4 +124,5 @@ pub use builder::{BuildError, CargoBuilder, Profile};
 pub use loader::{Generation, HandleError, LoadError};
 #[cfg(feature = "loader")]
 pub use reloader::{GenerationSource, Reloader};
+pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 pub use watch::{Fingerprint, Watcher};

@@ -463,6 +463,14 @@ impl Reloader {
             }
         }
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        {
+            let serving = self.current();
+            if let (Some(old), Some(new)) = (serving.manifest(), generation.manifest()) {
+                for warning in old.removal_warnings(new) {
+                    eprintln!("{warning}");
+                }
+            }
+        }
         let old = {
             let mut state = self
                 .state

@@ -98,6 +98,8 @@ struct Status {
     runtime_error: Option<String>,
     last_build_ms: Option<u64>,
     mode: Mode,
+    /// Paths from an optional worker manifest; empty without a manifest.
+    paths: Vec<String>,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -211,6 +213,13 @@ impl LiveReload {
     /// The current generation.
     pub fn generation(&self) -> u64 {
         self.lock().generation
+    }
+
+    /// Replace the manifest route paths shown in the status JSON.
+    pub fn set_paths(&self, paths: Vec<String>) {
+        let mut status = self.lock();
+        status.paths = paths;
+        self.publish(&status);
     }
 
     /// Register one client and snapshot the current status under the same
@@ -376,6 +385,7 @@ fn status_json_value(status: &Status) -> String {
         "runtime_error": status.runtime_error,
         "last_build_ms": status.last_build_ms,
         "mode": status.mode.as_str(),
+        "paths": status.paths,
     })
     .to_string()
 }
@@ -1217,6 +1227,16 @@ mod tests {
         assert_eq!(value["mode"], "reload");
         assert_eq!(value["runtime_error"], serde_json::Value::Null);
         assert_eq!(live.generation(), 1);
+    }
+
+    #[test]
+    fn status_paths_follow_the_optional_worker_manifest() {
+        let live = LiveReload::new();
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["paths"], serde_json::json!([]));
+        live.set_paths(vec!["/".to_string(), "/health".to_string()]);
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["paths"], serde_json::json!(["/", "/health"]));
     }
 
     #[test]

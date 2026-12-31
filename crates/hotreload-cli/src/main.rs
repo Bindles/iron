@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use hotreload::{CargoBuilder, Fingerprint, Profile, Reloader, Watcher};
+use hotreload::{CargoBuilder, Fingerprint, Profile, Reloader, Watcher, WorkerManifest};
 use hotreload_axum::{HotReload, LiveReload};
 
 /// How long the tree must stay still before one change counts as settled.
@@ -110,6 +110,23 @@ fn run() -> Result<(), Box<dyn Error>> {
     let poll = Duration::from_millis(options.poll_ms);
     let settle = Duration::from_millis(SETTLE_MS);
     let status = LiveReload::new();
+    if let Some(path) = &options.worker_manifest {
+        let manifest = WorkerManifest::load(path)?;
+        println!(
+            "Worker manifest schema {}: {} routes, health {}, {} migrations",
+            manifest.schema_version,
+            manifest.routes.len(),
+            manifest
+                .health_probe()
+                .map(|(method, path)| format!("{method} {path}"))
+                .unwrap_or_else(|| "none".to_string()),
+            manifest.migrations.len()
+        );
+        for capability in manifest.unknown_capabilities() {
+            println!("hotreload: warning: unknown worker capability {capability}");
+        }
+        status.set_paths(manifest.status_paths());
+    }
     let status_for_watch = status.clone();
     let reloader_for_watch = Arc::clone(&reloader);
     std::thread::spawn(move || {
@@ -421,6 +438,7 @@ struct Options {
     css: Vec<PathBuf>,
     open: bool,
     poll_ms: u64,
+    worker_manifest: Option<PathBuf>,
     help: bool,
 }
 
@@ -437,6 +455,7 @@ impl Options {
         let mut css = Vec::new();
         let mut open = false;
         let mut poll_ms = DEFAULT_POLL_MS;
+        let mut worker_manifest = None;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -459,6 +478,11 @@ impl Options {
                     refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
                 }
                 "--css" => css.push(PathBuf::from(args.next().ok_or("--css needs a path")?)),
+                "--worker-manifest" => {
+                    worker_manifest = Some(PathBuf::from(
+                        args.next().ok_or("--worker-manifest needs a path")?,
+                    ))
+                }
                 "--open" => open = true,
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
@@ -484,6 +508,7 @@ impl Options {
                 css,
                 open,
                 poll_ms,
+                worker_manifest,
                 help,
             });
         }
@@ -508,6 +533,7 @@ impl Options {
                 css,
                 open,
                 poll_ms,
+                worker_manifest,
                 help,
             });
         }
@@ -527,6 +553,7 @@ impl Options {
             css,
             open,
             poll_ms,
+            worker_manifest,
             help,
         })
     }
@@ -581,6 +608,10 @@ Options:
   --poll <ms>        scan interval in milliseconds (default 16). A change
                      counts after 50 ms of quiet. A larger value slows
                      detection; it never speeds it up.
+  --worker-manifest <path>
+                     optional JSON manifest for route paths, health, migrations
+                     and capabilities; invalid manifests are rejected with a
+                     named error
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
                      it and the watcher will load the new bytes
   -h, --help         print this help
@@ -613,6 +644,35 @@ mod tests {
         assert!(parse(&["--manifest", "Cargo.toml"])
             .unwrap_err()
             .contains("package"));
+    }
+
+    #[test]
+    fn worker_manifest_is_parsed_and_passed_through() {
+        let temp = tempfile_dir();
+        let manifest = temp.join("Cargo.toml");
+        let worker = temp.join("worker.json");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        std::fs::write(&worker, "{}").unwrap();
+        let options = parse(&[
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--package",
+            "guest",
+            "--worker-manifest",
+            worker.to_str().unwrap(),
+        ])
+        .unwrap();
+        assert_eq!(options.worker_manifest, Some(worker));
+        assert!(parse(&[
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--package",
+            "guest",
+            "--worker-manifest",
+        ])
+        .unwrap_err()
+        .contains("needs a path"));
+        std::fs::remove_dir_all(temp).ok();
     }
 
     #[test]
