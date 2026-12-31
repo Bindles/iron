@@ -171,6 +171,11 @@
               <li><a href="#the-development-loop-measured">The development loop, measured</a></li>
               <li><a href="#protocol-v1-proved-by-a-c-worker">Protocol v1, proved by a C worker</a></li>
               <li><a href="#protocol-v2-streaming-by-bounded-callback">Protocol v2, streaming by bounded callback</a></li>
+              <li><a href="#reload-life-cycle-model-and-proof">Reload life-cycle model and proof</a></li>
+              <li><a href="#optional-worker-manifest">Optional worker manifest</a></li>
+              <li><a href="#generic-host-safeguards-r04">Generic host safeguards (R04)</a></li>
+              <li><a href="#post-swap-test-window-and-automatic-rollback-r06">Post-swap test window and automatic rollback (R06)</a></li>
+              <li><a href="#shape-preserving-browser-patch-r07">Shape-preserving browser patch (R07)</a></li>
               <li><a href="#limits-that-are-not-hidden">Limits that are not hidden</a></li>
               <li><a href="#what-was-extracted-and-what-was-not">What was extracted, and what was not</a></li>
             </ol>
@@ -1343,6 +1348,158 @@ checks that 100 fast chunks do not all queue.</li>
 <p>This is response streaming. A request body is still read completely before the
 call, and WebSocket client messages are not carried to the worker. Those need a
 second, bidirectional call; they are not claimed here.</p>
+<h2 id="reload-life-cycle-model-and-proof">Reload life-cycle model and proof</h2>
+<p><code>hotreload::lifecycle</code> is a small finite state machine for the generation life
+cycle. It has <code>Loading</code>, <code>Ready</code>, <code>Current</code>, <code>Draining</code>, <code>Unloaded</code> and <code>Bad</code>
+generation states; three generation slots; a pending-load slot; two request
+pins; and a monotonic version <code>0..=4</code>. Its events are <code>LoadStart</code>, <code>LoadOk</code>,
+<code>LoadFail</code>, <code>Swap</code>, <code>RequestBegin</code>, <code>RequestEnd</code>, <code>Cancel</code>, <code>Rollback</code> and
+<code>Unload</code>.</p>
+<p>The Kani harnesses in <code>verification/kani/src/lifecycle.rs</code> prove the inductive
+invariant over that finite domain. The safety properties are:</p>
+<ul>
+<li>A generation with a request pin never moves to <code>Unloaded</code>, and an unload
+event for a pinned generation is rejected.</li>
+<li><code>LoadFail</code> clears the pending candidate and leaves the current generation,
+its slot and the active requests unchanged.</li>
+<li><code>Swap</code> is one transition: the ready pending generation becomes <code>Current</code>, the
+old current becomes <code>Draining</code>, and the pins stay attached to their
+generation. A candidate with an older or equal version cannot replace the
+current generation.</li>
+<li>Every request keeps the generation named by its pin for its whole life.</li>
+</ul>
+<p>The unit tests in <code>hotreload::lifecycle</code> also exhaust the reachable state graph
+and assert the same properties for every reachable transition.</p>
+<p>The model connects to the host code as follows:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Host code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>LoadStart</code>, <code>LoadOk</code></td>
+<td><code>Reloader::reload_from_outcome</code> stages and calls <code>Generation::adopt_staged</code></td>
+</tr>
+<tr>
+<td><code>LoadFail</code></td>
+<td>A <code>LoadError</code> returns before the state lock; <code>current</code>, <code>path</code> and <code>signature</code> stay unchanged</td>
+</tr>
+<tr>
+<td><code>Swap</code></td>
+<td>The single mutex replacement of <code>state.current</code>; the old <code>Arc&lt;Generation&gt;</code> is dropped after the lock</td>
+</tr>
+<tr>
+<td><code>RequestBegin</code>, <code>RequestEnd</code></td>
+<td><code>Reloader::current()</code> clones the <code>Arc&lt;Generation&gt;</code> before dispatch and drops it after dispatch</td>
+</tr>
+<tr>
+<td><code>Draining</code>, <code>Unload</code></td>
+<td>Old <code>Arc</code> clones keep the library loaded; the last drop runs <code>Generation::drop</code>, the shutdown hook and the library unload</td>
+</tr>
+<tr>
+<td><code>Cancel</code></td>
+<td>An uncommitted staged candidate is discarded</td>
+</tr>
+<tr>
+<td><code>Rollback</code></td>
+<td>Modeled for a future host API; the current <code>Reloader</code> has no rollback method</td>
+</tr>
+</tbody></table></div>
+<p>The model does not cover dynamic-loader and staging I/O, hashing, worker panics
+and unwinding, TLS destructors or thread-local state on Unix, untrusted or
+malicious worker code, OS file locks, the shutdown-hook timeout/leak path, a
+stream future that outlives the synchronous dispatch call, or process teardown.
+The host also has no canary routing, so the model has no <code>Canary</code> state.</p>
+<h2 id="optional-worker-manifest">Optional worker manifest</h2>
+<p>A worker may publish a versioned JSON manifest as the optional
+<code>hot_reload_manifest</code> export. <code>hotreload::export_manifest!</code> emits the symbol;
+the host reads it when loading the generation and rejects an invalid manifest
+with a named error before the swap. Workers that do not export the symbol keep
+working without a manifest.</p>
+<p>The schema is version 1:</p>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;routes&quot;: [{ &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/&quot; }],
+  &quot;health&quot;: { &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/health&quot; },
+  &quot;migrations&quot;: [&quot;0001_init&quot;],
+  &quot;capabilities&quot;: [&quot;stream&quot;, &quot;styles&quot;]
+}
+</code></pre>
+<p><code>routes</code> are unique uppercase-method/path pairs; paths must start with <code>/</code>.
+<code>health</code> is optional and must use <code>GET</code> or <code>HEAD</code>. <code>migrations</code> and
+<code>capabilities</code> are optional string lists. Unknown capabilities are accepted and
+warned about; unknown schema versions, malformed JSON, duplicate routes, invalid
+paths and non-read-only health methods are rejected with named errors.</p>
+<p>When a reload swaps generations, routes present in the serving manifest but
+missing from the candidate produce non-fatal warnings on stderr. A manifest&#39;s
+<code>status.paths</code> are published in <code>/__hotreload/status</code> so route-scoped browser
+refresh can skip those paths; without a manifest <code>paths</code> is an empty list. The <code>hotreload</code> CLI also accepts <code>--worker-manifest &lt;path&gt;</code> for workers that
+publish the JSON out of band. When a candidate manifest declares <code>health</code>, the
+<code>Reloader</code> runs that probe as its pre-swap health gate even without
+<code>--health-path</code>; a failed probe returns <code>LoadError::Unhealthy</code> and the candidate
+never takes traffic. The manifest probe wins over a host-configured health
+path, while the host timeout and retry settings still apply. Without a manifest
+probe the configured gate is used as before. Canary load and promotion run the
+same manifest probe.</p>
+<h2 id="generic-host-safeguards-r04">Generic host safeguards (R04)</h2>
+<p><code>hotreload::safeguards</code> holds the framework-neutral safety contract shared by
+hosts: <code>HealthGate</code> (read-only <code>GET</code>/<code>HEAD</code>, timeout, retry, fail closed),
+<code>CanaryState</code> (isolated candidate, explicit promote/rollback, drain on rollback),
+<code>RouteState</code> (stable route fingerprint, added/removed routes, warnings),
+<code>MigrationLedger</code> (applied names and destructive-name fence), <code>DrainTracker</code>
+(warn once, kill/restart bound), <code>GenerationLimiter</code> (load cap) and
+<code>HostJournal</code> (versioned JSON status/journal schema).</p>
+<p><code>Reloader</code> uses the health gate before a swap or canary promotion. A failed
+gate returns <code>LoadError::Unhealthy</code> and keeps the primary serving. A canary is
+loaded with <code>load_canary_from</code>, serves normal traffic only after
+<code>promote_canary</code>, and is dropped with <code>rollback_canary</code>. A manifest health probe
+is used automatically when present. <code>Reloader::handle</code> counts in-flight requests
+and exposes the count with <code>in_flight()</code>.</p>
+<p><code>/__hotreload/status</code> merges a host journal through <code>LiveReload::set_journal</code>;
+the browser&#39;s <code>generation</code> field stays authoritative and the full journal is
+also present under <code>journal</code>. The <code>hotreload</code> CLI parses <code>--health-path</code>,
+<code>--health-method</code>, <code>--health-timeout-ms</code>, <code>--health-retries</code>, <code>--canary</code>,
+<code>--max-generations</code>, <code>--drain-warn-ms</code> and <code>--drain-kill-ms</code>; default flags keep
+a simple worker reload unchanged. The CLI still starts a simple development
+loop, so canary promotion, drain exit code 75 and the load cap are exposed as
+library/status primitives rather than the CLI&#39;s default flow.</p>
+<p>The journal schema is version 1 and additive: consumers should ignore unknown
+fields. A worker without a manifest still runs with these fields empty.</p>
+<h2 id="post-swap-test-window-and-automatic-rollback-r06">Post-swap test window and automatic rollback (R06)</h2>
+<p>The opt-in <code>TestWindowPolicy</code> keeps the previous generation ready after a swap
+for a short window: a time limit in milliseconds, a request limit, or both.
+<code>Reloader::set_test_window(Some(policy))</code> enables it; without a policy the old
+simple swap behavior is unchanged. New requests go to the candidate while the
+previous generation stays pinned. 5xx responses and worker panics count as
+failures; on the configured threshold the reloader atomically swaps back to
+the previous generation, marks the window <code>rolled_back</code>, records the reason in
+<code>TestWindowStatus</code>, and drops the candidate when no request still pins it.
+A request keeps its generation, so an in-flight request that started on the
+candidate finishes before that candidate unloads.</p>
+<p>On success the window becomes <code>passed</code> and the old generation retires through
+the normal Arc drain/unload path. Canary promotion uses the same window when
+a policy is set. <code>Reloader::test_window_status()</code> exposes the state, candidate
+and previous generation, request/failure/panic/5xx counts, rollback count,
+last reason and recent events for status and journals. The CLI accepts
+<code>--test-window-ms</code>, <code>--test-window-requests</code> and <code>--test-window-failures</code>.
+The panic contract follows the host capture rules: a worker panic that becomes
+a handle error rolls back, but a foreign abort or process crash still needs an
+external supervisor.</p>
+<h2 id="shape-preserving-browser-patch-r07">Shape-preserving browser patch (R07)</h2>
+<p>The refresh client patches template shape changes in place when a safe key is
+present. Elements with <code>data-key</code> or a non-empty <code>id</code> can be inserted, removed
+or reordered inside a matched parent; unkeyed elements match by tag and ordinal
+and must keep their tag counts. Text and comments are anchored to the preceding
+element, so whitespace around a keyed insert does not shift script text inside
+other elements. Unchanged nodes keep their identity, form values, focus,
+selection and scroll position, and <code>&lt;template&gt;</code> content uses the same diff.
+Ambiguous duplicate keys, unkeyed element additions or removals, a key that
+changes its tag, and script-added DOM shape changes still return
+<code>shape-changed</code> and reload the page. A changed or newly inserted script returns
+<code>script-changed</code>. Stylesheet swapping is unchanged, and the open EventSource is
+not disturbed by an in-place patch.</p>
 <h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
 <ul>
 <li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents

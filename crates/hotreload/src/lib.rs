@@ -123,9 +123,9 @@ pub use protocol::{Request, Response};
 pub use builder::{BuildError, CargoBuilder, Profile};
 #[cfg(feature = "loader")]
 pub use loader::{Generation, HandleError, LoadError};
+pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 #[cfg(feature = "loader")]
 pub use reloader::{GenerationSource, Reloader};
-pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 pub use safeguards::{
     CanaryState, DrainAction, DrainTracker, GenerationLimiter, HealthGate, HealthReport,
     HostJournal, MigrationLedger, RouteState, SafeguardError, TestWindowPolicy, TestWindowStatus,
