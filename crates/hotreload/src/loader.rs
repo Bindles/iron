@@ -413,9 +413,9 @@ impl Generation {
                     // is freed exactly once.
                     unsafe { free(buffer) };
                     if status != guest::STATUS_OK {
-                        return Err(LoadError::Manifest(ManifestError::MalformedJson(
-                            format!("manifest export failed with status {status}"),
-                        )));
+                        return Err(LoadError::Manifest(ManifestError::MalformedJson(format!(
+                            "manifest export failed with status {status}"
+                        ))));
                     }
                     Some(WorkerManifest::parse(&bytes).map_err(LoadError::Manifest)?)
                 }
