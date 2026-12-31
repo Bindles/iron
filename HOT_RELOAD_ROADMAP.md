@@ -366,13 +366,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Design and implement `hotreload.toml`: manifest/package, watch paths, refresh/CSS paths, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.
-- [ ] Add config validation with named errors and a `--config`/auto-discovery rule.
-- [ ] Add a generated-project scaffold or `hotreload init` flow that creates the config, worker cdylib skeleton and a smoke test.
-- [ ] Update `HOT_RELOAD_ADOPTION.md` with a minimal config example and a one-command start.
+- [x] Design and implement `hotreload.toml`: manifest/package, watch paths, refresh/CSS paths, health path, build command, port/host defaults, timeouts and generation limits; define precedence with CLI flags.
+- [x] Add config validation with named errors and a `--config`/auto-discovery rule.
+- [x] Add a generated-project scaffold or `hotreload init` flow that creates the config, worker cdylib skeleton and a smoke test.
+- [x] Update `HOT_RELOAD_ADOPTION.md` with a minimal config example and a one-command start.
 - [ ] Recruit and document two external projects; each must publish its worker manifest/command, CI job that builds two generations and proves the swap, and a link to the job.
 - [ ] Record both adopters and the exact evidence in the H17/board entry; remove "No external repository is listed yet" only after both links exist.
-- [ ] Keep in-repo Axum and Hyper/Tower fixtures as adapter templates, not as external-adoption evidence.
+- [x] Keep in-repo Axum and Hyper/Tower fixtures as adapter templates, not as external-adoption evidence.
 
 **Exit checks:** `hotreload.toml` works for an in-repo fixture; the scaffold boots and reloads; two external repos publish live swap CI evidence.
 

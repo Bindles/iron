@@ -70,11 +70,58 @@ service with Hyper request and response values through
 
 ## 3. Run it
 
+A project can keep its settings in `hotreload.toml` and start with one command:
+
+```toml
+# hotreload.toml — paths are relative to this file
+manifest = "examples/hot-reload/guest/Cargo.toml"
+package = "hotreload-demo-guest"
+watch = ["Cargo.toml", "src"]
+refresh = ["views", "public"]
+bind = "127.0.0.1:3100"
+health_path = "/health"
+max_generations = 8
+poll_ms = 16
+settle_ms = 50
+```
+
+```bash
+hotreload --config hotreload.toml
+```
+
+When `--manifest` and `--library` are absent, `hotreload` also discovers
+`hotreload.toml` in the current directory. CLI flags override config values; a
+CLI `--watch`, `--refresh` or `--css` list replaces the config list. Config
+errors start with a named `config-<name>:` code, such as `config-unknown-key`
+or `config-missing-package`.
+
+The config also accepts `library`, `build_command` (runs a shell command in the
+config directory and expects the `library` path as its output), `host`/`port`,
+`profile = "dev" | "release"`, `worker_manifest`, `health_method`,
+`health_timeout_ms`, `health_retries`, `canary`, `restart_on_cap`,
+`drain_warn_ms`, `drain_kill_ms` and `open`.
+
+Without a config file the equivalent explicit command is:
+
 ```bash
 hotreload \
   --manifest examples/hot-reload/guest/Cargo.toml \
   --package hotreload-demo-guest
 ```
+
+Create a new worker project with:
+
+```bash
+hotreload init my-worker
+cd my-worker
+./smoke.sh
+hotreload --config hotreload.toml
+```
+
+`hotreload init` writes `hotreload.toml`, a dependency-free `cdylib` worker
+with the C ABI exports, `worker.json`, and `smoke.sh`. Edit `BODY` in
+`src/lib.rs` and save to see the swap. The generated project does not copy
+build output into the host or open a browser window.
 
 The first build finishes before the server binds. Later source or manifest
 changes rebuild and swap. A failed build keeps the old generation serving.

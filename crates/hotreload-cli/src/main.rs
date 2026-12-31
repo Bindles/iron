@@ -27,7 +27,7 @@
 use std::error::Error;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,6 +39,9 @@ use hotreload::{
     WorkerManifest,
 };
 use hotreload_axum::{HotReload, LiveReload};
+
+mod config;
+use config::Config as ProjectConfig;
 
 /// How long the tree must stay still before one change counts as settled.
 ///
@@ -60,7 +63,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let options = Options::parse(std::env::args().skip(1))
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("init") {
+        return run_init(&raw[1..]);
+    }
+    let options = Options::parse(raw)
         .map_err(|message| UsageError(format!("{message}\n\n{}", usage())))?;
     if options.help {
         println!("{}", usage());
@@ -88,17 +95,30 @@ fn run() -> Result<(), Box<dyn Error>> {
         Some(Watcher::new(options.css.clone()))
     };
 
-    let (dylib, builder) = if let Some(library) = &options.library {
+    let (dylib, builder) = if let Some(command) = &options.build_command {
+        let artifact = options
+            .library
+            .clone()
+            .expect("build_command requires library");
+        let builder = Arc::new(Builder::Command {
+            command: command.clone(),
+            dir: options.config_dir.clone(),
+            artifact,
+        });
+        println!("Building with configured command…");
+        let artifact = builder.build()?;
+        (artifact, Some(builder))
+    } else if let Some(library) = &options.library {
         println!("Loading {}", library.display());
         (library.clone(), None)
     } else {
-        let builder = Arc::new(
+        let builder = Arc::new(Builder::Cargo(
             CargoBuilder::new(
                 options.manifest.as_ref().expect("checked by parse"),
                 options.package.as_ref().expect("checked by parse"),
             )
             .profile(options.profile),
-        );
+        ));
         println!(
             "Building {}…",
             options.package.as_deref().unwrap_or("worker")
@@ -125,7 +145,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
     let poll = Duration::from_millis(options.poll_ms);
-    let settle = Duration::from_millis(SETTLE_MS);
+    let settle = Duration::from_millis(options.settle_ms);
     let status = LiveReload::new();
     if let Some(path) = &options.worker_manifest {
         let manifest = WorkerManifest::load(path)?;
@@ -268,10 +288,10 @@ trait Host {
     fn success(&mut self, elapsed: Duration);
 }
 
-/// The real host: a content watcher, cargo, and a reloader.
+/// The real host: a content watcher, cargo or a configured command, and a reloader.
 struct DevHost {
     watcher: Watcher,
-    builder: Option<Arc<CargoBuilder>>,
+    builder: Option<Arc<Builder>>,
     reloader: Arc<Reloader>,
     status: LiveReload,
     poll: Duration,
@@ -294,7 +314,7 @@ impl Host for DevHost {
 
     fn build(&mut self) -> Result<PathBuf, String> {
         match &self.builder {
-            Some(builder) => builder.build().map_err(|error| error.to_string()),
+            Some(builder) => builder.build(),
             None => Ok(self.reloader.path()),
         }
     }
@@ -327,10 +347,57 @@ impl Host for DevHost {
 }
 
 /// The development loop, with its I/O injected.
+/// Host-side builder: Cargo for a worker crate, or the configured command.
+enum Builder {
+    Cargo(CargoBuilder),
+    Command {
+        command: String,
+        dir: PathBuf,
+        artifact: PathBuf,
+    },
+}
+
+impl Builder {
+    fn build(&self) -> Result<PathBuf, String> {
+        match self {
+            Builder::Cargo(builder) => builder.build().map_err(|error| error.to_string()),
+            Builder::Command {
+                command,
+                dir,
+                artifact,
+            } => {
+                #[cfg(windows)]
+                let status = Command::new("cmd")
+                    .args(["/C", command])
+                    .current_dir(dir)
+                    .status();
+                #[cfg(not(windows))]
+                let status = Command::new("sh")
+                    .args(["-c", command])
+                    .current_dir(dir)
+                    .status();
+                let status = status.map_err(|error| {
+                    format!("build_command {command:?} could not start: {error}")
+                })?;
+                if !status.success() {
+                    return Err(format!("build_command {command:?} failed with {status}"));
+                }
+                if !artifact.is_file() {
+                    return Err(format!(
+                        "build_command did not write artifact {}",
+                        artifact.display()
+                    ));
+                }
+                Ok(artifact.clone())
+            }
+        }
+    }
+}
+
 fn development_loop(
     watcher: Watcher,
     start: Fingerprint,
-    builder: Option<Arc<CargoBuilder>>,
+    builder: Option<Arc<Builder>>,
     reloader: Arc<Reloader>,
     status: LiveReload,
     poll: Duration,
@@ -486,6 +553,44 @@ fn reject_overlap(
     .into())
 }
 
+fn load_project_config(args: &[String]) -> Result<(ProjectConfig, Option<PathBuf>), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        return Ok((ProjectConfig::default(), None));
+    }
+    let mut explicit = None;
+    let mut has_source = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--config" => {
+                let path = args
+                    .get(index + 1)
+                    .ok_or("--config needs a path")?;
+                explicit = Some(PathBuf::from(path));
+                index += 2;
+                continue;
+            }
+            "--manifest" | "--library" => has_source = true,
+            _ => {}
+        }
+        index += 1;
+    }
+    let path = if let Some(path) = explicit {
+        Some(path)
+    } else if !has_source && Path::new("hotreload.toml").is_file() {
+        Some(PathBuf::from("hotreload.toml"))
+    } else {
+        None
+    };
+    match path {
+        Some(path) => {
+            let config = config::load(&path).map_err(|error| error.to_string())?;
+            Ok((config, Some(path)))
+        }
+        None => Ok((ProjectConfig::default(), None)),
+    }
+}
+
 #[derive(Debug)]
 struct Options {
     manifest: Option<PathBuf>,
@@ -506,43 +611,80 @@ struct Options {
     drain_warn_ms: u64,
     drain_kill_ms: u64,
     test_window: Option<TestWindowPolicy>,
+    build_command: Option<String>,
+    settle_ms: u64,
+    config_dir: PathBuf,
     help: bool,
 }
 
 impl Options {
     fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
-        let mut manifest = None;
-        let mut package = None;
-        let mut library = None;
-        let mut bind = "127.0.0.1:3000".to_string();
-        let mut profile = Profile::Dev;
-        let mut release = false;
-        let mut watch = Vec::new();
-        let mut refresh = Vec::new();
-        let mut css = Vec::new();
-        let mut open = false;
-        let mut poll_ms = DEFAULT_POLL_MS;
-        let mut worker_manifest = None;
-        let mut health_method = "GET".to_string();
-        let mut health_path = None;
-        let mut health_timeout_ms = 2_000_u64;
-        let mut health_retries = 0_u32;
-        let mut canary = false;
-        let mut max_generations = 0_u64;
-        let mut restart_on_cap = false;
-        let mut drain_warn_ms = 10_000_u64;
-        let mut drain_kill_ms = 120_000_u64;
+        let raw: Vec<String> = args.into_iter().collect();
+        let (cfg, config_path) = load_project_config(&raw)?;
+        let config_dir = config_path
+            .as_ref()
+            .and_then(|path| path.parent().map(Path::to_path_buf))
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let resolve = |value: &str| ProjectConfig::resolve(&config_dir, value);
+        let mut manifest = cfg.manifest.as_deref().map(&resolve);
+        let mut package = cfg.package.clone();
+        let mut library = cfg.library.as_deref().map(&resolve);
+        let mut build_command = cfg.build_command.clone();
+        let mut bind = match (&cfg.bind, &cfg.host) {
+            (Some(bind), _) => bind.clone(),
+            (None, Some(host)) => {
+                let port = cfg.port.unwrap_or(3000);
+                if host.contains(':') && !host.starts_with('[') {
+                    format!("[{host}]:{port}")
+                } else {
+                    format!("{host}:{port}")
+                }
+            }
+            (None, None) => format!("127.0.0.1:{}", cfg.port.unwrap_or(3000)),
+        };
+        let mut profile = if cfg.profile.as_deref() == Some("release") {
+            Profile::Release
+        } else {
+            Profile::Dev
+        };
+        let mut release = profile == Profile::Release;
+        let mut watch: Vec<PathBuf> = cfg.watch.iter().map(|value| resolve(value)).collect();
+        let mut refresh: Vec<PathBuf> = cfg.refresh.iter().map(|value| resolve(value)).collect();
+        let mut css: Vec<PathBuf> = cfg.css.iter().map(|value| resolve(value)).collect();
+        let mut watch_cli = false;
+        let mut refresh_cli = false;
+        let mut css_cli = false;
+        let mut open = cfg.open.unwrap_or(false);
+        let mut poll_ms = cfg.poll_ms.unwrap_or(DEFAULT_POLL_MS);
+        let settle_ms = cfg.settle_ms.unwrap_or(SETTLE_MS);
+        let mut worker_manifest = cfg.worker_manifest.as_deref().map(&resolve);
+        let mut health_method = cfg.health_method.clone().unwrap_or_else(|| "GET".to_string());
+        let mut health_path = cfg.health_path.clone();
+        let mut health_timeout_ms = cfg.health_timeout_ms.unwrap_or(2_000);
+        let mut health_retries = cfg.health_retries.unwrap_or(0);
+        let mut canary = cfg.canary.unwrap_or(false);
+        let mut max_generations = cfg.max_generations.unwrap_or(0);
+        let mut restart_on_cap = cfg.restart_on_cap.unwrap_or(false);
+        let mut drain_warn_ms = cfg.drain_warn_ms.unwrap_or(10_000);
+        let mut drain_kill_ms = cfg.drain_kill_ms.unwrap_or(120_000);
         let mut test_window_ms = 0_u64;
         let mut test_window_requests = 0_u64;
         let mut test_window_failures = 1_u32;
         let mut help = false;
-        let mut args = args.into_iter();
+        let mut args = raw.into_iter();
         while let Some(argument) = args.next() {
             match argument.as_str() {
                 "--help" | "-h" => help = true,
                 "--release" => {
                     release = true;
                     profile = Profile::Release;
+                }
+                "--config" => {
+                    let _ = args.next().ok_or("--config needs a path")?;
+                }
+                "--build-command" => {
+                    build_command = Some(args.next().ok_or("--build-command needs a command")?)
                 }
                 "--manifest" => {
                     manifest = Some(PathBuf::from(args.next().ok_or("--manifest needs a path")?))
@@ -552,11 +694,27 @@ impl Options {
                     library = Some(PathBuf::from(args.next().ok_or("--library needs a path")?))
                 }
                 "--bind" => bind = args.next().ok_or("--bind needs an address")?,
-                "--watch" => watch.push(PathBuf::from(args.next().ok_or("--watch needs a path")?)),
+                "--watch" => {
+                    if !watch_cli {
+                        watch.clear();
+                        watch_cli = true;
+                    }
+                    watch.push(PathBuf::from(args.next().ok_or("--watch needs a path")?))
+                }
                 "--refresh" => {
+                    if !refresh_cli {
+                        refresh.clear();
+                        refresh_cli = true;
+                    }
                     refresh.push(PathBuf::from(args.next().ok_or("--refresh needs a path")?))
                 }
-                "--css" => css.push(PathBuf::from(args.next().ok_or("--css needs a path")?)),
+                "--css" => {
+                    if !css_cli {
+                        css.clear();
+                        css_cli = true;
+                    }
+                    css.push(PathBuf::from(args.next().ok_or("--css needs a path")?))
+                }
                 "--worker-manifest" => {
                     worker_manifest = Some(PathBuf::from(
                         args.next().ok_or("--worker-manifest needs a path")?,
@@ -676,6 +834,9 @@ impl Options {
                 drain_warn_ms,
                 drain_kill_ms,
                 test_window,
+                build_command: None,
+                settle_ms,
+                config_dir,
                 help,
             });
         }
@@ -686,7 +847,10 @@ impl Options {
             if release {
                 return Err("--release is only meaningful when building a Cargo worker".into());
             }
-            if !library.is_file() {
+            if build_command.as_deref().is_some_and(|value| value.trim().is_empty()) {
+                return Err("config-invalid-build-command: build_command must not be empty".into());
+            }
+            if build_command.is_none() && !library.is_file() {
                 return Err(format!("library {} does not exist", library.display()));
             }
             return Ok(Options {
@@ -708,8 +872,14 @@ impl Options {
                 drain_warn_ms,
                 drain_kill_ms,
                 test_window,
+                build_command,
+                settle_ms,
+                config_dir,
                 help,
             });
+        }
+        if build_command.is_some() {
+            return Err("build_command requires a library path (--library or config library)".into());
         }
         let manifest = manifest.ok_or("--manifest is required unless --library is used")?;
         let package = package.ok_or("--package is required unless --library is used")?;
@@ -735,6 +905,9 @@ impl Options {
             drain_warn_ms,
             drain_kill_ms,
             test_window,
+            build_command,
+            settle_ms,
+            config_dir,
             help,
         })
     }
@@ -771,12 +944,165 @@ impl fmt::Display for UsageError {
 
 impl Error for UsageError {}
 
+fn run_init(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut target = None;
+    for arg in args {
+        if arg.starts_with('-') {
+            return Err(format!("init: unknown option {arg}\n\nUsage: hotreload init [directory]").into());
+        }
+        if target.is_some() {
+            return Err("init: expected at most one directory".into());
+        }
+        target = Some(PathBuf::from(arg));
+    }
+    let target = target.unwrap_or_else(|| PathBuf::from("."));
+    let files = init_files();
+    for (name, _) in &files {
+        let path = target.join(name);
+        if path.exists() {
+            return Err(format!("init: {} already exists", path.display()).into());
+        }
+    }
+    std::fs::create_dir_all(target.join("src"))?;
+    for (name, body) in &files {
+        let path = target.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, body)?;
+        println!("created {}", path.display());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let smoke = target.join("smoke.sh");
+        let mut permissions = std::fs::metadata(&smoke)?.permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&smoke, permissions)?;
+    }
+    println!(
+        "Next: cd {} && hotreload --config hotreload.toml",
+        target.display()
+    );
+    Ok(())
+}
+
+fn init_files() -> Vec<(&'static str, String)> {
+    let config = r#"# hotreload.toml — generated by `hotreload init`.
+manifest = "Cargo.toml"
+package = "hotreload-scaffold"
+watch = ["Cargo.toml", "src"]
+worker_manifest = "worker.json"
+health_path = "/health"
+bind = "127.0.0.1:3000"
+poll_ms = 16
+settle_ms = 50
+max_generations = 8
+"#;
+    let cargo = r#"[package]
+name = "hotreload-scaffold"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+"#;
+    let manifest = r#"{
+  "schema_version": 1,
+  "routes": [
+    { "method": "GET", "path": "/" },
+    { "method": "GET", "path": "/health" }
+  ],
+  "health": { "method": "GET", "path": "/health" }
+}
+"#;
+    let source = r#"//! Generated by `hotreload init`: a dependency-free worker cdylib.
+//! Edit BODY (a base64-encoded response body), save, and the host swaps it.
+
+const BODY: &str = "aGkK";
+
+#[repr(C)]
+struct Buffer {
+    ptr: *mut u8,
+    len: usize,
+    cap: usize,
+    status: i32,
+}
+
+fn buffer(json: String) -> Buffer {
+    let mut bytes = json.into_bytes();
+    let ptr = bytes.as_mut_ptr();
+    let len = bytes.len();
+    let cap = bytes.capacity();
+    std::mem::forget(bytes);
+    Buffer { ptr, len, cap, status: 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_abi() -> u64 {
+    0x686f745f72656c01
+}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_protocol() -> u32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_warm() -> i32 {
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_dispatch(_request: *const u8, _len: usize) -> Buffer {
+    buffer(format!(
+        "{{\"status\":200,\"headers\":[[\"content-type\",\"text/plain\"]],\"body\":\"{BODY}\"}}"
+    ))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {
+    if !buffer.ptr.is_null() {
+        drop(Vec::from_raw_parts(buffer.ptr, buffer.len, buffer.cap));
+    }
+}
+"#;
+    let smoke = r#"#!/bin/sh
+set -eu
+cargo build
+cargo build --release
+if [ -f target/debug/libhotreload_scaffold.so ] || [ -f target/debug/hotreload_scaffold.dll ] || [ -f target/debug/libhotreload_scaffold.dylib ]; then
+  echo "scaffold build ok; start with: hotreload --config hotreload.toml"
+else
+  echo "scaffold artifact missing" >&2
+  exit 1
+fi
+"#;
+    vec![
+        ("hotreload.toml", config.to_string()),
+        ("Cargo.toml", cargo.to_string()),
+        ("worker.json", manifest.to_string()),
+        ("src/lib.rs", source.to_string()),
+        ("smoke.sh", smoke.to_string()),
+    ]
+}
+
 fn usage() -> &'static str {
     "Usage:
   hotreload --manifest <worker/Cargo.toml> --package <worker-package> [options]
   hotreload --library <prebuilt-worker> [options]
+  hotreload --config hotreload.toml [options]
+  hotreload init [directory]
 
 Options:
+  --config <path>    load hotreload.toml (auto-discovered in the current
+                     directory when no --manifest or --library is given)
+  --build-command <command>
+                     build a worker before loading (needs --library or config
+                     library as the artifact path)
   --bind <address>   address to listen on (default 127.0.0.1:3000)
   --release          build the worker with the release profile
   --watch <path>     file or directory to rebuild the worker from; repeatable
@@ -837,6 +1163,89 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Options, String> {
         Options::parse(args.iter().map(|argument| argument.to_string()))
+    }
+
+    #[test]
+    fn config_file_supplies_defaults_and_cli_flags_override_them() {
+        let temp = tempfile_dir();
+        let manifest = temp.join("Cargo.toml");
+        std::fs::write(&manifest, "[package]\nname = \"guest\"\n").unwrap();
+        std::fs::create_dir_all(temp.join("src")).unwrap();
+        let config = temp.join("hotreload.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "manifest = \"Cargo.toml\"\npackage = \"guest\"\nwatch = [\"Cargo.toml\", \"src\"]\nbind = \"127.0.0.1:3100\"\npoll_ms = 25\nsettle_ms = 80\nmax_generations = 8\ncanary = true\n"
+            ),
+        )
+        .unwrap();
+        let config_text = config.to_string_lossy().into_owned();
+        let options = parse(&[
+            "--config",
+            &config_text,
+            "--poll",
+            "99",
+            "--watch",
+            "other",
+        ])
+        .unwrap();
+        assert_eq!(options.manifest.as_deref(), Some(manifest.as_path()));
+        assert_eq!(options.bind, "127.0.0.1:3100");
+        assert_eq!(options.poll_ms, 99);
+        assert_eq!(options.settle_ms, 80);
+        assert_eq!(options.max_generations, 8);
+        assert!(options.canary);
+        assert_eq!(options.watch, [PathBuf::from("other")]);
+
+        std::fs::write(
+            &config,
+            "manifest = \"Cargo.toml\"\npackage = \"guest\"\nbind = [\n",
+        )
+        .unwrap();
+        let error = parse(&["--config", &config_text]).unwrap_err();
+        assert!(error.contains("config-"), "{error}");
+        std::fs::write(&config, "mystery = 1\n").unwrap();
+        let error = parse(&["--config", &config_text]).unwrap_err();
+        assert!(error.contains("config-unknown-key"), "{error}");
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn the_in_repo_guest_fixture_config_parses_and_resolves_its_manifest() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/hot-reload/guest/hotreload.toml");
+        let options = parse(&["--config", &path.to_string_lossy()]).expect("guest config");
+        assert_eq!(options.package.as_deref(), Some("hotreload-demo-guest"));
+        assert_eq!(
+            options.manifest,
+            Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/guest/Cargo.toml"))
+        );
+        assert_eq!(options.bind, "127.0.0.1:3100");
+    }
+
+    #[test]
+    fn init_scaffold_writes_a_parseable_project_and_refuses_overwrite() {
+        let temp = tempfile_dir();
+        let project = temp.join("scaffold");
+        run_init(&[project.to_string_lossy().into_owned()]).expect("init");
+        for name in [
+            "hotreload.toml",
+            "Cargo.toml",
+            "worker.json",
+            "src/lib.rs",
+            "smoke.sh",
+        ] {
+            assert!(project.join(name).is_file(), "missing {name}");
+        }
+        let config = project.join("hotreload.toml").to_string_lossy().into_owned();
+        let options = parse(&["--config", &config]).expect("scaffold config parses");
+        assert_eq!(options.package.as_deref(), Some("hotreload-scaffold"));
+        assert_eq!(options.worker_manifest, Some(project.join("worker.json")));
+        assert!(run_init(&[project.to_string_lossy().into_owned()])
+            .unwrap_err()
+            .to_string()
+            .contains("already exists"));
+        std::fs::remove_dir_all(temp).ok();
     }
 
     #[test]

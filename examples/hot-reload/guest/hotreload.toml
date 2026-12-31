@@ -1,0 +1,7 @@
+# Example project config for the in-repo Axum worker fixture.
+manifest = "Cargo.toml"
+package = "hotreload-demo-guest"
+watch = ["Cargo.toml", "src"]
+bind = "127.0.0.1:3100"
+poll_ms = 16
+settle_ms = 50

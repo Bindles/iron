@@ -1185,6 +1185,30 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Project config and scaffold (R14)
+
+`hotreload.toml` is a flat TOML config with an optional `[hotreload]` header.
+It supports manifest/package, library, build_command, watch, refresh, css,
+host/port or bind, profile, poll/settle milliseconds, worker manifest, health
+path/method/timeouts/retries, canary, generation limit/restart, drain bounds and
+open. Paths are relative to the config file. CLI flags override config scalars;
+a CLI watch/refresh/css list replaces the config list. Validation errors have
+named codes like `config-unknown-key`, `config-missing-package` and
+`config-invalid-bind`.
+
+`hotreload --config <path>` loads the file. Without `--config`, `--manifest` or
+`--library`, the host discovers `hotreload.toml` in the current directory.
+`hotreload init [dir]` creates a config, a dependency-free worker cdylib with
+the C ABI exports, a worker manifest and `smoke.sh`; it refuses to overwrite
+an existing file. `build_command` runs in the config directory and expects the
+configured `library` path as output.
+
+The in-repo fixture config is `examples/hot-reload/guest/hotreload.toml`. The
+scaffold was built, started with `hotreload --config hotreload.toml`, served
+`hi`, then reloaded to `new` after one `BODY` edit (836 ms swap on Windows).
+No external project has adopted the host yet; the two-adopter part of R14 is
+still open.
+
 ## Fixed artifact identity and in-place rewrite detection (R13)
 
 Artifact identity uses the fixed FNV-1a 64-bit hash (`fnv1a-64`), the same
