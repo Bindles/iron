@@ -53,8 +53,14 @@ type DispatchFn = unsafe extern "C" fn(*const u8, usize) -> Buffer;
 type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void) -> i32;
 /// A cancellation poll callback. Non-zero means the host cancelled the call.
 pub type CancelFn = unsafe extern "C" fn(*mut c_void) -> i32;
-type CancelStreamFn =
-    unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void, Option<CancelFn>, *mut c_void) -> i32;
+type CancelStreamFn = unsafe extern "C" fn(
+    *const u8,
+    usize,
+    Option<EmitFn>,
+    *mut c_void,
+    Option<CancelFn>,
+    *mut c_void,
+) -> i32;
 /// A request-body read callback. Returns bytes copied, 0 at end, or negative
 /// for an error or cancellation.
 pub type ReadFn = unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> i32;
@@ -486,9 +492,9 @@ impl Generation {
                     // is freed exactly once.
                     unsafe { free(buffer) };
                     if status != guest::STATUS_OK {
-                        return Err(LoadError::Manifest(ManifestError::MalformedJson(
-                            format!("manifest export failed with status {status}"),
-                        )));
+                        return Err(LoadError::Manifest(ManifestError::MalformedJson(format!(
+                            "manifest export failed with status {status}"
+                        ))));
                     }
                     Some(WorkerManifest::parse(&bytes).map_err(LoadError::Manifest)?)
                 }
@@ -1030,11 +1036,7 @@ where
     }
 }
 
-unsafe extern "C" fn ws_recv_trampoline(
-    context: *mut c_void,
-    buffer: *mut u8,
-    len: usize,
-) -> i32 {
+unsafe extern "C" fn ws_recv_trampoline(context: *mut c_void, buffer: *mut u8, len: usize) -> i32 {
     if context.is_null() {
         return -1;
     }

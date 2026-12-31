@@ -97,8 +97,8 @@ pub mod manifest;
 pub mod protocol;
 pub mod safeguards;
 pub mod spec;
-pub mod unload;
 pub mod staging;
+pub mod unload;
 pub mod watch;
 
 #[cfg(feature = "builder")]
@@ -124,12 +124,12 @@ pub use protocol::{CancellationToken, Request, Response, WebSocketFrame};
 pub use builder::{BuildError, CargoBuilder, Profile};
 #[cfg(feature = "loader")]
 pub use loader::{Generation, HandleError, LoadError, WebSocketBus};
+pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 #[cfg(feature = "loader")]
 pub use reloader::{
     GenerationSource, LastRequest, Reloader, ReplayError, ReplayReport, ReplaySide,
     GENERATION_HEADER, MAX_LAST_REQUESTS, TRACE_GENERATION_HEADER,
 };
-pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 pub use safeguards::{
     CanaryState, DrainAction, DrainTracker, GenerationLimiter, HealthGate, HealthReport,
     HostJournal, MigrationLedger, RouteState, SafeguardError, TestWindowPolicy, TestWindowStatus,
