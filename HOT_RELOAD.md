@@ -1140,6 +1140,29 @@ library/status primitives rather than the CLI's default flow.
 The journal schema is version 1 and additive: consumers should ignore unknown
 fields. A worker without a manifest still runs with these fields empty.
 
+## Post-swap test window and automatic rollback (R06)
+
+The opt-in `TestWindowPolicy` keeps the previous generation ready after a swap
+for a short window: a time limit in milliseconds, a request limit, or both.
+`Reloader::set_test_window(Some(policy))` enables it; without a policy the old
+simple swap behavior is unchanged. New requests go to the candidate while the
+previous generation stays pinned. 5xx responses and worker panics count as
+failures; on the configured threshold the reloader atomically swaps back to
+the previous generation, marks the window `rolled_back`, records the reason in
+`TestWindowStatus`, and drops the candidate when no request still pins it.
+A request keeps its generation, so an in-flight request that started on the
+candidate finishes before that candidate unloads.
+
+On success the window becomes `passed` and the old generation retires through
+the normal Arc drain/unload path. Canary promotion uses the same window when
+a policy is set. `Reloader::test_window_status()` exposes the state, candidate
+and previous generation, request/failure/panic/5xx counts, rollback count,
+last reason and recent events for status and journals. The CLI accepts
+`--test-window-ms`, `--test-window-requests` and `--test-window-failures`.
+The panic contract follows the host capture rules: a worker panic that becomes
+a handle error rolls back, but a foreign abort or process crash still needs an
+external supervisor.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents

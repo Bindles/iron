@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use hotreload::{
     CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate, HostJournal,
-    MigrationLedger, Profile, Reloader, RouteState, Watcher, WorkerManifest,
+    MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy, Watcher, WorkerManifest,
 };
 use hotreload_axum::{HotReload, LiveReload};
 
@@ -119,6 +119,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         (None, None) => None,
     };
     reloader.set_health_gate(health_gate);
+    reloader.set_test_window(options.test_window.clone());
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
     let poll = Duration::from_millis(options.poll_ms);
@@ -470,6 +471,7 @@ struct Options {
     max_generations: u64,
     drain_warn_ms: u64,
     drain_kill_ms: u64,
+    test_window: Option<TestWindowPolicy>,
     help: bool,
 }
 
@@ -495,6 +497,9 @@ impl Options {
         let mut max_generations = 0_u64;
         let mut drain_warn_ms = 10_000_u64;
         let mut drain_kill_ms = 120_000_u64;
+        let mut test_window_ms = 0_u64;
+        let mut test_window_requests = 0_u64;
+        let mut test_window_failures = 1_u32;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -559,6 +564,24 @@ impl Options {
                         .parse()
                         .map_err(|_| format!("--drain-kill-ms needs a number, got {value}"))?;
                 }
+                "--test-window-ms" => {
+                    let value = args.next().ok_or("--test-window-ms needs milliseconds")?;
+                    test_window_ms = value
+                        .parse()
+                        .map_err(|_| format!("--test-window-ms needs a number, got {value}"))?;
+                }
+                "--test-window-requests" => {
+                    let value = args.next().ok_or("--test-window-requests needs a count")?;
+                    test_window_requests = value.parse().map_err(|_| {
+                        format!("--test-window-requests needs a number, got {value}")
+                    })?;
+                }
+                "--test-window-failures" => {
+                    let value = args.next().ok_or("--test-window-failures needs a count")?;
+                    test_window_failures = value.parse().map_err(|_| {
+                        format!("--test-window-failures needs a number, got {value}")
+                    })?;
+                }
                 "--open" => open = true,
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
@@ -589,6 +612,14 @@ impl Options {
             ),
             None => None,
         };
+        let test_window = if test_window_ms == 0 && test_window_requests == 0 {
+            None
+        } else {
+            Some(
+                TestWindowPolicy::new(test_window_ms, test_window_requests, test_window_failures)
+                    .map_err(|error| error.to_string())?,
+            )
+        };
         if help {
             return Ok(Options {
                 manifest: None,
@@ -607,6 +638,7 @@ impl Options {
                 max_generations,
                 drain_warn_ms,
                 drain_kill_ms,
+                test_window,
                 help,
             });
         }
@@ -637,6 +669,7 @@ impl Options {
                 max_generations,
                 drain_warn_ms,
                 drain_kill_ms,
+                test_window,
                 help,
             });
         }
@@ -662,6 +695,7 @@ impl Options {
             max_generations,
             drain_warn_ms,
             drain_kill_ms,
+            test_window,
             help,
         })
     }
@@ -732,6 +766,11 @@ Options:
   --drain-warn-ms <ms>
   --drain-kill-ms <ms>
                      drain warnings and restart bound for pinned old generations
+  --test-window-ms <ms>
+  --test-window-requests <count>
+  --test-window-failures <count>
+                     keep the old generation ready for a short post-swap window;
+                     roll back automatically on 5xx or panic (opt-in)
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
                      it and the watcher will load the new bytes
   -h, --help         print this help

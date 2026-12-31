@@ -35,6 +35,8 @@ pub enum SafeguardError {
     NoCanary,
     /// A canary health check failed, so the primary keeps serving.
     CanaryHealthFailed { reason: String },
+    /// A test-window policy is invalid.
+    InvalidTestWindow(String),
 }
 
 impl fmt::Display for SafeguardError {
@@ -58,6 +60,9 @@ impl fmt::Display for SafeguardError {
             SafeguardError::NoCanary => write!(formatter, "no canary generation is ready"),
             SafeguardError::CanaryHealthFailed { reason } => {
                 write!(formatter, "canary health check failed: {reason}")
+            }
+            SafeguardError::InvalidTestWindow(reason) => {
+                write!(formatter, "invalid test window: {reason}")
             }
         }
     }
@@ -537,6 +542,110 @@ impl GenerationLimiter {
     pub fn live_generations(pins: u64, canary_ready: bool) -> u64 {
         1_u64.saturating_add(u64::from(canary_ready)).saturating_add(pins)
     }
+}
+
+/// Default test-window duration in milliseconds.
+pub const DEFAULT_TEST_WINDOW_MS: u64 = 5_000;
+/// Default maximum requests in a test window.
+pub const DEFAULT_TEST_WINDOW_REQUESTS: u64 = 10;
+/// Default failure threshold before rollback.
+pub const DEFAULT_TEST_WINDOW_FAILURES: u32 = 1;
+
+/// Policy for the opt-in post-swap test window and automatic rollback.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestWindowPolicy {
+    /// Time limit in milliseconds; zero means no time limit.
+    pub duration_ms: u64,
+    /// Request limit; zero means no request limit.
+    pub max_requests: u64,
+    /// Number of failed responses or panics that triggers rollback.
+    pub failure_threshold: u32,
+}
+
+impl Default for TestWindowPolicy {
+    fn default() -> Self {
+        TestWindowPolicy {
+            duration_ms: DEFAULT_TEST_WINDOW_MS,
+            max_requests: DEFAULT_TEST_WINDOW_REQUESTS,
+            failure_threshold: DEFAULT_TEST_WINDOW_FAILURES,
+        }
+    }
+}
+
+impl TestWindowPolicy {
+    /// Validate a policy. A window needs a time limit or a request limit.
+    pub fn new(
+        duration_ms: u64,
+        max_requests: u64,
+        failure_threshold: u32,
+    ) -> Result<Self, SafeguardError> {
+        if duration_ms == 0 && max_requests == 0 {
+            return Err(SafeguardError::InvalidTestWindow(
+                "a test window needs a duration or a request limit".to_string(),
+            ));
+        }
+        if failure_threshold == 0 {
+            return Err(SafeguardError::InvalidTestWindow(
+                "failure threshold must be at least 1".to_string(),
+            ));
+        }
+        Ok(TestWindowPolicy {
+            duration_ms,
+            max_requests,
+            failure_threshold,
+        })
+    }
+
+    /// Set the time limit in milliseconds.
+    pub fn with_duration_ms(mut self, duration_ms: u64) -> Self {
+        self.duration_ms = duration_ms;
+        self
+    }
+
+    /// Set the request limit.
+    pub fn with_max_requests(mut self, max_requests: u64) -> Self {
+        self.max_requests = max_requests;
+        self
+    }
+
+    /// Set the failure threshold.
+    pub fn with_failure_threshold(mut self, failure_threshold: u32) -> Self {
+        self.failure_threshold = failure_threshold;
+        self
+    }
+}
+
+/// Snapshot of the test window for status and the journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestWindowStatus {
+    /// Whether the window is active.
+    pub active: bool,
+    /// `idle`, `testing`, `passed` or `rolled_back`.
+    pub state: String,
+    /// Candidate generation under test.
+    pub candidate_generation: u64,
+    /// Previous good generation kept ready during the window.
+    pub previous_generation: Option<u64>,
+    /// Requests seen during the window.
+    pub requests: u64,
+    /// Failures seen during the window.
+    pub failures: u32,
+    /// Panics seen during the window.
+    pub panics: u32,
+    /// 5xx responses seen during the window.
+    pub server_errors: u64,
+    /// Policy limits.
+    pub failure_threshold: u32,
+    /// Policy request limit.
+    pub max_requests: u64,
+    /// Policy time limit in milliseconds.
+    pub duration_ms: u64,
+    /// Total automatic rollbacks.
+    pub rollbacks: u64,
+    /// Reason for the last rollback.
+    pub last_reason: Option<String>,
+    /// Recent test-window events.
+    pub events: Vec<String>,
 }
 
 /// One journal event.

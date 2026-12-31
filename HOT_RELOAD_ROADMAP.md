@@ -179,15 +179,15 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Add a policy for a post-swap test window: number of requests, time, or both; make it opt-in with safe defaults.
-- [ ] Keep the old generation pinned and ready during the window instead of moving it straight to draining.
-- [ ] Route new requests to the candidate during the window; count responses, panics and 5xx results.
-- [ ] Atomically swap back to the old generation on the first panic or 5xx (or configured threshold), mark the candidate `Bad`/quarantined, and journal the rollback reason.
-- [ ] On window success, retire the old generation through the normal drain/unload path.
-- [ ] Define behavior for in-flight requests, streams and cancellation during rollback; a request keeps its generation, and rollback never unloads a pinned one.
-- [ ] Show the test window state, candidate health and rollback count in status and the CLI.
-- [ ] Test success expiry, single 5xx rollback, panic rollback, repeated rollback, rollback during a pinned request, and interaction with canary promote/rollback.
-- [ ] Document that a panic contract is bounded by the host's capture rules (a foreign abort still needs the supervisor).
+- [x] Add a policy for a post-swap test window: number of requests, time, or both; make it opt-in with safe defaults.
+- [x] Keep the old generation pinned and ready during the window instead of moving it straight to draining.
+- [x] Route new requests to the candidate during the window; count responses, panics and 5xx results.
+- [x] Atomically swap back to the old generation on the first panic or 5xx (or configured threshold), mark the candidate `Bad`/quarantined, and journal the rollback reason.
+- [x] On window success, retire the old generation through the normal drain/unload path.
+- [x] Define behavior for in-flight requests, streams and cancellation during rollback; a request keeps its generation, and rollback never unloads a pinned one.
+- [x] Show the test window state, candidate health and rollback count in status and the CLI.
+- [x] Test success expiry, single 5xx rollback, panic rollback, repeated rollback, rollback during a pinned request, and interaction with canary promote/rollback.
+- [x] Document that a panic contract is bounded by the host's capture rules (a foreign abort still needs the supervisor).
 
 **Exit checks:** A candidate that returns 5xx or panics on a test request is swapped out automatically; the old generation serves again; the journal explains why.
 

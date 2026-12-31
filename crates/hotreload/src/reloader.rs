@@ -15,10 +15,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crate::loader::{Generation, HandleError, LoadError};
 use crate::protocol::{Request, Response, StreamEvent};
-use crate::safeguards::HealthGate;
+use crate::safeguards::{HealthGate, TestWindowPolicy, TestWindowStatus};
 use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
 
@@ -130,10 +131,101 @@ struct State {
     health: Option<HealthGate>,
     /// Ready canary generation, isolated from normal traffic until promotion.
     canary: Option<Arc<Generation>>,
+    /// Previous good generation kept ready while a test window is active.
+    previous: Option<Arc<Generation>>,
+    /// Active or last post-swap test window.
+    test_window: Option<TestWindowRuntime>,
+    /// Opt-in test-window policy; `None` keeps the old simple swap behavior.
+    test_window_policy: Option<TestWindowPolicy>,
+    /// Candidate generation counter.
+    test_generation: u64,
+    /// Automatic test-window rollback count.
+    rollbacks: u64,
+    /// Reason for the last automatic rollback.
+    last_rollback_reason: Option<String>,
+    /// Recent test-window journal events.
+    events: Vec<String>,
     /// Content hash and byte length of the artifact the current generation
     /// came from. `None` when the signature could not be read, which forces a
     /// load rather than a skipped one.
     signature: Option<spec::ArtifactSignature>,
+}
+
+struct TestWindowRuntime {
+    candidate_generation: u64,
+    previous_generation: u64,
+    started: Instant,
+    duration_ms: u64,
+    max_requests: u64,
+    failure_threshold: u32,
+    requests: u64,
+    failures: u32,
+    panics: u32,
+    server_errors: u64,
+    active: bool,
+    state: String,
+}
+
+impl TestWindowRuntime {
+    fn new(candidate_generation: u64, policy: &TestWindowPolicy) -> Self {
+        TestWindowRuntime {
+            candidate_generation,
+            previous_generation: candidate_generation.saturating_sub(1),
+            started: Instant::now(),
+            duration_ms: policy.duration_ms,
+            max_requests: policy.max_requests,
+            failure_threshold: policy.failure_threshold.max(1),
+            requests: 0,
+            failures: 0,
+            panics: 0,
+            server_errors: 0,
+            active: true,
+            state: "testing".to_string(),
+        }
+    }
+
+    fn expired(&self) -> bool {
+        self.duration_ms > 0 && self.started.elapsed().as_millis() as u64 >= self.duration_ms
+    }
+
+    fn passed_by_requests(&self) -> bool {
+        self.max_requests > 0 && self.requests >= self.max_requests
+    }
+
+    /// Count one result and return the rollback reason when the threshold is hit.
+    fn observe(&mut self, result: &Result<Response, HandleError>) -> Option<String> {
+        self.requests = self.requests.saturating_add(1);
+        match result {
+            Ok(response) if response.status >= 500 => {
+                self.failures = self.failures.saturating_add(1);
+                self.server_errors = self.server_errors.saturating_add(1);
+            }
+            Err(_) => {
+                self.failures = self.failures.saturating_add(1);
+                self.panics = self.panics.saturating_add(1);
+            }
+            _ => {}
+        }
+        if self.failures >= self.failure_threshold {
+            if self.panics > 0 {
+                Some("candidate panicked during the test window".to_string())
+            } else {
+                Some(format!(
+                    "candidate returned {} 5xx response(s) during the test window",
+                    self.server_errors
+                ))
+            }
+        } else {
+            None
+        }
+    }
+}
+
+fn push_event(events: &mut Vec<String>, event: String) {
+    events.push(event);
+    if events.len() > 32 {
+        events.remove(0);
+    }
 }
 
 impl std::fmt::Debug for Reloader {
@@ -214,6 +306,13 @@ impl Reloader {
                 current: generation,
                 health: None,
                 canary: None,
+                previous: None,
+                test_window: None,
+                test_window_policy: None,
+                test_generation: 1,
+                rollbacks: 0,
+                last_rollback_reason: None,
+                events: Vec::new(),
                 signature,
             }),
             in_flight: AtomicU64::new(0),
@@ -511,6 +610,15 @@ impl Reloader {
             state.path = path;
             state.signature = Some(signature);
             state.canary = None;
+            state.test_generation = state.test_generation.saturating_add(1);
+            if let Some(policy) = state.test_window_policy.clone() {
+                state.previous = Some(Arc::clone(&old));
+                state.test_window = Some(TestWindowRuntime::new(state.test_generation, &policy));
+                push_event(&mut state.events, "test_window_started".to_string());
+            } else {
+                state.previous = None;
+                state.test_window = None;
+            }
             old
         };
         drop(old);
@@ -542,10 +650,157 @@ impl Reloader {
     ///
     /// Returns when the generation's dispatch returns.
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
+        self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let result = self.current().handle(request);
+        let generation = self.current();
+        let result = generation.handle(request);
+        self.observe_test_window(&result);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         result
+    }
+
+    /// Enable or disable the opt-in post-swap test window.
+    pub fn set_test_window(&self, policy: Option<TestWindowPolicy>) {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .test_window_policy = policy;
+    }
+
+    /// Snapshot of the test window for status and the journal.
+    pub fn test_window_status(&self) -> TestWindowStatus {
+        self.expire_test_window();
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (
+            active,
+            window_state,
+            candidate_generation,
+            previous_generation,
+            requests,
+            failures,
+            panics,
+            server_errors,
+            failure_threshold,
+            max_requests,
+            duration_ms,
+        ) = match &state.test_window {
+            Some(window) => (
+                window.active,
+                window.state.clone(),
+                window.candidate_generation,
+                Some(window.previous_generation),
+                window.requests,
+                window.failures,
+                window.panics,
+                window.server_errors,
+                window.failure_threshold,
+                window.max_requests,
+                window.duration_ms,
+            ),
+            None => (
+                false,
+                "idle".to_string(),
+                state.test_generation,
+                None,
+                0,
+                0,
+                0,
+                0,
+                state
+                    .test_window_policy
+                    .as_ref()
+                    .map(|policy| policy.failure_threshold)
+                    .unwrap_or(1),
+                state
+                    .test_window_policy
+                    .as_ref()
+                    .map(|policy| policy.max_requests)
+                    .unwrap_or(0),
+                state
+                    .test_window_policy
+                    .as_ref()
+                    .map(|policy| policy.duration_ms)
+                    .unwrap_or(0),
+            ),
+        };
+        TestWindowStatus {
+            active,
+            state: window_state,
+            candidate_generation,
+            previous_generation,
+            requests,
+            failures,
+            panics,
+            server_errors,
+            failure_threshold,
+            max_requests,
+            duration_ms,
+            rollbacks: state.rollbacks,
+            last_reason: state.last_rollback_reason.clone(),
+            events: state.events.clone(),
+        }
+    }
+
+    fn expire_test_window(&self) {
+        let old = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let due = state
+                .test_window
+                .as_ref()
+                .is_some_and(|window| window.active && window.expired());
+            if !due {
+                return;
+            }
+            if let Some(window) = state.test_window.as_mut() {
+                window.active = false;
+                window.state = "passed".to_string();
+            }
+            push_event(&mut state.events, "test_window_passed".to_string());
+            state.previous.take()
+        };
+        drop(old);
+    }
+
+    fn observe_test_window(&self, result: &Result<Response, HandleError>) {
+        let mut drops = Vec::new();
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(window) = state.test_window.as_mut() else {
+                return;
+            };
+            if !window.active {
+                return;
+            }
+            let rollback = window.observe(result);
+            if let Some(reason) = rollback {
+                window.active = false;
+                window.state = "rolled_back".to_string();
+                state.rollbacks = state.rollbacks.saturating_add(1);
+                state.last_rollback_reason = Some(reason.clone());
+                push_event(&mut state.events, format!("rollback: {reason}"));
+                if let Some(old) = state.previous.take() {
+                    let bad = std::mem::replace(&mut state.current, old);
+                    drops.push(bad);
+                }
+            } else if window.passed_by_requests() {
+                window.active = false;
+                window.state = "passed".to_string();
+                push_event(&mut state.events, "test_window_passed".to_string());
+                if let Some(old) = state.previous.take() {
+                    drops.push(old);
+                }
+            }
+        }
+        drop(drops);
     }
 
     /// Configure the read-only health gate used before publishing a candidate.
@@ -639,6 +894,15 @@ impl Reloader {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let old = std::mem::replace(&mut state.current, Arc::clone(&canary));
         state.canary = None;
+        state.test_generation = state.test_generation.saturating_add(1);
+        if let Some(policy) = state.test_window_policy.clone() {
+            state.previous = Some(Arc::clone(&old));
+            state.test_window = Some(TestWindowRuntime::new(state.test_generation, &policy));
+            push_event(&mut state.events, "test_window_started".to_string());
+        } else {
+            state.previous = None;
+            state.test_window = None;
+        }
         drop(state);
         drop(old);
         Ok(canary)
