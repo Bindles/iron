@@ -999,10 +999,15 @@ impl Reloader {
         self.expire_test_window();
         let last = self.last_request().ok_or(ReplayError::NoLastRequest)?;
         if !last.replayable {
-            return Err(ReplayError::UnsafeRequest { method: last.method });
+            return Err(ReplayError::UnsafeRequest {
+                method: last.method,
+            });
         }
         let (generation, before_generation, _) = self.current_with_generation();
-        let request = stamped_request(Request::new(last.method.clone(), last.path.clone()), before_generation);
+        let request = stamped_request(
+            Request::new(last.method.clone(), last.path.clone()),
+            before_generation,
+        );
         let started = Instant::now();
         let response = generation
             .handle(request)
@@ -1543,18 +1548,18 @@ EXPORT int32_t hot_reload_warm(void) { return 0; }
         route: &str,
         slow_ms: u32,
     ) -> Option<PathBuf> {
-        let manifest = format!(
-            r#"{{"schema_version":1,"routes":[{{"method":"GET","path":"{route}"}}]}}"#
-        );
-        let response = format!(
-            r#"{{"status":{status},"headers":[],"body":"{body_b64}"}}"#
-        );
+        let manifest =
+            format!(r#"{{"schema_version":1,"routes":[{{"method":"GET","path":"{route}"}}]}}"#);
+        let response = format!(r#"{{"status":{status},"headers":[],"body":"{body_b64}"}}"#);
         let c_manifest = manifest.replace('\\', "\\\\").replace('"', "\\\"");
         let c_response = response.replace('\\', "\\\\").replace('"', "\\\"");
         let delay = if slow_ms == 0 {
             String::new()
         } else {
-            format!("#ifdef _WIN32\n    Sleep({slow_ms});\n#else\n    usleep({}000);\n#endif\n", slow_ms)
+            format!(
+                "#ifdef _WIN32\n    Sleep({slow_ms});\n#else\n    usleep({}000);\n#endif\n",
+                slow_ms
+            )
         };
         let source_text = format!(
             r#"
@@ -1654,10 +1659,12 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
             return;
         };
         let root = fixture_root("diff");
-        let Some(old) = worker_fixture(&compiler, &root, "old", 200, "aGk=", "/items/:id", 0) else {
+        let Some(old) = worker_fixture(&compiler, &root, "old", 200, "aGk=", "/items/:id", 0)
+        else {
             return;
         };
-        let Some(new) = worker_fixture(&compiler, &root, "new", 201, "b2s=", "/items/:item", 0) else {
+        let Some(new) = worker_fixture(&compiler, &root, "new", 201, "b2s=", "/items/:item", 0)
+        else {
             return;
         };
         let reloader = Reloader::open(&old).expect("open old worker");
@@ -1665,7 +1672,10 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
         let response = reloader
             .handle(Request::new("GET", "/items/42?token=secret"))
             .unwrap();
-        assert_eq!(response.status, 200, "the worker must see the generation header");
+        assert_eq!(
+            response.status, 200,
+            "the worker must see the generation header"
+        );
         let response_identity = response
             .headers
             .iter()
@@ -1673,7 +1683,10 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
             .map(|(_, value)| value.clone())
             .expect("artifact identity response header");
         assert!(response_identity.starts_with("fnv1a-64:"));
-        assert_eq!(reloader.artifact_identity().as_deref(), Some(response_identity.as_str()));
+        assert_eq!(
+            reloader.artifact_identity().as_deref(),
+            Some(response_identity.as_str())
+        );
         let old_identity = response_identity;
         let last = reloader.last_request().unwrap();
         assert_eq!(last.generation, 1);
@@ -1717,10 +1730,12 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
             return;
         };
         let root = fixture_root("stale");
-        let Some(slow) = worker_fixture(&compiler, &root, "slow", 200, "aGk=", "/items/:id", 150) else {
+        let Some(slow) = worker_fixture(&compiler, &root, "slow", 200, "aGk=", "/items/:id", 150)
+        else {
             return;
         };
-        let Some(fast) = worker_fixture(&compiler, &root, "fast", 201, "b2s=", "/items/:id", 0) else {
+        let Some(fast) = worker_fixture(&compiler, &root, "fast", 201, "b2s=", "/items/:id", 0)
+        else {
             return;
         };
         let empty = Reloader::open(&fast).expect("open fast worker");
@@ -1728,7 +1743,9 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
         empty.handle(Request::new("POST", "/items")).unwrap();
         assert_eq!(
             empty.replay_last_request(),
-            Err(ReplayError::UnsafeRequest { method: "POST".to_string() })
+            Err(ReplayError::UnsafeRequest {
+                method: "POST".to_string()
+            })
         );
 
         let reloader = Arc::new(Reloader::open(&slow).expect("open slow worker"));
@@ -1742,7 +1759,10 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
         let result = replaying.join().expect("join replay");
         assert_eq!(
             result,
-            Err(ReplayError::StaleGeneration { expected: 1, found: 2 })
+            Err(ReplayError::StaleGeneration {
+                expected: 1,
+                found: 2
+            })
         );
     }
 
@@ -1753,7 +1773,9 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
             return;
         };
         let root = fixture_root("bounded");
-        let Some(worker) = worker_fixture(&compiler, &root, "bounded", 200, "aGk=", "/items/:id", 0) else {
+        let Some(worker) =
+            worker_fixture(&compiler, &root, "bounded", 200, "aGk=", "/items/:id", 0)
+        else {
             return;
         };
         let reloader = Reloader::open(&worker).expect("open worker");

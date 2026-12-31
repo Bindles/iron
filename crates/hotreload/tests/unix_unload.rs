@@ -68,7 +68,8 @@ pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
     }}
 }}
 "##,
-        hotreload::ABI_FINGERPRINT, body_base64
+        hotreload::ABI_FINGERPRINT,
+        body_base64
     );
     std::fs::write(&source, text).unwrap();
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());

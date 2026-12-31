@@ -1762,7 +1762,9 @@ coexistence without a seam is not.</li>
 <li><strong>Hot code reloading for Rust without a rebuild.</strong> <code>iron dev</code> rebuilds and
 restarts on Rust changes; templates reload in place. Live Rust state is not
 preserved across a restart, and pretending otherwise would be a lie about
-the language.</li>
+the language. The Windows GNU thin-plugin and guarded hot-slice fast path is
+not ported to Unix; Linux and macOS use the supported replay/child-process
+restart fallback until measurements justify a port.</li>
 <li><strong>Performance claims without measurement.</strong> The suite is small and
 machine-dependent and makes no cross-framework ranking, so the README makes
 no &quot;fastest&quot; claim. The model is not a result.</li>

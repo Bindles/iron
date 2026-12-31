@@ -34,9 +34,9 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use hotreload::{
-    CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate, HostJournal,
-    LoadError, MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy, Watcher,
-    WorkerManifest,
+    CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate,
+    HostJournal, LoadError, MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy,
+    Watcher, WorkerManifest,
 };
 use hotreload_axum::{HotReload, LiveReload};
 
@@ -114,9 +114,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         (Some(gate), _) => Some(gate.clone()),
         (None, Some(path)) => WorkerManifest::load(path)?
             .health_probe()
-            .map(|(method, path)| {
-                HealthGate::new(method, path).map_err(|error| error.to_string())
-            })
+            .map(|(method, path)| HealthGate::new(method, path).map_err(|error| error.to_string()))
             .transpose()?,
         (None, None) => None,
     };
@@ -569,10 +567,12 @@ impl Options {
                     health_method = args.next().ok_or("--health-method needs GET or HEAD")?
                 }
                 "--health-timeout-ms" => {
-                    let value = args.next().ok_or("--health-timeout-ms needs milliseconds")?;
-                    health_timeout_ms = value.parse().map_err(|_| {
-                        format!("--health-timeout-ms needs a number, got {value}")
-                    })?;
+                    let value = args
+                        .next()
+                        .ok_or("--health-timeout-ms needs milliseconds")?;
+                    health_timeout_ms = value
+                        .parse()
+                        .map_err(|_| format!("--health-timeout-ms needs a number, got {value}"))?;
                 }
                 "--health-retries" => {
                     let value = args.next().ok_or("--health-retries needs a count")?;
@@ -584,9 +584,9 @@ impl Options {
                 "--restart-on-cap" => restart_on_cap = true,
                 "--max-generations" => {
                     let value = args.next().ok_or("--max-generations needs a count")?;
-                    max_generations = value.parse().map_err(|_| {
-                        format!("--max-generations needs a number, got {value}")
-                    })?;
+                    max_generations = value
+                        .parse()
+                        .map_err(|_| format!("--max-generations needs a number, got {value}"))?;
                 }
                 "--drain-warn-ms" => {
                     let value = args.next().ok_or("--drain-warn-ms needs milliseconds")?;

@@ -24,10 +24,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut swap = None;
     let mut iter = args.into_iter();
     while let Some(flag) = iter.next() {
-        let mut value = || {
-            iter.next()
-                .ok_or_else(|| format!("{flag} needs a value"))
-        };
+        let mut value = || iter.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--library" => library = Some(PathBuf::from(value()?)),
             "--method" => method = value()?.to_uppercase(),

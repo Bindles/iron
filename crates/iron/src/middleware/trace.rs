@@ -848,10 +848,7 @@ mod tests {
 
         let mut response = axum::response::Response::new(axum::body::Body::empty());
         apply_generation_header(&mut response, Some(7));
-        assert_eq!(
-            response.headers().get(GENERATION_HEADER).unwrap(),
-            "7"
-        );
+        assert_eq!(response.headers().get(GENERATION_HEADER).unwrap(), "7");
     }
 
     #[test]
