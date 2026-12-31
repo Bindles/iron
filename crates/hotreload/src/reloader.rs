@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::loader::{Generation, HandleError, LoadError};
+use crate::loader::{Generation, HandleError, LoadError, WebSocketBus};
 use crate::manifest::WorkerManifest;
-use crate::protocol::{CancellationToken, Request, Response, StreamEvent};
+use crate::protocol::{CancellationToken, Request, Response, StreamEvent, WebSocketFrame};
 use crate::safeguards::{HealthGate, TestWindowPolicy, TestWindowStatus};
 use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
@@ -889,6 +889,48 @@ impl Reloader {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         let generation = self.current();
         let result = generation.dispatch_stream_cancel(request, token, emit);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if matches!(result, Err(HandleError::Cancelled)) {
+            self.cancelled_calls.fetch_add(1, Ordering::SeqCst);
+        }
+        result
+    }
+
+    /// Stream a request body to the current generation while pinning it.
+    pub fn dispatch_stream_body<F>(
+        &self,
+        request: Request,
+        body: &[u8],
+        token: CancellationToken,
+        emit: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(StreamEvent) -> bool,
+    {
+        self.expire_test_window();
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let generation = self.current();
+        let result = generation.dispatch_stream_body(request, body, token, emit);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        result
+    }
+
+    /// Run a full-duplex WebSocket session while pinning the generation for the
+    /// whole socket lifetime.
+    pub fn run_websocket<F>(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        bus: &WebSocketBus,
+        on_frame: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(WebSocketFrame) -> bool,
+    {
+        self.expire_test_window();
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let generation = self.current();
+        let result = generation.websocket(request, token, bus, on_frame);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if matches!(result, Err(HandleError::Cancelled)) {
             self.cancelled_calls.fetch_add(1, Ordering::SeqCst);

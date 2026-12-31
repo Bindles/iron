@@ -5,11 +5,13 @@
 //! generations atomically; this module exposes the raw loader for hosts with
 //! their own loading policy.
 
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fmt;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use libloading::Library;
@@ -18,7 +20,7 @@ use crate::guest::{self, Buffer, EmitFn};
 use crate::manifest::{ManifestError, WorkerManifest};
 use crate::protocol::{
     self, CancellationToken, CodecError, Request, Response, StreamEvent, StreamReader,
-    MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
+    WebSocketFrame, MAX_REQUEST_CHUNK, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
 };
 use crate::spec;
 
@@ -27,6 +29,8 @@ const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
 const DISPATCH_SYMBOL: &[u8] = b"hot_reload_dispatch\0";
 const STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream\0";
 const CANCEL_STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream_cancel\0";
+const FULL_SYMBOL: &[u8] = b"hot_reload_dispatch_v3\0";
+const WEBSOCKET_SYMBOL: &[u8] = b"hot_reload_websocket\0";
 const FREE_SYMBOL: &[u8] = b"hot_reload_free\0";
 /// An optional manifest export. A worker that publishes JSON routes, health and
 /// migrations exports it; the host validates it before the generation loads.
@@ -51,6 +55,31 @@ type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_vo
 pub type CancelFn = unsafe extern "C" fn(*mut c_void) -> i32;
 type CancelStreamFn =
     unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void, Option<CancelFn>, *mut c_void) -> i32;
+/// A request-body read callback. Returns bytes copied, 0 at end, or negative
+/// for an error or cancellation.
+pub type ReadFn = unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> i32;
+type FullFn = unsafe extern "C" fn(
+    *const u8,
+    usize,
+    Option<EmitFn>,
+    *mut c_void,
+    Option<ReadFn>,
+    *mut c_void,
+    Option<CancelFn>,
+    *mut c_void,
+) -> i32;
+type WsSendFn = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
+type WsRecvFn = unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> i32;
+type WsFn = unsafe extern "C" fn(
+    *const u8,
+    usize,
+    Option<WsSendFn>,
+    *mut c_void,
+    Option<WsRecvFn>,
+    *mut c_void,
+    Option<CancelFn>,
+    *mut c_void,
+) -> i32;
 type FreeFn = unsafe extern "C" fn(Buffer);
 type ManifestFn = unsafe extern "C" fn() -> Buffer;
 type ShutdownFn = unsafe extern "C" fn() -> usize;
@@ -200,6 +229,8 @@ pub struct Generation {
     dispatch: DispatchFn,
     stream: Option<StreamFn>,
     stream_cancel: Option<CancelStreamFn>,
+    full: Option<FullFn>,
+    websocket: Option<WsFn>,
     free: FreeFn,
     // The optional reclaim hook, copied out while the library is loaded.
     shutdown: Option<ShutdownFn>,
@@ -394,6 +425,20 @@ impl Generation {
                 Err(_) => None,
             }
         };
+        let full = {
+            // SAFETY: an optional v3 symbol with the request-read callback ABI.
+            match unsafe { library.get::<FullFn>(FULL_SYMBOL) } {
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            }
+        };
+        let websocket = {
+            // SAFETY: an optional v3 symbol with the WebSocket frame ABI.
+            match unsafe { library.get::<WsFn>(WEBSOCKET_SYMBOL) } {
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            }
+        };
         let dispatch = {
             // SAFETY: the symbol's declared signature is the ABI contract.
             let symbol = unsafe { library.get::<DispatchFn>(DISPATCH_SYMBOL) }
@@ -467,6 +512,8 @@ impl Generation {
             dispatch,
             stream,
             stream_cancel,
+            full,
+            websocket,
             free,
             shutdown,
             manifest,
@@ -560,6 +607,16 @@ impl Generation {
     /// Whether this generation exports the v3 cancellation callback symbol.
     pub fn supports_cancellation(&self) -> bool {
         self.stream_cancel.is_some()
+    }
+
+    /// Whether this generation exports the v3 request-body streaming symbol.
+    pub fn supports_request_streaming(&self) -> bool {
+        self.full.is_some()
+    }
+
+    /// Whether this generation exports the v3 WebSocket session symbol.
+    pub fn supports_websocket(&self) -> bool {
+        self.websocket.is_some()
     }
 
     /// Call this generation and deliver its response head and body chunks to
@@ -714,6 +771,285 @@ impl Generation {
         }
         result
     }
+
+    /// Stream a request body to a v3 worker in bounded chunks and deliver the
+    /// streamed response through `emit`. A v1/v2 worker falls back to the
+    /// buffered request body.
+    pub fn dispatch_stream_body<F>(
+        &self,
+        request: Request,
+        body: &[u8],
+        token: CancellationToken,
+        emit: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(StreamEvent) -> bool,
+    {
+        if body.len() > protocol::MAX_BODY_BYTES {
+            return Err(HandleError::Codec(CodecError::BodyTooLarge {
+                len: body.len(),
+                max: protocol::MAX_BODY_BYTES,
+            }));
+        }
+        let Some(full) = self.full else {
+            let mut buffered = request;
+            buffered.body = body.to_vec();
+            return self.dispatch_stream_cancel(buffered, token, emit);
+        };
+        let mut head_request = request;
+        head_request.body = Vec::new();
+        let bytes = protocol::encode_request(&head_request)?;
+        let mut state = EmitState {
+            reader: StreamReader::default(),
+            emit,
+            failed: None,
+            cancelled: Some(token.clone()),
+        };
+        let mut read_state = ReadState {
+            body,
+            offset: 0,
+            token: token.clone(),
+        };
+        let mut cancel_state = CancelState {
+            token: token.clone(),
+        };
+        // SAFETY: `full` is the validated optional v3 export. The request bytes
+        // and callback states stay valid until the call returns.
+        let status = unsafe {
+            full(
+                bytes.as_ptr(),
+                bytes.len(),
+                Some(emit_trampoline::<F>),
+                (&mut state as *mut EmitState<F>).cast::<c_void>(),
+                Some(read_trampoline),
+                (&mut read_state as *mut ReadState).cast::<c_void>(),
+                Some(cancel_trampoline),
+                (&mut cancel_state as *mut CancelState).cast::<c_void>(),
+            )
+        };
+        if token.is_cancelled() {
+            return Err(HandleError::Cancelled);
+        }
+        if let Some(error) = state.failed {
+            return Err(HandleError::StreamProtocol(error));
+        }
+        match spec::stream_outcome(state.reader.saw_head(), status) {
+            spec::StreamOutcome::Done => Ok(()),
+            spec::StreamOutcome::MissingHead => Err(HandleError::StreamProtocol(
+                "the worker ended the stream before its head".to_string(),
+            )),
+            spec::StreamOutcome::Guest(other) => Err(HandleError::Guest(other)),
+        }
+    }
+
+    /// Run one WebSocket session through a v3 worker. Host frames come from
+    /// `bus`; worker frames go to `on_frame`. The session keeps the generation
+    /// mapped until the worker returns.
+    pub fn websocket<F>(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        bus: &WebSocketBus,
+        on_frame: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(WebSocketFrame) -> bool,
+    {
+        let Some(ws) = self.websocket else {
+            return Err(HandleError::StreamProtocol(
+                "generation does not export hot_reload_websocket".to_string(),
+            ));
+        };
+        let bytes = protocol::encode_request(&request)?;
+        let mut send_state = WsSendState {
+            token: token.clone(),
+            on_frame,
+            failed: None,
+        };
+        let mut recv_state = WsRecvState {
+            incoming: Arc::clone(&bus.incoming),
+            token: token.clone(),
+        };
+        let mut cancel_state = CancelState {
+            token: token.clone(),
+        };
+        // SAFETY: `ws` is the validated optional v3 export. The request bytes
+        // and callback states stay valid until the call returns.
+        let status = unsafe {
+            ws(
+                bytes.as_ptr(),
+                bytes.len(),
+                Some(ws_send_trampoline::<F>),
+                (&mut send_state as *mut WsSendState<F>).cast::<c_void>(),
+                Some(ws_recv_trampoline),
+                (&mut recv_state as *mut WsRecvState).cast::<c_void>(),
+                Some(cancel_trampoline),
+                (&mut cancel_state as *mut CancelState).cast::<c_void>(),
+            )
+        };
+        if token.is_cancelled() {
+            return Err(HandleError::Cancelled);
+        }
+        if let Some(error) = send_state.failed {
+            return Err(HandleError::StreamProtocol(error));
+        }
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(HandleError::Guest(status))
+        }
+    }
+}
+
+/// Host-side frame queue for one full-duplex WebSocket session.
+#[derive(Clone, Default)]
+pub struct WebSocketBus {
+    incoming: Arc<Mutex<VecDeque<WebSocketFrame>>>,
+}
+
+impl WebSocketBus {
+    /// Create an empty queue.
+    pub fn new() -> Self {
+        WebSocketBus::default()
+    }
+
+    /// Queue one host-to-worker frame. Safe to call while the session runs.
+    /// Returns false when the bounded queue is full.
+    pub fn send(&self, frame: WebSocketFrame) -> bool {
+        let mut queue = self
+            .incoming
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if queue.len() >= 1024 {
+            return false;
+        }
+        queue.push_back(frame);
+        true
+    }
+
+    /// Number of queued host-to-worker frames not read yet.
+    pub fn pending(&self) -> usize {
+        self.incoming
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+}
+
+struct ReadState<'a> {
+    body: &'a [u8],
+    offset: usize,
+    token: CancellationToken,
+}
+
+unsafe extern "C" fn read_trampoline(context: *mut c_void, buffer: *mut u8, len: usize) -> i32 {
+    if context.is_null() {
+        return -1;
+    }
+    let state = unsafe { &mut *context.cast::<ReadState<'_>>() };
+    if state.token.is_cancelled() {
+        return -1;
+    }
+    let remaining = state.body.len().saturating_sub(state.offset);
+    if remaining == 0 {
+        return 0;
+    }
+    if buffer.is_null() || len == 0 {
+        return -1;
+    }
+    let take = remaining.min(len).min(MAX_REQUEST_CHUNK);
+    // SAFETY: the worker provided a writable buffer of `len` bytes and the
+    // source slice lives in `state.body` for the call.
+    unsafe {
+        std::ptr::copy_nonoverlapping(state.body.as_ptr().add(state.offset), buffer, take);
+    }
+    state.offset += take;
+    i32::try_from(take).unwrap_or(i32::MAX)
+}
+
+struct WsSendState<F> {
+    token: CancellationToken,
+    on_frame: F,
+    failed: Option<String>,
+}
+
+struct WsRecvState {
+    incoming: Arc<Mutex<VecDeque<WebSocketFrame>>>,
+    token: CancellationToken,
+}
+
+unsafe extern "C" fn ws_send_trampoline<F>(
+    context: *mut c_void,
+    bytes: *const u8,
+    len: usize,
+) -> i32
+where
+    F: FnMut(WebSocketFrame) -> bool,
+{
+    if context.is_null() || (bytes.is_null() && len != 0) {
+        return -1;
+    }
+    let state = unsafe { &mut *context.cast::<WsSendState<F>>() };
+    if state.token.is_cancelled() {
+        return -1;
+    }
+    let slice = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: the worker passed a readable frame for this call.
+        unsafe { std::slice::from_raw_parts(bytes, len) }
+    };
+    let frame = match WebSocketFrame::decode(slice) {
+        Ok(frame) => frame,
+        Err(error) => {
+            state.failed = Some(error.to_string());
+            return -1;
+        }
+    };
+    if catch_unwind(AssertUnwindSafe(|| (state.on_frame)(frame))).unwrap_or(false) {
+        0
+    } else {
+        -1
+    }
+}
+
+unsafe extern "C" fn ws_recv_trampoline(
+    context: *mut c_void,
+    buffer: *mut u8,
+    len: usize,
+) -> i32 {
+    if context.is_null() {
+        return -1;
+    }
+    let state = unsafe { &*context.cast::<WsRecvState>() };
+    if state.token.is_cancelled() {
+        return -1;
+    }
+    let mut queue = state
+        .incoming
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(frame) = queue.front().cloned() else {
+        return 0;
+    };
+    let Ok(encoded) = frame.encode() else {
+        return -1;
+    };
+    if encoded.len() > len {
+        if len == 0 {
+            return i32::try_from(encoded.len()).unwrap_or(i32::MAX);
+        }
+        return -2;
+    }
+    if buffer.is_null() {
+        return -1;
+    }
+    // SAFETY: the worker provided a writable buffer of `len` bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(encoded.as_ptr(), buffer, encoded.len());
+    }
+    queue.pop_front();
+    i32::try_from(encoded.len()).unwrap_or(i32::MAX)
 }
 
 struct EmitState<F> {

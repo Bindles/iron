@@ -117,12 +117,12 @@ pub const WIRE_VERSION: u32 = protocol::PROTOCOL_VERSION;
 /// its own [`WIRE_VERSION`], checked through the `hot_reload_protocol` export.
 pub const ABI_FINGERPRINT: u64 = 0x686f_745f_7265_6c01;
 
-pub use protocol::{CancellationToken, Request, Response};
+pub use protocol::{CancellationToken, Request, Response, WebSocketFrame};
 
 #[cfg(feature = "builder")]
 pub use builder::{BuildError, CargoBuilder, Profile};
 #[cfg(feature = "loader")]
-pub use loader::{Generation, HandleError, LoadError};
+pub use loader::{Generation, HandleError, LoadError, WebSocketBus};
 #[cfg(feature = "loader")]
 pub use reloader::{GenerationSource, Reloader};
 pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};

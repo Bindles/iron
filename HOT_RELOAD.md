@@ -1201,10 +1201,23 @@ The buffered `hot_reload_dispatch` path is unchanged. Version rules: v1 is the
 buffered call, v2 adds response streaming, and v3 adds the cancellation
 callback; the host accepts every version from 1 through 3.
 
-This slice does not yet add streamed request bodies or full-duplex WebSockets.
-Those need a request-read callback, frame/control messages, close handshake
-and backpressure; they remain open on R08. The C, Ruby, Laravel and Axum
-fixtures still use the buffered request path.
+R08 also adds streamed request bodies and full-duplex WebSocket sessions in
+protocol v3. `hot_reload_dispatch_v3` receives a read callback; the host returns
+at most 64 KiB per call and the request head carries an empty body. A worker
+that lacks the export gets the v2 buffered request body instead.
+`Generation::dispatch_stream_body` and `Reloader::dispatch_stream_body` enforce
+the body cap and host cancellation; the reloader pins the generation for the
+whole call.
+
+`hot_reload_websocket` receives JSON-encoded `WebSocketFrame` callbacks for
+text, binary, close, ping and pong. `WebSocketBus` queues host-to-worker frames
+while a session runs; the worker send callback decodes frames, validates
+opcodes and control-frame limits, and stops the session when the host callback
+returns false. `Reloader::run_websocket` pins the generation and counts the
+session in flight until the close handshake returns.
+
+The Axum, C, Ruby and iron adapter fixture coverage for these paths is still
+open; the new tests use raw protocol-v3 fixture workers.
 
 ## Limits that are not hidden
 

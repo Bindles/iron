@@ -89,6 +89,113 @@ pub const STREAM_FRAME_BODY: u8 = 1;
 /// split; the cap keeps one host allocation and one channel slot bounded.
 pub const MAX_STREAM_CHUNK: usize = 64 * 1024;
 
+/// Largest request body chunk the host read callback returns per call.
+pub const MAX_REQUEST_CHUNK: usize = MAX_STREAM_CHUNK;
+
+/// WebSocket text frame opcode.
+pub const WS_TEXT: u8 = 1;
+/// WebSocket binary frame opcode.
+pub const WS_BINARY: u8 = 2;
+/// WebSocket close control frame opcode.
+pub const WS_CLOSE: u8 = 8;
+/// WebSocket ping control frame opcode.
+pub const WS_PING: u8 = 9;
+/// WebSocket pong control frame opcode.
+pub const WS_PONG: u8 = 10;
+
+/// One WebSocket frame exchanged across the generation boundary.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebSocketFrame {
+    /// RFC 6455 opcode: text (1), binary (2), close (8), ping (9), pong (10).
+    pub opcode: u8,
+    /// Frame payload, base64 in JSON.",
+    #[serde(with = "base64_body")]
+    pub payload: Vec<u8>,
+}
+
+impl WebSocketFrame {
+    /// Build a text frame.
+    pub fn text(text: impl Into<String>) -> Self {
+        WebSocketFrame {
+            opcode: WS_TEXT,
+            payload: text.into().into_bytes(),
+        }
+    }
+
+    /// Build a binary frame.
+    pub fn binary(payload: impl Into<Vec<u8>>) -> Self {
+        WebSocketFrame {
+            opcode: WS_BINARY,
+            payload: payload.into(),
+        }
+    }
+
+    /// Build a close control frame.
+    pub fn close() -> Self {
+        WebSocketFrame {
+            opcode: WS_CLOSE,
+            payload: Vec::new(),
+        }
+    }
+
+    /// Build a ping control frame.
+    pub fn ping(payload: impl Into<Vec<u8>>) -> Self {
+        WebSocketFrame {
+            opcode: WS_PING,
+            payload: payload.into(),
+        }
+    }
+
+    /// Build a pong control frame.
+    pub fn pong(payload: impl Into<Vec<u8>>) -> Self {
+        WebSocketFrame {
+            opcode: WS_PONG,
+            payload: payload.into(),
+        }
+    }
+
+    /// Whether this is a control frame.
+    pub fn is_control(&self) -> bool {
+        self.opcode >= 8
+    }
+
+    /// Validate opcode and payload limits.
+    pub fn validate(&self) -> Result<(), CodecError> {
+        if !matches!(
+            self.opcode,
+            WS_TEXT | WS_BINARY | WS_CLOSE | WS_PING | WS_PONG
+        ) {
+            return Err(CodecError::InvalidStreamFrame);
+        }
+        if self.is_control() && self.payload.len() > 125 {
+            return Err(CodecError::StreamChunkTooLarge {
+                len: self.payload.len(),
+                max: 125,
+            });
+        }
+        if self.payload.len() > MAX_BODY_BYTES {
+            return Err(CodecError::BodyTooLarge {
+                len: self.payload.len(),
+                max: MAX_BODY_BYTES,
+            });
+        }
+        Ok(())
+    }
+
+    /// Encode the frame as JSON bytes for the C callback.
+    pub fn encode(&self) -> Result<Vec<u8>, CodecError> {
+        self.validate()?;
+        serde_json::to_vec(self).map_err(CodecError::Json)
+    }
+
+    /// Decode one JSON frame and validate it.
+    pub fn decode(bytes: &[u8]) -> Result<Self, CodecError> {
+        let frame: WebSocketFrame = serde_json::from_slice(bytes).map_err(CodecError::Json)?;
+        frame.validate()?;
+        Ok(frame)
+    }
+}
+
 /// The largest JSON response head a worker may emit.
 pub const MAX_STREAM_HEAD_BYTES: usize = 1024 * 1024;
 

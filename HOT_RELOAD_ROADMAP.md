@@ -232,8 +232,8 @@ Status labels are from the request: **Open** means the item is already listed or
 - [x] Expose a worker-visible cancellation signal for adapters that can cooperate; document the best-effort fallback for workers that cannot.
 - [ ] Test dropped client, client disconnect during a slow handler, blocked reload drain, timeout and cancellation of a streamed response.
 - [ ] Add a status/journal field for canceled in-flight calls and assert that a canceled call cannot unload a generation early.
-- [ ] Add streamed request bodies to the protocol with size limits, backpressure and error mapping.
-- [ ] Add full-duplex WebSocket support with frame/control messages, close handshake, backpressure and generation pinning for the socket lifetime.
+- [x] Add streamed request bodies to the protocol with size limits, backpressure and error mapping.
+- [x] Add full-duplex WebSocket support with frame/control messages, close handshake, backpressure and generation pinning for the socket lifetime.
 - [x] Update protocol compatibility/version rules for v1/v2/v3 and document which versions support cancellation, request bodies and WebSockets.
 - [ ] Extend tests/fixtures for Axum, iron, Tower/Hyper and C; coordinate with R09 test kit.
 
