@@ -59,7 +59,7 @@ fn a_tower_hyper_worker_builds_swaps_and_serves() {
     let generation = reloader
         .reload_from(&second)
         .expect("the Tower/Hyper worker swaps");
-    assert_eq!(generation.protocol(), 2);
+    assert_eq!(generation.protocol(), hotreload::protocol::PROTOCOL_VERSION);
     let served = body(&reloader, "/");
     assert!(
         served.contains("hyper tower guest") && !served.contains("next"),

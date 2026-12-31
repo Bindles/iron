@@ -19,7 +19,7 @@ use std::time::Instant;
 
 use crate::loader::{Generation, HandleError, LoadError};
 use crate::manifest::WorkerManifest;
-use crate::protocol::{Request, Response, StreamEvent};
+use crate::protocol::{CancellationToken, Request, Response, StreamEvent};
 use crate::safeguards::{HealthGate, TestWindowPolicy, TestWindowStatus};
 use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
@@ -117,12 +117,37 @@ pub trait GenerationSource: Send + Sync {
         }
         Ok(())
     }
+
+    /// Handle one request with a cancellation token. The default wraps
+    /// [`dispatch_stream`](GenerationSource::dispatch_stream) and stops emitting
+    /// when the token is cancelled.
+    fn dispatch_stream_cancelled(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        mut emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
+    ) -> Result<(), HandleError> {
+        let check = token.clone();
+        let guarded = move |event: StreamEvent| {
+            if check.is_cancelled() {
+                false
+            } else {
+                emit(event)
+            }
+        };
+        let result = self.dispatch_stream(request, Box::new(guarded));
+        if token.is_cancelled() {
+            return Err(HandleError::Cancelled);
+        }
+        result
+    }
 }
 
 /// The current generation plus the artifact path most recently loaded.
 pub struct Reloader {
     state: Mutex<State>,
     in_flight: AtomicU64,
+    cancelled_calls: AtomicU64,
 }
 
 struct State {
@@ -355,6 +380,7 @@ impl Reloader {
                 signature,
             }),
             in_flight: AtomicU64::new(0),
+            cancelled_calls: AtomicU64::new(0),
         })
     }
 
@@ -843,6 +869,33 @@ impl Reloader {
         self.in_flight.load(Ordering::SeqCst)
     }
 
+    /// Worker calls cancelled by the host so far.
+    pub fn cancelled_calls(&self) -> u64 {
+        self.cancelled_calls.load(Ordering::SeqCst)
+    }
+
+    /// Run a streaming call with a cancellation token while pinning the current
+    /// generation. The pin is released only after the worker call returns.
+    pub fn dispatch_stream_cancel<F>(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        emit: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(StreamEvent) -> bool,
+    {
+        self.expire_test_window();
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let generation = self.current();
+        let result = generation.dispatch_stream_cancel(request, token, emit);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if matches!(result, Err(HandleError::Cancelled)) {
+            self.cancelled_calls.fetch_add(1, Ordering::SeqCst);
+        }
+        result
+    }
+
     /// Snapshot the ready canary generation, if any.
     pub fn canary(&self) -> Option<Arc<Generation>> {
         self.state
@@ -933,6 +986,15 @@ impl GenerationSource for Reloader {
         emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
     ) -> Result<(), HandleError> {
         self.current().dispatch_stream(request, emit)
+    }
+
+    fn dispatch_stream_cancelled(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
+    ) -> Result<(), HandleError> {
+        Reloader::dispatch_stream_cancel(self, request, token, emit)
     }
 }
 

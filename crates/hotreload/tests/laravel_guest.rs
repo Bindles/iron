@@ -128,7 +128,7 @@ fn a_laravel_rust_worker_builds_renders_refreshes_and_swaps() {
     let generation = reloader
         .reload_from(&second)
         .expect("the Laravel for Rust worker swaps");
-    assert_eq!(generation.protocol(), 2);
+    assert_eq!(generation.protocol(), hotreload::protocol::PROTOCOL_VERSION);
     let swapped = body(&reloader, "/");
     assert!(
         swapped.contains("<p id=\"generation\">first</p>"),

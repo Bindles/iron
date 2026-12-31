@@ -21,6 +21,8 @@
 //! [`MAX_BODY_BYTES`]; the codec refuses a decoded body larger than that.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -29,11 +31,46 @@ use serde::{Deserialize, Serialize};
 /// The wire version. Bump this whenever a field is added, removed or changes
 /// meaning; a host supports every version from [`MIN_PROTOCOL_VERSION`] to this
 /// one.
-pub const PROTOCOL_VERSION: u32 = 2;
+///
+/// * v1: buffered dispatch.
+/// * v2: optional streaming response dispatch.
+/// * v3: optional streaming cancellation callback; v1 and v2 workers keep
+///   working through the best-effort emit fallback.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// The oldest wire version this host still accepts. A v1 worker has no
 /// `hot_reload_dispatch_stream`; the host falls back to the buffered call.
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
+
+/// A cancellation token shared by a host request guard and a worker call.
+///
+/// The host cancels the token when the client drops or a drain deadline is
+/// reached. A v3 worker polls [`is_cancelled`](CancellationToken::is_cancelled)
+/// through the cancel callback and stops at its next safe point. Older workers
+/// see the cancellation through the emit callback returning false.
+#[derive(Clone, Debug, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    /// Create a fresh, not-yet-cancelled token.
+    pub fn new() -> Self {
+        CancellationToken {
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Request cancellation. Safe to call from another thread.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether cancellation was requested.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
 
 /// The largest request or response body a generation may exchange.
 ///
@@ -588,7 +625,7 @@ mod tests {
 
     #[test]
     fn the_host_accepts_v1_and_speaks_v2() {
-        assert_eq!(PROTOCOL_VERSION, 2);
+        assert_eq!(PROTOCOL_VERSION, 3);
         assert_eq!(MIN_PROTOCOL_VERSION, 1);
     }
 }

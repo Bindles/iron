@@ -17,8 +17,8 @@ use libloading::Library;
 use crate::guest::{self, Buffer, EmitFn};
 use crate::manifest::{ManifestError, WorkerManifest};
 use crate::protocol::{
-    self, CodecError, Request, Response, StreamEvent, StreamReader, MIN_PROTOCOL_VERSION,
-    PROTOCOL_VERSION,
+    self, CancellationToken, CodecError, Request, Response, StreamEvent, StreamReader,
+    MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
 };
 use crate::spec;
 
@@ -26,6 +26,7 @@ const ABI_SYMBOL: &[u8] = b"hot_reload_abi\0";
 const PROTOCOL_SYMBOL: &[u8] = b"hot_reload_protocol\0";
 const DISPATCH_SYMBOL: &[u8] = b"hot_reload_dispatch\0";
 const STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream\0";
+const CANCEL_STREAM_SYMBOL: &[u8] = b"hot_reload_dispatch_stream_cancel\0";
 const FREE_SYMBOL: &[u8] = b"hot_reload_free\0";
 /// An optional manifest export. A worker that publishes JSON routes, health and
 /// migrations exports it; the host validates it before the generation loads.
@@ -46,6 +47,10 @@ type AbiFn = unsafe extern "C" fn() -> u64;
 type ProtocolFn = unsafe extern "C" fn() -> u32;
 type DispatchFn = unsafe extern "C" fn(*const u8, usize) -> Buffer;
 type StreamFn = unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void) -> i32;
+/// A cancellation poll callback. Non-zero means the host cancelled the call.
+pub type CancelFn = unsafe extern "C" fn(*mut c_void) -> i32;
+type CancelStreamFn =
+    unsafe extern "C" fn(*const u8, usize, Option<EmitFn>, *mut c_void, Option<CancelFn>, *mut c_void) -> i32;
 type FreeFn = unsafe extern "C" fn(Buffer);
 type ManifestFn = unsafe extern "C" fn() -> Buffer;
 type ShutdownFn = unsafe extern "C" fn() -> usize;
@@ -140,6 +145,8 @@ pub enum HandleError {
     InvalidBuffer,
     /// The worker emitted a stream frame the host could not accept.
     StreamProtocol(String),
+    /// The host cancelled the call before the worker finished.
+    Cancelled,
 }
 
 impl fmt::Display for HandleError {
@@ -158,6 +165,7 @@ impl fmt::Display for HandleError {
             HandleError::StreamProtocol(message) => {
                 write!(formatter, "generation stream failed: {message}")
             }
+            HandleError::Cancelled => write!(formatter, "generation call was cancelled"),
         }
     }
 }
@@ -166,9 +174,10 @@ impl std::error::Error for HandleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             HandleError::Codec(error) => Some(error),
-            HandleError::Guest(_) | HandleError::InvalidBuffer | HandleError::StreamProtocol(_) => {
-                None
-            }
+            HandleError::Guest(_)
+            | HandleError::InvalidBuffer
+            | HandleError::StreamProtocol(_)
+            | HandleError::Cancelled => None,
         }
     }
 }
@@ -190,6 +199,7 @@ pub struct Generation {
     library: Option<Library>,
     dispatch: DispatchFn,
     stream: Option<StreamFn>,
+    stream_cancel: Option<CancelStreamFn>,
     free: FreeFn,
     // The optional reclaim hook, copied out while the library is loaded.
     shutdown: Option<ShutdownFn>,
@@ -377,6 +387,13 @@ impl Generation {
                 Err(_) => None,
             }
         };
+        let stream_cancel = {
+            // SAFETY: an optional v3 symbol with the cancellation callback ABI.
+            match unsafe { library.get::<CancelStreamFn>(CANCEL_STREAM_SYMBOL) } {
+                Ok(symbol) => Some(*symbol),
+                Err(_) => None,
+            }
+        };
         let dispatch = {
             // SAFETY: the symbol's declared signature is the ABI contract.
             let symbol = unsafe { library.get::<DispatchFn>(DISPATCH_SYMBOL) }
@@ -449,6 +466,7 @@ impl Generation {
             library: Some(library),
             dispatch,
             stream,
+            stream_cancel,
             free,
             shutdown,
             manifest,
@@ -536,7 +554,12 @@ impl Generation {
     /// A v1 worker returns false; [`Generation::dispatch_stream`] then falls
     /// back to the buffered call and emits one head and one body chunk.
     pub fn supports_streaming(&self) -> bool {
-        self.stream.is_some()
+        self.stream.is_some() || self.stream_cancel.is_some()
+    }
+
+    /// Whether this generation exports the v3 cancellation callback symbol.
+    pub fn supports_cancellation(&self) -> bool {
+        self.stream_cancel.is_some()
     }
 
     /// Call this generation and deliver its response head and body chunks to
@@ -598,6 +621,7 @@ impl Generation {
             reader: StreamReader::default(),
             emit,
             failed: None,
+            cancelled: None,
         };
         // SAFETY: `stream` is the validated export. The request bytes live for
         // the call; `state` and the trampoline stay valid until it returns.
@@ -622,12 +646,93 @@ impl Generation {
             spec::StreamOutcome::Guest(other) => Err(HandleError::Guest(other)),
         }
     }
+
+    /// Call this generation with a cancellation token and deliver its response
+    /// head and body chunks to `emit`.
+    ///
+    /// A v3 worker polls the token through the cancel callback and stops at its
+    /// next safe point. Older workers fall back to the v2 stream: the host's
+    /// emit callback returns false as soon as the token is cancelled, so the
+    /// worker sees a closed stream. When cancellation was requested, the call
+    /// returns [`HandleError::Cancelled`] after the worker stops.
+    pub fn dispatch_stream_cancel<F>(
+        &self,
+        request: Request,
+        token: CancellationToken,
+        mut emit: F,
+    ) -> Result<(), HandleError>
+    where
+        F: FnMut(StreamEvent) -> bool,
+    {
+        if let Some(stream_cancel) = self.stream_cancel {
+            let bytes = protocol::encode_request(&request)?;
+            let mut state = EmitState {
+                reader: StreamReader::default(),
+                emit,
+                failed: None,
+                cancelled: Some(token.clone()),
+            };
+            let mut cancel_state = CancelState {
+                token: token.clone(),
+            };
+            // SAFETY: `stream_cancel` is the validated optional v3 export. The
+            // request bytes and both state values stay valid for the call.
+            let status = unsafe {
+                stream_cancel(
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    Some(emit_trampoline::<F>),
+                    (&mut state as *mut EmitState<F>).cast::<c_void>(),
+                    Some(cancel_trampoline),
+                    (&mut cancel_state as *mut CancelState).cast::<c_void>(),
+                )
+            };
+            if token.is_cancelled() {
+                return Err(HandleError::Cancelled);
+            }
+            if let Some(error) = state.failed {
+                return Err(HandleError::StreamProtocol(error));
+            }
+            return match spec::stream_outcome(state.reader.saw_head(), status) {
+                spec::StreamOutcome::Done => Ok(()),
+                spec::StreamOutcome::MissingHead => Err(HandleError::StreamProtocol(
+                    "the worker ended the stream before its head".to_string(),
+                )),
+                spec::StreamOutcome::Guest(other) => Err(HandleError::Guest(other)),
+            };
+        }
+        let mut guarded = |event: StreamEvent| {
+            if token.is_cancelled() {
+                false
+            } else {
+                emit(event)
+            }
+        };
+        let result = self.dispatch_stream(request, &mut guarded);
+        if token.is_cancelled() {
+            return Err(HandleError::Cancelled);
+        }
+        result
+    }
 }
 
 struct EmitState<F> {
     reader: StreamReader,
     emit: F,
     failed: Option<String>,
+    cancelled: Option<CancellationToken>,
+}
+
+struct CancelState {
+    token: CancellationToken,
+}
+
+unsafe extern "C" fn cancel_trampoline(context: *mut c_void) -> i32 {
+    if context.is_null() {
+        return 1;
+    }
+    let state = unsafe { &*context.cast::<CancelState>() };
+    i32::from(state.token.is_cancelled())
 }
 
 unsafe extern "C" fn emit_trampoline<F>(context: *mut c_void, bytes: *const u8, len: usize) -> i32
@@ -638,6 +743,13 @@ where
         return -1;
     }
     let state = unsafe { &mut *context.cast::<EmitState<F>>() };
+    if state
+        .cancelled
+        .as_ref()
+        .is_some_and(CancellationToken::is_cancelled)
+    {
+        return -1;
+    }
     let slice = if len == 0 {
         &[]
     } else {

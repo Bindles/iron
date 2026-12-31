@@ -225,7 +225,7 @@ fn a_v2_cdylib_streams_through_the_loader() {
     // SAFETY: the fixture is built by the same compiler and exports the
     // documented v2 stream ABI.
     let generation = unsafe { Generation::load(&library) }.expect("stream fixture loads");
-    assert_eq!(generation.protocol(), 2);
+    assert_eq!(generation.protocol(), 2, "a v2 worker still loads on the v3 host");
     assert!(generation.supports_streaming());
 
     let mut events = Vec::new();

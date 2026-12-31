@@ -711,6 +711,8 @@ pub struct HostJournal {
     pub max_generations: u64,
     /// In-flight request pins.
     pub in_flight: u64,
+    /// In-flight calls cancelled by the host.
+    pub cancelled_calls: u64,
     /// Drain state name.
     pub drain_state: String,
     /// Whether canary mode is enabled.
@@ -752,6 +754,7 @@ impl HostJournal {
             loaded_generations: 0,
             max_generations,
             in_flight: 0,
+            cancelled_calls: 0,
             drain_state: "clear".to_string(),
             canary_mode: false,
             canary_ready: false,
@@ -814,6 +817,11 @@ impl HostJournal {
     pub fn record_migrations(&mut self, update: &MigrationUpdate) {
         self.migrations_applied = update.applied.clone();
         self.migrations = update.newly_applied.clone();
+    }
+
+    /// Record cancelled in-flight worker calls.
+    pub fn record_cancelled(&mut self, count: u64) {
+        self.cancelled_calls = count;
     }
 
     /// Merge load, pin, drain and canary state into the journal.

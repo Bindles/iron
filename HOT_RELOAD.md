@@ -1183,6 +1183,29 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Stream cancellation (R08, first slice)
+
+Protocol v3 adds an optional `hot_reload_dispatch_stream_cancel` export. The
+export receives a cancel-poll callback in addition to the emit callback. A
+worker calls the cancel callback at safe points and returns when it reports
+cancelled. A v1 or v2 worker has no such export; the host falls back to the v2
+stream and its emit callback returns false as soon as the cancellation token is
+cancelled, so the worker sees a closed stream at its next frame.
+
+`CancellationToken` is a thread-safe flag. `Reloader::dispatch_stream_cancel`
+and `Generation::dispatch_stream_cancel` pin the current generation, count the
+call as in flight, and release the pin only after the worker call returns. A
+cancelled call returns `HandleError::Cancelled`; `Reloader::cancelled_calls()`
+reports the count and `HostJournal` carries a `cancelled_calls` status field.
+The buffered `hot_reload_dispatch` path is unchanged. Version rules: v1 is the
+buffered call, v2 adds response streaming, and v3 adds the cancellation
+callback; the host accepts every version from 1 through 3.
+
+This slice does not yet add streamed request bodies or full-duplex WebSockets.
+Those need a request-read callback, frame/control messages, close handshake
+and backpressure; they remain open on R08. The C, Ruby, Laravel and Axum
+fixtures still use the buffered request path.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents
