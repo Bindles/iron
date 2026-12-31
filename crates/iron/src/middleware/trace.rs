@@ -14,7 +14,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use axum::body::HttpBody as _;
-use iron_trace::{Event, Phase, Trace};
+use iron_trace::{Event, Phase, Trace, GENERATION_HEADER};
 use serde_json::{Map as JsonMap, Value as Json};
 
 use crate::config::Config;
@@ -109,6 +109,31 @@ pub(crate) fn enabled(config: &Config) -> bool {
     config.is_development() || std::env::var_os("IRON_DEV").is_some()
 }
 
+/// The positive serving generation from the hot-reload host header.
+pub(crate) fn generation_from_headers(headers: &axum::http::HeaderMap) -> Option<u64> {
+    headers
+        .get(GENERATION_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|generation| *generation > 0)
+}
+
+/// Copy the serving generation onto the response metadata header.
+pub(crate) fn apply_generation_header(
+    response: &mut axum::response::Response,
+    generation: Option<u64>,
+) {
+    let Some(generation) = generation else {
+        return;
+    };
+    if let Ok(value) = axum::http::HeaderValue::from_str(&generation.to_string()) {
+        response.headers_mut().insert(
+            axum::http::HeaderName::from_static(GENERATION_HEADER),
+            value,
+        );
+    }
+}
+
 /// The request id from a non-empty `x-request-id` header, or a fresh one.
 pub(crate) fn request_id(header: Option<&str>) -> String {
     header
@@ -161,6 +186,7 @@ struct Recorder {
     method: String,
     path: String,
     route: Option<String>,
+    generation: Option<u64>,
     started_at: String,
     started: Instant,
     spans: Vec<Span>,
@@ -354,6 +380,9 @@ impl Recorder {
         if let Some(route) = &self.route {
             trace = trace.with_route(route.clone());
         }
+        if let Some(generation) = self.generation {
+            trace = trace.with_generation(generation);
+        }
         for event in events {
             trace.push(event);
         }
@@ -380,6 +409,7 @@ impl TraceSession {
         path: String,
         started_at: String,
         route: Option<&str>,
+        generation: Option<u64>,
     ) -> TraceSession {
         let mut recorder = Recorder {
             buffer,
@@ -387,6 +417,7 @@ impl TraceSession {
             method: method.to_string(),
             path,
             route: route.map(str::to_owned),
+            generation,
             started_at,
             started: Instant::now(),
             spans: Vec::new(),
@@ -788,5 +819,59 @@ impl Adapter for TraceAdapter {
 
     fn describe(&self) -> String {
         self.inner.describe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_tags_the_trace_and_response_header() {
+        let buffer = TraceBuffer::new(4);
+        let session = TraceSession::new(
+            buffer.clone(),
+            "req-1".to_string(),
+            "GET",
+            "/items/1".to_string(),
+            "2026-12-31T00:00:00.000Z".to_string(),
+            Some("/items/:id"),
+            Some(7),
+        );
+        session.finish(500, 12);
+        let trace = buffer.latest().expect("trace stored");
+        assert_eq!(trace.schema, 2);
+        assert_eq!(trace.generation, Some(7));
+        assert_eq!(trace.status, 500);
+        assert_eq!(trace.route.as_deref(), Some("/items/:id"));
+        trace.validate().unwrap();
+
+        let mut response = axum::response::Response::new(axum::body::Body::empty());
+        apply_generation_header(&mut response, Some(7));
+        assert_eq!(
+            response.headers().get(GENERATION_HEADER).unwrap(),
+            "7"
+        );
+    }
+
+    #[test]
+    fn generation_header_ignores_missing_and_invalid_values() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert_eq!(generation_from_headers(&headers), None);
+        headers.insert(
+            axum::http::HeaderName::from_static(GENERATION_HEADER),
+            axum::http::HeaderValue::from_static("0"),
+        );
+        assert_eq!(generation_from_headers(&headers), None);
+        headers.insert(
+            axum::http::HeaderName::from_static(GENERATION_HEADER),
+            axum::http::HeaderValue::from_static("not-a-number"),
+        );
+        assert_eq!(generation_from_headers(&headers), None);
+        headers.insert(
+            axum::http::HeaderName::from_static(GENERATION_HEADER),
+            axum::http::HeaderValue::from_static("12"),
+        );
+        assert_eq!(generation_from_headers(&headers), Some(12));
     }
 }

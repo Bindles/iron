@@ -2,8 +2,10 @@
 
 **Tiny Iron · one trace, two views**
 
-Status: v1.0, 2026-12-14. Contract only. The crate is V-01; the emitter is
-V-02; the endpoint is V-03; the viewer is V-04; the CLI is V-05.
+Status: v2.0, 2026-12-31. Contract only. The crate is V-01; the emitter is
+V-02; the endpoint is V-03; the viewer is V-04; the CLI is V-05. Schema 2 adds
+the optional serving `generation` field and the `x-iron-generation` metadata
+header.
 
 The trace is how a person and an agent see what a request did. It is one
 versioned JSON document per request. The picture and the text view are
@@ -33,8 +35,9 @@ renderers of that document. Neither is a second source of truth.
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "request_id": "01J8Z3K4Q7",
+  "generation": 7,
   "method": "GET",
   "path": "/posts/10",
   "route": "/posts/:id",
@@ -86,8 +89,9 @@ renderers of that document. Neither is a second source of truth.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `schema` | integer | yes | Format version. Start at `1`. |
+| `schema` | integer | yes | Format version. Schema `2` is current. |
 | `request_id` | string | yes | The request id from the request layer. |
+| `generation` | integer or null | no | Serving generation identity from the hot-reload host (`x-iron-generation`). Positive when present. |
 | `method` | string | yes | HTTP method, uppercase. |
 | `path` | string | yes | Request path, no query string. |
 | `route` | string or null | no | Matched route pattern, `null` when no route matched. |
@@ -148,6 +152,12 @@ A reader accepts a trace when:
 7. An event's `start_ms + duration_ms` does not exceed `total_ms` by more than
    the allowed clock slack (1 ms). A nested event stays inside its parent's
    range within the same slack.
+
+Schema 2 also defines the response metadata header `x-iron-generation`: the
+host sends the serving generation on worker requests, and the iron trace
+middleware copies it to the response, including error and failure responses.
+The trace `generation` field carries the same value. The query-string, request
+body and headers are never copied into the trace.
 
 A trace that fails validation is a bug in the producer, not a viewer problem.
 The viewer may draw a partial trace, but it must show a warning.

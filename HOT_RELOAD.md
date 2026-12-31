@@ -1185,6 +1185,43 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Generation-tagged traces and last-request replay (R12)
+
+Trace schema 2 adds the optional `generation` field (positive integer) and the
+response metadata header `x-iron-generation`. The host stamps every worker
+request with `x-iron-generation: <serving generation>`; the iron trace
+middleware records it in the trace and copies it to the response header,
+including error responses. The field is documented in `TRACE.md`.
+
+`Reloader` keeps a bounded history of the newest request per serving generation
+(`MAX_LAST_REQUESTS = 16`): method, path only, status, elapsed milliseconds,
+matched manifest route pattern (path fallback), and a replayable flag. It never
+records query strings, headers, bodies or cookies. Status JSON from
+`Reloader::status_json()` exposes `generation`, `last_request` and
+`last_replay`.
+
+`Reloader::replay_last_request()` replays only GET or HEAD, using only the
+recorded path. It compares status, elapsed time and route identity against the
+previous request, and refuses POST or other unsafe methods. Replay is
+loopback/local-host only: the CLI command opens the artifact locally and does
+not bind a network port. If the serving generation changes while a replay is in
+flight, replay returns `stale-generation` (`ReplayError::StaleGeneration`) and
+never reports a mixed-generation diff.
+
+```bash
+cargo run -p hotreload-cli --bin hotreload-replay -- \
+  --library target/debug/libworker.so --method GET --path /items/1 \
+  --swap-path target/debug/ext/libworker.so
+```
+
+The command loads the first artifact, records one request, swaps to
+`--swap-path` when given, replays the recorded request, and prints the status
+JSON with the `last_request` and `last_replay` diff. Tests in
+`crates/hotreload/src/reloader.rs` cover generation headers, replay before and
+after a swap, route and status diffs, unsafe/failed replay, stale-generation
+rejection and the bounded history. The repository has no `DEV_MCP.md`; MCP
+tools are not changed by this card.
+
 ## Browser client state-machine fuzz (R11)
 
 `crates/hotreload-axum/tests/live_fuzz.test.mjs` runs the shipped

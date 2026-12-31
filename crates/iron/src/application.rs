@@ -1235,8 +1235,11 @@ async fn handle_fallback(
     buffer: TraceBuffer,
     layers: Arc<Vec<&'static str>>,
 ) -> axum::response::Response {
+    let generation = trace::generation_from_headers(request.headers());
     if !trace::enabled(&state.config) {
-        return dispatch_fallback(state, request).await;
+        let mut response = dispatch_fallback(state, request).await;
+        trace::apply_generation_header(&mut response, generation);
+        return response;
     }
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
     let path = crate::http::normalize_path(request.uri().path());
@@ -1253,15 +1256,17 @@ async fn handle_fallback(
         path,
         trace::started_at_now(),
         None,
+        generation,
     );
     for layer in layers.iter() {
         session.record_middleware(layer);
     }
     let scoped = session.clone();
-    let response = trace::scope(scoped, dispatch_fallback(state, request)).await;
+    let mut response = trace::scope(scoped, dispatch_fallback(state, request)).await;
     let status = response.status().as_u16();
     let bytes = trace::response_bytes(&response);
     session.finish(status, bytes);
+    trace::apply_generation_header(&mut response, generation);
     response
 }
 
@@ -1343,8 +1348,11 @@ async fn handle_request(
     buffer: TraceBuffer,
     layers: Arc<Vec<&'static str>>,
 ) -> axum::response::Response {
+    let generation = trace::generation_from_headers(request.headers());
     if !trace::enabled(&state.config) {
-        return dispatch_request(state, endpoint, path_params, request).await;
+        let mut response = dispatch_request(state, endpoint, path_params, request).await;
+        trace::apply_generation_header(&mut response, generation);
+        return response;
     }
     let method = Method::parse(request.method().as_str()).unwrap_or(Method::Get);
     let path = crate::http::normalize_path(request.uri().path());
@@ -1362,12 +1370,13 @@ async fn handle_request(
         path,
         trace::started_at_now(),
         Some(route.as_str()),
+        generation,
     );
     for layer in layers.iter() {
         session.record_middleware(layer);
     }
     let scoped = session.clone();
-    let response = trace::scope(
+    let mut response = trace::scope(
         scoped,
         dispatch_request(state, endpoint, path_params, request),
     )
@@ -1375,6 +1384,7 @@ async fn handle_request(
     let status = response.status().as_u16();
     let bytes = trace::response_bytes(&response);
     session.finish(status, bytes);
+    trace::apply_generation_header(&mut response, generation);
     response
 }
 

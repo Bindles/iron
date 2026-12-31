@@ -26,4 +26,6 @@
 
 pub mod format;
 
-pub use format::{Event, Phase, Trace, TraceError, SCHEMA_VERSION};
+pub use format::{
+    Event, Phase, Trace, TraceError, GENERATION_FIELD, GENERATION_HEADER, SCHEMA_VERSION,
+};

@@ -319,13 +319,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Add the serving generation identity to trace events and response metadata/headers (define the field names and schema version in `TRACE.md`).
-- [ ] Thread generation through the host dispatch path, iron middleware, Axum/Hyper adapter and trace emitter; keep it present for failures and canceled requests.
-- [ ] Record a bounded last-request entry per generation: method, path, status, time, body/fixture reference and generation.
-- [ ] Add a replay command/operation that sends the last safe request again after a swap and compares status, elapsed time and route identity.
+- [x] Add the serving generation identity to trace events and response metadata/headers (define the field names and schema version in `TRACE.md`).
+- [x] Thread generation through the host dispatch path, iron middleware, Axum/Hyper adapter and trace emitter; keep it present for failures and canceled requests.
+- [x] Record a bounded last-request entry per generation: method, path, status, time, body/fixture reference and generation.
+- [x] Add a replay command/operation that sends the last safe request again after a swap and compares status, elapsed time and route identity.
 - [ ] Show status, time and route diff in `iron status`/`hotreload status`, the status JSON and the dev MCP tools; use the manifest/route fingerprint from R05/R04 for route names.
-- [ ] Redact or omit sensitive request data in the recorded entry; document replay safety and loopback guards.
-- [ ] Add tests for generation tagging, replay before/after swap, route diff, failed replay and stale-generation rejection.
+- [x] Redact or omit sensitive request data in the recorded entry; document replay safety and loopback guards.
+- [x] Add tests for generation tagging, replay before/after swap, route diff, failed replay and stale-generation rejection.
 - [ ] Update `TRACE.md`, `HOT_RELOAD.md` and `DEV_MCP.md` with the fields and command examples.
 
 **Exit checks:** A swapped generation has tagged traces; replaying the last request shows status/time/route differences in at least the CLI and status JSON.

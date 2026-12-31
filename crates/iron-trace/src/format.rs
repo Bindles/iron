@@ -1,7 +1,8 @@
-//! The schema-1 trace document.
+//! The schema-2 trace document.
 //!
 //! The field names, phase names and validation rules are the public contract.
-//! A rename or a new phase is a schema bump.
+//! Schema 2 adds the optional serving `generation` field. A rename or a new
+//! phase is a schema bump.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -10,7 +11,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The only trace schema this crate writes and reads.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+/// JSON field that carries the serving generation identity.
+pub const GENERATION_FIELD: &str = "generation";
+/// Response header that carries the serving generation identity.
+pub const GENERATION_HEADER: &str = "x-iron-generation";
 
 /// Allowed clock slack between an event and its parent or the total, in
 /// milliseconds.
@@ -30,6 +35,9 @@ pub struct Trace {
     /// The matched route pattern, or `null` when no route matched.
     #[serde(default)]
     pub route: Option<String>,
+    /// Serving generation identity from the hot-reload host, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
     /// Response status. `0` when the request did not produce one.
     pub status: u16,
     /// RFC 3339 UTC with millisecond precision and `Z`.
@@ -54,6 +62,7 @@ impl Trace {
             method: method.into(),
             path: path.into(),
             route: None,
+            generation: None,
             status: 0,
             started_at: started_at.into(),
             total_ms: 0.0,
@@ -64,6 +73,12 @@ impl Trace {
     /// Set the matched route pattern.
     pub fn with_route(mut self, route: impl Into<String>) -> Self {
         self.route = Some(route.into());
+        self
+    }
+
+    /// Tag the trace with the serving generation identity.
+    pub fn with_generation(mut self, generation: u64) -> Self {
+        self.generation = Some(generation);
         self
     }
 
@@ -95,13 +110,16 @@ impl Trace {
             .count()
     }
 
-    /// Validate the document against the schema-1 rules.
+    /// Validate the document against the schema-2 rules.
     pub fn validate(&self) -> Result<(), TraceError> {
         if self.schema != SCHEMA_VERSION {
             return Err(TraceError::UnsupportedSchema {
                 found: self.schema,
                 supported: SCHEMA_VERSION,
             });
+        }
+        if self.generation == Some(0) {
+            return Err(TraceError::ZeroGeneration);
         }
         if !self.total_ms.is_finite() {
             return Err(TraceError::NonFiniteTotal);
@@ -310,6 +328,8 @@ pub enum TraceError {
     Json(String),
     /// The document is a different schema version.
     UnsupportedSchema { found: u32, supported: u32 },
+    /// A generation identity must be positive when present.
+    ZeroGeneration,
     /// The same event id appears twice.
     DuplicateId(u32),
     /// A parent is missing or appears after its child.
@@ -342,6 +362,7 @@ impl fmt::Display for TraceError {
                 formatter,
                 "unsupported trace schema {found}; this reader supports {supported}"
             ),
+            TraceError::ZeroGeneration => write!(formatter, "generation must be greater than zero"),
             TraceError::DuplicateId(id) => {
                 write!(formatter, "event id {id} appears more than once")
             }
@@ -386,7 +407,8 @@ mod tests {
 
     fn example() -> Trace {
         let mut trace = Trace::new("01J8Z3K4Q7", "GET", "/posts/10", "2026-12-14T10:00:00.000Z")
-            .with_route("/posts/:id");
+            .with_route("/posts/:id")
+            .with_generation(7);
 
         let route = trace.push(
             Event::new(Phase::Route, "match", 0.0, 0.3).with_data("route", json!("/posts/:id")),
@@ -452,15 +474,32 @@ mod tests {
     fn an_unknown_schema_is_rejected() {
         let trace = example();
         let mut value = serde_json::to_value(&trace).unwrap();
-        value["schema"] = json!(2);
+        value["schema"] = json!(3);
         let error = Trace::from_json(&value.to_string()).unwrap_err();
         assert_eq!(
             error,
             TraceError::UnsupportedSchema {
-                found: 2,
+                found: 3,
                 supported: SCHEMA_VERSION
             }
         );
+    }
+
+    #[test]
+    fn generation_is_optional_and_must_be_positive() {
+        let trace = example();
+        assert_eq!(trace.generation, Some(7));
+        assert_eq!(trace.validate(), Ok(()));
+        let value = serde_json::to_value(&trace).unwrap();
+        assert_eq!(value["generation"], json!(7));
+        let mut zero = trace.clone();
+        zero.generation = Some(0);
+        assert_eq!(zero.validate(), Err(TraceError::ZeroGeneration));
+        let mut older = trace.clone();
+        older.generation = None;
+        older.validate().unwrap();
+        let value = serde_json::to_value(&older).unwrap();
+        assert!(value.get("generation").is_none());
     }
 
     #[test]
@@ -577,8 +616,9 @@ mod tests {
         // names the conflict, and the corrected document round-trips.
         let text = r#"
         {
-          "schema": 1,
+          "schema": 2,
           "request_id": "01J8Z3K4Q7",
+          "generation": 7,
           "method": "GET",
           "path": "/posts/10",
           "route": "/posts/:id",
@@ -641,6 +681,7 @@ mod tests {
         trace.validate().unwrap();
         assert_eq!(trace.request_id, "01J8Z3K4Q7");
         assert_eq!(trace.route.as_deref(), Some("/posts/:id"));
+        assert_eq!(trace.generation, Some(7));
         assert_eq!(trace.events[2].phase, Phase::Query);
 
         let compact = trace.to_json().unwrap();

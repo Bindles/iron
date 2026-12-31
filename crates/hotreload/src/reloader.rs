@@ -12,10 +12,14 @@
 //! generation would be equivalent, and a fresh runtime would construct fresh
 //! state for nothing.
 
+use std::collections::VecDeque;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
 
 use crate::loader::{Generation, HandleError, LoadError, WebSocketBus};
 use crate::manifest::WorkerManifest;
@@ -23,6 +27,81 @@ use crate::protocol::{CancellationToken, Request, Response, StreamEvent, WebSock
 use crate::safeguards::{HealthGate, TestWindowPolicy, TestWindowStatus};
 use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
+
+/// Request and response header that carries the serving generation.
+pub const GENERATION_HEADER: &str = "x-iron-generation";
+/// Alias used by the trace metadata contract.
+pub const TRACE_GENERATION_HEADER: &str = GENERATION_HEADER;
+/// How many per-generation last-request entries the host keeps.
+pub const MAX_LAST_REQUESTS: usize = 16;
+
+/// One bounded last-request record, kept per serving generation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LastRequest {
+    pub generation: u64,
+    pub method: String,
+    /// Path only: the query string, headers and body are never recorded.
+    pub path: String,
+    pub status: u16,
+    pub elapsed_ms: f64,
+    pub route: Option<String>,
+    pub replayable: bool,
+}
+
+/// One side of a replay comparison.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplaySide {
+    pub generation: u64,
+    pub status: u16,
+    pub elapsed_ms: f64,
+    pub route: Option<String>,
+}
+
+/// The result of replaying the last safe request on the current generation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplayReport {
+    pub method: String,
+    pub path: String,
+    pub previous: ReplaySide,
+    pub replay: ReplaySide,
+    pub status_changed: bool,
+    pub route_changed: bool,
+    pub elapsed_delta_ms: f64,
+}
+
+impl ReplayReport {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
+    }
+}
+
+/// Why a replay was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplayError {
+    NoLastRequest,
+    UnsafeRequest { method: String },
+    StaleGeneration { expected: u64, found: u64 },
+    Dispatch(String),
+}
+
+impl fmt::Display for ReplayError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReplayError::NoLastRequest => write!(formatter, "no request has been recorded yet"),
+            ReplayError::UnsafeRequest { method } => write!(
+                formatter,
+                "the last request method {method} is not safe to replay; only GET and HEAD are replayed"
+            ),
+            ReplayError::StaleGeneration { expected, found } => write!(
+                formatter,
+                "the serving generation changed during replay: expected {expected}, found {found}"
+            ),
+            ReplayError::Dispatch(message) => write!(formatter, "replay dispatch failed: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for ReplayError {}
 
 /// What a reload did.
 #[derive(Debug)]
@@ -179,6 +258,12 @@ struct State {
     max_generations: u64,
     /// Generations admitted since this host opened, including failed loads.
     loaded_generations: u64,
+    /// Serving generation identity, bumped whenever `current` is replaced.
+    serving_generation: u64,
+    /// Bounded newest last request per generation.
+    last_requests: VecDeque<LastRequest>,
+    /// Most recent replay comparison.
+    last_replay: Option<ReplayReport>,
 }
 
 struct TestWindowRuntime {
@@ -384,6 +469,9 @@ impl Reloader {
                 signature,
                 max_generations: 0,
                 loaded_generations: 1,
+                serving_generation: 1,
+                last_requests: VecDeque::new(),
+                last_replay: None,
             }),
             in_flight: AtomicU64::new(0),
             cancelled_calls: AtomicU64::new(0),
@@ -710,6 +798,7 @@ impl Reloader {
             state.path = path;
             state.signature = Some(signature);
             state.canary = None;
+            state.serving_generation = state.serving_generation.saturating_add(1);
             state.test_generation = state.test_generation.saturating_add(1);
             if let Some(policy) = state.test_window_policy.clone() {
                 state.previous = Some(Arc::clone(&old));
@@ -752,11 +841,173 @@ impl Reloader {
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let generation = self.current();
+        let (generation, serving_generation) = self.current_with_generation();
+        let method = request.method.clone();
+        let path = request_path(&request.uri);
+        let request = stamped_request(request, serving_generation);
+        let started = Instant::now();
         let result = generation.handle(request);
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         self.observe_test_window(&result);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        let status = result.as_ref().map(|response| response.status).unwrap_or(0);
+        let route = route_identity(generation.manifest(), &method, &path);
+        self.record_last_request(LastRequest {
+            generation: serving_generation,
+            replayable: is_replayable(&method),
+            method,
+            path,
+            status,
+            elapsed_ms,
+            route,
+        });
         result
+    }
+
+    fn current_with_generation(&self) -> (Arc<Generation>, u64) {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (Arc::clone(&state.current), state.serving_generation)
+    }
+
+    /// The current serving generation identity.
+    pub fn serving_generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .serving_generation
+    }
+
+    /// The bounded per-generation last-request records, oldest first.
+    pub fn last_requests(&self) -> Vec<LastRequest> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last_requests
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// The newest recorded request, if any.
+    pub fn last_request(&self) -> Option<LastRequest> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last_requests
+            .back()
+            .cloned()
+    }
+
+    /// The most recent replay comparison, if any.
+    pub fn last_replay(&self) -> Option<ReplayReport> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last_replay
+            .clone()
+    }
+
+    /// Status JSON with the serving generation, last request and last replay.
+    ///
+    /// The recorded entry is bounded and never stores query strings, headers,
+    /// bodies or cookies.
+    pub fn status_json(&self) -> String {
+        serde_json::to_string(&self.status_value()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// The same status snapshot as a JSON value.
+    pub fn status_value(&self) -> serde_json::Value {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        serde_json::json!({
+            "schema_version": 1,
+            "generation": state.serving_generation,
+            "last_request": state.last_requests.back(),
+            "last_replay": state.last_replay,
+        })
+    }
+
+    fn record_last_request(&self, entry: LastRequest) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .last_requests
+            .retain(|existing| existing.generation != entry.generation);
+        state.last_requests.push_back(entry);
+        while state.last_requests.len() > MAX_LAST_REQUESTS {
+            state.last_requests.pop_front();
+        }
+    }
+
+    /// Replay the last safe (GET or HEAD) request on the current generation.
+    ///
+    /// The replay sends only the recorded method and path: query strings,
+    /// headers and bodies are not recorded or replayed. If the serving
+    /// generation changes while the replay is in flight, the result is refused
+    /// as [`ReplayError::StaleGeneration`].
+    pub fn replay_last_request(&self) -> Result<ReplayReport, ReplayError> {
+        self.expire_test_window();
+        let last = self.last_request().ok_or(ReplayError::NoLastRequest)?;
+        if !last.replayable {
+            return Err(ReplayError::UnsafeRequest { method: last.method });
+        }
+        let (generation, before_generation) = self.current_with_generation();
+        let request = stamped_request(Request::new(last.method.clone(), last.path.clone()), before_generation);
+        let started = Instant::now();
+        let response = generation
+            .handle(request)
+            .map_err(|error| ReplayError::Dispatch(error.to_string()))?;
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let route = route_identity(generation.manifest(), &last.method, &last.path);
+        let after_generation = self.serving_generation();
+        if after_generation != before_generation {
+            return Err(ReplayError::StaleGeneration {
+                expected: before_generation,
+                found: after_generation,
+            });
+        }
+        let previous = ReplaySide {
+            generation: last.generation,
+            status: last.status,
+            elapsed_ms: last.elapsed_ms,
+            route: last.route,
+        };
+        let replay = ReplaySide {
+            generation: before_generation,
+            status: response.status,
+            elapsed_ms,
+            route,
+        };
+        let report = ReplayReport {
+            method: last.method,
+            path: last.path,
+            status_changed: previous.status != replay.status,
+            route_changed: previous.route != replay.route,
+            elapsed_delta_ms: replay.elapsed_ms - previous.elapsed_ms,
+            previous,
+            replay,
+        };
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .last_replay = Some(report.clone());
+        self.record_last_request(LastRequest {
+            generation: report.replay.generation,
+            method: report.method.clone(),
+            path: report.path.clone(),
+            status: report.replay.status,
+            elapsed_ms: report.replay.elapsed_ms,
+            route: report.replay.route.clone(),
+            replayable: true,
+        });
+        Ok(report)
     }
 
     /// Enable or disable the opt-in post-swap test window.
@@ -889,6 +1140,7 @@ impl Reloader {
                 push_event(&mut state.events, format!("rollback: {reason}"));
                 if let Some(old) = state.previous.take() {
                     let bad = std::mem::replace(&mut state.current, old);
+                    state.serving_generation = state.serving_generation.saturating_add(1);
                     drops.push(bad);
                 }
             } else if window.passed_by_requests() {
@@ -934,7 +1186,8 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let generation = self.current();
+        let (generation, serving_generation) = self.current_with_generation();
+        let request = stamped_request(request, serving_generation);
         let result = generation.dispatch_stream_cancel(request, token, emit);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if matches!(result, Err(HandleError::Cancelled)) {
@@ -956,7 +1209,8 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let generation = self.current();
+        let (generation, serving_generation) = self.current_with_generation();
+        let request = stamped_request(request, serving_generation);
         let result = generation.dispatch_stream_body(request, body, token, emit);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         result
@@ -976,7 +1230,8 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let generation = self.current();
+        let (generation, serving_generation) = self.current_with_generation();
+        let request = stamped_request(request, serving_generation);
         let result = generation.websocket(request, token, bus, on_frame);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if matches!(result, Err(HandleError::Cancelled)) {
@@ -1040,6 +1295,7 @@ impl Reloader {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let old = std::mem::replace(&mut state.current, Arc::clone(&canary));
         state.canary = None;
+        state.serving_generation = state.serving_generation.saturating_add(1);
         state.test_generation = state.test_generation.saturating_add(1);
         if let Some(policy) = state.test_window_policy.clone() {
             state.previous = Some(Arc::clone(&old));
@@ -1065,6 +1321,68 @@ impl Reloader {
     }
 }
 
+fn is_replayable(method: &str) -> bool {
+    method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD")
+}
+
+fn request_path(uri: &str) -> String {
+    let path = uri.split(['?', '#']).next().unwrap_or("/");
+    let mut bounded: String = path.chars().take(512).collect();
+    if !bounded.starts_with('/') {
+        bounded.insert(0, '/');
+    }
+    bounded
+}
+
+fn stamped_request(mut request: Request, generation: u64) -> Request {
+    request
+        .headers
+        .retain(|(name, _)| !name.eq_ignore_ascii_case(GENERATION_HEADER));
+    request
+        .headers
+        .push((GENERATION_HEADER.to_string(), generation.to_string()));
+    request
+}
+
+fn route_identity(manifest: Option<&WorkerManifest>, method: &str, path: &str) -> Option<String> {
+    if let Some(manifest) = manifest {
+        if let Some(route) = manifest.routes.iter().find(|route| {
+            route.method.eq_ignore_ascii_case(method) && route_matches(&route.path, path)
+        }) {
+            return Some(route.path.clone());
+        }
+    }
+    Some(path.to_string())
+}
+
+fn route_matches(pattern: &str, path: &str) -> bool {
+    if pattern == path {
+        return true;
+    }
+    let mut pattern_segments = pattern.split('/');
+    let mut path_segments = path.split('/');
+    loop {
+        match (pattern_segments.next(), path_segments.next()) {
+            (Some(pattern), Some(segment)) => {
+                if let Some(rest) = pattern.strip_prefix('*') {
+                    return rest.is_empty() || segment.starts_with(rest) || !segment.is_empty();
+                }
+                if let Some(name) = pattern.strip_prefix(':') {
+                    if !name.is_empty() && !segment.is_empty() {
+                        continue;
+                    }
+                    return false;
+                }
+                if pattern != segment {
+                    return false;
+                }
+            }
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
 impl GenerationSource for Reloader {
     fn handle(&self, request: Request) -> Result<Response, HandleError> {
         Reloader::handle(self, request)
@@ -1075,7 +1393,8 @@ impl GenerationSource for Reloader {
         request: Request,
         emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
     ) -> Result<(), HandleError> {
-        self.current().dispatch_stream(request, emit)
+        let (generation, serving_generation) = self.current_with_generation();
+        generation.dispatch_stream(stamped_request(request, serving_generation), emit)
     }
 
     fn dispatch_stream_cancelled(
@@ -1161,6 +1480,233 @@ EXPORT int32_t hot_reload_warm(void) { return 0; }
             return None;
         }
         Some(library)
+    }
+
+    fn worker_fixture(
+        compiler: &std::ffi::OsStr,
+        root: &Path,
+        name: &str,
+        status: u16,
+        body_b64: &str,
+        route: &str,
+        slow_ms: u32,
+    ) -> Option<PathBuf> {
+        let manifest = format!(
+            r#"{{"schema_version":1,"routes":[{{"method":"GET","path":"{route}"}}]}}"#
+        );
+        let response = format!(
+            r#"{{"status":{status},"headers":[],"body":"{body_b64}"}}"#
+        );
+        let c_manifest = manifest.replace('\\', "\\\\").replace('"', "\\\"");
+        let c_response = response.replace('\\', "\\\\").replace('"', "\\\"");
+        let delay = if slow_ms == 0 {
+            String::new()
+        } else {
+            format!("#ifdef _WIN32\n    Sleep({slow_ms});\n#else\n    usleep({}000);\n#endif\n", slow_ms)
+        };
+        let source_text = format!(
+            r#"
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+#include "hotreload.h"
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+static hot_reload_buffer_t make(const char *json) {{
+    size_t size = strlen(json);
+    uint8_t *bytes = (uint8_t *)malloc(size);
+    memcpy(bytes, json, size);
+    hot_reload_buffer_t buffer = {{bytes, size, size, 0}};
+    return buffer;
+}}
+EXPORT uint64_t hot_reload_abi(void) {{ return HOT_RELOAD_ABI; }}
+EXPORT uint32_t hot_reload_protocol(void) {{ return HOT_RELOAD_PROTOCOL; }}
+EXPORT hot_reload_buffer_t hot_reload_manifest(void) {{ return make("{c_manifest}"); }}
+EXPORT hot_reload_buffer_t hot_reload_dispatch(const uint8_t *request, size_t len) {{
+    char text[4096];
+    size_t n = len < sizeof(text) - 1 ? len : sizeof(text) - 1;
+    if (request && n > 0) {{ memcpy(text, request, n); }}
+    text[n] = 0;
+    if (strstr(text, "x-iron-generation") == NULL) {{
+        return make("{{\"status\":400,\"headers\":[],\"body\":\"\"}}");
+    }}
+{delay}    return make("{c_response}");
+}}
+EXPORT void hot_reload_free(hot_reload_buffer_t buffer) {{ free(buffer.ptr); }}
+EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
+"#
+        );
+        let source = root.join(format!("{name}.c"));
+        std::fs::write(&source, source_text).ok()?;
+        let library = root.join(format!("{name}{}", std::env::consts::DLL_SUFFIX));
+        let mut command = std::process::Command::new(compiler);
+        command.arg("-shared");
+        if !cfg!(windows) {
+            command.arg("-fPIC");
+        }
+        let built = command
+            .arg("-O1")
+            .arg("-I")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("include"))
+            .arg("-o")
+            .arg(&library)
+            .arg(&source)
+            .output()
+            .ok()?;
+        if !built.status.success() {
+            eprintln!(
+                "skipping replay test: fixture did not build: {}",
+                String::from_utf8_lossy(&built.stderr)
+            );
+            return None;
+        }
+        Some(library)
+    }
+
+    fn compiler() -> Option<std::ffi::OsString> {
+        std::env::var_os("CC").or_else(|| {
+            ["cc", "gcc", "clang"].into_iter().find_map(|candidate| {
+                std::process::Command::new(candidate)
+                    .arg("--version")
+                    .output()
+                    .is_ok_and(|output| output.status.success())
+                    .then(|| candidate.into())
+            })
+        })
+    }
+
+    fn fixture_root(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "hotreload-replay-{tag}-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos() as u64)
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&root).ok();
+        root
+    }
+
+    #[test]
+    fn generation_tag_replay_diff_and_status_json() {
+        let Some(compiler) = compiler() else {
+            eprintln!("skipping replay test: no C compiler");
+            return;
+        };
+        let root = fixture_root("diff");
+        let Some(old) = worker_fixture(&compiler, &root, "old", 200, "aGk=", "/items/:id", 0) else {
+            return;
+        };
+        let Some(new) = worker_fixture(&compiler, &root, "new", 201, "b2s=", "/items/:item", 0) else {
+            return;
+        };
+        let reloader = Reloader::open(&old).expect("open old worker");
+        assert_eq!(reloader.serving_generation(), 1);
+        let response = reloader
+            .handle(Request::new("GET", "/items/42?token=secret"))
+            .unwrap();
+        assert_eq!(response.status, 200, "the worker must see the generation header");
+        let last = reloader.last_request().unwrap();
+        assert_eq!(last.generation, 1);
+        assert_eq!(last.path, "/items/42");
+        assert!(!last.path.contains("secret"));
+        assert_eq!(last.route.as_deref(), Some("/items/:id"));
+        assert!(last.replayable);
+        let status: serde_json::Value = serde_json::from_str(&reloader.status_json()).unwrap();
+        assert_eq!(status["generation"], 1);
+        assert_eq!(status["last_request"]["path"], "/items/42");
+        assert!(status["last_request"].get("body").is_none());
+
+        reloader.reload_from(&new).expect("swap to new worker");
+        assert_eq!(reloader.serving_generation(), 2);
+        let report = reloader.replay_last_request().expect("replay");
+        assert!(report.status_changed);
+        assert_eq!(report.previous.status, 200);
+        assert_eq!(report.replay.status, 201);
+        assert!(report.route_changed);
+        assert_eq!(report.previous.route.as_deref(), Some("/items/:id"));
+        assert_eq!(report.replay.route.as_deref(), Some("/items/:item"));
+        assert_eq!(report.previous.generation, 1);
+        assert_eq!(report.replay.generation, 2);
+        assert_eq!(reloader.last_request().unwrap().generation, 2);
+        assert_eq!(reloader.last_requests().len(), 2);
+        let status: serde_json::Value = serde_json::from_str(&reloader.status_json()).unwrap();
+        assert_eq!(status["generation"], 2);
+        assert_eq!(status["last_replay"]["status_changed"], true);
+        assert_eq!(status["last_replay"]["route_changed"], true);
+        assert_eq!(status["last_request"]["generation"], 2);
+    }
+
+    #[test]
+    fn failed_replay_is_refused_and_stale_generation_is_rejected() {
+        let Some(compiler) = compiler() else {
+            eprintln!("skipping replay test: no C compiler");
+            return;
+        };
+        let root = fixture_root("stale");
+        let Some(slow) = worker_fixture(&compiler, &root, "slow", 200, "aGk=", "/items/:id", 150) else {
+            return;
+        };
+        let Some(fast) = worker_fixture(&compiler, &root, "fast", 201, "b2s=", "/items/:id", 0) else {
+            return;
+        };
+        let empty = Reloader::open(&fast).expect("open fast worker");
+        assert_eq!(empty.replay_last_request(), Err(ReplayError::NoLastRequest));
+        empty.handle(Request::new("POST", "/items")).unwrap();
+        assert_eq!(
+            empty.replay_last_request(),
+            Err(ReplayError::UnsafeRequest { method: "POST".to_string() })
+        );
+
+        let reloader = Arc::new(Reloader::open(&slow).expect("open slow worker"));
+        reloader.handle(Request::new("GET", "/items/9")).unwrap();
+        let replaying = {
+            let reloader = Arc::clone(&reloader);
+            std::thread::spawn(move || reloader.replay_last_request())
+        };
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        reloader.reload_from(&fast).expect("swap during replay");
+        let result = replaying.join().expect("join replay");
+        assert_eq!(
+            result,
+            Err(ReplayError::StaleGeneration { expected: 1, found: 2 })
+        );
+    }
+
+    #[test]
+    fn last_request_history_is_bounded_per_generation() {
+        let Some(compiler) = compiler() else {
+            eprintln!("skipping replay test: no C compiler");
+            return;
+        };
+        let root = fixture_root("bounded");
+        let Some(worker) = worker_fixture(&compiler, &root, "bounded", 200, "aGk=", "/items/:id", 0) else {
+            return;
+        };
+        let reloader = Reloader::open(&worker).expect("open worker");
+        for generation in 1..=20u64 {
+            reloader.record_last_request(LastRequest {
+                generation,
+                method: "GET".to_string(),
+                path: format!("/items/{generation}"),
+                status: 200,
+                elapsed_ms: 1.0,
+                route: Some("/items/:id".to_string()),
+                replayable: true,
+            });
+        }
+        let entries = reloader.last_requests();
+        assert_eq!(entries.len(), MAX_LAST_REQUESTS);
+        assert_eq!(entries.first().unwrap().generation, 5);
+        assert_eq!(entries.last().unwrap().generation, 20);
     }
 
     #[test]

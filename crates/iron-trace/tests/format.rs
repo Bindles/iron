@@ -1,12 +1,13 @@
-//! Public acceptance tests for the schema-1 trace document.
+//! Public acceptance tests for the schema-2 trace document.
 
 use iron_trace::{Event, Phase, Trace, TraceError, SCHEMA_VERSION};
 use serde_json::json;
 
 const EXAMPLE: &str = r#"
 {
-  "schema": 1,
+  "schema": 2,
   "request_id": "01J8Z3K4Q7",
+  "generation": 7,
   "method": "GET",
   "path": "/posts/10",
   "route": "/posts/:id",
@@ -67,6 +68,7 @@ fn the_contract_example_parses_and_validates() {
     assert_eq!(trace.method, "GET");
     assert_eq!(trace.path, "/posts/10");
     assert_eq!(trace.route.as_deref(), Some("/posts/:id"));
+    assert_eq!(trace.generation, Some(7));
     assert_eq!(trace.status, 200);
     assert_eq!(trace.events.len(), 4);
     assert_eq!(trace.count(Phase::Query), 1);
@@ -120,12 +122,12 @@ fn a_child_that_outlives_its_parent_is_rejected() {
 #[test]
 fn an_unknown_schema_is_rejected() {
     let mut value: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
-    value["schema"] = json!(2);
+    value["schema"] = json!(3);
 
     assert_eq!(
         Trace::from_json(&value.to_string()).unwrap_err(),
         TraceError::UnsupportedSchema {
-            found: 2,
+            found: 3,
             supported: SCHEMA_VERSION
         }
     );
