@@ -1,0 +1,14 @@
+[package]
+name = "iron-rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Dependency-free pure decision rules shared by iron contracts and hosts"
+
+[lib]
+name = "iron_rules"
+path = "src/lib.rs"
+
+[dependencies]

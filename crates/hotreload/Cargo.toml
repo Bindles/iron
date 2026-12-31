@@ -25,6 +25,7 @@ loader = ["dep:libloading"]
 builder = []
 
 [dependencies]
+iron-rules = { version = "0.1.0", path = "../iron-rules" }
 base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true

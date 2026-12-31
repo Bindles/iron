@@ -408,13 +408,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Inventory the pure decision rules used by contracts: money arithmetic/allocation, state transitions, guard limits/rate math, i18n plural rules, hotreload load/swap/stream/sweep decisions, and the `changePlan` table.
-- [ ] Create a small dependency-free crate (no allocator or I/O; fixed-size values and slices) for those rules, or a core submodule per family with one facade.
-- [ ] Move or wrap the existing public `spec` views behind re-exports so current tests and callers keep working.
-- [ ] Point Kani harnesses and AnTT/shared fixtures at the new crate; measure proof wall time and memory before/after.
-- [ ] Export deterministic fixtures or a small table for the Go host and the JS comparison, without coupling the crate to Go.
-- [ ] Keep contract-mutation checks on the production wrappers and add a check that the pure crate has no forbidden dependencies.
-- [ ] Document ownership and the rule that a pure rule lives in one place, not copied into every host.
+- [x] Inventory the pure decision rules used by contracts: money arithmetic/allocation, state transitions, guard limits/rate math, i18n plural rules, hotreload load/swap/stream/sweep decisions, and the `changePlan` table.
+- [x] Create a small dependency-free crate (no allocator or I/O; fixed-size values and slices) for those rules, or a core submodule per family with one facade.
+- [x] Move or wrap the existing public `spec` views behind re-exports so current tests and callers keep working.
+- [ ] Point Kani harnesses and AnTT/shared fixtures at the new crate; measure proof wall time and memory before/after. Harnesses and shared fixtures now point at `iron-rules`; proof run and measurements remain open because Kani is not installed on the Windows host.
+- [x] Export deterministic fixtures or a small table for the Go host and the JS comparison, without coupling the crate to Go.
+- [x] Keep contract-mutation checks on the production wrappers and add a check that the pure crate has no forbidden dependencies.
+- [x] Document ownership and the rule that a pure rule lives in one place, not copied into every host.
 
 **Exit checks:** Kani proofs run on the dependency-free crate with measured faster bounds; existing public behavior and mutation tests stay green; the Go host can consume the same fixtures.
 

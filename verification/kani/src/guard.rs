@@ -6,8 +6,8 @@
 //! math. Lock-backed state transitions and the idempotency tables are covered
 //! by unit and contract-mutation tests.
 
-use iron_guard::spec;
 use iron_guard::Limit;
+use iron_rules::guard as spec;
 
 #[kani::proof]
 fn limit_new_matches_valid_limit() {

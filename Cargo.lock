@@ -1500,6 +1500,7 @@ name = "hotreload-cabi"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "iron-rules",
  "libloading",
  "serde",
  "serde_json",
@@ -2109,6 +2110,9 @@ dependencies = [
 [[package]]
 name = "iron-guard"
 version = "0.1.0"
+dependencies = [
+ "iron-rules",
+]
 
 [[package]]
 name = "iron-health"
@@ -2119,6 +2123,7 @@ name = "iron-i18n"
 version = "0.1.0"
 dependencies = [
  "iron-foundation",
+ "iron-rules",
  "serde_json",
 ]
 
@@ -2157,6 +2162,9 @@ dependencies = [
 [[package]]
 name = "iron-money"
 version = "0.1.0"
+dependencies = [
+ "iron-rules",
+]
 
 [[package]]
 name = "iron-orm"
@@ -2212,6 +2220,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-rules"
+version = "0.1.0"
+
+[[package]]
 name = "iron-search"
 version = "0.1.0"
 dependencies = [
@@ -2230,6 +2242,9 @@ version = "0.1.0"
 [[package]]
 name = "iron-state"
 version = "0.1.0"
+dependencies = [
+ "iron-rules",
+]
 
 [[package]]
 name = "iron-storage"

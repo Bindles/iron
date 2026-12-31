@@ -8,3 +8,4 @@ authors.workspace = true
 description = "Token-bucket rate limits and idempotency records"
 
 [dependencies]
+iron-rules = { version = "0.1.0", path = "../iron-rules" }

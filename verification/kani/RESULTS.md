@@ -1,5 +1,21 @@
 # Kani harness results
 
+## R16 pure-rules crate (not re-run)
+
+The harnesses now import the pure rule families from the dependency-free
+`crates/iron-rules` crate (`iron_rules::money`, `iron_rules::guard`,
+`iron_rules::i18n`, `iron_rules::hotreload` and the new
+`iron_rules::change_plan`). The `iron-money`, `iron-state`, `iron-guard`,
+`iron-i18n` and `hotreload-cabi` spec modules re-export these functions; the
+contract-mutation tests and the ordinary test suite ran green after the move
+(see the commit message). `change_plan::change_plan_patches_require_safe_baseline`
+was added to `run-all.sh`. Kani is not installed on the Windows host used for
+R16 (same limit as before), so the proofs were not run and no before/after
+wall-time or memory measurement was taken. The table below is the earlier
+`feat/contract-spec-kani` run and is not an R16 measurement. Run
+`bash verification/kani/run-all.sh` on Linux/WSL and record the new per-harness
+times before claiming a faster proof.
+
 ## Tested commit and tree
 
 - Branch: `feat/contract-spec-kani`.

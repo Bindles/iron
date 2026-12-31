@@ -8,7 +8,8 @@
 //! surrounding ASCII whitespace. The full `i64` round trip remains covered by
 //! unit tests.
 
-use iron_money::{spec, Currency, Error, Money};
+use iron_money::{Currency, Error, Money};
+use iron_rules::money as spec;
 
 #[kani::proof]
 fn checked_arithmetic_matches_exact_results() {

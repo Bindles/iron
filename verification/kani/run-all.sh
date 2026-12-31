@@ -26,6 +26,7 @@ if ! command -v timeout >/dev/null 2>&1; then
 fi
 
 harnesses=(
+  change_plan::change_plan_patches_require_safe_baseline
   guard::limit_new_matches_valid_limit
   guard::rate_math_follows_the_bounds
   i18n::negative_counts_match_their_magnitude

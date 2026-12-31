@@ -8,3 +8,4 @@ authors.workspace = true
 description = "Integer minor-unit money with exact parsing and allocation"
 
 [dependencies]
+iron-rules = { version = "0.1.0", path = "../iron-rules" }

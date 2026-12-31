@@ -8,3 +8,4 @@ authors.workspace = true
 description = "Small guarded state machines with transition history"
 
 [dependencies]
+iron-rules = { version = "0.1.0", path = "../iron-rules" }

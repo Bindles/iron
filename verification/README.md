@@ -22,6 +22,15 @@ Those paths stay with ordinary tests.
 
 ## Where things live
 
+The pure rules live in the dependency-free `no_std` crate `crates/iron-rules`
+(no dependencies, no allocator, no I/O; values, fixed buffers and slices only).
+The contract `spec` modules re-export these functions or wrap them where a
+`String`, `Duration`, `Vec` or framework error is part of the public view.
+`iron-policy::spec` stays in `iron-policy` because its `Action` and
+`Denied` carry framework-owned types. The ownership rule and forbidden-
+dependency check are in `crates/iron-rules/README.md` and
+`scripts/check-pure-rules.sh`.
+
 | Area | Contract docs | Spec view | Contract mutations | Kani harness |
 |---|---|---|---|---|
 | `iron-money` | `crates/iron-money/src/lib.rs` | `src/spec.rs` | `tests/contract_mutations.rs` | `verification/kani/src/money.rs` |

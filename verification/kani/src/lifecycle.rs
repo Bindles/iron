@@ -6,13 +6,14 @@
 //! that the loader, stream call, reloader and staging sweep call, and the
 //! finite reload life-cycle state machine in `hotreload::lifecycle`.
 
-use hotreload::guest::{STATUS_OK, STATUS_STREAM_CLOSED};
 use hotreload::lifecycle::{
     Event as LifecycleEvent, Generation as LifecycleGeneration, GenerationState as LifecycleState,
     Lifecycle, GENERATION_SLOTS, MAX_VERSION, REQUEST_SLOTS,
 };
-use hotreload::protocol::MIN_PROTOCOL_VERSION;
-use hotreload::spec::{self, ReloadAction, StagedName, StreamOutcome};
+use iron_rules::hotreload::{
+    self as spec, ReloadAction, StagedName, StreamOutcome, MIN_PROTOCOL_VERSION, STATUS_OK,
+    STATUS_STREAM_CLOSED,
+};
 
 /// A reload skips loading only for the same path with a known equal signature;
 /// every other candidate swaps.

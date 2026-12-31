@@ -4,7 +4,7 @@
 //! the integer plural rules are checked over bounded counts so CBMC's
 //! 64-bit division encoding stays fast.
 
-use iron_i18n::{spec, PluralRule};
+use iron_rules::i18n::{self as spec, PluralRule};
 
 fn any_rule() -> PluralRule {
     match kani::any::<u8>() % 9 {

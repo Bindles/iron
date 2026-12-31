@@ -6,22 +6,7 @@
 
 use serde_json::{Map as JsonMap, Value as Json};
 
-use crate::PluralRule;
-
-/// The categories `plural_form(rule, count)` can return for an integer count.
-///
-/// A rule that has no `other` entry here still selects `other` through
-/// [`selected_form`] when the count is missing.
-pub fn allowed_forms(rule: PluralRule) -> &'static [&'static str] {
-    match rule {
-        PluralRule::English | PluralRule::French => &["one", "other"],
-        PluralRule::Russian | PluralRule::Ukrainian => &["one", "few", "many"],
-        PluralRule::Arabic => &["zero", "one", "two", "few", "many", "other"],
-        PluralRule::Japanese | PluralRule::Chinese => &["other"],
-        PluralRule::Polish => &["one", "few", "many"],
-        PluralRule::Czech => &["one", "few", "other"],
-    }
-}
+pub use iron_rules::i18n::{allowed_forms, plural_form, selected_form, PluralRule};
 
 /// The language subtag used for rule lookup.
 ///
@@ -37,96 +22,7 @@ pub fn language_subtag(locale: &str) -> String {
 /// select their CLDR rule. English and every other language, including an
 /// empty locale, select [`PluralRule::English`].
 pub fn locale_rule(locale: &str) -> PluralRule {
-    match language_subtag(locale).as_str() {
-        "fr" => PluralRule::French,
-        "ru" => PluralRule::Russian,
-        "ar" => PluralRule::Arabic,
-        "ja" => PluralRule::Japanese,
-        "pl" => PluralRule::Polish,
-        "cs" => PluralRule::Czech,
-        "uk" => PluralRule::Ukrainian,
-        "zh" => PluralRule::Chinese,
-        _ => PluralRule::English,
-    }
-}
-
-/// The CLDR integer plural category for `rule` and `count`.
-///
-/// This is the reference table written directly from `I18N.md`. The count is
-/// made positive before any rule runs; `i64::MIN` is included.
-pub fn plural_form(rule: PluralRule, count: i64) -> &'static str {
-    let count = count.unsigned_abs();
-    let last_two = count % 100;
-    let last = count % 10;
-    let has_one = last == 1 && last_two != 11;
-    let has_few = (2..=4).contains(&last) && !(12..=14).contains(&last_two);
-    match rule {
-        PluralRule::English => {
-            if count == 1 {
-                "one"
-            } else {
-                "other"
-            }
-        }
-        PluralRule::French => {
-            if count <= 1 {
-                "one"
-            } else {
-                "other"
-            }
-        }
-        PluralRule::Russian | PluralRule::Ukrainian => {
-            if has_one {
-                "one"
-            } else if has_few {
-                "few"
-            } else {
-                "many"
-            }
-        }
-        PluralRule::Arabic => {
-            if count == 0 {
-                "zero"
-            } else if count == 1 {
-                "one"
-            } else if count == 2 {
-                "two"
-            } else if (3..=10).contains(&last_two) {
-                "few"
-            } else if (11..=99).contains(&last_two) {
-                "many"
-            } else {
-                "other"
-            }
-        }
-        PluralRule::Japanese | PluralRule::Chinese => "other",
-        PluralRule::Polish => {
-            if count == 1 {
-                "one"
-            } else if has_few {
-                "few"
-            } else {
-                "many"
-            }
-        }
-        PluralRule::Czech => {
-            if count == 1 {
-                "one"
-            } else if (2..=4).contains(&count) {
-                "few"
-            } else {
-                "other"
-            }
-        }
-    }
-}
-
-/// The form chosen for a count; `None` selects `"other"`.
-pub fn selected_form(rule: PluralRule, count: Option<i64>) -> &'static str {
-    match count {
-        Some(count) => plural_form(rule, count),
-        None => "other",
-    }
+    PluralRule::for_locale(locale)
 }
 
 /// How an interpolated value is written.

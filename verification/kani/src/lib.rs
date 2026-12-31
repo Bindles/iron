@@ -27,17 +27,20 @@
 /// Keep the dependencies visible to a normal `cargo check`; Kani uses them
 /// from the proof modules below.
 #[cfg(not(kani))]
-fn _dependency_is_used() -> [&'static str; 6] {
+fn _dependency_is_used() -> [&'static str; 7] {
     [
         std::any::type_name::<hotreload::spec::GenerationState>(),
         std::any::type_name::<iron_auth_core::AuthUser>(),
         std::any::type_name::<iron_guard::Limit>(),
         std::any::type_name::<iron_i18n::PluralRule>(),
         std::any::type_name::<iron_money::Money>(),
+        std::any::type_name::<iron_rules::change_plan::Change>(),
         std::any::type_name::<iron_state::Machine<u8, u8>>(),
     ]
 }
 
+#[cfg(kani)]
+mod change_plan;
 #[cfg(kani)]
 mod guard;
 #[cfg(kani)]

@@ -49,7 +49,7 @@ pub fn view<S: Clone, E: Clone>(machine: &Machine<S, E>) -> MachineView<S, E> {
 
 /// Whether the kept history respects the positive limit.
 pub fn history_is_bounded<S, E>(view: &MachineView<S, E>) -> bool {
-    view.history_limit >= 1 && view.history.len() <= view.history_limit
+    iron_rules::state::history_is_bounded(view.history_limit, view.history.len())
 }
 
 /// Whether consecutive steps form a chain that ends at the current state.
@@ -71,7 +71,7 @@ pub fn history_forms_a_chain<S: PartialEq, E>(view: &MachineView<S, E>) -> bool 
 pub fn sequences_are_increasing<S, E>(view: &MachineView<S, E>) -> bool {
     let mut previous = 0u64;
     for step in &view.history {
-        if step.sequence == 0 || step.sequence <= previous {
+        if !iron_rules::state::sequence_increases(previous, step.sequence) {
             return false;
         }
         previous = step.sequence;
@@ -81,10 +81,7 @@ pub fn sequences_are_increasing<S, E>(view: &MachineView<S, E>) -> bool {
 
 /// The next sequence number expected given the kept history.
 pub fn next_sequence<S, E>(view: &MachineView<S, E>) -> u64 {
-    view.history
-        .last()
-        .map(|step| step.sequence.saturating_add(1))
-        .unwrap_or(1)
+    iron_rules::state::next_sequence(view.history.last().map(|step| step.sequence))
 }
 
 /// Whether `after` is exactly the state of a refused event: the same state and

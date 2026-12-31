@@ -17,4 +17,5 @@ iron-auth-core = { path = "../../crates/iron-auth-core" }
 iron-guard = { path = "../../crates/iron-guard" }
 iron-i18n = { path = "../../crates/iron-i18n" }
 iron-money = { path = "../../crates/iron-money" }
+iron-rules = { path = "../../crates/iron-rules" }
 iron-state = { path = "../../crates/iron-state" }

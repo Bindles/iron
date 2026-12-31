@@ -1684,6 +1684,25 @@ describe("changePlan shared fixture against live.js and AnTT", () => {
     }
   });
 
+  test("the dependency-free pure-rules TSV fixture matches live.js", () => {
+    const tsv = readFileSync(new URL("../../iron-rules/fixtures/change-plan.tsv", import.meta.url), "utf8");
+    const lines = tsv.trimEnd().split(/\r?\n/);
+    expect(lines[0]).toBe("change\tstyleSwappable\trouteSkipped\thasDom\thasBaseline\tbaselineReason\texpectedKind\texpectedValue");
+    expect(lines.length - 1).toBe(fixture.cases.length);
+    for (const line of lines.slice(1)) {
+      const [change, styleSwappable, routeSkipped, hasDom, hasBaseline, baselineReason, kind, value] = line.split("\t");
+      const options = {
+        styleSwappable: styleSwappable === "true",
+        routeSkipped: routeSkipped === "true",
+        hasDom: hasDom === "true",
+        hasBaseline: hasBaseline === "true",
+        baselineReason: baselineReason === "none" ? null : baselineReason,
+      };
+      const outcome = changePlan(change, options);
+      expect({ line, outcome }).toEqual({ line, outcome: { [kind]: value } });
+    }
+  });
+
   test("live.js defaulting and truthiness rules match the fixture and normalized AnTT options", () => {
     for (const entry of fixture.defaultingCases) {
       const actual = entry.omitOptions ? changePlan(entry.change) : changePlan(entry.change, entry.options);

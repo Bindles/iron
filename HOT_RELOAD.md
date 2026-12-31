@@ -1185,6 +1185,42 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Pure decision rules crate (R16)
+
+`crates/iron-rules` is a `no_std` crate with no dependencies, no allocator and
+no I/O. It owns the pure rules that contracts and hosts share:
+
+- `money`: checked minor-unit arithmetic, canonical decimal writing into a
+  fixed 24-byte buffer and largest-remainder allocation into a caller slice;
+- `state`: history bound, sequence increase and next sequence;
+- `guard`: limit validation, token-bucket math, idempotency begin table,
+  expiry by nanoseconds and insert capacity;
+- `i18n`: the `PluralRule` type, locale lookup without allocation and the CLDR
+  integer plural forms;
+- `hotreload`: ABI, protocol, warm, reload, stream, staged-name parse and sweep
+  decisions;
+- `change_plan`: the browser reload-vs-patch decision table (`live.js` order).
+
+The existing public `spec` views stay in place: `hotreload`, `iron-money`,
+`iron-guard` and `iron-i18n` re-export the pure items, and keep thin wrappers
+where a `String`, `Vec` or `Duration` is part of the public API. `iron-state`
+calls the pure rules from its generic `MachineView` helpers. `iron-policy::spec`
+stays in `iron-policy` because `Action::Custom(String)` and `Denied` depend on
+framework-owned types. Ownership and the rule "a pure rule lives in one place"
+are in `crates/iron-rules/README.md`.
+
+Shared fixtures: `crates/iron-rules/fixtures/change-plan.tsv` holds the 288
+normalized `changePlan` matrix rows. The Rust crate test, the Bun `live.js` test
+and `go/rules` test read that table; the JSON fixture still holds the defaulting
+cases and source pins. `scripts/check-pure-rules.sh` fails if the pure crate
+gains a dependency or uses `std`, `alloc` or I/O in non-test source; CI runs it
+in the `agents` job. The Kani crate points the pure harnesses at `iron_rules`
+and adds a `change_plan` harness. Kani is not installed on the Windows host
+used for this card, so the proof run and before/after wall-time measurement
+remain open; run `bash verification/kani/run-all.sh` on Linux/WSL and update
+`verification/kani/RESULTS.md`. The Go package test was not run locally because
+Go is not installed here.
+
 ## Reload reason aggregate (R15)
 
 `POST /__hotreload/report` accepts a JSON body `{ "reason": string,

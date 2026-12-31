@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/abi-fingerprint",
+    "crates/iron-rules",
     "crates/hotreload",
     "crates/hotreload-cli",
     "crates/hotreload-axum",

@@ -122,6 +122,8 @@ jobs:
         run: bun test scripts/agents.test.mjs
       - name: Check debug assertions
         run: bash scripts/check-debug-asserts.sh
+      - name: Check the dependency-free pure rules crate
+        run: bash scripts/check-pure-rules.sh
 
   orm:
     name: ORM score
