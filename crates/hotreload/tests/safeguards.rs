@@ -120,7 +120,9 @@ fn health_gate_rejects_bad_candidate_and_keeps_primary() {
     let temp = Temp::new("health");
     let library = compile_guest(&temp, 200, "aGVsbG8=");
     let reloader = Arc::new(Reloader::open(&library).expect("open"));
-    reloader.set_health_gate(Some(HealthGate::new("GET", "/health").unwrap().with_retries(1)));
+    reloader.set_health_gate(Some(
+        HealthGate::new("GET", "/health").unwrap().with_retries(1),
+    ));
     assert_eq!(body(&reloader), b"hello");
 
     let bad = Temp::new("health-bad");
@@ -128,7 +130,11 @@ fn health_gate_rejects_bad_candidate_and_keeps_primary() {
     std::fs::rename(&bad_library, &library).expect("replace artifact");
     let error = reloader.reload().expect_err("503 must fail the gate");
     assert!(matches!(error, LoadError::Unhealthy(_)));
-    assert_eq!(body(&reloader), b"hello", "the old generation keeps serving");
+    assert_eq!(
+        body(&reloader),
+        b"hello",
+        "the old generation keeps serving"
+    );
 
     let good = Temp::new("health-good");
     let good_library = compile_guest(&good, 200, "bmV3");

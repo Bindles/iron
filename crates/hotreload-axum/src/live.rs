@@ -1261,7 +1261,10 @@ mod tests {
         assert_eq!(value["schema_version"], 1);
         assert_eq!(value["state"], "serving");
         assert_eq!(value["route_fingerprint"], "abc");
-        assert_eq!(value["generation"], 0, "browser generation stays authoritative");
+        assert_eq!(
+            value["generation"], 0,
+            "browser generation stays authoritative"
+        );
         assert_eq!(value["journal"]["schema_version"], 1);
     }
 
