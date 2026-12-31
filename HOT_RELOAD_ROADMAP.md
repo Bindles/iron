@@ -388,11 +388,11 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Aggregate reports by reason and generation in `live.rs` (counts, first/last seen, bounded window or ring), using the existing reason allowlist.
-- [ ] Expose the aggregate in the status JSON, `iron doctor`/status CLI and dev MCP tools; keep the last report for compatibility.
-- [ ] Add a reset/clear operation with a documented scope and no persistence of URLs or user data.
-- [ ] Test aggregation, invalid reason rejection, cap/size limits, reset and concurrent reports.
-- [ ] Document the reason list and a small loop for reviewing top full-reload causes (coordinate with R07).
+- [x] Aggregate reports by reason and generation in `live.rs` (counts, first/last seen, bounded window or ring), using the existing reason allowlist.
+- [x] Expose the aggregate in the status JSON and `hotreload-reports` CLI; keep the last report as `last_reload_report`. There is no `iron status` command or dev MCP server in this tree, so those surfaces remain open.
+- [x] Add a reset/clear operation with a documented scope and no persistence of URLs or user data.
+- [x] Test aggregation, invalid reason rejection, cap/size limits, reset and concurrent reports.
+- [x] Document the reason list and a small loop for reviewing top full-reload causes (coordinate with R07).
 
 **Exit checks:** Status shows counts per reason; an unknown reason is rejected; tests cover reset and bounds; docs list the current reload causes.
 

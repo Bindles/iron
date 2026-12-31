@@ -32,7 +32,7 @@
   const RUNTIME_NOTE = "The page stays loaded while the server keeps running. Fix the error and save to rebuild.";
 
   // Every reason a generation can reload the page. The server validates a
-  // report against the same set and shows the last reason in its status.
+  // report against the same set and aggregates counts in its status.
   const RELOAD_REASONS = [
     "asset",
     "unknown-change",

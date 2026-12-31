@@ -26,9 +26,10 @@
 //! without both `allow-scripts` and `allow-same-origin` are left alone, as are
 //! HTML bodies over 8 MiB or with no `Content-Length`.
 
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::{to_bytes, Body};
 use axum::extract::Request;
@@ -36,7 +37,7 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -48,8 +49,36 @@ const STATE_PATH: &str = "/__hotreload/state";
 const STATUS_PATH: &str = "/__hotreload/status";
 const EVENTS_PATH: &str = "/__hotreload/events";
 const SCRIPT_PATH: &str = "/__hotreload.js";
+const REPORT_PATH: &str = "/__hotreload/report";
+const REPORTS_RESET_PATH: &str = "/__hotreload/reports/reset";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 16 * 1024;
+const MAX_REPORT_BYTES: usize = 1024;
+
+/// The browser reload reason allowlist; it matches `RELOAD_REASONS` in live.js.
+pub const RELOAD_REASONS: &[&str] = &[
+    "asset",
+    "unknown-change",
+    "style-unavailable",
+    "no-dom",
+    "no-baseline",
+    "no-baseline-stamp",
+    "baseline-race",
+    "fetch-failed",
+    "non-html",
+    "redirected",
+    "missing-document",
+    "document-changed",
+    "head-changed",
+    "inline-style-csp",
+    "script-changed",
+    "shape-changed",
+    "template-changed",
+];
+/// How many recent reload reports the status keeps.
+pub const RELOAD_REPORT_HISTORY_LIMIT: usize = 32;
+/// How many generation buckets the status keeps.
+pub const RELOAD_REPORT_GENERATION_LIMIT: usize = 16;
 
 const LIVE_RELOAD_SCRIPT: &str = include_str!("live.js");
 
@@ -70,6 +99,30 @@ fn client_script_hash() -> &'static str {
     })
 }
 
+/// Why a browser reload report was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportError {
+    /// The reason is not in [`RELOAD_REASONS`].
+    InvalidReason,
+}
+
+impl std::fmt::Display for ReportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReportError::InvalidReason => formatter.write_str("invalid-reload-reason"),
+        }
+    }
+}
+
+impl std::error::Error for ReportError {}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
 /// Why the generation changed: a full page reload or a stylesheet swap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Mode {
@@ -84,6 +137,86 @@ impl Mode {
             Mode::Reload => "reload",
             Mode::Styles => "styles",
         }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct ReasonAggregate {
+    count: u64,
+    first_seen_ms: u64,
+    last_seen_ms: u64,
+    first_generation: u64,
+    last_generation: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct GenerationAggregate {
+    generation: u64,
+    count: u64,
+    by_reason: BTreeMap<String, u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ReportEntry {
+    reason: String,
+    generation: u64,
+    seen_ms: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ReloadReports {
+    total: u64,
+    by_reason: BTreeMap<String, ReasonAggregate>,
+    by_generation: VecDeque<GenerationAggregate>,
+    recent: VecDeque<ReportEntry>,
+    last: Option<ReportEntry>,
+}
+
+impl ReloadReports {
+    fn record(&mut self, reason: &str, generation: u64, seen_ms: u64) {
+        self.total = self.total.saturating_add(1);
+        let aggregate = self
+            .by_reason
+            .entry(reason.to_string())
+            .or_insert(ReasonAggregate {
+                first_seen_ms: seen_ms,
+                first_generation: generation,
+                ..ReasonAggregate::default()
+            });
+        aggregate.count = aggregate.count.saturating_add(1);
+        aggregate.last_seen_ms = seen_ms;
+        aggregate.last_generation = generation;
+
+        if let Some(bucket) = self
+            .by_generation
+            .iter_mut()
+            .find(|bucket| bucket.generation == generation)
+        {
+            bucket.count = bucket.count.saturating_add(1);
+            *bucket.by_reason.entry(reason.to_string()).or_insert(0) += 1;
+        } else {
+            let mut by_reason = BTreeMap::new();
+            by_reason.insert(reason.to_string(), 1);
+            self.by_generation.push_back(GenerationAggregate {
+                generation,
+                count: 1,
+                by_reason,
+            });
+            while self.by_generation.len() > RELOAD_REPORT_GENERATION_LIMIT {
+                self.by_generation.pop_front();
+            }
+        }
+
+        let entry = ReportEntry {
+            reason: reason.to_string(),
+            generation,
+            seen_ms,
+        };
+        self.recent.push_back(entry.clone());
+        while self.recent.len() > RELOAD_REPORT_HISTORY_LIMIT {
+            self.recent.pop_front();
+        }
+        self.last = Some(entry);
     }
 }
 
@@ -102,6 +235,8 @@ struct Status {
     paths: Vec<String>,
     /// Optional versioned host journal merged into the status JSON.
     journal: Option<serde_json::Value>,
+    /// Bounded aggregate of browser reload reports.
+    reload_reports: ReloadReports,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -300,6 +435,33 @@ impl LiveReload {
         status_json(&self.status)
     }
 
+    /// Record one validated reload report and aggregate it by reason and generation.
+    ///
+    /// The entry stores only the reason, generation and host time: no URL,
+    /// headers, cookies or browser data are kept.
+    pub fn report_reload(&self, reason: &str, generation: u64) -> Result<(), ReportError> {
+        if !RELOAD_REASONS.contains(&reason) {
+            return Err(ReportError::InvalidReason);
+        }
+        let mut status = self.lock();
+        status
+            .reload_reports
+            .record(reason, generation, unix_ms());
+        Ok(())
+    }
+
+    /// Clear all reload report aggregates and return the cleared count.
+    ///
+    /// The build generation, error and mode are unchanged. This is an in-memory
+    /// operation with no persistence.
+    pub fn reset_reload_reports(&self) -> u64 {
+        let mut status = self.lock();
+        let cleared = status.reload_reports.total;
+        status.reload_reports = ReloadReports::default();
+        self.publish(&status);
+        cleared
+    }
+
     /// Add the live-refresh routes and HTML injection to `router`.
     ///
     /// The four paths are reserved:
@@ -308,6 +470,8 @@ impl LiveReload {
     /// * `GET /__hotreload/status` returns JSON build state with `no-store`.
     /// * `GET /__hotreload/events` streams build state as Server-Sent Events.
     /// * `GET /__hotreload.js` returns the client with `no-store`.
+    /// * `POST /__hotreload/report` records one browser reload report.
+    /// * `POST /__hotreload/reports/reset` clears the bounded report aggregates.
     ///
     /// Existing routes and the fallback are kept. A duplicate reserved route
     /// is a normal Axum route conflict.
@@ -364,11 +528,29 @@ impl LiveReload {
             let live = events_live.clone();
             async move { live.events().await }
         });
+        let report_live = self.clone();
+        let report = post(move |request: Request| {
+            let live = report_live.clone();
+            async move { handle_report(live, request).await }
+        });
+        let reset_live = self.clone();
+        let reset = post(move || {
+            let live = reset_live.clone();
+            async move {
+                let cleared = live.reset_reload_reports();
+                json_response(
+                    StatusCode::OK,
+                    serde_json::json!({"reset": true, "cleared": cleared}),
+                )
+            }
+        });
         router
             .route(STATE_PATH, state)
             .route(STATUS_PATH, status)
             .route(EVENTS_PATH, events)
             .route(SCRIPT_PATH, script)
+            .route(REPORT_PATH, report)
+            .route(REPORTS_RESET_PATH, reset)
             .layer(axum::middleware::from_fn(live_reload_middleware))
     }
 
@@ -384,6 +566,14 @@ fn status_json(status: &Arc<Mutex<Status>>) -> String {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     status_json_value(&status)
+}
+
+fn report_entry_json(entry: &ReportEntry) -> serde_json::Value {
+    serde_json::json!({
+        "reason": entry.reason,
+        "generation": entry.generation,
+        "seen_ms": entry.seen_ms,
+    })
 }
 
 fn status_json_value(status: &Status) -> String {
@@ -406,7 +596,108 @@ fn status_json_value(status: &Status) -> String {
         }
         value["journal"] = journal.clone();
     }
+    let reports = &status.reload_reports;
+    let by_reason: serde_json::Map<String, serde_json::Value> = reports
+        .by_reason
+        .iter()
+        .map(|(reason, aggregate)| {
+            (
+                reason.clone(),
+                serde_json::json!({
+                    "count": aggregate.count,
+                    "first_seen_ms": aggregate.first_seen_ms,
+                    "last_seen_ms": aggregate.last_seen_ms,
+                    "first_generation": aggregate.first_generation,
+                    "last_generation": aggregate.last_generation,
+                }),
+            )
+        })
+        .collect();
+    let by_generation: Vec<serde_json::Value> = reports
+        .by_generation
+        .iter()
+        .map(|bucket| {
+            serde_json::json!({
+                "generation": bucket.generation,
+                "count": bucket.count,
+                "by_reason": bucket.by_reason,
+            })
+        })
+        .collect();
+    let recent: Vec<serde_json::Value> = reports.recent.iter().map(report_entry_json).collect();
+    let last = reports.last.as_ref().map(report_entry_json);
+    value["reload_reports"] = serde_json::json!({
+        "total": reports.total,
+        "by_reason": by_reason,
+        "by_generation": by_generation,
+        "recent": recent,
+        "last": last,
+        "limits": {
+            "recent": RELOAD_REPORT_HISTORY_LIMIT,
+            "generations": RELOAD_REPORT_GENERATION_LIMIT,
+        },
+    });
+    value["last_reload_report"] = serde_json::to_value(&last).unwrap_or(serde_json::Value::Null);
     value.to_string()
+}
+
+fn json_response(status: StatusCode, value: serde_json::Value) -> Response {
+    let mut response = Response::new(Body::from(value.to_string()));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn handle_report(live: LiveReload, request: Request) -> Response {
+    let bytes = match to_bytes(request.into_body(), MAX_REPORT_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return json_response(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                serde_json::json!({"error": "report-too-large"}),
+            );
+        }
+    };
+    let value: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(value) => value,
+        Err(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                serde_json::json!({"error": "invalid-report"}),
+            );
+        }
+    };
+    let Some(reason) = value.get("reason").and_then(serde_json::Value::as_str) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"error": "invalid-report"}),
+        );
+    };
+    let generation = match value.get("generation") {
+        None | Some(serde_json::Value::Null) => 0,
+        Some(generation) => match generation.as_u64() {
+            Some(generation) => generation,
+            None => {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    serde_json::json!({"error": "invalid-report"}),
+                );
+            }
+        },
+    };
+    match live.report_reload(reason, generation) {
+        Ok(()) => json_response(StatusCode::OK, serde_json::json!({"ok": true})),
+        Err(_) => json_response(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"error": "invalid-reload-reason"}),
+        ),
+    }
 }
 
 /// Keep the overlay useful without letting a pathological compiler log fill
@@ -1894,5 +2185,153 @@ mod tests {
         let done = next_event_frame(&mut body).await;
         assert!(done.contains("\"runtime_error\":null"), "{done}");
         assert!(done.contains("\"generation\":1"), "{done}");
+    }
+
+    #[tokio::test]
+    async fn reload_reports_aggregate_validate_reset_and_keep_last() {
+        let live = LiveReload::new();
+        assert_eq!(live.report_reload("bogus", 1), Err(ReportError::InvalidReason));
+        live.report_reload("asset", 1).unwrap();
+        live.report_reload("asset", 1).unwrap();
+        live.report_reload("shape-changed", 2).unwrap();
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        let reports = &status["reload_reports"];
+        assert_eq!(reports["total"], 3);
+        assert_eq!(reports["by_reason"]["asset"]["count"], 2);
+        assert_eq!(reports["by_reason"]["asset"]["first_generation"], 1);
+        assert_eq!(reports["by_reason"]["asset"]["last_generation"], 1);
+        assert!(reports["by_reason"]["asset"]["first_seen_ms"].as_u64().unwrap() > 0);
+        assert_eq!(reports["by_reason"]["shape-changed"]["count"], 1);
+        assert_eq!(reports["by_generation"].as_array().unwrap().len(), 2);
+        assert_eq!(reports["by_generation"][0]["generation"], 1);
+        assert_eq!(reports["by_generation"][0]["by_reason"]["asset"], 2);
+        assert_eq!(reports["recent"].as_array().unwrap().len(), 3);
+        assert_eq!(status["last_reload_report"]["reason"], "shape-changed");
+        assert_eq!(status["last_reload_report"]["generation"], 2);
+        assert_eq!(reports["limits"]["recent"], RELOAD_REPORT_HISTORY_LIMIT);
+
+        let app = live.clone().wrap(Router::new());
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(REPORT_PATH)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"reason":"asset","generation":3}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(REPORT_PATH)
+                    .body(Body::from(r#"{"reason":"not-a-reason","generation":1}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(body(response).await.contains("invalid-reload-reason"));
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(REPORT_PATH)
+                    .body(Body::from(r#"{"reason":"asset","generation":-1}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(REPORT_PATH)
+                    .body(Body::from(vec![b'x'; MAX_REPORT_BYTES + 1]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let response = app
+            .clone()
+            .oneshot(Request::get(STATUS_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status: serde_json::Value = serde_json::from_str(&body(response).await).unwrap();
+        assert_eq!(status["reload_reports"]["total"], 4);
+        assert_eq!(status["reload_reports"]["by_generation"].as_array().unwrap().len(), 3);
+
+        let response = app
+            .clone()
+            .oneshot(Request::post(REPORTS_RESET_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let reset: serde_json::Value = serde_json::from_str(&body(response).await).unwrap();
+        assert_eq!(reset["reset"], true);
+        assert_eq!(reset["cleared"], 4);
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(status["reload_reports"]["total"], 0);
+        assert_eq!(status["reload_reports"]["by_reason"], serde_json::json!({}));
+        assert_eq!(status["last_reload_report"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn reload_report_history_and_generation_buckets_are_bounded() {
+        let live = LiveReload::new();
+        for generation in 1..=40u64 {
+            live.report_reload("asset", generation).unwrap();
+        }
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        let reports = &status["reload_reports"];
+        assert_eq!(reports["total"], 40);
+        assert_eq!(reports["by_reason"]["asset"]["count"], 40);
+        assert_eq!(reports["by_reason"]["asset"]["first_generation"], 1);
+        assert_eq!(reports["by_reason"]["asset"]["last_generation"], 40);
+        let recent = reports["recent"].as_array().unwrap();
+        assert_eq!(recent.len(), RELOAD_REPORT_HISTORY_LIMIT);
+        assert_eq!(recent[0]["generation"], 9);
+        assert_eq!(recent.last().unwrap()["generation"], 40);
+        let generations = reports["by_generation"].as_array().unwrap();
+        assert_eq!(generations.len(), RELOAD_REPORT_GENERATION_LIMIT);
+        assert_eq!(generations[0]["generation"], 25);
+        assert_eq!(generations.last().unwrap()["generation"], 40);
+        // Reset leaves the serving generation alone and returns the cleared count.
+        live.bump();
+        assert_eq!(live.reset_reload_reports(), 40);
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(status["generation"], 1);
+        assert_eq!(status["reload_reports"]["total"], 0);
+    }
+
+    #[test]
+    fn concurrent_reload_reports_keep_exact_counts() {
+        let live = Arc::new(LiveReload::new());
+        let mut threads = Vec::new();
+        for worker in 0..8u64 {
+            let live = Arc::clone(&live);
+            threads.push(std::thread::spawn(move || {
+                for index in 0..50u64 {
+                    let reason = if index % 2 == 0 { "asset" } else { "head-changed" };
+                    live.report_reload(reason, worker % 4).unwrap();
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let status: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        let reports = &status["reload_reports"];
+        assert_eq!(reports["total"], 400);
+        assert_eq!(reports["by_reason"]["asset"]["count"], 200);
+        assert_eq!(reports["by_reason"]["head-changed"]["count"], 200);
+        let sum: u64 = reports["by_generation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|bucket| bucket["count"].as_u64().unwrap())
+            .sum();
+        assert_eq!(sum, 400);
     }
 }

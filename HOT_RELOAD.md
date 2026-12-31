@@ -1185,6 +1185,61 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Reload reason aggregate (R15)
+
+`POST /__hotreload/report` accepts a JSON body `{ "reason": string,
+"generation": number }` up to 1 KiB. The reason must be one of the 17
+allowlisted causes that `live.js` reports:
+
+- `asset` — an asset version changed the page;
+- `unknown-change` — a generation changed without a matching rule;
+- `style-unavailable` — a stylesheet target could not be replaced;
+- `no-dom` — no DOM parser or document was available;
+- `no-baseline` — no baseline document was stored;
+- `no-baseline-stamp` — the baseline had no generation stamp;
+- `baseline-race` — the baseline changed while it was being read;
+- `fetch-failed` — the baseline fetch failed;
+- `non-html` — the baseline was not HTML;
+- `redirected` — the baseline request redirected;
+- `missing-document` — the response had no document element;
+- `document-changed` — the document root differed from the baseline;
+- `head-changed` — the head differed from the baseline;
+- `inline-style-csp` — an inline style could not be restored under CSP;
+- `script-changed` — a script differed from the baseline;
+- `shape-changed` — the DOM shape differed from a safe patch;
+- `template-changed` — template content differed from a safe patch.
+
+An unknown reason returns HTTP 400 `invalid-reload-reason`; malformed JSON or a
+negative generation returns 400 `invalid-report`; an oversized body returns 413
+`report-too-large`. Only the reason, generation and host timestamp are stored:
+no URL, header, cookie or other browser data is kept, and nothing is persisted.
+
+`GET /__hotreload/status` includes `reload_reports`: `total`, `by_reason`
+(count, first/last seen in milliseconds, first/last generation), bounded
+`by_generation` buckets (last 16 generations with per-reason counts), a bounded
+`recent` ring (last 32 reports), `last`, and `limits`. The top-level
+`last_reload_report` keeps the last report for compatibility. The build
+`generation`, error and mode are separate and are not changed by reporting.
+
+`POST /__hotreload/reports/reset` clears the in-memory report aggregate only,
+returns `{ "reset": true, "cleared": n }`, keeps the serving generation, and
+publishes the empty status to open event streams. `hotreload-reports [--url
+http://127.0.0.1:3000] [--json]` reads the aggregate over HTTP, and
+`hotreload-reports --reset` clears it. There is no `iron status` command or dev
+MCP server in this tree, so those surfaces are not added here.
+
+Review loop: start `iron dev --refresh` (or `hotreload --refresh`), use the app
+normally, then run `hotreload-reports` or read `/__hotreload/status`. Look at the
+highest `by_reason` counts for unexpected full reloads, use `last_generation`
+and `by_generation` to find the change that caused them, then reset before the
+next review so old counts do not mix with new ones. The reason list stays in
+step with `RELOAD_REASONS` in `crates/hotreload-axum/src/live.js` and
+`RELOAD_REASONS` in `live.rs` (R07 may add reasons; update both and this list).
+
+Tests in `live.rs` cover aggregation by reason and generation, first/last seen,
+unknown reason rejection, malformed and oversized bodies, the 32-entry recent
+ring and 16-generation bucket limits, reset scope, and concurrent reports.
+
 ## Project config and scaffold (R14)
 
 `hotreload.toml` is a flat TOML config with an optional `[hotreload]` header.
