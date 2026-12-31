@@ -34,9 +34,9 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use hotreload::{
-    CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate, HostJournal,
-    LoadError, MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy, Watcher,
-    WorkerManifest,
+    CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate,
+    HostJournal, LoadError, MigrationLedger, Profile, Reloader, RouteState, TestWindowPolicy,
+    Watcher, WorkerManifest,
 };
 use hotreload_axum::{HotReload, LiveReload};
 
@@ -67,8 +67,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     if raw.first().map(String::as_str) == Some("init") {
         return run_init(&raw[1..]);
     }
-    let options = Options::parse(raw)
-        .map_err(|message| UsageError(format!("{message}\n\n{}", usage())))?;
+    let options =
+        Options::parse(raw).map_err(|message| UsageError(format!("{message}\n\n{}", usage())))?;
     if options.help {
         println!("{}", usage());
         return Ok(());
@@ -134,9 +134,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         (Some(gate), _) => Some(gate.clone()),
         (None, Some(path)) => WorkerManifest::load(path)?
             .health_probe()
-            .map(|(method, path)| {
-                HealthGate::new(method, path).map_err(|error| error.to_string())
-            })
+            .map(|(method, path)| HealthGate::new(method, path).map_err(|error| error.to_string()))
             .transpose()?,
         (None, None) => None,
     };
@@ -563,9 +561,7 @@ fn load_project_config(args: &[String]) -> Result<(ProjectConfig, Option<PathBuf
     while index < args.len() {
         match args[index].as_str() {
             "--config" => {
-                let path = args
-                    .get(index + 1)
-                    .ok_or("--config needs a path")?;
+                let path = args.get(index + 1).ok_or("--config needs a path")?;
                 explicit = Some(PathBuf::from(path));
                 index += 2;
                 continue;
@@ -659,7 +655,10 @@ impl Options {
         let mut poll_ms = cfg.poll_ms.unwrap_or(DEFAULT_POLL_MS);
         let settle_ms = cfg.settle_ms.unwrap_or(SETTLE_MS);
         let mut worker_manifest = cfg.worker_manifest.as_deref().map(&resolve);
-        let mut health_method = cfg.health_method.clone().unwrap_or_else(|| "GET".to_string());
+        let mut health_method = cfg
+            .health_method
+            .clone()
+            .unwrap_or_else(|| "GET".to_string());
         let mut health_path = cfg.health_path.clone();
         let mut health_timeout_ms = cfg.health_timeout_ms.unwrap_or(2_000);
         let mut health_retries = cfg.health_retries.unwrap_or(0);
@@ -727,10 +726,12 @@ impl Options {
                     health_method = args.next().ok_or("--health-method needs GET or HEAD")?
                 }
                 "--health-timeout-ms" => {
-                    let value = args.next().ok_or("--health-timeout-ms needs milliseconds")?;
-                    health_timeout_ms = value.parse().map_err(|_| {
-                        format!("--health-timeout-ms needs a number, got {value}")
-                    })?;
+                    let value = args
+                        .next()
+                        .ok_or("--health-timeout-ms needs milliseconds")?;
+                    health_timeout_ms = value
+                        .parse()
+                        .map_err(|_| format!("--health-timeout-ms needs a number, got {value}"))?;
                 }
                 "--health-retries" => {
                     let value = args.next().ok_or("--health-retries needs a count")?;
@@ -742,9 +743,9 @@ impl Options {
                 "--restart-on-cap" => restart_on_cap = true,
                 "--max-generations" => {
                     let value = args.next().ok_or("--max-generations needs a count")?;
-                    max_generations = value.parse().map_err(|_| {
-                        format!("--max-generations needs a number, got {value}")
-                    })?;
+                    max_generations = value
+                        .parse()
+                        .map_err(|_| format!("--max-generations needs a number, got {value}"))?;
                 }
                 "--drain-warn-ms" => {
                     let value = args.next().ok_or("--drain-warn-ms needs milliseconds")?;
@@ -847,7 +848,10 @@ impl Options {
             if release {
                 return Err("--release is only meaningful when building a Cargo worker".into());
             }
-            if build_command.as_deref().is_some_and(|value| value.trim().is_empty()) {
+            if build_command
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
                 return Err("config-invalid-build-command: build_command must not be empty".into());
             }
             if build_command.is_none() && !library.is_file() {
@@ -879,7 +883,9 @@ impl Options {
             });
         }
         if build_command.is_some() {
-            return Err("build_command requires a library path (--library or config library)".into());
+            return Err(
+                "build_command requires a library path (--library or config library)".into(),
+            );
         }
         let manifest = manifest.ok_or("--manifest is required unless --library is used")?;
         let package = package.ok_or("--package is required unless --library is used")?;
@@ -948,7 +954,9 @@ fn run_init(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut target = None;
     for arg in args {
         if arg.starts_with('-') {
-            return Err(format!("init: unknown option {arg}\n\nUsage: hotreload init [directory]").into());
+            return Err(
+                format!("init: unknown option {arg}\n\nUsage: hotreload init [directory]").into(),
+            );
         }
         if target.is_some() {
             return Err("init: expected at most one directory".into());
@@ -1180,15 +1188,8 @@ mod tests {
         )
         .unwrap();
         let config_text = config.to_string_lossy().into_owned();
-        let options = parse(&[
-            "--config",
-            &config_text,
-            "--poll",
-            "99",
-            "--watch",
-            "other",
-        ])
-        .unwrap();
+        let options =
+            parse(&["--config", &config_text, "--poll", "99", "--watch", "other"]).unwrap();
         assert_eq!(options.manifest.as_deref(), Some(manifest.as_path()));
         assert_eq!(options.bind, "127.0.0.1:3100");
         assert_eq!(options.poll_ms, 99);
@@ -1218,7 +1219,10 @@ mod tests {
         assert_eq!(options.package.as_deref(), Some("hotreload-demo-guest"));
         assert_eq!(
             options.manifest,
-            Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/guest/Cargo.toml"))
+            Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../examples/hot-reload/guest/Cargo.toml")
+            )
         );
         assert_eq!(options.bind, "127.0.0.1:3100");
     }
@@ -1237,7 +1241,10 @@ mod tests {
         ] {
             assert!(project.join(name).is_file(), "missing {name}");
         }
-        let config = project.join("hotreload.toml").to_string_lossy().into_owned();
+        let config = project
+            .join("hotreload.toml")
+            .to_string_lossy()
+            .into_owned();
         let options = parse(&["--config", &config]).expect("scaffold config parses");
         assert_eq!(options.package.as_deref(), Some("hotreload-scaffold"));
         assert_eq!(options.worker_manifest, Some(project.join("worker.json")));
