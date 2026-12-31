@@ -123,9 +123,9 @@ pub use protocol::{CancellationToken, Request, Response, WebSocketFrame};
 pub use builder::{BuildError, CargoBuilder, Profile};
 #[cfg(feature = "loader")]
 pub use loader::{Generation, HandleError, LoadError, WebSocketBus};
+pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 #[cfg(feature = "loader")]
 pub use reloader::{GenerationSource, Reloader};
-pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 pub use safeguards::{
     CanaryState, DrainAction, DrainTracker, GenerationLimiter, HealthGate, HealthReport,
     HostJournal, MigrationLedger, RouteState, SafeguardError, TestWindowPolicy, TestWindowStatus,
