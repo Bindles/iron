@@ -13,10 +13,12 @@
 //! state for nothing.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::loader::{Generation, HandleError, LoadError};
 use crate::protocol::{Request, Response, StreamEvent};
+use crate::safeguards::HealthGate;
 use crate::spec;
 use crate::staging::DEFAULT_SWEEP_AGE;
 
@@ -118,11 +120,16 @@ pub trait GenerationSource: Send + Sync {
 /// The current generation plus the artifact path most recently loaded.
 pub struct Reloader {
     state: Mutex<State>,
+    in_flight: AtomicU64,
 }
 
 struct State {
     path: PathBuf,
     current: Arc<Generation>,
+    /// Optional read-only health gate for candidates and canary promotion.
+    health: Option<HealthGate>,
+    /// Ready canary generation, isolated from normal traffic until promotion.
+    canary: Option<Arc<Generation>>,
     /// Content hash and byte length of the artifact the current generation
     /// came from. `None` when the signature could not be read, which forces a
     /// load rather than a skipped one.
@@ -205,8 +212,11 @@ impl Reloader {
             state: Mutex::new(State {
                 path,
                 current: generation,
+                health: None,
+                canary: None,
                 signature,
             }),
+            in_flight: AtomicU64::new(0),
         })
     }
 
@@ -463,6 +473,27 @@ impl Reloader {
             }
         }
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        let gate = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .health
+            .clone();
+        if let Some(gate) = gate {
+            let report = gate.check(|method, path| {
+                generation
+                    .handle(Request::new(method, path))
+                    .map(|response| response.status)
+                    .map_err(|error| error.to_string())
+            });
+            if !report.ok {
+                return Err(LoadError::Unhealthy(
+                    report
+                        .last_error
+                        .unwrap_or_else(|| "health check failed".to_string()),
+                ));
+            }
+        }
         {
             let serving = self.current();
             if let (Some(old), Some(new)) = (serving.manifest(), generation.manifest()) {
@@ -479,6 +510,7 @@ impl Reloader {
             let old = std::mem::replace(&mut state.current, Arc::clone(&generation));
             state.path = path;
             state.signature = Some(signature);
+            state.canary = None;
             old
         };
         drop(old);
@@ -510,7 +542,116 @@ impl Reloader {
     ///
     /// Returns when the generation's dispatch returns.
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
-        self.current().handle(request)
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let result = self.current().handle(request);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        result
+    }
+
+    /// Configure the read-only health gate used before publishing a candidate.
+    pub fn set_health_gate(&self, gate: Option<HealthGate>) {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .health = gate;
+    }
+
+    /// Requests currently pinned to a generation.
+    pub fn in_flight(&self) -> u64 {
+        self.in_flight.load(Ordering::SeqCst)
+    }
+
+    /// Snapshot the ready canary generation, if any.
+    pub fn canary(&self) -> Option<Arc<Generation>> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .canary
+            .clone()
+    }
+
+    /// Load a candidate as a canary without changing normal traffic. The
+    /// configured health gate runs before the canary becomes ready.
+    pub fn load_canary_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
+        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
+        let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        let gate = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .health
+            .clone();
+        if let Some(gate) = gate {
+            let report = gate.check(|method, path| {
+                generation
+                    .handle(Request::new(method, path))
+                    .map(|response| response.status)
+                    .map_err(|error| error.to_string())
+            });
+            if !report.ok {
+                return Err(LoadError::Unhealthy(
+                    report
+                        .last_error
+                        .unwrap_or_else(|| "health check failed".to_string()),
+                ));
+            }
+        }
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .canary = Some(Arc::clone(&generation));
+        Ok(generation)
+    }
+
+    /// Promote the ready canary to primary after a fresh health check.
+    pub fn promote_canary(&self) -> Result<Arc<Generation>, LoadError> {
+        let canary = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .canary
+            .clone()
+            .ok_or_else(|| LoadError::Unhealthy("no canary is ready".to_string()))?;
+        let gate = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .health
+            .clone();
+        if let Some(gate) = gate {
+            let report = gate.check(|method, path| {
+                canary
+                    .handle(Request::new(method, path))
+                    .map(|response| response.status)
+                    .map_err(|error| error.to_string())
+            });
+            if !report.ok {
+                return Err(LoadError::Unhealthy(
+                    report
+                        .last_error
+                        .unwrap_or_else(|| "health check failed".to_string()),
+                ));
+            }
+        }
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let old = std::mem::replace(&mut state.current, Arc::clone(&canary));
+        state.canary = None;
+        drop(state);
+        drop(old);
+        Ok(canary)
+    }
+
+    /// Roll back the ready canary. Normal traffic keeps the primary.
+    pub fn rollback_canary(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .canary
+            .take()
+            .is_some()
     }
 }
 

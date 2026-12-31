@@ -33,7 +33,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use hotreload::{CargoBuilder, Fingerprint, Profile, Reloader, Watcher, WorkerManifest};
+use hotreload::{
+    CanaryState, CargoBuilder, DrainTracker, Fingerprint, GenerationLimiter, HealthGate, HostJournal,
+    MigrationLedger, Profile, Reloader, RouteState, Watcher, WorkerManifest,
+};
 use hotreload_axum::{HotReload, LiveReload};
 
 /// How long the tree must stay still before one change counts as settled.
@@ -105,6 +108,17 @@ fn run() -> Result<(), Box<dyn Error>> {
     // an external builder to replace its output path; an in-place rewrite is
     // not safe on Unix. Windows denies that write while the image is loaded.
     let reloader = Arc::new(Reloader::open(dylib)?);
+    let health_gate = match (&options.health_gate, &options.worker_manifest) {
+        (Some(gate), _) => Some(gate.clone()),
+        (None, Some(path)) => WorkerManifest::load(path)?
+            .health_probe()
+            .map(|(method, path)| {
+                HealthGate::new(method, path).map_err(|error| error.to_string())
+            })
+            .transpose()?,
+        (None, None) => None,
+    };
+    reloader.set_health_gate(health_gate);
     println!("Loaded generation ABI {:#018x}", reloader.current().abi());
 
     let poll = Duration::from_millis(options.poll_ms);
@@ -126,6 +140,18 @@ fn run() -> Result<(), Box<dyn Error>> {
             println!("hotreload: warning: unknown worker capability {capability}");
         }
         status.set_paths(manifest.status_paths());
+        let routes = RouteState::from_manifest(Some(&manifest));
+        let mut ledger = MigrationLedger::new(true);
+        let migrations = ledger.apply(&manifest.migrations).unwrap_or_default();
+        let limiter = GenerationLimiter::new(options.max_generations);
+        let drain = DrainTracker::new(options.drain_warn_ms, options.drain_kill_ms);
+        let canary = CanaryState::new(0);
+        let mut journal = HostJournal::new(options.max_generations);
+        journal.record_routes(&routes);
+        journal.record_migrations(&migrations);
+        journal.record_runtime(&limiter, 0, &drain, &canary, options.canary);
+        journal.record_event("startup", "serving", None);
+        status.set_journal(journal.to_value());
     }
     let status_for_watch = status.clone();
     let reloader_for_watch = Arc::clone(&reloader);
@@ -439,6 +465,11 @@ struct Options {
     open: bool,
     poll_ms: u64,
     worker_manifest: Option<PathBuf>,
+    health_gate: Option<HealthGate>,
+    canary: bool,
+    max_generations: u64,
+    drain_warn_ms: u64,
+    drain_kill_ms: u64,
     help: bool,
 }
 
@@ -456,6 +487,14 @@ impl Options {
         let mut open = false;
         let mut poll_ms = DEFAULT_POLL_MS;
         let mut worker_manifest = None;
+        let mut health_method = "GET".to_string();
+        let mut health_path = None;
+        let mut health_timeout_ms = 2_000_u64;
+        let mut health_retries = 0_u32;
+        let mut canary = false;
+        let mut max_generations = 0_u64;
+        let mut drain_warn_ms = 10_000_u64;
+        let mut drain_kill_ms = 120_000_u64;
         let mut help = false;
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
@@ -483,6 +522,43 @@ impl Options {
                         args.next().ok_or("--worker-manifest needs a path")?,
                     ))
                 }
+                "--health-path" => {
+                    health_path = Some(args.next().ok_or("--health-path needs a path")?)
+                }
+                "--health-method" => {
+                    health_method = args.next().ok_or("--health-method needs GET or HEAD")?
+                }
+                "--health-timeout-ms" => {
+                    let value = args.next().ok_or("--health-timeout-ms needs milliseconds")?;
+                    health_timeout_ms = value.parse().map_err(|_| {
+                        format!("--health-timeout-ms needs a number, got {value}")
+                    })?;
+                }
+                "--health-retries" => {
+                    let value = args.next().ok_or("--health-retries needs a count")?;
+                    health_retries = value
+                        .parse()
+                        .map_err(|_| format!("--health-retries needs a number, got {value}"))?;
+                }
+                "--canary" => canary = true,
+                "--max-generations" => {
+                    let value = args.next().ok_or("--max-generations needs a count")?;
+                    max_generations = value.parse().map_err(|_| {
+                        format!("--max-generations needs a number, got {value}")
+                    })?;
+                }
+                "--drain-warn-ms" => {
+                    let value = args.next().ok_or("--drain-warn-ms needs milliseconds")?;
+                    drain_warn_ms = value
+                        .parse()
+                        .map_err(|_| format!("--drain-warn-ms needs a number, got {value}"))?;
+                }
+                "--drain-kill-ms" => {
+                    let value = args.next().ok_or("--drain-kill-ms needs milliseconds")?;
+                    drain_kill_ms = value
+                        .parse()
+                        .map_err(|_| format!("--drain-kill-ms needs a number, got {value}"))?;
+                }
                 "--open" => open = true,
                 "--poll" => {
                     let value = args.next().ok_or("--poll needs milliseconds")?;
@@ -496,6 +572,23 @@ impl Options {
                 other => return Err(format!("unknown argument {other}")),
             }
         }
+        if health_path.is_none()
+            && (health_method != "GET" || health_timeout_ms != 2_000 || health_retries != 0)
+        {
+            return Err(
+                "--health-method, --health-timeout-ms and --health-retries need --health-path"
+                    .into(),
+            );
+        }
+        let health_gate = match health_path.as_deref() {
+            Some(path) => Some(
+                HealthGate::new(health_method.clone(), path)
+                    .and_then(|gate| gate.with_timeout(health_timeout_ms))
+                    .map(|gate| gate.with_retries(health_retries))
+                    .map_err(|error| error.to_string())?,
+            ),
+            None => None,
+        };
         if help {
             return Ok(Options {
                 manifest: None,
@@ -509,6 +602,11 @@ impl Options {
                 open,
                 poll_ms,
                 worker_manifest,
+                health_gate,
+                canary,
+                max_generations,
+                drain_warn_ms,
+                drain_kill_ms,
                 help,
             });
         }
@@ -534,6 +632,11 @@ impl Options {
                 open,
                 poll_ms,
                 worker_manifest,
+                health_gate,
+                canary,
+                max_generations,
+                drain_warn_ms,
+                drain_kill_ms,
                 help,
             });
         }
@@ -554,6 +657,11 @@ impl Options {
             open,
             poll_ms,
             worker_manifest,
+            health_gate,
+            canary,
+            max_generations,
+            drain_warn_ms,
+            drain_kill_ms,
             help,
         })
     }
@@ -612,6 +720,18 @@ Options:
                      optional JSON manifest for route paths, health, migrations
                      and capabilities; invalid manifests are rejected with a
                      named error
+  --health-path <path>
+  --health-method GET|HEAD
+  --health-timeout-ms <ms>
+  --health-retries <count>
+                     optional read-only health gate before a swap or canary
+                     promotion; a failed gate keeps the old generation serving
+  --canary           load rebuilt candidates as a canary before promotion
+  --max-generations <count>
+                     cap loaded generations (0 disables the cap)
+  --drain-warn-ms <ms>
+  --drain-kill-ms <ms>
+                     drain warnings and restart bound for pinned old generations
   --library <path>   serve a prebuilt artifact; a non-Cargo build may replace
                      it and the watcher will load the new bytes
   -h, --help         print this help

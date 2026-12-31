@@ -100,6 +100,8 @@ struct Status {
     mode: Mode,
     /// Paths from an optional worker manifest; empty without a manifest.
     paths: Vec<String>,
+    /// Optional versioned host journal merged into the status JSON.
+    journal: Option<serde_json::Value>,
 }
 
 /// A reusable live-refresh and build-feedback handle for an Axum host.
@@ -219,6 +221,13 @@ impl LiveReload {
     pub fn set_paths(&self, paths: Vec<String>) {
         let mut status = self.lock();
         status.paths = paths;
+        self.publish(&status);
+    }
+
+    /// Attach a versioned host journal to the status JSON.
+    pub fn set_journal(&self, journal: serde_json::Value) {
+        let mut status = self.lock();
+        status.journal = Some(journal);
         self.publish(&status);
     }
 
@@ -378,7 +387,7 @@ fn status_json(status: &Arc<Mutex<Status>>) -> String {
 }
 
 fn status_json_value(status: &Status) -> String {
-    serde_json::json!({
+    let mut value = serde_json::json!({
         "generation": status.generation,
         "building": status.building,
         "error": status.error,
@@ -386,8 +395,18 @@ fn status_json_value(status: &Status) -> String {
         "last_build_ms": status.last_build_ms,
         "mode": status.mode.as_str(),
         "paths": status.paths,
-    })
-    .to_string()
+    });
+    if let Some(journal) = &status.journal {
+        if let Some(fields) = journal.as_object() {
+            for (key, field) in fields {
+                if key != "generation" {
+                    value[key] = field.clone();
+                }
+            }
+        }
+        value["journal"] = journal.clone();
+    }
+    value.to_string()
 }
 
 /// Keep the overlay useful without letting a pathological compiler log fill
@@ -1227,6 +1246,23 @@ mod tests {
         assert_eq!(value["mode"], "reload");
         assert_eq!(value["runtime_error"], serde_json::Value::Null);
         assert_eq!(live.generation(), 1);
+    }
+
+    #[test]
+    fn status_merges_the_versioned_host_journal() {
+        let live = LiveReload::new();
+        live.set_journal(serde_json::json!({
+            "schema_version": 1,
+            "generation": 99,
+            "state": "serving",
+            "route_fingerprint": "abc"
+        }));
+        let value: serde_json::Value = serde_json::from_str(&live.status_json()).unwrap();
+        assert_eq!(value["schema_version"], 1);
+        assert_eq!(value["state"], "serving");
+        assert_eq!(value["route_fingerprint"], "abc");
+        assert_eq!(value["generation"], 0, "browser generation stays authoritative");
+        assert_eq!(value["journal"]["schema_version"], 1);
     }
 
     #[test]

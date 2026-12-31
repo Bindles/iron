@@ -1112,6 +1112,34 @@ refresh can skip those paths; without a manifest `paths` is an empty list. The
 the JSON out of band. The manifest does not run a pre-swap health gate yet;
 that is the R04/R05 follow-up.
 
+## Generic host safeguards (R04)
+
+`hotreload::safeguards` holds the framework-neutral safety contract shared by
+hosts: `HealthGate` (read-only `GET`/`HEAD`, timeout, retry, fail closed),
+`CanaryState` (isolated candidate, explicit promote/rollback, drain on rollback),
+`RouteState` (stable route fingerprint, added/removed routes, warnings),
+`MigrationLedger` (applied names and destructive-name fence), `DrainTracker`
+(warn once, kill/restart bound), `GenerationLimiter` (load cap) and
+`HostJournal` (versioned JSON status/journal schema).
+
+`Reloader` uses the health gate before a swap or canary promotion. A failed
+gate returns `LoadError::Unhealthy` and keeps the primary serving. A canary is
+loaded with `load_canary_from`, serves normal traffic only after
+`promote_canary`, and is dropped with `rollback_canary`. `Reloader::handle`
+counts in-flight requests and exposes the count with `in_flight()`.
+
+`/__hotreload/status` merges a host journal through `LiveReload::set_journal`;
+the browser's `generation` field stays authoritative and the full journal is
+also present under `journal`. The `hotreload` CLI parses `--health-path`,
+`--health-method`, `--health-timeout-ms`, `--health-retries`, `--canary`,
+`--max-generations`, `--drain-warn-ms` and `--drain-kill-ms`; default flags keep
+a simple worker reload unchanged. The CLI still starts a simple development
+loop, so canary promotion, drain exit code 75 and the load cap are exposed as
+library/status primitives rather than the CLI's default flow.
+
+The journal schema is version 1 and additive: consumers should ignore unknown
+fields. A worker without a manifest still runs with these fields empty.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents

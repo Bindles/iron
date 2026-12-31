@@ -78,6 +78,8 @@ pub enum LoadError {
     Warm(i32),
     /// The worker's optional manifest export was present but invalid.
     Manifest(ManifestError),
+    /// The candidate failed the configured health gate.
+    Unhealthy(String),
 }
 
 impl fmt::Display for LoadError {
@@ -105,6 +107,10 @@ impl fmt::Display for LoadError {
                 "generation warm hook failed with status {status}; keeping the old generation"
             ),
             LoadError::Manifest(error) => write!(formatter, "invalid worker manifest: {error}"),
+            LoadError::Unhealthy(reason) => write!(
+                formatter,
+                "candidate failed the health gate: {reason}; keeping the old generation"
+            ),
         }
     }
 }
@@ -118,6 +124,7 @@ impl std::error::Error for LoadError {
             LoadError::AbiMismatch { .. }
             | LoadError::ProtocolMismatch { .. }
             | LoadError::Warm(_) => None,
+            LoadError::Unhealthy(_) => None,
         }
     }
 }

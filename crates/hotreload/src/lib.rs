@@ -95,6 +95,7 @@ pub mod guest;
 pub mod lifecycle;
 pub mod manifest;
 pub mod protocol;
+pub mod safeguards;
 pub mod spec;
 pub mod staging;
 pub mod watch;
@@ -125,4 +126,5 @@ pub use loader::{Generation, HandleError, LoadError};
 #[cfg(feature = "loader")]
 pub use reloader::{GenerationSource, Reloader};
 pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
+pub use safeguards::{CanaryState, DrainAction, DrainTracker, GenerationLimiter, HealthGate, HealthReport, HostJournal, MigrationLedger, RouteState, SafeguardError};
 pub use watch::{Fingerprint, Watcher};

@@ -129,16 +129,17 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Define one framework-neutral status and journal schema (JSON, versioned) covering generation, state, failure reason, health result, route fingerprint, migration names/count, loaded generations, pin count and drain state.
-- [ ] Port health-gated swap: configurable read-only health path/method, timeout, retry and fail-closed behavior; a failed health check keeps the old generation serving.
-- [ ] Port canary generations with explicit promote and rollback, including isolation of the canary from normal traffic until promotion and drain after rollback.
-- [ ] Port route fingerprinting: record the route listing at load, show added/removed routes in status, and warn when routes disappear or change.
-- [ ] Port migration telemetry and the destructive-migration fence from the framework-neutral contract, without coupling the CLI to iron's database layer.
+- [x] Define one framework-neutral status and journal schema (JSON, versioned) covering generation, state, failure reason, health result, route fingerprint, migration names/count, loaded generations, pin count and drain state.
+- [x] Port health-gated swap: configurable read-only health path/method, timeout, retry and fail-closed behavior; a failed health check keeps the old generation serving.
+- [ ] Port drain exit code 75 wiring in the CLI process loop.
+- [x] Port canary generations with explicit promote and rollback, including isolation of the canary from normal traffic until promotion and drain after rollback.
+- [x] Port route fingerprinting: record the route listing at load, show added/removed routes in status, and warn when routes disappear or change.
+- [x] Port migration telemetry and the destructive-migration fence from the framework-neutral contract, without coupling the CLI to iron's database layer.
 - [ ] Port the reload journal and expose it through `hotreload status` and the status endpoint.
-- [ ] Port the drain bound and in-flight request accounting; stop a timed-out host with a clear exit code instead of hanging forever.
+- [x] Port the drain bound and in-flight request accounting; stop a timed-out host with a clear exit code instead of hanging forever.
 - [ ] Port the generation cap and Unix restart supervisor behavior (coordinate with R10) and show loaded generations and cap in status.
-- [ ] Keep all safeguards optional or default-safe so a simple `hotreload --manifest ... --package ...` keeps working.
-- [ ] Add integration tests for each safeguard and document the CLI flags and status fields.
+- [x] Keep all safeguards optional or default-safe so a simple `hotreload --manifest ... --package ...` keeps working.
+- [x] Add integration tests for each safeguard and document the CLI flags and status fields.
 
 **Exit checks:** Each of the six requested safeguards has a test that shows its pass and fail path; a simple worker still reloads with default flags; `HOT_RELOAD_ADOPTION.md` documents the safe path.
 
