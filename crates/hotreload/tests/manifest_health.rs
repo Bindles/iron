@@ -151,7 +151,9 @@ fn manifest_health_probe_rejects_unhealthy_candidate_without_host_gate() {
     let bad = Temp::new("reject-bad");
     let bad_library = compile_guest(&bad, "fail", "YmFk");
     std::fs::rename(&bad_library, &path).expect("replace artifact");
-    let error = reloader.reload().expect_err("manifest health 503 must fail");
+    let error = reloader
+        .reload()
+        .expect_err("manifest health 503 must fail");
     assert!(matches!(error, LoadError::Unhealthy(_)));
     assert_eq!(body(&reloader), b"hello", "candidate never takes traffic");
 
@@ -196,7 +198,9 @@ fn manifest_health_probe_gates_canary_load_and_promotion() {
 
     let good = Temp::new("canary-good");
     let good_library = compile_guest(&good, "ok", "bmV3");
-    reloader.load_canary_from(&good_library).expect("healthy canary loads");
+    reloader
+        .load_canary_from(&good_library)
+        .expect("healthy canary loads");
     assert!(reloader.canary().is_some());
     assert_eq!(body(&reloader), b"hello", "canary stays isolated");
     reloader.promote_canary().expect("healthy canary promotes");
