@@ -1,9 +1,13 @@
 -- AnTT model of the hot-reload client decision table.
 --
 -- Source: crates/hotreload-axum/src/live.js, function changePlan(change, options),
--- in the feat/iron-core-roundtrip worktree at commit
+-- mirrored from the feat/iron-core-roundtrip worktree at commit
 -- f034d2ce58c6d091cd741f9139381be03eae2626 ("Fix overlapping stylesheet swaps
--- and hold save bursts for a quiet window").
+-- and hold save bursts for a quiet window"; branch commit 9b4052c).
+--
+-- Source pin: changePlan function SHA-256
+-- 82d09b44e221643f2e842feebc1a677d1fc47f14a693bd86ddbe209117d9a6ca
+-- (shared with crates/hotreload-axum/tests/fixtures/change-plan-cases.json).
 --
 -- The model takes the normalized options that the JavaScript reader produces:
 -- styleSwappable and hasDom default to true there, and hasBaseline defaults to

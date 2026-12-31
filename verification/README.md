@@ -61,8 +61,9 @@ bash verification/kani/run-all.sh
 
 `run-all.sh` runs each harness in its own process with a time limit (300 seconds
 by default; set `KANI_HARNESS_TIMEOUT` to change it). Set `KANI_LOG_DIR` to keep
-one log per harness. The current tested commit, loop bounds, input assumptions
-and per-harness pass/fail results are in `verification/kani/RESULTS.md`.
+one log per harness. The current tested source revision (commit and any working-tree changes), loop
+bounds, input assumptions and per-harness pass/fail results are in
+`verification/kani/RESULTS.md`.
 
 The Kani crate is outside the main workspace, so a normal build never links a
 solver. CI runs `bash verification/kani/run-all.sh` in the weekly job, and runs
@@ -167,6 +168,10 @@ This second pair is not wired into CI today.
 - `iron-policy` depends on the full framework, so it stays out of the Kani
   crate; its pure wrappers have spec and contract-mutation tests only.
 - The `hotreload-cabi` proofs cover the ABI, protocol and warm load
-  predicates, the reload swap decision, the stream status decision and the
-  staging sweep decision. Dynamic loading, staging I/O and the watcher stay in
+  predicates, the reload swap decision, the stream status decision, the
+  staging sweep decision and the finite life-cycle model in
+  `crates/hotreload/src/lifecycle.rs`. The model uses three generation slots,
+  two request pins and versions `0..=4`; it does not cover dynamic loading,
+  OS unload behavior, worker panics, TLS destructors or untrusted worker code.
+  Dynamic loading, staging I/O and the watcher stay in
   unit and contract-mutation tests.

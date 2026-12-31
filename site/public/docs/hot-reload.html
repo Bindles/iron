@@ -243,6 +243,7 @@
               <li><a href="#the-development-loop-measured">The development loop, measured</a></li>
               <li><a href="#protocol-v1-proved-by-a-c-worker">Protocol v1, proved by a C worker</a></li>
               <li><a href="#protocol-v2-streaming-by-bounded-callback">Protocol v2, streaming by bounded callback</a></li>
+              <li><a href="#reload-life-cycle-model-and-proof">Reload life-cycle model and proof</a></li>
               <li><a href="#limits-that-are-not-hidden">Limits that are not hidden</a></li>
               <li><a href="#what-was-extracted-and-what-was-not">What was extracted, and what was not</a></li>
             </ol>
@@ -2405,6 +2406,70 @@ checks that 100 fast chunks do not all queue.</li>
 <p>This is response streaming. A request body is still read completely before the
 call, and WebSocket client messages are not carried to the worker. Those need a
 second, bidirectional call; they are not claimed here.</p>
+<h2 id="reload-life-cycle-model-and-proof">Reload life-cycle model and proof</h2>
+<p><code>hotreload::lifecycle</code> is a small finite state machine for the generation life
+cycle. It has <code>Loading</code>, <code>Ready</code>, <code>Current</code>, <code>Draining</code>, <code>Unloaded</code> and <code>Bad</code>
+generation states; three generation slots; a pending-load slot; two request
+pins; and a monotonic version <code>0..=4</code>. Its events are <code>LoadStart</code>, <code>LoadOk</code>,
+<code>LoadFail</code>, <code>Swap</code>, <code>RequestBegin</code>, <code>RequestEnd</code>, <code>Cancel</code>, <code>Rollback</code> and
+<code>Unload</code>.</p>
+<p>The Kani harnesses in <code>verification/kani/src/lifecycle.rs</code> prove the inductive
+invariant over that finite domain. The safety properties are:</p>
+<ul>
+<li>A generation with a request pin never moves to <code>Unloaded</code>, and an unload
+event for a pinned generation is rejected.</li>
+<li><code>LoadFail</code> clears the pending candidate and leaves the current generation,
+its slot and the active requests unchanged.</li>
+<li><code>Swap</code> is one transition: the ready pending generation becomes <code>Current</code>, the
+old current becomes <code>Draining</code>, and the pins stay attached to their
+generation. A candidate with an older or equal version cannot replace the
+current generation.</li>
+<li>Every request keeps the generation named by its pin for its whole life.</li>
+</ul>
+<p>The unit tests in <code>hotreload::lifecycle</code> also exhaust the reachable state graph
+and assert the same properties for every reachable transition.</p>
+<p>The model connects to the host code as follows:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Host code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>LoadStart</code>, <code>LoadOk</code></td>
+<td><code>Reloader::reload_from_outcome</code> stages and calls <code>Generation::adopt_staged</code></td>
+</tr>
+<tr>
+<td><code>LoadFail</code></td>
+<td>A <code>LoadError</code> returns before the state lock; <code>current</code>, <code>path</code> and <code>signature</code> stay unchanged</td>
+</tr>
+<tr>
+<td><code>Swap</code></td>
+<td>The single mutex replacement of <code>state.current</code>; the old <code>Arc&lt;Generation&gt;</code> is dropped after the lock</td>
+</tr>
+<tr>
+<td><code>RequestBegin</code>, <code>RequestEnd</code></td>
+<td><code>Reloader::current()</code> clones the <code>Arc&lt;Generation&gt;</code> before dispatch and drops it after dispatch</td>
+</tr>
+<tr>
+<td><code>Draining</code>, <code>Unload</code></td>
+<td>Old <code>Arc</code> clones keep the library loaded; the last drop runs <code>Generation::drop</code>, the shutdown hook and the library unload</td>
+</tr>
+<tr>
+<td><code>Cancel</code></td>
+<td>An uncommitted staged candidate is discarded</td>
+</tr>
+<tr>
+<td><code>Rollback</code></td>
+<td><code>Reloader::rollback_canary</code> discards a ready canary; the model also covers a candidate rollback before a swap</td>
+</tr>
+</tbody></table></div>
+<p>The model does not cover dynamic-loader and staging I/O, hashing, worker panics
+and unwinding, TLS destructors or thread-local state on Unix, untrusted or
+malicious worker code, OS file locks, the shutdown-hook timeout/leak path, a
+stream future that outlives the synchronous dispatch call, or process teardown.
+The current host also has canary routing and a post-swap test window; those safeguards are outside this model, so it has no <code>Canary</code> or test-window state.</p>
 <h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
 <ul>
 <li><strong>Literal fast path is narrow.</strong> It applies only to same-length plain string

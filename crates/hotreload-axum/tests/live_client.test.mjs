@@ -4,6 +4,7 @@
 // functions when loaded as a CommonJS module; in a browser the same file runs
 // the EventSource and overlay code instead.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -1814,5 +1815,326 @@ describe("trace save helper", () => {
 describe("client marker", () => {
   test("the style text marker is exported for the server to replace", () => {
     expect(STYLE_TEXT).toBe("__HOTRELOAD_STYLE__");
+  });
+});
+
+// The shared fixture is the single source of cases for the real live.js
+// changePlan table and the AnTT model. The AnTT side below reads the model
+// equations from ChangePlan.antt and evaluates the table for each fixture input,
+// so a branch change in either the JS or the model fails this test.
+function anttStripComments(source) {
+  return source.replace(/--[^\n]*/g, "");
+}
+
+function anttTokenize(text) {
+  const tokens = [];
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (/\s/.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (char === "(" || char === ")" || char === "=") {
+      tokens.push(char);
+      index += 1;
+      continue;
+    }
+    const match = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(text.slice(index));
+    if (!match) throw new Error(`AnTT table tokenizer stopped at ${JSON.stringify(text.slice(index, index + 20))}`);
+    tokens.push(match[0]);
+    index += match[0].length;
+  }
+  return tokens;
+}
+
+function anttParseTerm(tokens, state) {
+  const token = tokens[state.index];
+  if (token === undefined) throw new Error("AnTT table ended where a term was expected");
+  if (token === ")" || token === "=") throw new Error(`Unexpected AnTT token ${token}`);
+  if (token === "(") {
+    state.index += 1;
+    const term = anttParseApplication(tokens, state, ")");
+    if (tokens[state.index] !== ")") throw new Error("AnTT table has an unclosed group");
+    state.index += 1;
+    return term;
+  }
+  state.index += 1;
+  return { kind: "atom", name: token };
+}
+
+function anttParseApplication(tokens, state, endToken) {
+  const terms = [];
+  while (state.index < tokens.length && tokens[state.index] !== endToken) {
+    terms.push(anttParseTerm(tokens, state));
+  }
+  if (terms.length === 0) throw new Error("AnTT table has an empty application");
+  if (terms.length === 1) return terms[0];
+  return { kind: "app", head: terms[0], args: terms.slice(1) };
+}
+
+function anttParseEquation(equation) {
+  const equals = equation.indexOf("=");
+  if (equals < 0) throw new Error(`AnTT equation has no equals sign: ${equation}`);
+  const lhs = anttTokenize(equation.slice(0, equals));
+  const name = lhs.shift();
+  if (!name || lhs.length === 0) throw new Error(`AnTT equation has no patterns: ${equation}`);
+  const patterns = anttParseTermList(lhs);
+  const rhsTokens = anttTokenize(equation.slice(equals + 1));
+  const state = { index: 0 };
+  const rhs = anttParseApplication(rhsTokens, state, undefined);
+  if (state.index !== rhsTokens.length) throw new Error(`AnTT equation has trailing tokens: ${equation}`);
+  return { name, patterns, rhs };
+}
+
+function anttParseTermList(tokens) {
+  const state = { index: 0 };
+  const terms = [];
+  while (state.index < tokens.length) terms.push(anttParseTerm(tokens, state));
+  return terms;
+}
+
+function anttExtractEquations(cleanedSource, name) {
+  const lines = cleanedSource.split("\n");
+  const signature = lines.findIndex((line) => new RegExp(`^${name}\\s*:`).test(line));
+  if (signature < 0) throw new Error(`AnTT table has no ${name} signature`);
+  const equations = [];
+  let current = null;
+  for (let index = signature + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "") continue;
+    if (/^\S/.test(line)) {
+      if (new RegExp(`^${name}\\s`).test(line)) {
+        if (current !== null) equations.push(current);
+        current = line;
+        continue;
+      }
+      break;
+    }
+    if (current !== null) current += ` ${line.trim()}`;
+  }
+  if (current !== null) equations.push(current);
+  if (equations.length === 0) throw new Error(`AnTT table has no equations for ${name}`);
+  return equations.map(anttParseEquation);
+}
+
+function anttParseConstructors(cleanedSource) {
+  const constructors = new Set();
+  const lines = cleanedSource.split("\n");
+  let inData = false;
+  for (const line of lines) {
+    if (/^data\s+/.test(line)) {
+      inData = true;
+      continue;
+    }
+    if (!inData) continue;
+    if (/^\S/.test(line)) {
+      inData = false;
+      continue;
+    }
+    if (line.trim() === "") continue;
+    const beforeColon = line.split(":")[0];
+    for (const constructor of beforeColon.trim().split(/\s+/)) {
+      if (constructor) constructors.add(constructor);
+    }
+  }
+  return constructors;
+}
+
+function anttParseModel(source) {
+  const cleaned = anttStripComments(source.replace(/\r\n/g, "\n"));
+  const constructors = anttParseConstructors(cleaned);
+  const definitions = new Map([
+    ["pick", anttExtractEquations(cleaned, "pick")],
+    ["withBaselineReason", anttExtractEquations(cleaned, "withBaselineReason")],
+    ["changePlan", anttExtractEquations(cleaned, "changePlan")],
+  ]);
+
+  function matchPattern(pattern, value, bindings) {
+    if (pattern.kind === "atom") {
+      if (constructors.has(pattern.name)) return value === pattern.name;
+      if (Object.prototype.hasOwnProperty.call(bindings, pattern.name)) {
+        return bindings[pattern.name] === value;
+      }
+      bindings[pattern.name] = value;
+      return true;
+    }
+    if (pattern.kind === "app" && pattern.head.kind === "atom" && constructors.has(pattern.head.name)) {
+      if (!Array.isArray(value) || value[0] !== pattern.head.name || value.length !== pattern.args.length + 1) {
+        return false;
+      }
+      return pattern.args.every((arg, index) => matchPattern(arg, value[index + 1], bindings));
+    }
+    throw new Error(`Unsupported AnTT pattern: ${JSON.stringify(pattern)}`);
+  }
+
+  function evaluateTerm(term, env) {
+    if (term.kind === "atom") {
+      if (Object.prototype.hasOwnProperty.call(env, term.name)) return env[term.name];
+      if (term.name.includes(".")) {
+        const [base, ...fields] = term.name.split(".");
+        let value = env[base];
+        for (const field of fields) {
+          if (value === null || typeof value !== "object" || !(field in value)) {
+            throw new Error(`AnTT field ${term.name} is not bound`);
+          }
+          value = value[field];
+        }
+        return value;
+      }
+      return term.name;
+    }
+    if (term.kind === "app" && term.head.kind === "atom") {
+      const args = term.args.map((arg) => evaluateTerm(arg, env));
+      if (definitions.has(term.head.name)) return call(term.head.name, args);
+      return [term.head.name, ...args];
+    }
+    throw new Error(`Unsupported AnTT term: ${JSON.stringify(term)}`);
+  }
+
+  function call(name, args) {
+    for (const equation of definitions.get(name)) {
+      if (equation.patterns.length !== args.length) continue;
+      const bindings = {};
+      if (equation.patterns.every((pattern, index) => matchPattern(pattern, args[index], bindings))) {
+        return evaluateTerm(equation.rhs, bindings);
+      }
+    }
+    throw new Error(`No AnTT equation for ${name}(${JSON.stringify(args)})`);
+  }
+
+  function evaluateChangePlan(change, normalized) {
+    const changeConstructor =
+      {
+        style: "c-style",
+        "markup-style": "c-markup-style",
+        markup: "c-markup",
+        build: "c-build",
+        asset: "c-asset",
+      }[change] || "c-other";
+    let baselineReason;
+    if (normalized.baselineReason === null || normalized.baselineReason === undefined) {
+      baselineReason = "br-none";
+    } else if (normalized.baselineReason === "baseline-race" || normalized.baselineReason === "no-baseline-stamp") {
+      baselineReason = ["br-some", `r-${normalized.baselineReason}`];
+    } else {
+      throw new Error(`Unsupported baselineReason in fixture: ${normalized.baselineReason}`);
+    }
+    const options = {
+      styleSwappable: normalized.styleSwappable ? "flag-on" : "flag-off",
+      routeSkipped: normalized.routeSkipped ? "flag-on" : "flag-off",
+      hasDom: normalized.hasDom ? "flag-on" : "flag-off",
+      hasBaseline: normalized.hasBaseline ? "flag-on" : "flag-off",
+      baselineReason,
+    };
+    const outcome = call("changePlan", [changeConstructor, options]);
+    if (Array.isArray(outcome) && outcome.length === 2) {
+      if (outcome[0] === "act" && outcome[1].startsWith("a-")) return { action: outcome[1].slice(2) };
+      if (outcome[0] === "reload" && outcome[1].startsWith("r-")) return { reload: outcome[1].slice(2) };
+    }
+    throw new Error(`Unexpected AnTT outcome: ${JSON.stringify(outcome)}`);
+  }
+
+  return { evaluateChangePlan };
+}
+
+function extractLiveChangePlan(source) {
+  const normalized = source.replace(/\r\n/g, "\n");
+  const marker = "  function changePlan(change, options) {";
+  const start = normalized.indexOf(marker);
+  if (start < 0) throw new Error("live.js does not define changePlan");
+  let depth = 0;
+  let seen = false;
+  for (let index = start; index < normalized.length; index += 1) {
+    if (normalized[index] === "{") {
+      depth += 1;
+      seen = true;
+    } else if (normalized[index] === "}") {
+      depth -= 1;
+      if (seen && depth === 0) return normalized.slice(start, index + 1);
+    }
+  }
+  throw new Error("live.js changePlan has unbalanced braces");
+}
+
+function sha256Text(text) {
+  return createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+}
+
+describe("changePlan shared fixture against live.js and AnTT", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/change-plan-cases.json", import.meta.url), "utf8"));
+  const liveSource = readFileSync(new URL("../src/live.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const anttSource = readFileSync(new URL("../../../verification/antt/src/ChangePlan.antt", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const antt = anttParseModel(anttSource);
+
+  test("the fixture pins live.js changePlan and the AnTT source", () => {
+    expect(sha256Text(extractLiveChangePlan(liveSource))).toBe(fixture.source.liveJsChangePlanSha256);
+    expect(sha256Text(anttSource)).toBe(fixture.source.anttSha256);
+    expect(anttSource).toContain(fixture.source.liveJsChangePlanSha256);
+  });
+
+  test("the fixture covers every change and branch option combination exactly once", () => {
+    const { changes, styleSwappable, routeSkipped, hasDom, hasBaseline, baselineReason } = fixture.axes;
+    expect(changes).toEqual(["style", "markup-style", "markup", "build", "asset", "other"]);
+    expect(styleSwappable).toEqual([false, true]);
+    expect(routeSkipped).toEqual([false, true]);
+    expect(hasDom).toEqual([false, true]);
+    expect(hasBaseline).toEqual([false, true]);
+    expect(baselineReason).toEqual([null, "no-baseline-stamp", "baseline-race"]);
+    expect(fixture.cases).toHaveLength(changes.length * 2 * 2 * 2 * 2 * baselineReason.length);
+
+    const seen = new Set();
+    for (const entry of fixture.cases) {
+      expect(Object.keys(entry.options).sort()).toEqual(["baselineReason", "hasBaseline", "hasDom", "routeSkipped", "styleSwappable"]);
+      const key = JSON.stringify([
+        entry.change,
+        entry.options.styleSwappable,
+        entry.options.routeSkipped,
+        entry.options.hasDom,
+        entry.options.hasBaseline,
+        entry.options.baselineReason,
+      ]);
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+    for (const change of changes) {
+      for (const style of styleSwappable) {
+        for (const route of routeSkipped) {
+          for (const dom of hasDom) {
+            for (const baseline of hasBaseline) {
+              for (const reason of baselineReason) {
+                expect(seen.has(JSON.stringify([change, style, route, dom, baseline, reason]))).toBe(true);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(seen.size).toBe(fixture.cases.length);
+  });
+
+  test("real live.js changePlan matches every matrix case", () => {
+    for (const entry of fixture.cases) {
+      const label = `${entry.change} ${JSON.stringify(entry.options)}`;
+      expect({ label, outcome: changePlan(entry.change, entry.options) }).toEqual({ label, outcome: entry.expected });
+    }
+  });
+
+  test("the AnTT table matches every matrix case", () => {
+    for (const entry of fixture.cases) {
+      const label = `${entry.change} ${JSON.stringify(entry.options)}`;
+      expect({ label, outcome: antt.evaluateChangePlan(entry.change, entry.options) }).toEqual({ label, outcome: entry.expected });
+    }
+  });
+
+  test("live.js defaulting and truthiness rules match the fixture and normalized AnTT options", () => {
+    for (const entry of fixture.defaultingCases) {
+      const actual = entry.omitOptions ? changePlan(entry.change) : changePlan(entry.change, entry.options);
+      expect({ label: entry.name, outcome: actual }).toEqual({ label: entry.name, outcome: entry.expected });
+      expect({ label: `AnTT: ${entry.name}`, outcome: antt.evaluateChangePlan(entry.change, entry.normalized) }).toEqual({
+        label: `AnTT: ${entry.name}`,
+        outcome: entry.expected,
+      });
+    }
   });
 });

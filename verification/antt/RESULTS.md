@@ -1,7 +1,8 @@
 # AnTT experiment: recorded proof effort
 
 Status: **passed** on 2026-12-23. Branch: `feat/contract-spec-kani`.
-This is a small experiment, not CI.
+The AnTT checker is a small experiment; its shared-fixture Bun comparison is in
+CI (see below).
 
 ## Environment
 
@@ -110,6 +111,34 @@ this host, including downloads (QEMU 190 MB, AnTT 29 MB, Alpine 17 MB, 7-Zip
 tools), QEMU extraction, initramfs construction and proof iteration. This is
 not pure proof work.
 
+## Shared fixture comparison (Bun)
+
+Recorded 2026-12-24 on branch `feat/contract-spec-kani` (working tree based on
+`94eb67e`, with the shipped `live.js` mirrored from `work/iron-auth-mail` on
+`feat/iron-core-roundtrip` at `9b4052c`; `changePlan` last changed at
+`f034d2ce58c6d091cd741f9139381be03eae2626`).
+
+| Item | Value |
+|---|---|
+| Shared fixture | `crates/hotreload-axum/tests/fixtures/change-plan-cases.json` |
+| Matrix cases | 288: 6 changes × 2 `styleSwappable` × 2 `routeSkipped` × 2 `hasDom` × 2 `hasBaseline` × 3 `baselineReason` |
+| Defaulting cases | 31: missing options, `!== false`, truthy/falsy `routeSkipped`, truthy `baselineReason` and branch precedence |
+| Total fixture cases | 319 |
+| Command | `bun test crates/hotreload-axum/tests/live_client.test.mjs` |
+| Result | 34 pass, 0 fail, 1706 `expect()` calls, 246 ms (Bun 1.4.2, Windows host) |
+| `live.js` `changePlan` pin | SHA-256 `82d09b44e221643f2e842feebc1a677d1fc47f14a693bd86ddbe209117d9a6ca` |
+| `ChangePlan.antt` pin | SHA-256 `54b83946074f8b7a27d7b63b811eee9574dfb2e015c0120523dc3ba07f3443f9` |
+
+The Bun test checks the real `live.js` `changePlan` against every fixture case
+and separately evaluates `changePlan`, `pick` and `withBaselineReason` parsed
+from `src/ChangePlan.antt` against the same cases. The fixture pins both
+sources, so changing either table branch without updating the fixture and
+AnTT source pin fails the test. A temporary mutation of the `live.js` `no-dom`
+branch failed 4 tests, and a temporary mutation of the `ChangePlan.antt` asset
+branch failed 3 tests; both mutations were restored. The standalone AnTT
+checker run recorded above was not repeated after this comment/source-pin-only
+edit to `ChangePlan.antt`; the proof declarations are unchanged.
+
 ## Caveats
 
 - The run used a real Linux kernel and Alpine userland, but on QEMU TCG
@@ -121,4 +150,4 @@ not pure proof work.
 - The proofs cover the normalized decision-table model and the positive
   correction step documented in [README.md](README.md), not the full
   JavaScript client or the full money-allocation algorithm.
-- The experiment is not wired into CI or `cargo` checks.
+- The AnTT checker is not wired into CI or `cargo` checks. Its shared-fixture Bun comparison is in the `live-client` CI job.

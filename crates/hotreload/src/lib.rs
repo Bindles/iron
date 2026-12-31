@@ -20,6 +20,8 @@
 //! * [`watch`] is a deterministic content watcher for development hosts.
 //! * [`spec`] holds the total reference decisions for load validation, the
 //!   generation state, the stream status and the staging sweep.
+//! * [`lifecycle`] is a small finite state model of load, swap, keep-alive,
+//!   drain, cancel and unload; Kani proves its safety invariants.
 //!
 //! # Boundary
 //!
@@ -93,6 +95,7 @@ compile_error!(
 
 pub mod guest;
 pub mod journal;
+pub mod lifecycle;
 pub mod manifest;
 pub mod platform;
 pub mod protocol;
