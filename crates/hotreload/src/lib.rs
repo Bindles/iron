@@ -127,7 +127,7 @@ pub use loader::{Generation, HandleError, LoadError, WebSocketBus};
 #[cfg(feature = "loader")]
 pub use reloader::{
     GenerationSource, LastRequest, Reloader, ReplayError, ReplayReport, ReplaySide,
-    GENERATION_HEADER, MAX_LAST_REQUESTS, TRACE_GENERATION_HEADER,
+    ARTIFACT_IDENTITY_HEADER, GENERATION_HEADER, MAX_LAST_REQUESTS, TRACE_GENERATION_HEADER,
 };
 pub use manifest::{Health, ManifestError, Route, RouteDiff, WorkerManifest};
 pub use safeguards::{

@@ -689,6 +689,9 @@ pub struct HostJournal {
     pub health_checks: u64,
     /// Health probes that failed.
     pub health_failures: u64,
+    /// Fixed artifact identity of the serving generation, when readable.
+    #[serde(default)]
+    pub artifact_identity: Option<String>,
     /// Route fingerprint.
     pub route_fingerprint: Option<String>,
     /// Route count.
@@ -740,6 +743,7 @@ impl HostJournal {
             state: "serving".to_string(),
             failure_reason: None,
             last_error: None,
+            artifact_identity: None,
             last_health_ok: None,
             health_checks: 0,
             health_failures: 0,
@@ -801,6 +805,11 @@ impl HostJournal {
             .health_failures
             .saturating_add(u64::from(report.failures));
         self.last_health_ok = Some(report.ok);
+    }
+
+    /// Record the fixed artifact identity of the serving generation.
+    pub fn record_artifact(&mut self, identity: Option<String>) {
+        self.artifact_identity = identity;
     }
 
     /// Merge route state into the journal.

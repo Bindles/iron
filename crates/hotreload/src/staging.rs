@@ -40,11 +40,12 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::hash::{DefaultHasher, Hasher};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::watch::{self, ARTIFACT_HASH_ALGORITHM};
 
 /// The directory under the system temp folder that holds staged links.
 pub const DIRECTORY_NAME: &str = "hotreload-generations";
@@ -57,6 +58,102 @@ const HASH_CHUNK: usize = 128 * 1024;
 
 /// How old an abandoned staged file must be before a startup sweep removes it.
 pub const DEFAULT_SWEEP_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Named error when the source artifact changes in place during staging or load.
+pub const ARTIFACT_CHANGED_IN_PLACE: &str = "artifact-changed-in-place";
+
+/// One metadata snapshot of an artifact path.
+///
+/// On Unix `dev`, `ino` and the change time identify an inode and an in-place
+/// write. On Windows `std` does not expose a stable file index here, so the
+/// size and modification time are the comparison; the loaded image blocks an
+/// in-place write. A different inode after staging is an atomic replacement
+/// and keeps the staged old bytes safe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub len: u64,
+    pub modified: Option<SystemTime>,
+    pub changed: Option<SystemTime>,
+    pub dev: u64,
+    pub ino: u64,
+}
+
+/// A staged link or copy plus the snapshot and identity it must keep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Staged {
+    pub path: PathBuf,
+    pub snapshot: Snapshot,
+    pub copied: bool,
+    pub identity: String,
+}
+
+/// The stable identity string for a signature, for status and headers.
+pub fn identity_of(signature: (u64, u64)) -> String {
+    format!("{ARTIFACT_HASH_ALGORITHM}:{:016x}:{}", signature.0, signature.1)
+}
+
+/// Read the metadata snapshot of `path`.
+pub fn snapshot(path: &Path) -> std::io::Result<Snapshot> {
+    let metadata = fs::metadata(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(Snapshot {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            changed: Some(UNIX_EPOCH + Duration::new(metadata.ctime().max(0) as u64, metadata.ctime_nsec().max(0) as u32)),
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(Snapshot {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            changed: None,
+            dev: 0,
+            ino: 0,
+        })
+    }
+}
+
+/// Whether two snapshots describe the same inode/file identity.
+#[cfg(test)]
+fn same_file(left: &Snapshot, right: &Snapshot) -> bool {
+    #[cfg(unix)]
+    {
+        left.dev == right.dev && left.ino == right.ino
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (left, right);
+        true
+    }
+}
+
+/// Whether two snapshots have the same size, mtime and change time.
+fn same_version(left: &Snapshot, right: &Snapshot) -> bool {
+    left.len == right.len
+        && left.modified == right.modified
+        && left.changed == right.changed
+        && left.dev == right.dev
+        && left.ino == right.ino
+}
+
+/// The named `artifact-changed-in-place` error.
+pub fn changed_in_place() -> std::io::Error {
+    std::io::Error::new(ErrorKind::Other, ARTIFACT_CHANGED_IN_PLACE)
+}
+
+/// Verify that a staged path still matches the snapshot recorded when staged.
+pub fn verify_staged(staged: &Staged) -> std::io::Result<()> {
+    let now = snapshot(&staged.path)?;
+    if !same_version(&staged.snapshot, &now) {
+        return Err(changed_in_place());
+    }
+    Ok(())
+}
 
 /// What a sweep did.
 ///
@@ -121,16 +218,53 @@ pub fn staging_directory(source: &Path) -> PathBuf {
 /// Returns after one link attempt and at most one local and one fallback
 /// attempt.
 pub fn stage(source: &Path) -> std::io::Result<PathBuf> {
-    match stage_in(&staging_directory(source), source) {
-        Ok((staged, _)) => Ok(staged),
+    stage_checked(source).map(|staged| staged.path)
+}
+
+/// Stage `source` and verify it did not change in place.
+///
+/// The snapshot and fixed hash are read before staging and again from the
+/// staged path after. A source rewrite during staging returns the named
+/// `artifact-changed-in-place` error and removes the staged file. An atomic
+/// path replacement (new inode on Unix) keeps the old staged bytes and is safe.
+pub fn stage_checked(source: &Path) -> std::io::Result<Staged> {
+    stage_checked_with(source, |_| {})
+}
+
+fn stage_checked_with(source: &Path, hook: impl FnOnce(&Path)) -> std::io::Result<Staged> {
+    let before = snapshot(source)?;
+    let before_signature = artifact_signature(source)?;
+    let (path, by) = match stage_in(&staging_directory(source), source) {
+        Ok((staged, by)) => (staged, by),
         Err(_local_error) => {
             // The artifact directory is not writable. The system temp directory
             // is the fallback; a cross-volume link falls back to a copy.
             let fallback = directory();
             fs::create_dir_all(&fallback)?;
-            stage_in(&fallback, source).map(|(staged, _)| staged)
+            stage_in(&fallback, source)?
         }
+    };
+    hook(&path);
+    let after = snapshot(source)?;
+    let staged_snapshot = snapshot(&path)?;
+    let staged_signature = artifact_signature(&path)?;
+    let link_changed = by == StagedBy::Link
+        && (!same_version(&before, &staged_snapshot)
+            || staged_signature != before_signature);
+    let copy_changed = by == StagedBy::Copy
+        && (!same_version(&before, &after)
+            || staged_signature != before_signature
+            || staged_snapshot.len != before.len);
+    if link_changed || copy_changed {
+        let _ = fs::remove_file(&path);
+        return Err(changed_in_place());
     }
+    Ok(Staged {
+        path,
+        snapshot: staged_snapshot,
+        copied: by == StagedBy::Copy,
+        identity: identity_of(staged_signature),
+    })
 }
 
 /// How a staged name got its bytes.
@@ -189,7 +323,7 @@ fn next_counter() -> u64 {
 /// # Ensures
 ///
 /// On `Ok((hash, len))`, `len` is the number of bytes read and `hash` is the
-/// standard-library hasher over all those bytes in order. Equal bytes give an
+/// fixed FNV-1a 64-bit hash over all those bytes in order. Equal bytes give an
 /// equal pair. On `Err`, the read failed and no partial pair is returned.
 ///
 /// # Panics
@@ -206,7 +340,7 @@ fn next_counter() -> u64 {
 pub fn artifact_signature(path: &Path) -> std::io::Result<(u64, u64)> {
     let mut file = fs::File::open(path)?;
     let mut buffer = vec![0u8; HASH_CHUNK];
-    let mut hash = DefaultHasher::new();
+    let mut hash = watch::ARTIFACT_HASH_SEED;
     let mut len = 0u64;
     loop {
         let read = match file.read(&mut buffer) {
@@ -216,9 +350,9 @@ pub fn artifact_signature(path: &Path) -> std::io::Result<(u64, u64)> {
             Err(error) => return Err(error),
         };
         len += read as u64;
-        hash.write(&buffer[..read]);
+        watch::artifact_hash_update(&mut hash, &buffer[..read]);
     }
-    Ok((hash.finish(), len))
+    Ok((hash, len))
 }
 
 /// Remove abandoned staged links older than `older_than`.
@@ -560,6 +694,108 @@ mod tests {
         assert_eq!(fs::read(&staged).unwrap(), b"generation bytes");
         assert_eq!(fs::read(&artifact).unwrap(), b"new bytes");
         let _ = fs::remove_file(&staged);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_fixed_artifact_hash_is_stable_and_identity_strings_match() {
+        assert_eq!(
+            watch::artifact_hash(b""),
+            0xcbf2_9ce4_8422_2325,
+            "FNV-1a 64 offset basis"
+        );
+        assert_eq!(watch::artifact_hash(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(watch::artifact_hash(b"iron"), 6773895175305003099);
+        assert_eq!(
+            identity_of((0x1234, 9)),
+            "fnv1a-64:0000000000001234:9"
+        );
+    }
+
+    #[test]
+    fn stable_stage_keeps_one_link_and_verifies_its_snapshot() {
+        let root = unique_dir("stable");
+        let artifact = root.join("libworker.dll");
+        fs::write(&artifact, b"generation bytes").unwrap();
+        let staged = stage_checked(&artifact).expect("stage");
+        assert_eq!(fs::read(&staged.path).unwrap(), b"generation bytes");
+        assert_eq!(
+            staged.identity,
+            identity_of(artifact_signature(&artifact).unwrap())
+        );
+        verify_staged(&staged).expect("stable snapshot verifies");
+        // An in-place write through the shared link is caught on load check.
+        fs::write(&staged.path, b"changed in place").unwrap();
+        let error = verify_staged(&staged).expect_err("changed snapshot");
+        assert_eq!(error.to_string(), ARTIFACT_CHANGED_IN_PLACE);
+        let (_, kind) = stage_in(&staging_directory(&artifact), &artifact).expect("stage kind");
+        let _ = kind;
+        let _ = fs::remove_file(&staged.path);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn changed_size_mtime_and_same_size_rewrite_are_named_errors() {
+        let root = unique_dir("rewrite");
+        let artifact = root.join("libworker.dll");
+
+        for (label, original, replacement) in [
+            ("changed-size", b"same bytes".as_slice(), b"different length".as_slice()),
+            ("same-size", b"same bytes".as_slice(), b"diff bytes".as_slice()),
+            ("same-bytes-new-mtime", b"same bytes".as_slice(), b"same bytes".as_slice()),
+        ] {
+            fs::write(&artifact, original).unwrap();
+            let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let hook_path = std::rc::Rc::clone(&held);
+            let source = artifact.clone();
+            let error = stage_checked_with(&artifact, move |staged| {
+                fs::write(&source, replacement).unwrap();
+                *hook_path.borrow_mut() = Some(staged.to_path_buf());
+            })
+            .expect_err(label);
+            assert_eq!(error.kind(), ErrorKind::Other);
+            assert_eq!(error.to_string(), ARTIFACT_CHANGED_IN_PLACE);
+            let staged_path = held.borrow().clone().unwrap();
+            assert!(!staged_path.exists(), "a changed stage is removed ({label})");
+        }
+
+        // Snapshot comparison is explicit about mtime, size and inode.
+        let base = Snapshot {
+            len: 4,
+            modified: Some(UNIX_EPOCH + Duration::from_secs(10)),
+            changed: Some(UNIX_EPOCH + Duration::from_secs(10)),
+            dev: 1,
+            ino: 2,
+        };
+        let mut moved = base;
+        moved.modified = Some(UNIX_EPOCH + Duration::from_secs(11));
+        assert!(!same_version(&base, &moved));
+        let mut resized = base;
+        resized.len = 5;
+        assert!(!same_version(&base, &resized));
+        let mut other_inode = base;
+        other_inode.ino = 3;
+        #[cfg(unix)]
+        assert!(!same_file(&base, &other_inode));
+        #[cfg(not(unix))]
+        assert!(same_file(&base, &other_inode));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_atomic_inode_change_keeps_the_staged_bytes() {
+        let root = unique_dir("inode");
+        let artifact = root.join("libworker.dll");
+        fs::write(&artifact, b"old generation").unwrap();
+        let replacement = root.join("replacement.dll");
+        fs::write(&replacement, b"new generation").unwrap();
+        let staged = stage_checked_with(&artifact, |_| {
+            fs::rename(&replacement, &artifact).unwrap();
+        })
+        .expect("atomic replacement is safe");
+        assert_eq!(fs::read(&staged.path).unwrap(), b"old generation");
+        assert_eq!(fs::read(&artifact).unwrap(), b"new generation");
+        let _ = fs::remove_file(&staged.path);
         let _ = fs::remove_dir_all(&root);
     }
 

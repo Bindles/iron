@@ -151,6 +151,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let drain = DrainTracker::new(options.drain_warn_ms, options.drain_kill_ms);
         let canary = CanaryState::new(0);
         let mut journal = HostJournal::new(options.max_generations);
+        journal.record_artifact(reloader.artifact_identity());
         journal.record_routes(&routes);
         journal.record_migrations(&migrations);
         journal.record_runtime(&limiter, 0, &drain, &canary, options.canary);

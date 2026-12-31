@@ -37,6 +37,31 @@ use std::time::{Duration, SystemTime};
 /// Initial state for FNV-style mixing; it is a seed, not a persisted contract.
 const SEED: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
+/// The fixed artifact hash algorithm name used by staging and status.
+pub const ARTIFACT_HASH_ALGORITHM: &str = "fnv1a-64";
+/// Initial state for the fixed artifact hash (FNV-1a 64-bit offset basis).
+pub const ARTIFACT_HASH_SEED: u64 = SEED;
+
+/// Feed bytes into the fixed FNV-1a 64-bit artifact hash.
+///
+/// The primitive is the same FNV-1a seed and prime the watcher uses. It does
+/// not depend on the Rust std hasher or its random state, so equal bytes give
+/// the same value across Rust versions, platforms and read chunk sizes.
+pub fn artifact_hash_update(hash: &mut u64, bytes: &[u8]) {
+    let mut value = *hash;
+    for &byte in bytes {
+        value ^= u64::from(byte);
+        value = value.wrapping_mul(PRIME);
+    }
+    *hash = value;
+}
+
+/// The fixed artifact hash of a byte slice.
+pub fn artifact_hash(bytes: &[u8]) -> u64 {
+    let mut hash = ARTIFACT_HASH_SEED;
+    artifact_hash_update(&mut hash, bytes);
+    hash
+}
 /// Each worker gets at least this many files; a scan with fewer than twice
 /// this stays on the calling thread.
 const FILES_PER_WORKER: usize = 8;

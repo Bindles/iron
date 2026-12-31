@@ -32,6 +32,8 @@ use crate::staging::DEFAULT_SWEEP_AGE;
 pub const GENERATION_HEADER: &str = "x-iron-generation";
 /// Alias used by the trace metadata contract.
 pub const TRACE_GENERATION_HEADER: &str = GENERATION_HEADER;
+/// Response header that carries the fixed artifact identity of the response.
+pub const ARTIFACT_IDENTITY_HEADER: &str = "x-iron-artifact-identity";
 /// How many per-generation last-request entries the host keeps.
 pub const MAX_LAST_REQUESTS: usize = 16;
 
@@ -264,6 +266,10 @@ struct State {
     last_requests: VecDeque<LastRequest>,
     /// Most recent replay comparison.
     last_replay: Option<ReplayReport>,
+    /// Fixed artifact identity of the current generation, when readable.
+    artifact_identity: Option<String>,
+    /// Fixed artifact identity of the ready canary, if any.
+    canary_identity: Option<String>,
 }
 
 struct TestWindowRuntime {
@@ -447,9 +453,14 @@ impl Reloader {
         // Hash the bytes that are actually mapped, not the source path: a
         // replacement between the hash and the load must not become a false
         // `Unchanged`.
-        let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
-        let signature = crate::staging::artifact_signature(&staged).ok();
-        let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        let staged = crate::staging::stage_checked(&path).map_err(LoadError::Stage)?;
+        let signature = crate::staging::artifact_signature(&staged.path).ok();
+        let artifact_identity = Some(staged.identity.clone());
+        let generation = Arc::new(Generation::adopt_staged(&staged.path)?);
+        if let Err(error) = crate::staging::verify_staged(&staged) {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
         if let Err(error) = crate::staging::sweep_next_to(&path, DEFAULT_SWEEP_AGE) {
             eprintln!("hotreload: could not sweep local staged links: {error}");
         }
@@ -472,6 +483,8 @@ impl Reloader {
                 serving_generation: 1,
                 last_requests: VecDeque::new(),
                 last_replay: None,
+                artifact_identity,
+                canary_identity: None,
             }),
             in_flight: AtomicU64::new(0),
             cancelled_calls: AtomicU64::new(0),
@@ -751,11 +764,12 @@ impl Reloader {
         let path = path.as_ref().to_path_buf();
         // Stage first, then hash the exact bytes that would be mapped. Hashing
         // the source path can describe bytes that a concurrent write replaced.
-        let staged = crate::staging::stage(&path).map_err(LoadError::Stage)?;
-        let signature = match crate::staging::artifact_signature(&staged) {
+        let staged = crate::staging::stage_checked(&path).map_err(LoadError::Stage)?;
+        let staged_path = staged.path.clone();
+        let signature = match crate::staging::artifact_signature(&staged_path) {
             Ok(signature) => signature,
             Err(error) => {
-                let _ = std::fs::remove_file(&staged);
+                let _ = std::fs::remove_file(&staged_path);
                 return Err(LoadError::Stage(error));
             }
         };
@@ -766,12 +780,16 @@ impl Reloader {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let decision = spec::reload_decision(state.path == path, state.signature, signature);
             if decision == spec::ReloadAction::Unchanged {
-                let _ = std::fs::remove_file(&staged);
+                let _ = std::fs::remove_file(&staged_path);
                 return Ok(Reloaded::Unchanged);
             }
         }
         self.admit_generation()?;
-        let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        let generation = Arc::new(Generation::adopt_staged(&staged_path)?);
+        if let Err(error) = crate::staging::verify_staged(&staged) {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
         let configured = self
             .state
             .lock()
@@ -797,7 +815,9 @@ impl Reloader {
             let old = std::mem::replace(&mut state.current, Arc::clone(&generation));
             state.path = path;
             state.signature = Some(signature);
+            state.artifact_identity = Some(staged.identity.clone());
             state.canary = None;
+            state.canary_identity = None;
             state.serving_generation = state.serving_generation.saturating_add(1);
             state.test_generation = state.test_generation.saturating_add(1);
             if let Some(policy) = state.test_window_policy.clone() {
@@ -841,13 +861,21 @@ impl Reloader {
     pub fn handle(&self, request: Request) -> Result<Response, HandleError> {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let (generation, serving_generation) = self.current_with_generation();
+        let (generation, serving_generation, artifact_identity) = self.current_with_generation();
         let method = request.method.clone();
         let path = request_path(&request.uri);
         let request = stamped_request(request, serving_generation);
         let started = Instant::now();
-        let result = generation.handle(request);
+        let mut result = generation.handle(request);
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        if let (Ok(response), Some(identity)) = (result.as_mut(), artifact_identity.as_ref()) {
+            response
+                .headers
+                .retain(|(name, _)| !name.eq_ignore_ascii_case(ARTIFACT_IDENTITY_HEADER));
+            response
+                .headers
+                .push((ARTIFACT_IDENTITY_HEADER.to_string(), identity.clone()));
+        }
         self.observe_test_window(&result);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         let status = result.as_ref().map(|response| response.status).unwrap_or(0);
@@ -864,12 +892,25 @@ impl Reloader {
         result
     }
 
-    fn current_with_generation(&self) -> (Arc<Generation>, u64) {
+    fn current_with_generation(&self) -> (Arc<Generation>, u64, Option<String>) {
         let state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        (Arc::clone(&state.current), state.serving_generation)
+        (
+            Arc::clone(&state.current),
+            state.serving_generation,
+            state.artifact_identity.clone(),
+        )
+    }
+
+    /// The fixed artifact identity of the current generation, when readable.
+    pub fn artifact_identity(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .artifact_identity
+            .clone()
     }
 
     /// The current serving generation identity.
@@ -927,6 +968,8 @@ impl Reloader {
         serde_json::json!({
             "schema_version": 1,
             "generation": state.serving_generation,
+            "artifact_identity": state.artifact_identity,
+            "artifact_hash": crate::watch::ARTIFACT_HASH_ALGORITHM,
             "last_request": state.last_requests.back(),
             "last_replay": state.last_replay,
         })
@@ -958,7 +1001,7 @@ impl Reloader {
         if !last.replayable {
             return Err(ReplayError::UnsafeRequest { method: last.method });
         }
-        let (generation, before_generation) = self.current_with_generation();
+        let (generation, before_generation, _) = self.current_with_generation();
         let request = stamped_request(Request::new(last.method.clone(), last.path.clone()), before_generation);
         let started = Instant::now();
         let response = generation
@@ -1186,7 +1229,7 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let (generation, serving_generation) = self.current_with_generation();
+        let (generation, serving_generation, _) = self.current_with_generation();
         let request = stamped_request(request, serving_generation);
         let result = generation.dispatch_stream_cancel(request, token, emit);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
@@ -1209,7 +1252,7 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let (generation, serving_generation) = self.current_with_generation();
+        let (generation, serving_generation, _) = self.current_with_generation();
         let request = stamped_request(request, serving_generation);
         let result = generation.dispatch_stream_body(request, body, token, emit);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
@@ -1230,7 +1273,7 @@ impl Reloader {
     {
         self.expire_test_window();
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        let (generation, serving_generation) = self.current_with_generation();
+        let (generation, serving_generation, _) = self.current_with_generation();
         let request = stamped_request(request, serving_generation);
         let result = generation.websocket(request, token, bus, on_frame);
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
@@ -1253,8 +1296,13 @@ impl Reloader {
     /// configured health gate runs before the canary becomes ready.
     pub fn load_canary_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
         self.admit_generation()?;
-        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
-        let generation = Arc::new(Generation::adopt_staged(&staged)?);
+        let staged = crate::staging::stage_checked(path.as_ref()).map_err(LoadError::Stage)?;
+        let staged_path = staged.path.clone();
+        let generation = Arc::new(Generation::adopt_staged(&staged_path)?);
+        if let Err(error) = crate::staging::verify_staged(&staged) {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
         let configured = self
             .state
             .lock()
@@ -1264,10 +1312,13 @@ impl Reloader {
         if let Some(gate) = effective_health_gate(configured.as_ref(), generation.manifest()) {
             check_health(&generation, &gate)?;
         }
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .canary = Some(Arc::clone(&generation));
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.canary = Some(Arc::clone(&generation));
+        state.canary_identity = Some(staged.identity.clone());
+        drop(state);
         Ok(generation)
     }
 
@@ -1295,6 +1346,7 @@ impl Reloader {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let old = std::mem::replace(&mut state.current, Arc::clone(&canary));
         state.canary = None;
+        state.artifact_identity = state.canary_identity.take();
         state.serving_generation = state.serving_generation.saturating_add(1);
         state.test_generation = state.test_generation.saturating_add(1);
         if let Some(policy) = state.test_window_policy.clone() {
@@ -1312,12 +1364,12 @@ impl Reloader {
 
     /// Roll back the ready canary. Normal traffic keeps the primary.
     pub fn rollback_canary(&self) -> bool {
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .canary
-            .take()
-            .is_some()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.canary_identity = None;
+        state.canary.take().is_some()
     }
 }
 
@@ -1393,7 +1445,7 @@ impl GenerationSource for Reloader {
         request: Request,
         emit: Box<dyn FnMut(StreamEvent) -> bool + Send>,
     ) -> Result<(), HandleError> {
-        let (generation, serving_generation) = self.current_with_generation();
+        let (generation, serving_generation, _) = self.current_with_generation();
         generation.dispatch_stream(stamped_request(request, serving_generation), emit)
     }
 
@@ -1614,6 +1666,15 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
             .handle(Request::new("GET", "/items/42?token=secret"))
             .unwrap();
         assert_eq!(response.status, 200, "the worker must see the generation header");
+        let response_identity = response
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(ARTIFACT_IDENTITY_HEADER))
+            .map(|(_, value)| value.clone())
+            .expect("artifact identity response header");
+        assert!(response_identity.starts_with("fnv1a-64:"));
+        assert_eq!(reloader.artifact_identity().as_deref(), Some(response_identity.as_str()));
+        let old_identity = response_identity;
         let last = reloader.last_request().unwrap();
         assert_eq!(last.generation, 1);
         assert_eq!(last.path, "/items/42");
@@ -1627,6 +1688,8 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
 
         reloader.reload_from(&new).expect("swap to new worker");
         assert_eq!(reloader.serving_generation(), 2);
+        let new_identity = reloader.artifact_identity().expect("new identity");
+        assert_ne!(new_identity, old_identity);
         let report = reloader.replay_last_request().expect("replay");
         assert!(report.status_changed);
         assert_eq!(report.previous.status, 200);
@@ -1640,6 +1703,8 @@ EXPORT int32_t hot_reload_warm(void) {{ return 0; }}
         assert_eq!(reloader.last_requests().len(), 2);
         let status: serde_json::Value = serde_json::from_str(&reloader.status_json()).unwrap();
         assert_eq!(status["generation"], 2);
+        assert_eq!(status["artifact_identity"], new_identity);
+        assert_eq!(status["artifact_hash"], "fnv1a-64");
         assert_eq!(status["last_replay"]["status_changed"], true);
         assert_eq!(status["last_replay"]["route_changed"], true);
         assert_eq!(status["last_request"]["generation"], 2);

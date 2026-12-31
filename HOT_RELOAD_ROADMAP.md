@@ -344,13 +344,13 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Define one fixed, documented artifact hash (the same primitive the watcher uses) and replace `DefaultHasher` in staging.
-- [ ] Include artifact identity in status and in a response header/field; record it in the reload journal.
-- [ ] Snapshot size, modification time and inode/device before staging and read them again after staging and on load; define what each comparison means on Windows and Unix.
-- [ ] On Unix, detect an in-place rewrite of the source artifact (same path, changed bytes or metadata) and either re-stage a copied snapshot or return a named error such as `artifact-changed-in-place`.
-- [ ] Keep the hard-link fast path when the artifact is stable; copy fallback must not share mutable bytes with an external builder.
+- [x] Define one fixed, documented artifact hash (the same primitive the watcher uses) and replace `DefaultHasher` in staging.
+- [x] Include artifact identity in status and in a response header/field; record it in the reload journal.
+- [x] Snapshot size, modification time and inode/device before staging and read them again after staging and on load; define what each comparison means on Windows and Unix.
+- [x] On Unix, detect an in-place rewrite of the source artifact (same path, changed bytes or metadata) and either re-stage a copied snapshot or return a named error such as `artifact-changed-in-place`.
+- [x] Keep the hard-link fast path when the artifact is stable; copy fallback must not share mutable bytes with an external builder.
 - [ ] Add cross-platform tests for stable stage, changed size, changed mtime, same-size rewrite and inode change; run on Linux, macOS and Windows.
-- [ ] Update status/docs and the adoption checklist with the identity field and rewrite policy.
+- [x] Update status/docs and the adoption checklist with the identity field and rewrite policy.
 
 **Exit checks:** Artifact identity is the same across Rust versions and appears in status; an in-place rewrite is detected and never serves unknown bytes.
 

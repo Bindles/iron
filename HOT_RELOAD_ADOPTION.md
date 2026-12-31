@@ -148,6 +148,9 @@ Use this checklist before you call an adoption done:
 - [ ] `cargo install --git https://github.com/Bindles/iron hotreload-cli --bin hotreload --locked`
       succeeds, or a path install succeeds inside a checkout of this repository.
 - [ ] The worker declares `crate-type = ["cdylib"]`.
+- [ ] Status JSON and `x-iron-artifact-identity` show the fixed
+      `fnv1a-64:<hash>:<length>` identity; an in-place artifact rewrite returns
+      `artifact-changed-in-place` instead of serving unknown bytes.
 - [ ] The first request after a swap returns the new body.
 - [ ] A compile error leaves the old body serving and shows the overlay.
 - [ ] A template or asset edit reaches the browser with `--refresh`.
@@ -155,6 +158,9 @@ Use this checklist before you call an adoption done:
       serves after a swap; the in-repo `tower_hyper_guest` test is the model.
 - [ ] The project config lists every watched path and no build output.
 - [ ] The project does not use hot reload in production.
+
+Inline-safe replay: keep GET/HEAD handlers idempotent; replay omits query
+strings, headers and bodies, and only the local host CLI replays.
 
 Add a small `hotreload.toml`-style command to the project README rather than a
 long shell script. Keep the manifest and package names explicit.

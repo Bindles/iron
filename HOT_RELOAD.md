@@ -1185,6 +1185,41 @@ changes its tag, and script-added DOM shape changes still return
 `script-changed`. Stylesheet swapping is unchanged, and the open EventSource is
 not disturbed by an in-place patch.
 
+## Fixed artifact identity and in-place rewrite detection (R13)
+
+Artifact identity uses the fixed FNV-1a 64-bit hash (`fnv1a-64`), the same
+seed and prime the watcher uses. It replaces the standard-library
+`DefaultHasher`, so the same bytes give the same identity across Rust versions,
+platforms and read chunk sizes. The identity string is
+`fnv1a-64:<16 hex hash>:<byte length>`.
+
+`stage_checked` records a metadata snapshot (size, modification time, change
+time, and on Unix device/inode) and the fixed hash before staging, then reads
+both again from the staged path after staging. A hard link is the fast path. A
+copy fallback is verified against the source snapshot so it cannot keep mutable
+bytes from an external builder. If the source changes in place during staging,
+the staged file is removed and staging returns the named error
+`artifact-changed-in-place`. An atomic path replacement (new inode on Unix)
+keeps the old staged bytes and is safe. `verify_staged` repeats the snapshot
+check on load; a changed staged file is never loaded as a generation.
+
+On Unix, in-place rewrite detection uses the same inode plus size/mtime/ctime
+and the staged hash. On Windows, the loaded image blocks in-place writes; the
+snapshot size and modification time are still checked, and a copy fallback is
+compared against the source metadata and hash.
+
+The identity is exposed as:
+
+- status field `artifact_identity` (with `artifact_hash: "fnv1a-64"`) in
+  `Reloader::status_json()`;
+- response header `x-iron-artifact-identity` on buffered worker responses;
+- `HostJournal::artifact_identity`, recorded by the CLI at startup.
+
+Tests in `crates/hotreload/src/staging.rs` cover the fixed hash vectors, a
+stable hard link, changed size, changed mtime, same-size rewrite, inode
+replacement and load-time snapshot verification. They run on Windows here; the
+Unix/Linux and macOS matrix is not run in this workspace.
+
 ## Generation-tagged traces and last-request replay (R12)
 
 Trace schema 2 adds the optional `generation` field (positive integer) and the
@@ -1338,10 +1373,14 @@ open; the new tests use raw protocol-v3 fixture workers.
   `hot_reload_shutdown`; the loader calls it before unload, which drops the
   worker and stops the runtime. A hand-written worker that exports no hook
   keeps whatever its own statics hold until the library is unloaded.
-* **An in-place artifact rewrite breaks the Unix snapshot.** The staged name
-  and the build output are one file. A builder that truncates or overwrites
-  that path changes the loaded image on Unix. Cargo and the other supported
-  builders replace the path; an external `--library` builder must do the same.
+* **In-place artifact rewrite is refused.** The staged name and the build
+  output are one file. On Unix a builder that truncates or overwrites that path
+  changes the shared inode; staging and load snapshot/hash checks return
+  `artifact-changed-in-place` instead of serving unknown bytes. Cargo and the
+  other supported builders replace the path atomically; an external
+  `--library` builder should do the same. On Windows the loaded image blocks an
+  in-place write. A same-inode rewrite that finishes before staging starts is
+  simply the next generation.
 * **A killed host can leave staged links.** A generation removes its staged
   name when it drops. A process killed before the drop does not sweep
   `%TEMP%/hotreload-generations` at the next start, so names can stay behind.

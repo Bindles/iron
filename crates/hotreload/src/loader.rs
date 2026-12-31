@@ -375,8 +375,14 @@ impl Generation {
     /// Returns [`LoadError::Stage`] when staging fails, and the load errors of
     /// [`Generation::load`] when validation fails.
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
-        let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
-        Generation::load_at(staged)
+        let staged = crate::staging::stage_checked(path.as_ref()).map_err(LoadError::Stage)?;
+        let staged_path = staged.path.clone();
+        let generation = Generation::load_at(staged_path)?;
+        if let Err(error) = crate::staging::verify_staged(&staged) {
+            drop(generation);
+            return Err(LoadError::Stage(error));
+        }
+        Ok(generation)
     }
 
     fn load_at(staged: PathBuf) -> Result<Generation, LoadError> {
