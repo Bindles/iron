@@ -154,8 +154,15 @@ fn cancelling_a_streamed_call_stops_the_worker_and_releases_the_pin() {
     token.cancel();
     let (result, heads) = call.join().expect("stream thread finished");
     assert!(matches!(result, Err(HandleError::Cancelled)));
-    assert!(heads >= 1, "the response head was delivered before cancellation");
-    assert_eq!(reloader.in_flight(), 0, "pin is released after the worker stops");
+    assert!(
+        heads >= 1,
+        "the response head was delivered before cancellation"
+    );
+    assert_eq!(
+        reloader.in_flight(),
+        0,
+        "pin is released after the worker stops"
+    );
     assert_eq!(reloader.cancelled_calls(), 1);
     assert_eq!(reloader.current().protocol(), 3, "generation stays loaded");
 }
@@ -170,14 +177,11 @@ fn cancelling_before_the_call_stops_at_the_emit_fallback() {
     token.cancel();
     let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let seen_events = std::sync::Arc::clone(&seen);
-    let result = reloader.dispatch_stream_cancel(
-        Request::new("GET", "/stream"),
-        token,
-        move |_event| {
+    let result =
+        reloader.dispatch_stream_cancel(Request::new("GET", "/stream"), token, move |_event| {
             seen_events.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             true
-        },
-    );
+        });
     assert!(matches!(result, Err(HandleError::Cancelled)));
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(reloader.in_flight(), 0);
