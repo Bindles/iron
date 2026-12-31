@@ -251,15 +251,15 @@ Status labels are from the request: **Open** means the item is already listed or
 
 **Tasks:**
 
-- [ ] Define the kit contract and command line: load one worker cdylib/artifact, run protocol checks, print a readable report, return clear exit codes.
-- [ ] Check ABI export/version and manifest compatibility (coordinate with R05).
-- [ ] Check protocol v1 and v2 behavior: handler call, load/warm/unload lifecycle, error mapping, stream start/chunk/end/error and status reporting.
-- [ ] Check stream rules: bounded frames, backpressure, cancel, early drop, panic/error path and no use-after-unload.
-- [ ] Check warm and shutdown hooks, panic handling policy and documented limits; distinguish catchable panic from abort.
-- [ ] Check artifact/worker size limits and report sizes against documented budgets.
-- [ ] Run the kit for the six named targets: Axum, iron, Tower/Hyper, C, Ruby and Laravel; add Go later when the Go host is ready.
-- [ ] Add the kit to CI for the in-repo fixtures and publish a compatibility table for external languages.
-- [ ] Document how an adapter author runs the kit locally and what counts as passing.
+- [x] Define the kit contract and command line: load one worker cdylib/artifact, run protocol checks, print a readable report, return clear exit codes.
+- [x] Check ABI export/version and manifest compatibility (coordinate with R05).
+- [x] Check protocol v1 and v2 behavior: handler call, load/warm/unload lifecycle, error mapping, stream start/chunk/end/error and status reporting.
+- [x] Check stream rules: bounded frames, backpressure, cancel, early drop, panic/error path and no use-after-unload.
+- [x] Check warm and shutdown hooks, panic handling policy and documented limits; distinguish catchable panic from abort.
+- [x] Check artifact/worker size limits and report sizes against documented budgets.
+- [x] Run the kit for the six named targets: Axum, iron, Tower/Hyper, C, Ruby and Laravel; add Go later when the Go host is ready.
+- [x] Add the kit to CI for the in-repo fixtures and publish a compatibility table for external languages.
+- [x] Document how an adapter author runs the kit locally and what counts as passing.
 
 **Exit checks:** One command runs the kit for all six in-repo workers; each reports pass/fail with protocol and size evidence; the results table is linked from the docs.
 

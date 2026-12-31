@@ -54,6 +54,7 @@ members = [
     "examples/orm-axum",
     "examples/axum-view",
     "examples/hot-reload/guest",
+    "examples/hot-reload/iron-guest",
     "examples/hot-reload/hyper-guest",
     "examples/hot-reload/host",
 ]

@@ -110,6 +110,22 @@ replaces a library inside it. That difference is the feature: in-flight
 requests finish, the port does not change, and a compile error does not take
 the page down.
 
+## 4b. Run the shared worker test kit
+
+Before publishing a worker, run the black-box kit on the built `cdylib`:
+
+```bash
+cargo build -p hotreload-cli --bin hotreload-kit
+./target/debug/hotreload-kit path/to/worker.dll --label MyWorker --probe /health
+```
+
+The kit checks the ABI, protocol, optional manifest, handler call, error
+mapping, stream rules, reload lifecycle, optional warm/shutdown hooks and the
+artifact size budget. Exit 0 means every check passed. `bash
+scripts/hot-reload-kit.sh` runs all six in-repo fixtures. See
+[`HOT_RELOAD_KIT.md`](HOT_RELOAD_KIT.md) for the contract, size budgets,
+limits and the current compatibility table.
+
 ## 5. Compare the options
 
 | Tool | What it reloads | Keeps the listener | Browser refresh | Compile error keeps serving |

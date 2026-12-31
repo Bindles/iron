@@ -168,7 +168,10 @@ fn the_published_header_matches_the_rust_magic() {
         "the C header and Rust ABI magic drifted"
     );
     assert!(
-        header.contains("#define hot_reload_protocol 2u"),
+        header.contains(&format!(
+            "#define hot_reload_protocol {}u",
+            hotreload::protocol::PROTOCOL_VERSION
+        )),
         "the C header and protocol version drifted"
     );
 }

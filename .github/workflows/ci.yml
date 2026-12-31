@@ -83,6 +83,8 @@ jobs:
             -- --exact a_loaded_staged_generation_survives_a_source_replacement
       - name: Staged load, source replacement and swap
         run: cargo test -p hotreload-cabi --features loader --test load_generation
+      - name: Shared worker test kit on all six fixtures
+        run: bash scripts/hot-reload-kit.sh
 
   live-client:
     name: Refresh client patch

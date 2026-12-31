@@ -29,7 +29,9 @@ undefined behaviour; a different Rust compiler is not a mismatch, because no
 Rust ABI crosses that edge.
 
 For install, cargo-watch migration, a comparison table and the external-project
-checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md).
+checklist, read [`HOT_RELOAD_ADOPTION.md`](HOT_RELOAD_ADOPTION.md). Run
+[`HOT_RELOAD_KIT.md`](HOT_RELOAD_KIT.md) (`hotreload-kit` or `bash
+scripts/hot-reload-kit.sh`) to check a worker against the shared contract.
 
 ## The crates
 

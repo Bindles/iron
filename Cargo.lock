@@ -1545,6 +1545,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotreload-iron-guest"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hotreload-axum",
+ "iron-framework",
+]
+
+[[package]]
 name = "http"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

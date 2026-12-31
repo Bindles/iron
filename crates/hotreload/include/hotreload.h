@@ -1,12 +1,14 @@
 /*
- * hotreload C ABI, version 2.
+ * hotreload C ABI, version 3.
  *
  * A worker is any shared library exporting these symbols. The host opens the
  * library, checks the magic and protocol, then sends a JSON request. A v1
  * worker returns one buffered JSON response. A v2 worker may also export
  * `hot_reload_dispatch_stream`, which sends a head and then bounded body
- * chunks. The only Rust-specific rule is that a buffer is allocated by the
- * worker and freed by the worker, never by the host.
+ * chunks. Protocol v3 adds optional cancellation, streamed request-body and
+ * WebSocket symbols; each remains optional. The only Rust-specific rule is
+ * that a buffer is allocated by the worker and freed by the worker, never by
+ * the host.
  *
  * A worker may also export `hot_reload_shutdown` (below). It is optional, and
  * it lets a worker stop its own runtime before unload.
@@ -42,8 +44,10 @@ extern "C" {
  * rest is a stable magic, not a hash of a particular compiler. */
 #define HOT_RELOAD_ABI UINT64_C(0x686f745f72656c01)
 
-/* Matches hotreload::protocol::PROTOCOL_VERSION. A host accepts 1..=2. */
-#define HOT_RELOAD_PROTOCOL 2u
+/* Worker protocol version. A host accepts 1..=3: v1 is buffered, v2 adds
+ * response streaming, v3 adds cancellation, streamed request bodies and
+ * WebSocket callbacks. Each optional symbol is still optional. */
+#define HOT_RELOAD_PROTOCOL 3u
 
 #define HOT_RELOAD_STATUS_OK 0
 #define HOT_RELOAD_STATUS_BAD_REQUEST 1
