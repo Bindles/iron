@@ -171,6 +171,19 @@
               <li><a href="#the-development-loop-measured">The development loop, measured</a></li>
               <li><a href="#protocol-v1-proved-by-a-c-worker">Protocol v1, proved by a C worker</a></li>
               <li><a href="#protocol-v2-streaming-by-bounded-callback">Protocol v2, streaming by bounded callback</a></li>
+              <li><a href="#reload-life-cycle-model-and-proof">Reload life-cycle model and proof</a></li>
+              <li><a href="#optional-worker-manifest">Optional worker manifest</a></li>
+              <li><a href="#generic-host-safeguards-r04">Generic host safeguards (R04)</a></li>
+              <li><a href="#post-swap-test-window-and-automatic-rollback-r06">Post-swap test window and automatic rollback (R06)</a></li>
+              <li><a href="#shape-preserving-browser-patch-r07">Shape-preserving browser patch (R07)</a></li>
+              <li><a href="#pure-decision-rules-crate-r16">Pure decision rules crate (R16)</a></li>
+              <li><a href="#reload-reason-aggregate-r15">Reload reason aggregate (R15)</a></li>
+              <li><a href="#project-config-and-scaffold-r14">Project config and scaffold (R14)</a></li>
+              <li><a href="#fixed-artifact-identity-and-in-place-rewrite-detection-r13">Fixed artifact identity and in-place rewrite detection (R13)</a></li>
+              <li><a href="#generation-tagged-traces-and-last-request-replay-r12">Generation-tagged traces and last-request replay (R12)</a></li>
+              <li><a href="#browser-client-state-machine-fuzz-r11">Browser client state-machine fuzz (R11)</a></li>
+              <li><a href="#unix-fast-path-generation-cap-and-unload-check-r10">Unix fast path, generation cap and unload check (R10)</a></li>
+              <li><a href="#stream-cancellation-r08-first-slice">Stream cancellation (R08, first slice)</a></li>
               <li><a href="#limits-that-are-not-hidden">Limits that are not hidden</a></li>
               <li><a href="#what-was-extracted-and-what-was-not">What was extracted, and what was not</a></li>
             </ol>
@@ -204,7 +217,8 @@ edge. A wrong C-ABI magic or wire version is a refused load rather than
 undefined behaviour; a different Rust compiler is not a mismatch, because no
 Rust ABI crosses that edge.</p>
 <p>For install, cargo-watch migration, a comparison table and the external-project
-checklist, read <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a>.</p>
+checklist, read <a href="https://github.com/Bindles/iron/blob/main/HOT_RELOAD_ADOPTION.md" target="_blank" rel="noreferrer"><code>HOT_RELOAD_ADOPTION.md</code></a>. Run
+<a href="HOT_RELOAD_KIT.md"><code>HOT_RELOAD_KIT.md</code></a> (<code>hotreload-kit</code> or <code>bash scripts/hot-reload-kit.sh</code>) to check a worker against the shared contract.</p>
 <h2 id="the-crates">The crates</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -1343,6 +1357,405 @@ checks that 100 fast chunks do not all queue.</li>
 <p>This is response streaming. A request body is still read completely before the
 call, and WebSocket client messages are not carried to the worker. Those need a
 second, bidirectional call; they are not claimed here.</p>
+<h2 id="reload-life-cycle-model-and-proof">Reload life-cycle model and proof</h2>
+<p><code>hotreload::lifecycle</code> is a small finite state machine for the generation life
+cycle. It has <code>Loading</code>, <code>Ready</code>, <code>Current</code>, <code>Draining</code>, <code>Unloaded</code> and <code>Bad</code>
+generation states; three generation slots; a pending-load slot; two request
+pins; and a monotonic version <code>0..=4</code>. Its events are <code>LoadStart</code>, <code>LoadOk</code>,
+<code>LoadFail</code>, <code>Swap</code>, <code>RequestBegin</code>, <code>RequestEnd</code>, <code>Cancel</code>, <code>Rollback</code> and
+<code>Unload</code>.</p>
+<p>The Kani harnesses in <code>verification/kani/src/lifecycle.rs</code> prove the inductive
+invariant over that finite domain. The safety properties are:</p>
+<ul>
+<li>A generation with a request pin never moves to <code>Unloaded</code>, and an unload
+event for a pinned generation is rejected.</li>
+<li><code>LoadFail</code> clears the pending candidate and leaves the current generation,
+its slot and the active requests unchanged.</li>
+<li><code>Swap</code> is one transition: the ready pending generation becomes <code>Current</code>, the
+old current becomes <code>Draining</code>, and the pins stay attached to their
+generation. A candidate with an older or equal version cannot replace the
+current generation.</li>
+<li>Every request keeps the generation named by its pin for its whole life.</li>
+</ul>
+<p>The unit tests in <code>hotreload::lifecycle</code> also exhaust the reachable state graph
+and assert the same properties for every reachable transition.</p>
+<p>The model connects to the host code as follows:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Host code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>LoadStart</code>, <code>LoadOk</code></td>
+<td><code>Reloader::reload_from_outcome</code> stages and calls <code>Generation::adopt_staged</code></td>
+</tr>
+<tr>
+<td><code>LoadFail</code></td>
+<td>A <code>LoadError</code> returns before the state lock; <code>current</code>, <code>path</code> and <code>signature</code> stay unchanged</td>
+</tr>
+<tr>
+<td><code>Swap</code></td>
+<td>The single mutex replacement of <code>state.current</code>; the old <code>Arc&lt;Generation&gt;</code> is dropped after the lock</td>
+</tr>
+<tr>
+<td><code>RequestBegin</code>, <code>RequestEnd</code></td>
+<td><code>Reloader::current()</code> clones the <code>Arc&lt;Generation&gt;</code> before dispatch and drops it after dispatch</td>
+</tr>
+<tr>
+<td><code>Draining</code>, <code>Unload</code></td>
+<td>Old <code>Arc</code> clones keep the library loaded; the last drop runs <code>Generation::drop</code>, the shutdown hook and the library unload</td>
+</tr>
+<tr>
+<td><code>Cancel</code></td>
+<td>An uncommitted staged candidate is discarded</td>
+</tr>
+<tr>
+<td><code>Rollback</code></td>
+<td>Modeled for a future host API; the current <code>Reloader</code> has no rollback method</td>
+</tr>
+</tbody></table></div>
+<p>The model does not cover dynamic-loader and staging I/O, hashing, worker panics
+and unwinding, TLS destructors or thread-local state on Unix, untrusted or
+malicious worker code, OS file locks, the shutdown-hook timeout/leak path, a
+stream future that outlives the synchronous dispatch call, or process teardown.
+The host also has no canary routing, so the model has no <code>Canary</code> state.</p>
+<h2 id="optional-worker-manifest">Optional worker manifest</h2>
+<p>A worker may publish a versioned JSON manifest as the optional
+<code>hot_reload_manifest</code> export. <code>hotreload::export_manifest!</code> emits the symbol;
+the host reads it when loading the generation and rejects an invalid manifest
+with a named error before the swap. Workers that do not export the symbol keep
+working without a manifest.</p>
+<p>The schema is version 1:</p>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;routes&quot;: [{ &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/&quot; }],
+  &quot;health&quot;: { &quot;method&quot;: &quot;GET&quot;, &quot;path&quot;: &quot;/health&quot; },
+  &quot;migrations&quot;: [&quot;0001_init&quot;],
+  &quot;capabilities&quot;: [&quot;stream&quot;, &quot;styles&quot;]
+}
+</code></pre>
+<p><code>routes</code> are unique uppercase-method/path pairs; paths must start with <code>/</code>.
+<code>health</code> is optional and must use <code>GET</code> or <code>HEAD</code>. <code>migrations</code> and
+<code>capabilities</code> are optional string lists. Unknown capabilities are accepted and
+warned about; unknown schema versions, malformed JSON, duplicate routes, invalid
+paths and non-read-only health methods are rejected with named errors.</p>
+<p>When a reload swaps generations, routes present in the serving manifest but
+missing from the candidate produce non-fatal warnings on stderr. A manifest&#39;s
+<code>status.paths</code> are published in <code>/__hotreload/status</code> so route-scoped browser
+refresh can skip those paths; without a manifest <code>paths</code> is an empty list. The <code>hotreload</code> CLI also accepts <code>--worker-manifest &lt;path&gt;</code> for workers that
+publish the JSON out of band. When a candidate manifest declares <code>health</code>, the
+<code>Reloader</code> runs that probe as its pre-swap health gate even without
+<code>--health-path</code>; a failed probe returns <code>LoadError::Unhealthy</code> and the candidate
+never takes traffic. The manifest probe wins over a host-configured health
+path, while the host timeout and retry settings still apply. Without a manifest
+probe the configured gate is used as before. Canary load and promotion run the
+same manifest probe.</p>
+<h2 id="generic-host-safeguards-r04">Generic host safeguards (R04)</h2>
+<p><code>hotreload::safeguards</code> holds the framework-neutral safety contract shared by
+hosts: <code>HealthGate</code> (read-only <code>GET</code>/<code>HEAD</code>, timeout, retry, fail closed),
+<code>CanaryState</code> (isolated candidate, explicit promote/rollback, drain on rollback),
+<code>RouteState</code> (stable route fingerprint, added/removed routes, warnings),
+<code>MigrationLedger</code> (applied names and destructive-name fence), <code>DrainTracker</code>
+(warn once, kill/restart bound), <code>GenerationLimiter</code> (load cap) and
+<code>HostJournal</code> (versioned JSON status/journal schema).</p>
+<p><code>Reloader</code> uses the health gate before a swap or canary promotion. A failed
+gate returns <code>LoadError::Unhealthy</code> and keeps the primary serving. A canary is
+loaded with <code>load_canary_from</code>, serves normal traffic only after
+<code>promote_canary</code>, and is dropped with <code>rollback_canary</code>. A manifest health probe
+is used automatically when present. <code>Reloader::handle</code> counts in-flight requests
+and exposes the count with <code>in_flight()</code>.</p>
+<p><code>/__hotreload/status</code> merges a host journal through <code>LiveReload::set_journal</code>;
+the browser&#39;s <code>generation</code> field stays authoritative and the full journal is
+also present under <code>journal</code>. The <code>hotreload</code> CLI parses <code>--health-path</code>,
+<code>--health-method</code>, <code>--health-timeout-ms</code>, <code>--health-retries</code>, <code>--canary</code>,
+<code>--max-generations</code>, <code>--drain-warn-ms</code> and <code>--drain-kill-ms</code>; default flags keep
+a simple worker reload unchanged. The CLI still starts a simple development
+loop, so canary promotion, drain exit code 75 and the load cap are exposed as
+library/status primitives rather than the CLI&#39;s default flow.</p>
+<p>The journal schema is version 1 and additive: consumers should ignore unknown
+fields. A worker without a manifest still runs with these fields empty.</p>
+<h2 id="post-swap-test-window-and-automatic-rollback-r06">Post-swap test window and automatic rollback (R06)</h2>
+<p>The opt-in <code>TestWindowPolicy</code> keeps the previous generation ready after a swap
+for a short window: a time limit in milliseconds, a request limit, or both.
+<code>Reloader::set_test_window(Some(policy))</code> enables it; without a policy the old
+simple swap behavior is unchanged. New requests go to the candidate while the
+previous generation stays pinned. 5xx responses and worker panics count as
+failures; on the configured threshold the reloader atomically swaps back to
+the previous generation, marks the window <code>rolled_back</code>, records the reason in
+<code>TestWindowStatus</code>, and drops the candidate when no request still pins it.
+A request keeps its generation, so an in-flight request that started on the
+candidate finishes before that candidate unloads.</p>
+<p>On success the window becomes <code>passed</code> and the old generation retires through
+the normal Arc drain/unload path. Canary promotion uses the same window when
+a policy is set. <code>Reloader::test_window_status()</code> exposes the state, candidate
+and previous generation, request/failure/panic/5xx counts, rollback count,
+last reason and recent events for status and journals. The CLI accepts
+<code>--test-window-ms</code>, <code>--test-window-requests</code> and <code>--test-window-failures</code>.
+The panic contract follows the host capture rules: a worker panic that becomes
+a handle error rolls back, but a foreign abort or process crash still needs an
+external supervisor.</p>
+<h2 id="shape-preserving-browser-patch-r07">Shape-preserving browser patch (R07)</h2>
+<p>The refresh client patches template shape changes in place when a safe key is
+present. Elements with <code>data-key</code> or a non-empty <code>id</code> can be inserted, removed
+or reordered inside a matched parent; unkeyed elements match by tag and ordinal
+and must keep their tag counts. Text and comments are anchored to the preceding
+element, so whitespace around a keyed insert does not shift script text inside
+other elements. Unchanged nodes keep their identity, form values, focus,
+selection and scroll position, and <code>&lt;template&gt;</code> content uses the same diff.
+Ambiguous duplicate keys, unkeyed element additions or removals, a key that
+changes its tag, and script-added DOM shape changes still return
+<code>shape-changed</code> and reload the page. A changed or newly inserted script returns
+<code>script-changed</code>. Stylesheet swapping is unchanged, and the open EventSource is
+not disturbed by an in-place patch.</p>
+<h2 id="pure-decision-rules-crate-r16">Pure decision rules crate (R16)</h2>
+<p><code>crates/iron-rules</code> is a <code>no_std</code> crate with no dependencies, no allocator and
+no I/O. It owns the pure rules that contracts and hosts share:</p>
+<ul>
+<li><code>money</code>: checked minor-unit arithmetic, canonical decimal writing into a
+fixed 24-byte buffer and largest-remainder allocation into a caller slice;</li>
+<li><code>state</code>: history bound, sequence increase and next sequence;</li>
+<li><code>guard</code>: limit validation, token-bucket math, idempotency begin table,
+expiry by nanoseconds and insert capacity;</li>
+<li><code>i18n</code>: the <code>PluralRule</code> type, locale lookup without allocation and the CLDR
+integer plural forms;</li>
+<li><code>hotreload</code>: ABI, protocol, warm, reload, stream, staged-name parse and sweep
+decisions;</li>
+<li><code>change_plan</code>: the browser reload-vs-patch decision table (<code>live.js</code> order).</li>
+</ul>
+<p>The existing public <code>spec</code> views stay in place: <code>hotreload</code>, <code>iron-money</code>,
+<code>iron-guard</code> and <code>iron-i18n</code> re-export the pure items, and keep thin wrappers
+where a <code>String</code>, <code>Vec</code> or <code>Duration</code> is part of the public API. <code>iron-state</code>
+calls the pure rules from its generic <code>MachineView</code> helpers. <code>iron-policy::spec</code>
+stays in <code>iron-policy</code> because <code>Action::Custom(String)</code> and <code>Denied</code> depend on
+framework-owned types. Ownership and the rule &quot;a pure rule lives in one place&quot;
+are in <code>crates/iron-rules/README.md</code>.</p>
+<p>Shared fixtures: <code>crates/iron-rules/fixtures/change-plan.tsv</code> holds the 288
+normalized <code>changePlan</code> matrix rows. The Rust crate test, the Bun <code>live.js</code> test
+and <code>go/rules</code> test read that table; the JSON fixture still holds the defaulting
+cases and source pins. <code>scripts/check-pure-rules.sh</code> fails if the pure crate
+gains a dependency or uses <code>std</code>, <code>alloc</code> or I/O in non-test source; CI runs it
+in the <code>agents</code> job. The Kani crate points the pure harnesses at <code>iron_rules</code>
+and adds a <code>change_plan</code> harness. Kani is not installed on the Windows host
+used for this card, so the proof run and before/after wall-time measurement
+remain open; run <code>bash verification/kani/run-all.sh</code> on Linux/WSL and update
+<code>verification/kani/RESULTS.md</code>. The Go package test was not run locally because
+Go is not installed here.</p>
+<h2 id="reload-reason-aggregate-r15">Reload reason aggregate (R15)</h2>
+<p><code>POST /__hotreload/report</code> accepts a JSON body <code>{ &quot;reason&quot;: string, &quot;generation&quot;: number }</code> up to 1 KiB. The reason must be one of the 17
+allowlisted causes that <code>live.js</code> reports:</p>
+<ul>
+<li><code>asset</code> — an asset version changed the page;</li>
+<li><code>unknown-change</code> — a generation changed without a matching rule;</li>
+<li><code>style-unavailable</code> — a stylesheet target could not be replaced;</li>
+<li><code>no-dom</code> — no DOM parser or document was available;</li>
+<li><code>no-baseline</code> — no baseline document was stored;</li>
+<li><code>no-baseline-stamp</code> — the baseline had no generation stamp;</li>
+<li><code>baseline-race</code> — the baseline changed while it was being read;</li>
+<li><code>fetch-failed</code> — the baseline fetch failed;</li>
+<li><code>non-html</code> — the baseline was not HTML;</li>
+<li><code>redirected</code> — the baseline request redirected;</li>
+<li><code>missing-document</code> — the response had no document element;</li>
+<li><code>document-changed</code> — the document root differed from the baseline;</li>
+<li><code>head-changed</code> — the head differed from the baseline;</li>
+<li><code>inline-style-csp</code> — an inline style could not be restored under CSP;</li>
+<li><code>script-changed</code> — a script differed from the baseline;</li>
+<li><code>shape-changed</code> — the DOM shape differed from a safe patch;</li>
+<li><code>template-changed</code> — template content differed from a safe patch.</li>
+</ul>
+<p>An unknown reason returns HTTP 400 <code>invalid-reload-reason</code>; malformed JSON or a
+negative generation returns 400 <code>invalid-report</code>; an oversized body returns 413
+<code>report-too-large</code>. Only the reason, generation and host timestamp are stored:
+no URL, header, cookie or other browser data is kept, and nothing is persisted.</p>
+<p><code>GET /__hotreload/status</code> includes <code>reload_reports</code>: <code>total</code>, <code>by_reason</code>
+(count, first/last seen in milliseconds, first/last generation), bounded
+<code>by_generation</code> buckets (last 16 generations with per-reason counts), a bounded
+<code>recent</code> ring (last 32 reports), <code>last</code>, and <code>limits</code>. The top-level
+<code>last_reload_report</code> keeps the last report for compatibility. The build
+<code>generation</code>, error and mode are separate and are not changed by reporting.</p>
+<p><code>POST /__hotreload/reports/reset</code> clears the in-memory report aggregate only,
+returns <code>{ &quot;reset&quot;: true, &quot;cleared&quot;: n }</code>, keeps the serving generation, and
+publishes the empty status to open event streams. <code>hotreload-reports [--url http://127.0.0.1:3000] [--json]</code> reads the aggregate over HTTP, and
+<code>hotreload-reports --reset</code> clears it. There is no <code>iron status</code> command or dev
+MCP server in this tree, so those surfaces are not added here.</p>
+<p>Review loop: start <code>iron dev --refresh</code> (or <code>hotreload --refresh</code>), use the app
+normally, then run <code>hotreload-reports</code> or read <code>/__hotreload/status</code>. Look at the
+highest <code>by_reason</code> counts for unexpected full reloads, use <code>last_generation</code>
+and <code>by_generation</code> to find the change that caused them, then reset before the
+next review so old counts do not mix with new ones. The reason list stays in
+step with <code>RELOAD_REASONS</code> in <code>crates/hotreload-axum/src/live.js</code> and
+<code>RELOAD_REASONS</code> in <code>live.rs</code> (R07 may add reasons; update both and this list).</p>
+<p>Tests in <code>live.rs</code> cover aggregation by reason and generation, first/last seen,
+unknown reason rejection, malformed and oversized bodies, the 32-entry recent
+ring and 16-generation bucket limits, reset scope, and concurrent reports.</p>
+<h2 id="project-config-and-scaffold-r14">Project config and scaffold (R14)</h2>
+<p><code>hotreload.toml</code> is a flat TOML config with an optional <code>[hotreload]</code> header.
+It supports manifest/package, library, build_command, watch, refresh, css,
+host/port or bind, profile, poll/settle milliseconds, worker manifest, health
+path/method/timeouts/retries, canary, generation limit/restart, drain bounds and
+open. Paths are relative to the config file. CLI flags override config scalars;
+a CLI watch/refresh/css list replaces the config list. Validation errors have
+named codes like <code>config-unknown-key</code>, <code>config-missing-package</code> and
+<code>config-invalid-bind</code>.</p>
+<p><code>hotreload --config &lt;path&gt;</code> loads the file. Without <code>--config</code>, <code>--manifest</code> or
+<code>--library</code>, the host discovers <code>hotreload.toml</code> in the current directory.
+<code>hotreload init [dir]</code> creates a config, a dependency-free worker cdylib with
+the C ABI exports, a worker manifest and <code>smoke.sh</code>; it refuses to overwrite
+an existing file. <code>build_command</code> runs in the config directory and expects the
+configured <code>library</code> path as output.</p>
+<p>The in-repo fixture config is <code>examples/hot-reload/guest/hotreload.toml</code>. The
+scaffold was built, started with <code>hotreload --config hotreload.toml</code>, served
+<code>hi</code>, then reloaded to <code>new</code> after one <code>BODY</code> edit (836 ms swap on Windows).
+No external project has adopted the host yet; the two-adopter part of R14 is
+still open.</p>
+<h2 id="fixed-artifact-identity-and-in-place-rewrite-detection-r13">Fixed artifact identity and in-place rewrite detection (R13)</h2>
+<p>Artifact identity uses the fixed FNV-1a 64-bit hash (<code>fnv1a-64</code>), the same
+seed and prime the watcher uses. It replaces the standard-library
+<code>DefaultHasher</code>, so the same bytes give the same identity across Rust versions,
+platforms and read chunk sizes. The identity string is
+<code>fnv1a-64:&lt;16 hex hash&gt;:&lt;byte length&gt;</code>.</p>
+<p><code>stage_checked</code> records a metadata snapshot (size, modification time, change
+time, and on Unix device/inode) and the fixed hash before staging, then reads
+both again from the staged path after staging. A hard link is the fast path. A
+copy fallback is verified against the source snapshot so it cannot keep mutable
+bytes from an external builder. If the source changes in place during staging,
+the staged file is removed and staging returns the named error
+<code>artifact-changed-in-place</code>. An atomic path replacement (new inode on Unix)
+keeps the old staged bytes and is safe. <code>verify_staged</code> repeats the snapshot
+check on load; a changed staged file is never loaded as a generation.</p>
+<p>On Unix, in-place rewrite detection uses the same inode plus size/mtime/ctime
+and the staged hash. On Windows, the loaded image blocks in-place writes; the
+snapshot size and modification time are still checked, and a copy fallback is
+compared against the source metadata and hash.</p>
+<p>The identity is exposed as:</p>
+<ul>
+<li>status field <code>artifact_identity</code> (with <code>artifact_hash: &quot;fnv1a-64&quot;</code>) in
+<code>Reloader::status_json()</code>;</li>
+<li>response header <code>x-iron-artifact-identity</code> on buffered worker responses;</li>
+<li><code>HostJournal::artifact_identity</code>, recorded by the CLI at startup.</li>
+</ul>
+<p>Tests in <code>crates/hotreload/src/staging.rs</code> cover the fixed hash vectors, a
+stable hard link, changed size, changed mtime, same-size rewrite, inode
+replacement and load-time snapshot verification. They run on Windows here; the
+Unix/Linux and macOS matrix is not run in this workspace.</p>
+<h2 id="generation-tagged-traces-and-last-request-replay-r12">Generation-tagged traces and last-request replay (R12)</h2>
+<p>Trace schema 2 adds the optional <code>generation</code> field (positive integer) and the
+response metadata header <code>x-iron-generation</code>. The host stamps every worker
+request with <code>x-iron-generation: &lt;serving generation&gt;</code>; the iron trace
+middleware records it in the trace and copies it to the response header,
+including error responses. The field is documented in <code>TRACE.md</code>.</p>
+<p><code>Reloader</code> keeps a bounded history of the newest request per serving generation
+(<code>MAX_LAST_REQUESTS = 16</code>): method, path only, status, elapsed milliseconds,
+matched manifest route pattern (path fallback), and a replayable flag. It never
+records query strings, headers, bodies or cookies. Status JSON from
+<code>Reloader::status_json()</code> exposes <code>generation</code>, <code>last_request</code> and
+<code>last_replay</code>.</p>
+<p><code>Reloader::replay_last_request()</code> replays only GET or HEAD, using only the
+recorded path. It compares status, elapsed time and route identity against the
+previous request, and refuses POST or other unsafe methods. Replay is
+loopback/local-host only: the CLI command opens the artifact locally and does
+not bind a network port. If the serving generation changes while a replay is in
+flight, replay returns <code>stale-generation</code> (<code>ReplayError::StaleGeneration</code>) and
+never reports a mixed-generation diff.</p>
+<pre><code class="language-bash">cargo run -p hotreload-cli --bin hotreload-replay -- \
+  --library target/debug/libworker.so --method GET --path /items/1 \
+  --swap-path target/debug/ext/libworker.so
+</code></pre>
+<p>The command loads the first artifact, records one request, swaps to
+<code>--swap-path</code> when given, replays the recorded request, and prints the status
+JSON with the <code>last_request</code> and <code>last_replay</code> diff. Tests in
+<code>crates/hotreload/src/reloader.rs</code> cover generation headers, replay before and
+after a swap, route and status diffs, unsafe/failed replay, stale-generation
+rejection and the bounded history. The repository has no <code>DEV_MCP.md</code>; MCP
+tools are not changed by this card.</p>
+<h2 id="browser-client-state-machine-fuzz-r11">Browser client state-machine fuzz (R11)</h2>
+<p><code>crates/hotreload-axum/tests/live_fuzz.test.mjs</code> runs the shipped
+<code>src/live.js</code> inside a fake browser: fake DOM and DOMParser, controllable and
+delayed fetch responses, fake EventSource, virtual timers, animation frames and
+<code>location.reload</code>. A seeded generator mixes status events (generations, change
+kinds, build/runtime errors, building state, route paths), stylesheet load and
+error events, page-fetch success/failure/delay/redirect resolutions, out-of-
+order stale responses and timer ticks. Each step checks these invariants:</p>
+<ul>
+<li>after a settled stylesheet update, one source has one stylesheet link; an old
+sheet is never removed before a replacement for the same source has loaded;</li>
+<li>one generation causes at most one full reload while the page stays alive;</li>
+<li>a stale page-fetch response never changes the page or causes a reload;</li>
+<li>an error shows the overlay with its text, a fresh error replaces an older
+one, and a successful update clears it;</li>
+<li>every reload reports exactly one valid reason from <code>RELOAD_REASONS</code>.</li>
+</ul>
+<p>The default bounded run uses seeds <code>1, 7, 42, 101, 314, 1337, 20261231</code> and 36
+events each; it runs in about 0.1 seconds in Bun (the test fails above 5 seconds).
+Saved regression scenarios cover overlapping stylesheet generations, stale
+fetch, overlay transitions and a repeated <code>markup-style</code> burst. Replay one seed
+deterministically with:</p>
+<pre><code class="language-bash">HOTRELOAD_FUZZ_SEED=7 bun test crates/hotreload-axum/tests/live_fuzz.test.mjs
+</code></pre>
+<p>The fuzz test runs in the CI <code>live-client</code> Bun job and the browser-gate workflow.
+Limits: the fake DOM does not model real browser layout, paint, CSP enforcement
+or network buffering. The HTML snapshot parser understands the fixture&#39;s
+tags/attributes, not arbitrary malformed HTML; real layout and CSP stay covered
+by the browser gate and server tests.</p>
+<h2 id="unix-fast-path-generation-cap-and-unload-check-r10">Unix fast path, generation cap and unload check (R10)</h2>
+<p>The persistent thin-plugin host and the guarded hot-slice fast path stay
+Windows GNU only. They use PE loading, COFF object preflight and a Windows
+GNU import library; porting them needs a Mach-O/ELF mapper and loader and is
+not part of R10. The selected Unix design is the supported replay and
+child-process restart fallback already used outside Windows GNU. On Linux and
+macOS a Rust edit keeps the replay build and swaps a fresh child on a new
+loopback port; the old child serves until the new one answers. The measured
+gap between that fallback and the Windows thin-plugin fast path on Linux and
+macOS is not recorded yet: the reload harness must be run on those machines
+before any Unix latency claim is made.</p>
+<p>The generic host now enforces a loaded-generation cap. <code>--max-generations N</code>
+reaches <code>Reloader::set_max_generations</code>; a changed artifact past the cap
+returns <code>LoadError::GenerationCapReached { limit }</code> without staging or loading
+a new library, and the serving generation keeps answering. An unchanged
+artifact does not spend cap budget. The limiter recorded in the journal (when
+a worker manifest is supplied) reports loaded count and cap. <code>--restart-on-cap</code>
+makes the Unix host re-exec itself with the same arguments after the refusal
+so old mappings and cap state reset; on other platforms the flag returns a
+named error and needs an external supervisor.</p>
+<p>The <code>hotreload::unload</code> module probes mapped images: Linux reads unique
+file-backed paths in <code>/proc/self/maps</code>, macOS asks dyld for loaded image
+names, and other platforms return <code>None</code>. <code>Generation::staged_path</code> plus
+<code>is_image_mapped</code> let a test hold an old generation and see its image stay
+mapped while pinned, then unmap after its last <code>Arc</code> drops. The
+<code>unix_unload</code> test runs an eight-generation soak with those assertions and CI
+runs it on Linux and macOS. On Windows only the synthetic maps-parser unit
+test runs; the Unix unload evidence still needs a CI run on those runners.</p>
+<h2 id="stream-cancellation-r08-first-slice">Stream cancellation (R08, first slice)</h2>
+<p>Protocol v3 adds an optional <code>hot_reload_dispatch_stream_cancel</code> export. The
+export receives a cancel-poll callback in addition to the emit callback. A
+worker calls the cancel callback at safe points and returns when it reports
+cancelled. A v1 or v2 worker has no such export; the host falls back to the v2
+stream and its emit callback returns false as soon as the cancellation token is
+cancelled, so the worker sees a closed stream at its next frame.</p>
+<p><code>CancellationToken</code> is a thread-safe flag. <code>Reloader::dispatch_stream_cancel</code>
+and <code>Generation::dispatch_stream_cancel</code> pin the current generation, count the
+call as in flight, and release the pin only after the worker call returns. A
+cancelled call returns <code>HandleError::Cancelled</code>; <code>Reloader::cancelled_calls()</code>
+reports the count and <code>HostJournal</code> carries a <code>cancelled_calls</code> status field.
+The buffered <code>hot_reload_dispatch</code> path is unchanged. Version rules: v1 is the
+buffered call, v2 adds response streaming, and v3 adds the cancellation
+callback; the host accepts every version from 1 through 3.</p>
+<p>R08 also adds streamed request bodies and full-duplex WebSocket sessions in
+protocol v3. <code>hot_reload_dispatch_v3</code> receives a read callback; the host returns
+at most 64 KiB per call and the request head carries an empty body. A worker
+that lacks the export gets the v2 buffered request body instead.
+<code>Generation::dispatch_stream_body</code> and <code>Reloader::dispatch_stream_body</code> enforce
+the body cap and host cancellation; the reloader pins the generation for the
+whole call.</p>
+<p><code>hot_reload_websocket</code> receives JSON-encoded <code>WebSocketFrame</code> callbacks for
+text, binary, close, ping and pong. <code>WebSocketBus</code> queues host-to-worker frames
+while a session runs; the worker send callback decodes frames, validates
+opcodes and control-frame limits, and stops the session when the host callback
+returns false. <code>Reloader::run_websocket</code> pins the generation and counts the
+session in flight until the close handshake returns.</p>
+<p>The Axum, C, Ruby and iron adapter fixture coverage for these paths is still
+open; the new tests use raw protocol-v3 fixture workers.</p>
 <h2 id="limits-that-are-not-hidden">Limits that are not hidden</h2>
 <ul>
 <li><strong>Development only.</strong> The loader trusts the worker. The ABI guard prevents
@@ -1357,10 +1770,14 @@ creates its handler and current-thread runtime on first use. <code>export!</code
 <code>hot_reload_shutdown</code>; the loader calls it before unload, which drops the
 worker and stops the runtime. A hand-written worker that exports no hook
 keeps whatever its own statics hold until the library is unloaded.</li>
-<li><strong>An in-place artifact rewrite breaks the Unix snapshot.</strong> The staged name
-and the build output are one file. A builder that truncates or overwrites
-that path changes the loaded image on Unix. Cargo and the other supported
-builders replace the path; an external <code>--library</code> builder must do the same.</li>
+<li><strong>In-place artifact rewrite is refused.</strong> The staged name and the build
+output are one file. On Unix a builder that truncates or overwrites that path
+changes the shared inode; staging and load snapshot/hash checks return
+<code>artifact-changed-in-place</code> instead of serving unknown bytes. Cargo and the
+other supported builders replace the path atomically; an external
+<code>--library</code> builder should do the same. On Windows the loaded image blocks an
+in-place write. A same-inode rewrite that finishes before staging starts is
+simply the next generation.</li>
 <li><strong>A killed host can leave staged links.</strong> A generation removes its staged
 name when it drops. A process killed before the drop does not sweep
 <code>%TEMP%/hotreload-generations</code> at the next start, so names can stay behind.

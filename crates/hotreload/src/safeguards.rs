@@ -43,19 +43,31 @@ impl fmt::Display for SafeguardError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SafeguardError::InvalidHealthMethod(method) => {
-                write!(formatter, "health method {method:?} is not read-only; use GET or HEAD")
+                write!(
+                    formatter,
+                    "health method {method:?} is not read-only; use GET or HEAD"
+                )
             }
             SafeguardError::InvalidHealthPath(path) => {
-                write!(formatter, "health path {path:?} must begin with / and contain no spaces")
+                write!(
+                    formatter,
+                    "health path {path:?} must begin with / and contain no spaces"
+                )
             }
             SafeguardError::InvalidHealthSetting(name) => {
                 write!(formatter, "invalid health setting {name}")
             }
             SafeguardError::DestructiveMigration(name) => {
-                write!(formatter, "destructive migration {name:?} blocked by the fence")
+                write!(
+                    formatter,
+                    "destructive migration {name:?} blocked by the fence"
+                )
             }
             SafeguardError::GenerationCapReached { limit } => {
-                write!(formatter, "generation cap {limit} reached; restart the host")
+                write!(
+                    formatter,
+                    "generation cap {limit} reached; restart the host"
+                )
             }
             SafeguardError::NoCanary => write!(formatter, "no canary generation is ready"),
             SafeguardError::CanaryHealthFailed { reason } => {
@@ -128,10 +140,7 @@ impl HealthGate {
     /// Run the health probe. Only a 2xx response passes. A timeout error or a
     /// non-2xx status is retried up to `retries` times; the gate fails closed
     /// when every attempt fails.
-    pub fn check(
-        &self,
-        mut probe: impl FnMut(&str, &str) -> Result<u16, String>,
-    ) -> HealthReport {
+    pub fn check(&self, mut probe: impl FnMut(&str, &str) -> Result<u16, String>) -> HealthReport {
         let attempts = self.retries.saturating_add(1);
         let mut failures = 0;
         let mut last_status = None;
@@ -391,7 +400,12 @@ impl CanaryState {
     }
 
     /// Load a candidate as a canary without changing normal traffic.
-    pub fn load(&mut self, generation: u64, route_fingerprint: Option<String>, healthy: bool) -> u64 {
+    pub fn load(
+        &mut self,
+        generation: u64,
+        route_fingerprint: Option<String>,
+        healthy: bool,
+    ) -> u64 {
         let assigned = self.primary.saturating_add(1).max(generation);
         self.canary = Some(CanaryGeneration {
             generation: assigned,
@@ -540,7 +554,9 @@ impl GenerationLimiter {
 
     /// Live count for status: primary plus a ready canary plus pinned olds.
     pub fn live_generations(pins: u64, canary_ready: bool) -> u64 {
-        1_u64.saturating_add(u64::from(canary_ready)).saturating_add(pins)
+        1_u64
+            .saturating_add(u64::from(canary_ready))
+            .saturating_add(pins)
     }
 }
 
@@ -800,7 +816,9 @@ impl HostJournal {
 
     /// Merge a health report into the journal.
     pub fn record_health(&mut self, report: &HealthReport) {
-        self.health_checks = self.health_checks.saturating_add(u64::from(report.attempts));
+        self.health_checks = self
+            .health_checks
+            .saturating_add(u64::from(report.attempts));
         self.health_failures = self
             .health_failures
             .saturating_add(u64::from(report.failures));
@@ -970,10 +988,7 @@ mod tests {
         assert_eq!(state.rollbacks, 1);
         assert!(!state.is_ready());
         assert_eq!(state.rollback(), Err(SafeguardError::NoCanary));
-        assert_eq!(
-            state.promote(&failed),
-            Err(SafeguardError::NoCanary)
-        );
+        assert_eq!(state.promote(&failed), Err(SafeguardError::NoCanary));
 
         let passed = HealthReport {
             ok: true,
@@ -1056,7 +1071,11 @@ mod tests {
         assert_eq!(drain.check(50, 1), DrainAction::Continue);
         assert_eq!(drain.check(100, 1), DrainAction::Warn);
         assert_eq!(drain.state_name(), "warning");
-        assert_eq!(drain.check(120, 1), DrainAction::Continue, "warn fires once");
+        assert_eq!(
+            drain.check(120, 1),
+            DrainAction::Continue,
+            "warn fires once"
+        );
         assert_eq!(drain.check(500, 1), DrainAction::Kill);
         assert_eq!(drain.check(600, 0), DrainAction::Clear);
         assert_eq!(drain.state_name(), "clear");

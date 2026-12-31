@@ -140,8 +140,8 @@ pub struct RouteDiff {
 impl WorkerManifest {
     /// Parse and validate manifest bytes.
     pub fn parse(bytes: &[u8]) -> Result<WorkerManifest, ManifestError> {
-        let value: serde_json::Value =
-            serde_json::from_slice(bytes).map_err(|error| ManifestError::MalformedJson(error.to_string()))?;
+        let value: serde_json::Value = serde_json::from_slice(bytes)
+            .map_err(|error| ManifestError::MalformedJson(error.to_string()))?;
         let version = value
             .get("schema_version")
             .and_then(serde_json::Value::as_u64)
@@ -149,15 +149,16 @@ impl WorkerManifest {
         if version != u64::from(SCHEMA_VERSION) {
             return Err(ManifestError::UnsupportedSchema(version));
         }
-        let manifest: WorkerManifest =
-            serde_json::from_value(value).map_err(|error| ManifestError::MalformedJson(error.to_string()))?;
+        let manifest: WorkerManifest = serde_json::from_value(value)
+            .map_err(|error| ManifestError::MalformedJson(error.to_string()))?;
         manifest.validate()?;
         Ok(manifest)
     }
 
     /// Read and validate a manifest file.
     pub fn load(path: impl AsRef<Path>) -> Result<WorkerManifest, ManifestError> {
-        let bytes = std::fs::read(path.as_ref()).map_err(|error| ManifestError::Io(error.to_string()))?;
+        let bytes =
+            std::fs::read(path.as_ref()).map_err(|error| ManifestError::Io(error.to_string()))?;
         WorkerManifest::parse(&bytes)
     }
 
@@ -169,7 +170,9 @@ impl WorkerManifest {
     /// Check every invariant and return the first named error.
     pub fn validate(&self) -> Result<(), ManifestError> {
         if self.schema_version != SCHEMA_VERSION {
-            return Err(ManifestError::UnsupportedSchema(u64::from(self.schema_version)));
+            return Err(ManifestError::UnsupportedSchema(u64::from(
+                self.schema_version,
+            )));
         }
         let mut routes: Vec<(String, String)> = Vec::with_capacity(self.routes.len());
         for route in &self.routes {
@@ -199,9 +202,11 @@ impl WorkerManifest {
         }
         for capability in &self.capabilities {
             let valid = !capability.is_empty()
-                && capability
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'));
+                && capability.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'_' | b'-')
+                });
             if !valid {
                 return Err(ManifestError::InvalidCapability {
                     name: capability.clone(),
@@ -272,7 +277,12 @@ impl WorkerManifest {
         self.route_diff(candidate)
             .removed
             .iter()
-            .map(|route| format!("hotreload: warning: route removed: {} {}", route.method, route.path))
+            .map(|route| {
+                format!(
+                    "hotreload: warning: route removed: {} {}",
+                    route.method, route.path
+                )
+            })
             .collect()
     }
 }
@@ -311,10 +321,19 @@ mod tests {
         WorkerManifest {
             schema_version: 1,
             routes: vec![
-                Route { method: "GET".into(), path: "/".into() },
-                Route { method: "POST".into(), path: "/submit".into() },
+                Route {
+                    method: "GET".into(),
+                    path: "/".into(),
+                },
+                Route {
+                    method: "POST".into(),
+                    path: "/submit".into(),
+                },
             ],
-            health: Some(Health { method: "GET".into(), path: "/health".into() }),
+            health: Some(Health {
+                method: "GET".into(),
+                path: "/health".into(),
+            }),
             migrations: vec!["0001_init".into()],
             capabilities: vec!["stream".into(), "styles".into()],
         }
@@ -328,7 +347,10 @@ mod tests {
         assert_eq!(parsed, manifest);
         assert_eq!(parsed.health_probe(), Some(("GET", "/health")));
         let request = parsed.health_request().unwrap();
-        assert_eq!((request.method.as_str(), request.uri.as_str()), ("GET", "/health"));
+        assert_eq!(
+            (request.method.as_str(), request.uri.as_str()),
+            ("GET", "/health")
+        );
         assert!(WorkerManifest::health_ok(&crate::Response::text(204, "")));
         assert!(!WorkerManifest::health_ok(&crate::Response::text(503, "")));
         assert_eq!(parsed.status_paths(), vec!["/", "/health", "/submit"]);
@@ -337,7 +359,10 @@ mod tests {
 
     #[test]
     fn missing_or_unknown_schema_version_is_named() {
-        assert_eq!(WorkerManifest::parse(b"{}"), Err(ManifestError::MissingSchemaVersion));
+        assert_eq!(
+            WorkerManifest::parse(b"{}"),
+            Err(ManifestError::MissingSchemaVersion)
+        );
         assert_eq!(
             WorkerManifest::parse(br#"{"schema_version": 2}"#),
             Err(ManifestError::UnsupportedSchema(2))
@@ -359,31 +384,54 @@ mod tests {
     #[test]
     fn duplicate_routes_and_invalid_paths_are_rejected() {
         let mut manifest = sample();
-        manifest.routes.push(Route { method: "GET".into(), path: "/".into() });
+        manifest.routes.push(Route {
+            method: "GET".into(),
+            path: "/".into(),
+        });
         assert_eq!(
             manifest.validate(),
-            Err(ManifestError::DuplicateRoute { method: "GET".into(), path: "/".into() })
+            Err(ManifestError::DuplicateRoute {
+                method: "GET".into(),
+                path: "/".into()
+            })
         );
         let mut manifest = sample();
         manifest.routes[0].path = "no-leading-slash".into();
-        assert!(matches!(manifest.validate(), Err(ManifestError::InvalidPath { .. })));
+        assert!(matches!(
+            manifest.validate(),
+            Err(ManifestError::InvalidPath { .. })
+        ));
         let mut manifest = sample();
         manifest.routes[0].path = "/has space".into();
-        assert!(matches!(manifest.validate(), Err(ManifestError::InvalidPath { .. })));
+        assert!(matches!(
+            manifest.validate(),
+            Err(ManifestError::InvalidPath { .. })
+        ));
         let mut manifest = sample();
         manifest.routes[0].method = "get".into();
-        assert!(matches!(manifest.validate(), Err(ManifestError::InvalidRouteMethod { .. })));
+        assert!(matches!(
+            manifest.validate(),
+            Err(ManifestError::InvalidRouteMethod { .. })
+        ));
     }
 
     #[test]
     fn health_must_be_read_only() {
         let mut manifest = sample();
-        manifest.health = Some(Health { method: "POST".into(), path: "/health".into() });
+        manifest.health = Some(Health {
+            method: "POST".into(),
+            path: "/health".into(),
+        });
         assert_eq!(
             manifest.validate(),
-            Err(ManifestError::NonReadOnlyHealthMethod { method: "POST".into() })
+            Err(ManifestError::NonReadOnlyHealthMethod {
+                method: "POST".into()
+            })
         );
-        manifest.health = Some(Health { method: "HEAD".into(), path: "/health".into() });
+        manifest.health = Some(Health {
+            method: "HEAD".into(),
+            path: "/health".into(),
+        });
         manifest.validate().unwrap();
     }
 
@@ -394,7 +442,10 @@ mod tests {
         assert_eq!(manifest.validate(), Err(ManifestError::EmptyMigrationName));
         let mut manifest = sample();
         manifest.capabilities.push("Bad Cap".into());
-        assert!(matches!(manifest.validate(), Err(ManifestError::InvalidCapability { .. })));
+        assert!(matches!(
+            manifest.validate(),
+            Err(ManifestError::InvalidCapability { .. })
+        ));
         let mut manifest = sample();
         manifest.capabilities.push("future-flag".into());
         manifest.validate().unwrap();
@@ -406,10 +457,25 @@ mod tests {
         let old = sample();
         let mut new = sample();
         new.routes.retain(|route| route.path != "/submit");
-        new.routes.push(Route { method: "GET".into(), path: "/new".into() });
+        new.routes.push(Route {
+            method: "GET".into(),
+            path: "/new".into(),
+        });
         let diff = old.route_diff(&new);
-        assert_eq!(diff.added, vec![Route { method: "GET".into(), path: "/new".into() }]);
-        assert_eq!(diff.removed, vec![Route { method: "POST".into(), path: "/submit".into() }]);
+        assert_eq!(
+            diff.added,
+            vec![Route {
+                method: "GET".into(),
+                path: "/new".into()
+            }]
+        );
+        assert_eq!(
+            diff.removed,
+            vec![Route {
+                method: "POST".into(),
+                path: "/submit".into()
+            }]
+        );
         assert_eq!(
             old.removal_warnings(&new),
             vec!["hotreload: warning: route removed: POST /submit"]

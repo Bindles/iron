@@ -444,9 +444,7 @@ impl LiveReload {
             return Err(ReportError::InvalidReason);
         }
         let mut status = self.lock();
-        status
-            .reload_reports
-            .record(reason, generation, unix_ms());
+        status.reload_reports.record(reason, generation, unix_ms());
         Ok(())
     }
 
@@ -1552,7 +1550,10 @@ mod tests {
         assert_eq!(value["schema_version"], 1);
         assert_eq!(value["state"], "serving");
         assert_eq!(value["route_fingerprint"], "abc");
-        assert_eq!(value["generation"], 0, "browser generation stays authoritative");
+        assert_eq!(
+            value["generation"], 0,
+            "browser generation stays authoritative"
+        );
         assert_eq!(value["journal"]["schema_version"], 1);
     }
 
@@ -2190,7 +2191,10 @@ mod tests {
     #[tokio::test]
     async fn reload_reports_aggregate_validate_reset_and_keep_last() {
         let live = LiveReload::new();
-        assert_eq!(live.report_reload("bogus", 1), Err(ReportError::InvalidReason));
+        assert_eq!(
+            live.report_reload("bogus", 1),
+            Err(ReportError::InvalidReason)
+        );
         live.report_reload("asset", 1).unwrap();
         live.report_reload("asset", 1).unwrap();
         live.report_reload("shape-changed", 2).unwrap();
@@ -2200,7 +2204,12 @@ mod tests {
         assert_eq!(reports["by_reason"]["asset"]["count"], 2);
         assert_eq!(reports["by_reason"]["asset"]["first_generation"], 1);
         assert_eq!(reports["by_reason"]["asset"]["last_generation"], 1);
-        assert!(reports["by_reason"]["asset"]["first_seen_ms"].as_u64().unwrap() > 0);
+        assert!(
+            reports["by_reason"]["asset"]["first_seen_ms"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
         assert_eq!(reports["by_reason"]["shape-changed"]["count"], 1);
         assert_eq!(reports["by_generation"].as_array().unwrap().len(), 2);
         assert_eq!(reports["by_generation"][0]["generation"], 1);
@@ -2260,11 +2269,21 @@ mod tests {
             .unwrap();
         let status: serde_json::Value = serde_json::from_str(&body(response).await).unwrap();
         assert_eq!(status["reload_reports"]["total"], 4);
-        assert_eq!(status["reload_reports"]["by_generation"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            status["reload_reports"]["by_generation"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
 
         let response = app
             .clone()
-            .oneshot(Request::post(REPORTS_RESET_PATH).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::post(REPORTS_RESET_PATH)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -2313,7 +2332,11 @@ mod tests {
             let live = Arc::clone(&live);
             threads.push(std::thread::spawn(move || {
                 for index in 0..50u64 {
-                    let reason = if index % 2 == 0 { "asset" } else { "head-changed" };
+                    let reason = if index % 2 == 0 {
+                        "asset"
+                    } else {
+                        "head-changed"
+                    };
                     live.report_reload(reason, worker % 4).unwrap();
                 }
             }));

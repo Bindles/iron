@@ -89,7 +89,10 @@ pub struct Staged {
 
 /// The stable identity string for a signature, for status and headers.
 pub fn identity_of(signature: (u64, u64)) -> String {
-    format!("{ARTIFACT_HASH_ALGORITHM}:{:016x}:{}", signature.0, signature.1)
+    format!(
+        "{ARTIFACT_HASH_ALGORITHM}:{:016x}:{}",
+        signature.0, signature.1
+    )
 }
 
 /// Read the metadata snapshot of `path`.
@@ -101,7 +104,13 @@ pub fn snapshot(path: &Path) -> std::io::Result<Snapshot> {
         Ok(Snapshot {
             len: metadata.len(),
             modified: metadata.modified().ok(),
-            changed: Some(UNIX_EPOCH + Duration::new(metadata.ctime().max(0) as u64, metadata.ctime_nsec().max(0) as u32)),
+            changed: Some(
+                UNIX_EPOCH
+                    + Duration::new(
+                        metadata.ctime().max(0) as u64,
+                        metadata.ctime_nsec().max(0) as u32,
+                    ),
+            ),
             dev: metadata.dev(),
             ino: metadata.ino(),
         })
@@ -249,8 +258,7 @@ fn stage_checked_with(source: &Path, hook: impl FnOnce(&Path)) -> std::io::Resul
     let staged_snapshot = snapshot(&path)?;
     let staged_signature = artifact_signature(&path)?;
     let link_changed = by == StagedBy::Link
-        && (!same_version(&before, &staged_snapshot)
-            || staged_signature != before_signature);
+        && (!same_version(&before, &staged_snapshot) || staged_signature != before_signature);
     let copy_changed = by == StagedBy::Copy
         && (!same_version(&before, &after)
             || staged_signature != before_signature
@@ -706,10 +714,7 @@ mod tests {
         );
         assert_eq!(watch::artifact_hash(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(watch::artifact_hash(b"iron"), 6773895175305003099);
-        assert_eq!(
-            identity_of((0x1234, 9)),
-            "fnv1a-64:0000000000001234:9"
-        );
+        assert_eq!(identity_of((0x1234, 9)), "fnv1a-64:0000000000001234:9");
     }
 
     #[test]
@@ -740,9 +745,21 @@ mod tests {
         let artifact = root.join("libworker.dll");
 
         for (label, original, replacement) in [
-            ("changed-size", b"same bytes".as_slice(), b"different length".as_slice()),
-            ("same-size", b"same bytes".as_slice(), b"diff bytes".as_slice()),
-            ("same-bytes-new-mtime", b"same bytes".as_slice(), b"same bytes".as_slice()),
+            (
+                "changed-size",
+                b"same bytes".as_slice(),
+                b"different length".as_slice(),
+            ),
+            (
+                "same-size",
+                b"same bytes".as_slice(),
+                b"diff bytes".as_slice(),
+            ),
+            (
+                "same-bytes-new-mtime",
+                b"same bytes".as_slice(),
+                b"same bytes".as_slice(),
+            ),
         ] {
             fs::write(&artifact, original).unwrap();
             let held = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -756,7 +773,10 @@ mod tests {
             assert_eq!(error.kind(), ErrorKind::Other);
             assert_eq!(error.to_string(), ARTIFACT_CHANGED_IN_PLACE);
             let staged_path = held.borrow().clone().unwrap();
-            assert!(!staged_path.exists(), "a changed stage is removed ({label})");
+            assert!(
+                !staged_path.exists(),
+                "a changed stage is removed ({label})"
+            );
         }
 
         // Snapshot comparison is explicit about mtime, size and inode.

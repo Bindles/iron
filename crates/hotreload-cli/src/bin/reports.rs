@@ -23,7 +23,10 @@ fn parse_url(url: &str) -> Result<(String, String), String> {
         .strip_prefix("http://")
         .ok_or("--url must start with http://")?;
     let (authority, path) = match rest.find('/') {
-        Some(index) => (&rest[..index], rest[index..].trim_end_matches('/').to_string()),
+        Some(index) => (
+            &rest[..index],
+            rest[index..].trim_end_matches('/').to_string(),
+        ),
         None => (rest, String::new()),
     };
     if authority.is_empty() {
@@ -57,7 +60,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--reset" => reset = true,
             "--json" => json = true,
             "--help" | "-h" => {
-                println!("usage: hotreload-reports [--url http://127.0.0.1:3000] [--reset] [--json]");
+                println!(
+                    "usage: hotreload-reports [--url http://127.0.0.1:3000] [--reset] [--json]"
+                );
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
@@ -73,8 +78,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
 }
 
 fn request(host: &str, method: &str, path: &str) -> Result<String, String> {
-    let mut stream = TcpStream::connect(host)
-        .map_err(|error| format!("connect {host} failed: {error}"))?;
+    let mut stream =
+        TcpStream::connect(host).map_err(|error| format!("connect {host} failed: {error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let request = format!(
@@ -180,8 +185,7 @@ fn main() -> ExitCode {
                 if args.json {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(reports)
-                            .unwrap_or_else(|_| "{}".to_string())
+                        serde_json::to_string_pretty(reports).unwrap_or_else(|_| "{}".to_string())
                     );
                 } else {
                     print!("{}", render_reports(reports));
@@ -231,6 +235,9 @@ mod tests {
         let text = render_reports(&reports);
         assert!(text.contains("reload reports: 2"), "{text}");
         assert!(text.contains("reason asset: 2"), "{text}");
-        assert!(text.contains("last report: asset at generation 2"), "{text}");
+        assert!(
+            text.contains("last report: asset at generation 2"),
+            "{text}"
+        );
     }
 }

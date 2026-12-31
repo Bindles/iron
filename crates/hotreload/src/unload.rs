@@ -18,7 +18,12 @@ pub fn mapped_generation_count(marker: &str) -> Option<usize> {
     if marker.is_empty() {
         return None;
     }
-    platform_mapped_paths().map(|paths| paths.into_iter().filter(|path| path.contains(marker)).count())
+    platform_mapped_paths().map(|paths| {
+        paths
+            .into_iter()
+            .filter(|path| path.contains(marker))
+            .count()
+    })
 }
 
 /// Whether the image at `path` is currently mapped in this process.
