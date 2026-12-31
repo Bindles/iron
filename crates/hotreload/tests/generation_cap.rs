@@ -63,7 +63,8 @@ pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
     }}
 }}
 "##,
-        hotreload::ABI_FINGERPRINT, body_base64
+        hotreload::ABI_FINGERPRINT,
+        body_base64
     );
     std::fs::write(&source, text).unwrap();
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
@@ -100,20 +101,34 @@ fn generation_cap_refuses_a_new_load_and_keeps_the_serving_generation() {
     assert_eq!(body(&reloader), "a");
 
     // An unchanged artifact is not a new generation and does not spend cap.
-    reloader.reload_from(&a).expect("unchanged reload is allowed");
+    reloader
+        .reload_from(&a)
+        .expect("unchanged reload is allowed");
     assert_eq!(reloader.loaded_generations(), 1);
 
-    reloader.reload_from(&b).expect("second generation fits the cap");
+    reloader
+        .reload_from(&b)
+        .expect("second generation fits the cap");
     assert_eq!(reloader.loaded_generations(), 2);
     assert_eq!(body(&reloader), "b");
 
-    let refused = reloader.reload_from(&c).expect_err("cap refuses the third load");
+    let refused = reloader
+        .reload_from(&c)
+        .expect_err("cap refuses the third load");
     assert!(matches!(
         refused,
         LoadError::GenerationCapReached { limit: 2 }
     ));
-    assert_eq!(reloader.loaded_generations(), 2, "a refusal does not count as loaded");
-    assert_eq!(body(&reloader), "b", "the serving generation stays alive and answers");
+    assert_eq!(
+        reloader.loaded_generations(),
+        2,
+        "a refusal does not count as loaded"
+    );
+    assert_eq!(
+        body(&reloader),
+        "b",
+        "the serving generation stays alive and answers"
+    );
 }
 
 #[test]
