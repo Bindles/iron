@@ -1,7 +1,8 @@
 # AnTT-only experiment
 
-This folder is a small, standalone proof experiment. It is not part of the
-cargo test suite, Kani, or CI. It checks two things in AnTT:
+This folder is a small standalone AnTT proof experiment. The AnTT checker is
+not part of the cargo test suite, Kani, or the Linux CI jobs. It checks two
+things in AnTT:
 
 1. the hot-reload client decision table `changePlan` from
    `crates/hotreload-axum/src/live.js`;
@@ -12,18 +13,26 @@ The recorded proof effort is in [RESULTS.md](RESULTS.md).
 ## Source of the table
 
 `src/ChangePlan.antt` models `changePlan(change, options)` from
-`work/iron-auth-mail/crates/hotreload-axum/src/live.js` on branch
-`feat/iron-core-roundtrip`, file commit
+`crates/hotreload-axum/src/live.js`, mirrored into this worktree from
+`work/iron-auth-mail` on branch `feat/iron-core-roundtrip` at `9b4052c`;
+`live.js` last changed in commit
 `f034d2ce58c6d091cd741f9139381be03eae2626` ("Fix overlapping stylesheet swaps
-and hold save bursts for a quiet window"). No production file is changed.
+and hold save bursts for a quiet window"). The function body is unchanged.
+
+One shared fixture at
+`crates/hotreload-axum/tests/fixtures/change-plan-cases.json` holds every case,
+the expected outcomes and the source pins. It drives both the real `live.js`
+Bun test and the Bun check that evaluates the AnTT table from
+`verification/antt/src/ChangePlan.antt`.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `src/Lib.antt` | Root module that names the two child modules. |
-| `src/ChangePlan.antt` | `changePlan` model and its safety lemmas. |
+| `src/ChangePlan.antt` | `changePlan` model, source pin and safety lemmas. |
 | `src/MoneyAllocation.antt` | `boost-total` correction lemma and a smoke test. |
+| `../../crates/hotreload-axum/tests/fixtures/change-plan-cases.json` | Shared exhaustive JS and AnTT fixture with source pins. |
 | `antt-project.json` | Project file; enables the `nat` extension. It mounts `std` at `lib`. |
 | `run-linux.sh` | POSIX `sh` runner for Linux or WSL. |
 | `RESULTS.md` | Recorded environment, timings, step counts and fix cycles. |
@@ -71,7 +80,9 @@ equals `100`.
 
 - `Options` holds normalized flags (`flag-on`/`flag-off`) and a normalized
   baseline reason. The JavaScript defaulting and truthiness rules
-  (`options || {}`, `!== false`, truthy strings) are not modeled.
+  (`options || {}`, `!== false`, truthy strings) are not modeled inside AnTT
+  itself; the Bun fixture test checks them against real `live.js` and maps the
+  normalized result into the AnTT options.
 - The table proof covers the decision result only. Fetching, DOM patching,
   stylesheet swapping and baseline generation are not modeled.
 - The money proof covers only `ℕ` and the positive `+1` correction. Floor
@@ -79,6 +90,24 @@ equals `100`.
   rounding and `i64` overflow are not modeled.
 - `boost` drops excess units when `k > count xs`; `boost-total` assumes
   `k ≤ count xs`.
+
+## Shared fixture Bun comparison
+
+From the repository root:
+
+```sh
+bun test crates/hotreload-axum/tests/live_client.test.mjs
+```
+
+The `changePlan shared fixture against live.js and AnTT` tests read
+`crates/hotreload-axum/tests/fixtures/change-plan-cases.json`. They run the real
+`changePlan` from `crates/hotreload-axum/src/live.js` over all 288
+change × option matrix cases and 31 defaulting/truthiness cases, then evaluate
+the table equations parsed from `src/ChangePlan.antt` for the same inputs. The
+fixture pins the SHA-256 of the `changePlan` function and of `ChangePlan.antt`,
+so a branch or source change fails the test until the fixture, expected cases
+and AnTT source pin are updated together. The Bun test runs in the `live-client`
+CI job; the standalone AnTT check below is still separate.
 
 ## Run on Linux or WSL
 

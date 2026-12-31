@@ -282,31 +282,46 @@ impl Money {
             return Err(Error::EmptyAmount);
         }
 
-        let (negative, rest) = match value.as_bytes().first() {
-            Some(b'-') => (true, &value[1..]),
-            Some(b'+') => (false, &value[1..]),
-            _ => (false, value),
+        let bytes = value.as_bytes();
+        let (negative, rest) = match bytes.first() {
+            Some(b'-') => (true, &bytes[1..]),
+            Some(b'+') => (false, &bytes[1..]),
+            _ => (false, bytes),
         };
-        if rest.is_empty() || rest.ends_with('.') {
+        if rest.is_empty() || rest[rest.len() - 1] == b'.' {
             return Err(Error::InvalidAmount);
         }
 
-        let mut pieces = rest.split('.');
-        let whole = pieces.next().unwrap_or_default();
-        let fraction = pieces.next().unwrap_or_default();
-        if pieces.next().is_some()
-            || whole.is_empty()
-            || !whole.bytes().all(|byte| byte.is_ascii_digit())
-            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-        {
+        let mut dot = None;
+        let mut index = 0;
+        while index < rest.len() {
+            let byte = rest[index];
+            if byte == b'.' {
+                if dot.is_some() {
+                    return Err(Error::InvalidAmount);
+                }
+                dot = Some(index);
+            } else if !byte.is_ascii_digit() {
+                return Err(Error::InvalidAmount);
+            }
+            index += 1;
+        }
+        let whole_end = dot.unwrap_or(rest.len());
+        if whole_end == 0 {
             return Err(Error::InvalidAmount);
         }
+        let fraction_start = if dot.is_some() {
+            whole_end + 1
+        } else {
+            rest.len()
+        };
+        let fraction = &rest[fraction_start..];
         if fraction.len() > usize::from(currency.decimals()) {
             return Err(Error::TooManyDecimals);
         }
 
         let mut minor: i128 = 0;
-        for byte in whole.bytes() {
+        for byte in &rest[..whole_end] {
             minor = minor
                 .checked_mul(10)
                 .and_then(|value| value.checked_add(i128::from(byte - b'0')))
@@ -315,7 +330,7 @@ impl Money {
         for _ in fraction.len()..usize::from(currency.decimals()) {
             minor = minor.checked_mul(10).ok_or(Error::Overflow)?;
         }
-        for byte in fraction.bytes() {
+        for byte in fraction {
             minor = minor
                 .checked_mul(10)
                 .and_then(|value| value.checked_add(i128::from(byte - b'0')))
@@ -623,21 +638,22 @@ impl Money {
             allocated = allocated.checked_add(part).ok_or(Error::Overflow)?;
         }
 
-        let mut leftover = total - allocated;
+        let leftover = total - allocated;
         if leftover != 0 {
-            let mut order: Vec<usize> = (0..weights.len()).collect();
-            order.sort_by(|left, right| {
-                remainders[*right]
-                    .cmp(&remainders[*left])
-                    .then_with(|| left.cmp(right))
-            });
+            let count = usize::try_from(leftover.unsigned_abs()).map_err(|_| Error::Overflow)?;
             let step: i128 = if leftover > 0 { 1 } else { -1 };
-            for index in order {
-                if leftover == 0 {
-                    break;
+            for (index, (part, &current)) in parts.iter_mut().zip(remainders.iter()).enumerate() {
+                let mut rank = 0usize;
+                for (other, &remainder) in remainders.iter().enumerate() {
+                    if other != index
+                        && (remainder > current || (remainder == current && other < index))
+                    {
+                        rank += 1;
+                    }
                 }
-                parts[index] += step;
-                leftover -= step;
+                if rank < count {
+                    *part += step;
+                }
             }
         }
 

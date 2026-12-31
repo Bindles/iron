@@ -6,7 +6,9 @@
 //! `verification/kani/RESULTS.md`.
 //!
 //! The harnesses cover:
-//! - `iron-auth-core`: public email normalization (bounded 12-byte inputs).
+//! - `iron-auth-core`: public email normalization and validation. The inputs
+//!   are 12 symbolic bytes from an 8-symbol representative ASCII alphabet
+//!   with documented ASCII stubs; Unicode behavior is not proved.
 //! - `iron-money`: checked arithmetic, currency mismatch, currency validation,
 //!   small allocation inputs, and the canonical decimal round trip.
 //! - `iron-state`: trigger/can trace rules and the bounded history window.
@@ -16,8 +18,9 @@
 //! - `iron-i18n`: the CLDR integer plural rules and form selection for bounded
 //!   counts; locale lookup and string interpolation are covered by tests.
 //! - `hotreload-cabi`: the ABI, protocol and warm load decisions, the reload
-//!   swap decision, the stream status decision and the staging sweep
-//!   decision.
+//!   swap decision, the stream status decision, the staging sweep decision and
+//!   the finite reload life-cycle model (load, swap, request pins, drain,
+//!   cancel, rollback, unload).
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
 
@@ -80,7 +83,11 @@ mod proofs {
         let mut index = 0;
         while index < bytes.len() {
             let byte = bytes[index];
-            out[index] = if byte.is_ascii_uppercase() { byte + 32 } else { byte };
+            out[index] = if byte.is_ascii_uppercase() {
+                byte + 32
+            } else {
+                byte
+            };
             index += 1;
         }
         out.truncate(bytes.len());

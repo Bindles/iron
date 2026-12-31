@@ -35,6 +35,11 @@ harnesses=(
   lifecycle::reload_decision_swaps_unless_path_and_signature_match
   lifecycle::stream_outcome_classifies_head_and_status
   lifecycle::sweep_decision_needs_another_pid_and_the_age_threshold
+  lifecycle::reload_lifecycle_invariants_are_inductive
+  lifecycle::reload_lifecycle_never_unloads_a_held_generation
+  lifecycle::reload_lifecycle_failed_load_keeps_current_generation
+  lifecycle::reload_lifecycle_swap_is_atomic
+  lifecycle::reload_lifecycle_requests_keep_their_generation
   money::allocate_matches_reference_for_small_inputs
   money::checked_arithmetic_matches_exact_results
   money::currency_new_accepts_only_three_uppercase_letters

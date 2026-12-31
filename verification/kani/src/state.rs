@@ -1,10 +1,12 @@
 //! Bounded Kani proofs for `iron-state`'s pure transition contract.
 //!
 //! The state and event types are small enums with three fixed rules and a
-//! two-entry history limit, so three symbolic events stay bounded and also
-//! exercise history eviction.
+//! one-entry history limit, so two symbolic events stay bounded and the second
+//! accepted event exercises history eviction. The harness checks the contract
+//! directly on the machine's state and history records instead of cloning
+//! `MachineView` values; those clones made CBMC run out of memory.
 
-use iron_state::{spec, Error, Machine};
+use iron_state::{Error, Machine};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -32,7 +34,7 @@ fn any_event() -> Event {
 }
 
 fn machine() -> Machine<State, Event> {
-    let mut machine = Machine::with_history_limit(State::Draft, 2).unwrap();
+    let mut machine = Machine::with_history_limit(State::Draft, 1).unwrap();
     machine
         .add_transition(State::Draft, Event::Submit, State::Review)
         .unwrap();
@@ -49,34 +51,50 @@ fn machine() -> Machine<State, Event> {
 /// one chain record (dropping the oldest at the limit); every refused event
 /// leaves the state and history unchanged.
 #[kani::proof]
-#[kani::unwind(12)]
+#[kani::unwind(8)]
 fn trigger_matches_the_trace_contract() {
-    let events: [Event; 3] = [any_event(), any_event(), any_event()];
     let mut machine = machine();
+    let events = [any_event(), any_event()];
     for event in events {
-        let before = spec::view(&machine);
+        let before_state = *machine.state();
+        let before_len = machine.history_len();
+        let before_last = machine
+            .history()
+            .last()
+            .map(|record| (record.from, record.to, record.event, record.sequence));
         let allowed = machine.can(&event);
-        assert!(spec::stutters(&before, &spec::view(&machine)));
+        assert_eq!(*machine.state(), before_state);
+        assert_eq!(machine.history_len(), before_len);
+        let after_can_last = machine
+            .history()
+            .last()
+            .map(|record| (record.from, record.to, record.event, record.sequence));
+        assert_eq!(after_can_last, before_last);
 
         let outcome = machine.trigger(event).map(|state| *state);
-        let after = spec::view(&machine);
-        assert!(spec::history_is_bounded(&after));
-        assert!(spec::history_forms_a_chain(&after));
-        assert!(spec::sequences_are_increasing(&after));
         assert_eq!(allowed, outcome.is_ok());
-
+        assert!(machine.history_len() <= 1);
         match outcome {
             Ok(target) => {
-                assert!(spec::accepted_transition(&before, &after, &event, &target));
-                let last = after
-                    .history
+                assert_eq!(machine.history_len(), 1);
+                let last = machine
+                    .history()
                     .last()
-                    .expect("an accepted transition writes a record");
-                assert_eq!(last.sequence, spec::next_sequence(&before));
+                    .expect("accepted transition writes one record");
+                assert_eq!(last.from, before_state);
+                assert_eq!(last.to, target);
+                assert_eq!(last.event, event);
+                assert_eq!(last.sequence, before_last.map_or(1, |record| record.3 + 1));
             }
             Err(Error::NoTransition { event: rejected }) => {
                 assert_eq!(rejected, event);
-                assert!(spec::stutters(&before, &after));
+                assert_eq!(*machine.state(), before_state);
+                assert_eq!(machine.history_len(), before_len);
+                let after_last = machine
+                    .history()
+                    .last()
+                    .map(|record| (record.from, record.to, record.event, record.sequence));
+                assert_eq!(after_last, before_last);
             }
             Err(_) => panic!("unguarded rules can only fail with NoTransition"),
         }

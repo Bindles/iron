@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
 
 use hotreload::protocol::StreamEvent;
 use hotreload::{Generation, LoadError, Request};
@@ -313,5 +314,28 @@ fn a_reload_updates_the_path_and_keeps_an_old_generation_alive() {
         in_flight.handle(Request::new("GET", "/")).unwrap().body,
         b"old",
         "an already-cloned generation stays usable after the swap"
+    );
+}
+
+#[test]
+fn a_failed_reload_keeps_the_current_generation() {
+    let temp = Temp::new("failed-reload");
+    let first = compile_guest_with_body(&temp, hotreload::ABI_FINGERPRINT, "b2xk");
+    let reloader = hotreload::Reloader::open(&first).unwrap();
+    let before = reloader.current();
+
+    let bad_temp = Temp::new("failed-reload-bad");
+    let bad = compile_guest_with_body(&bad_temp, hotreload::ABI_FINGERPRINT ^ 1, "bmV3");
+    let error = reloader.reload_from(&bad).unwrap_err();
+    assert!(matches!(error, LoadError::AbiMismatch { .. }));
+
+    assert!(
+        Arc::ptr_eq(&before, &reloader.current()),
+        "a failed load must keep the current Arc"
+    );
+    assert_eq!(reloader.path(), first);
+    assert_eq!(
+        reloader.handle(Request::new("GET", "/")).unwrap().body,
+        b"old"
     );
 }

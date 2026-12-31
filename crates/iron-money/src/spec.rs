@@ -134,22 +134,25 @@ pub fn allocate_reference(total: i64, weights: &[u32]) -> Option<Vec<i128>> {
     let allocated = parts
         .iter()
         .try_fold(0i128, |sum, part| sum.checked_add(*part))?;
-    let mut leftover = total.checked_sub(allocated)?;
+    let leftover = total.checked_sub(allocated)?;
     if leftover != 0 {
-        let mut order: Vec<usize> = (0..weights.len()).collect();
-        order.sort_by(|left, right| {
-            remainders[*right]
-                .cmp(&remainders[*left])
-                .then_with(|| left.cmp(right))
-        });
+        let count = usize::try_from(leftover.unsigned_abs()).ok()?;
         let step: i128 = if leftover > 0 { 1 } else { -1 };
-        for index in order {
-            if leftover == 0 {
-                break;
+        for (index, part) in parts.iter_mut().enumerate() {
+            let mut rank = 0usize;
+            for other in 0..remainders.len() {
+                if other == index {
+                    continue;
+                }
+                if remainders[other] > remainders[index]
+                    || (remainders[other] == remainders[index] && other < index)
+                {
+                    rank += 1;
+                }
             }
-            let part = parts.get_mut(index)?;
-            *part = part.checked_add(step)?;
-            leftover -= step;
+            if rank < count {
+                *part = part.checked_add(step)?;
+            }
         }
     }
     Some(parts)

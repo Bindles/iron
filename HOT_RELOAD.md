@@ -1035,6 +1035,49 @@ This is response streaming. A request body is still read completely before the
 call, and WebSocket client messages are not carried to the worker. Those need a
 second, bidirectional call; they are not claimed here.
 
+## Reload life-cycle model and proof
+
+`hotreload::lifecycle` is a small finite state machine for the generation life
+cycle. It has `Loading`, `Ready`, `Current`, `Draining`, `Unloaded` and `Bad`
+generation states; three generation slots; a pending-load slot; two request
+pins; and a monotonic version `0..=4`. Its events are `LoadStart`, `LoadOk`,
+`LoadFail`, `Swap`, `RequestBegin`, `RequestEnd`, `Cancel`, `Rollback` and
+`Unload`.
+
+The Kani harnesses in `verification/kani/src/lifecycle.rs` prove the inductive
+invariant over that finite domain. The safety properties are:
+
+* A generation with a request pin never moves to `Unloaded`, and an unload
+  event for a pinned generation is rejected.
+* `LoadFail` clears the pending candidate and leaves the current generation,
+  its slot and the active requests unchanged.
+* `Swap` is one transition: the ready pending generation becomes `Current`, the
+  old current becomes `Draining`, and the pins stay attached to their
+  generation. A candidate with an older or equal version cannot replace the
+  current generation.
+* Every request keeps the generation named by its pin for its whole life.
+
+The unit tests in `hotreload::lifecycle` also exhaust the reachable state graph
+and assert the same properties for every reachable transition.
+
+The model connects to the host code as follows:
+
+| Model | Host code |
+|---|---|
+| `LoadStart`, `LoadOk` | `Reloader::reload_from_outcome` stages and calls `Generation::adopt_staged` |
+| `LoadFail` | A `LoadError` returns before the state lock; `current`, `path` and `signature` stay unchanged |
+| `Swap` | The single mutex replacement of `state.current`; the old `Arc<Generation>` is dropped after the lock |
+| `RequestBegin`, `RequestEnd` | `Reloader::current()` clones the `Arc<Generation>` before dispatch and drops it after dispatch |
+| `Draining`, `Unload` | Old `Arc` clones keep the library loaded; the last drop runs `Generation::drop`, the shutdown hook and the library unload |
+| `Cancel` | An uncommitted staged candidate is discarded |
+| `Rollback` | Modeled for a future host API; the current `Reloader` has no rollback method |
+
+The model does not cover dynamic-loader and staging I/O, hashing, worker panics
+and unwinding, TLS destructors or thread-local state on Unix, untrusted or
+malicious worker code, OS file locks, the shutdown-hook timeout/leak path, a
+stream future that outlives the synchronous dispatch call, or process teardown.
+The host also has no canary routing, so the model has no `Canary` state.
+
 ## Limits that are not hidden
 
 * **Development only.** The loader trusts the worker. The ABI guard prevents
