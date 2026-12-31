@@ -159,7 +159,7 @@ Status labels are from the request: **Open** means the item is already listed or
 - [x] Add a small export macro or ABI function so a worker can publish its manifest as a JSON block from a Rust, C, Ruby or other cdylib (coordinate with R09).
 - [x] Validate the manifest on load: reject malformed JSON, duplicate routes, invalid paths, non-read-only health methods and unknown schema versions with a named error.
 - [x] Compare the new manifest with the serving generation: warn on removed routes and methods; keep the warning non-fatal unless a strict policy is enabled.
-- [ ] Use the health path for the pre-swap health gate instead of a host-configured hard-coded route when present (coordinate with R04).
+- [x] Use the health path for the pre-swap health gate instead of a host-configured hard-coded route when present (coordinate with R04).
 - [x] Fill `status.paths` from manifest routes so the existing `skipForRoute` browser behavior works for every adapter.
 - [ ] Record migration names with the journal and report them in status (coordinate with R04 and R12).
 - [ ] Add fixtures for Axum, Hyper/Tower and C; document the field semantics and fallback when no manifest exists.

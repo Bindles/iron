@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::loader::{Generation, HandleError, LoadError};
+use crate::manifest::WorkerManifest;
 use crate::protocol::{Request, Response, StreamEvent};
 use crate::safeguards::{HealthGate, TestWindowPolicy, TestWindowStatus};
 use crate::spec;
@@ -225,6 +226,44 @@ fn push_event(events: &mut Vec<String>, event: String) {
     events.push(event);
     if events.len() > 32 {
         events.remove(0);
+    }
+}
+
+/// Pick the health gate for a candidate. A manifest health probe wins over a
+/// host-configured path, while the host's timeout and retry settings still
+/// apply. Without a manifest probe the configured gate is used as before.
+fn effective_health_gate(
+    configured: Option<&HealthGate>,
+    manifest: Option<&WorkerManifest>,
+) -> Option<HealthGate> {
+    let timeout_ms = configured.map(|gate| gate.timeout_ms).unwrap_or(2_000);
+    let retries = configured.map(|gate| gate.retries).unwrap_or(0);
+    if let Some((method, path)) = manifest.and_then(|manifest| manifest.health_probe()) {
+        return Some(HealthGate {
+            method: method.to_string(),
+            path: path.to_string(),
+            timeout_ms,
+            retries,
+        });
+    }
+    configured.cloned()
+}
+
+fn check_health(generation: &Generation, gate: &HealthGate) -> Result<(), LoadError> {
+    let report = gate.check(|method, path| {
+        generation
+            .handle(Request::new(method, path))
+            .map(|response| response.status)
+            .map_err(|error| error.to_string())
+    });
+    if report.ok {
+        Ok(())
+    } else {
+        Err(LoadError::Unhealthy(
+            report
+                .last_error
+                .unwrap_or_else(|| "health check failed".to_string()),
+        ))
     }
 }
 
@@ -572,26 +611,14 @@ impl Reloader {
             }
         }
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
-        let gate = self
+        let configured = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .health
             .clone();
-        if let Some(gate) = gate {
-            let report = gate.check(|method, path| {
-                generation
-                    .handle(Request::new(method, path))
-                    .map(|response| response.status)
-                    .map_err(|error| error.to_string())
-            });
-            if !report.ok {
-                return Err(LoadError::Unhealthy(
-                    report
-                        .last_error
-                        .unwrap_or_else(|| "health check failed".to_string()),
-                ));
-            }
+        if let Some(gate) = effective_health_gate(configured.as_ref(), generation.manifest()) {
+            check_health(&generation, &gate)?;
         }
         {
             let serving = self.current();
@@ -830,26 +857,14 @@ impl Reloader {
     pub fn load_canary_from(&self, path: impl AsRef<Path>) -> Result<Arc<Generation>, LoadError> {
         let staged = crate::staging::stage(path.as_ref()).map_err(LoadError::Stage)?;
         let generation = Arc::new(Generation::adopt_staged(&staged)?);
-        let gate = self
+        let configured = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .health
             .clone();
-        if let Some(gate) = gate {
-            let report = gate.check(|method, path| {
-                generation
-                    .handle(Request::new(method, path))
-                    .map(|response| response.status)
-                    .map_err(|error| error.to_string())
-            });
-            if !report.ok {
-                return Err(LoadError::Unhealthy(
-                    report
-                        .last_error
-                        .unwrap_or_else(|| "health check failed".to_string()),
-                ));
-            }
+        if let Some(gate) = effective_health_gate(configured.as_ref(), generation.manifest()) {
+            check_health(&generation, &gate)?;
         }
         self.state
             .lock()
@@ -867,26 +882,14 @@ impl Reloader {
             .canary
             .clone()
             .ok_or_else(|| LoadError::Unhealthy("no canary is ready".to_string()))?;
-        let gate = self
+        let configured = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .health
             .clone();
-        if let Some(gate) = gate {
-            let report = gate.check(|method, path| {
-                canary
-                    .handle(Request::new(method, path))
-                    .map(|response| response.status)
-                    .map_err(|error| error.to_string())
-            });
-            if !report.ok {
-                return Err(LoadError::Unhealthy(
-                    report
-                        .last_error
-                        .unwrap_or_else(|| "health check failed".to_string()),
-                ));
-            }
+        if let Some(gate) = effective_health_gate(configured.as_ref(), canary.manifest()) {
+            check_health(&canary, &gate)?;
         }
         let mut state = self
             .state

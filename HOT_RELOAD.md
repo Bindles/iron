@@ -1107,10 +1107,14 @@ paths and non-read-only health methods are rejected with named errors.
 When a reload swaps generations, routes present in the serving manifest but
 missing from the candidate produce non-fatal warnings on stderr. A manifest's
 `status.paths` are published in `/__hotreload/status` so route-scoped browser
-refresh can skip those paths; without a manifest `paths` is an empty list. The
-`hotreload` CLI also accepts `--worker-manifest <path>` for workers that publish
-the JSON out of band. The manifest does not run a pre-swap health gate yet;
-that is the R04/R05 follow-up.
+refresh can skip those paths; without a manifest `paths` is an empty list. The `hotreload` CLI also accepts `--worker-manifest <path>` for workers that
+publish the JSON out of band. When a candidate manifest declares `health`, the
+`Reloader` runs that probe as its pre-swap health gate even without
+`--health-path`; a failed probe returns `LoadError::Unhealthy` and the candidate
+never takes traffic. The manifest probe wins over a host-configured health
+path, while the host timeout and retry settings still apply. Without a manifest
+probe the configured gate is used as before. Canary load and promotion run the
+same manifest probe.
 
 ## Generic host safeguards (R04)
 
@@ -1125,8 +1129,9 @@ hosts: `HealthGate` (read-only `GET`/`HEAD`, timeout, retry, fail closed),
 `Reloader` uses the health gate before a swap or canary promotion. A failed
 gate returns `LoadError::Unhealthy` and keeps the primary serving. A canary is
 loaded with `load_canary_from`, serves normal traffic only after
-`promote_canary`, and is dropped with `rollback_canary`. `Reloader::handle`
-counts in-flight requests and exposes the count with `in_flight()`.
+`promote_canary`, and is dropped with `rollback_canary`. A manifest health probe
+is used automatically when present. `Reloader::handle` counts in-flight requests
+and exposes the count with `in_flight()`.
 
 `/__hotreload/status` merges a host journal through `LiveReload::set_journal`;
 the browser's `generation` field stays authoritative and the full journal is
