@@ -178,7 +178,10 @@ fn a_clean_window_passes_by_time_and_by_request_count() {
     assert!(!status.active);
     assert_eq!(status.state, "passed");
     assert_eq!(status.rollbacks, 0);
-    assert!(status.events.iter().any(|event| event == "test_window_passed"));
+    assert!(status
+        .events
+        .iter()
+        .any(|event| event == "test_window_passed"));
     assert_eq!(body(&reloader, "/"), b"new");
 
     let request_reloader = Reloader::open(&old_lib).expect("open request window");
@@ -217,7 +220,11 @@ fn a_single_5xx_rolls_back_to_the_previous_generation() {
     assert_eq!(status.server_errors, 1);
     assert!(status.last_reason.unwrap().contains("5xx"));
     assert!(status.events.iter().any(|event| event.contains("rollback")));
-    assert_eq!(body(&reloader, "/"), b"hello", "old generation serves again");
+    assert_eq!(
+        body(&reloader, "/"),
+        b"hello",
+        "old generation serves again"
+    );
 }
 
 #[test]
@@ -260,14 +267,21 @@ fn rollback_keeps_a_pinned_request_and_canary_promotion_uses_the_window() {
     let slow = std::thread::spawn(move || body(&slow_reloader, "/slow"));
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while reloader.in_flight() == 0 {
-        assert!(std::time::Instant::now() < deadline, "slow request did not start");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "slow request did not start"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     let failed = reloader
         .handle(Request::new("GET", "/fail"))
         .expect("5xx is a response");
     assert_eq!(failed.status, 500);
-    assert_eq!(slow.join().unwrap(), b"bad", "pinned request keeps its generation");
+    assert_eq!(
+        slow.join().unwrap(),
+        b"bad",
+        "pinned request keeps its generation"
+    );
     assert_eq!(reloader.test_window_status().rollbacks, 1);
     assert_eq!(body(&reloader, "/"), b"hello");
 

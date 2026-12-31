@@ -65,7 +65,10 @@ impl std::error::Error for ConfigError {}
 /// Load and validate a config file.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let text = fs::read_to_string(path).map_err(|error| {
-        ConfigError::new("read", format!("could not read {}: {error}", path.display()))
+        ConfigError::new(
+            "read",
+            format!("could not read {}: {error}", path.display()),
+        )
     })?;
     let config = parse(&text)?;
     config.validate()?;
@@ -118,7 +121,11 @@ impl Config {
                 "build_command requires library as the command output path",
             ));
         }
-        if self.build_command.as_deref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .build_command
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(ConfigError::new(
                 "invalid-build-command",
                 "build_command must not be empty",
@@ -168,7 +175,10 @@ impl Config {
             }
         }
         if self.poll_ms == Some(0) {
-            return Err(ConfigError::new("invalid-poll-ms", "poll_ms must be at least 1"));
+            return Err(ConfigError::new(
+                "invalid-poll-ms",
+                "poll_ms must be at least 1",
+            ));
         }
         if self.settle_ms == Some(0) {
             return Err(ConfigError::new(
@@ -278,9 +288,14 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
             "refresh" => config.refresh = parse_string_array(value, line_no)?,
             "css" => config.css = parse_string_array(value, line_no)?,
             "host" => config.host = Some(parse_string(value, line_no)?),
-            "port" => config.port = Some(parse_u64(value, line_no)?.try_into().map_err(|_| {
-                ConfigError::new("invalid-value", format!("line {line_no}: port is out of range"))
-            })?),
+            "port" => {
+                config.port = Some(parse_u64(value, line_no)?.try_into().map_err(|_| {
+                    ConfigError::new(
+                        "invalid-value",
+                        format!("line {line_no}: port is out of range"),
+                    )
+                })?)
+            }
             "bind" => config.bind = Some(parse_string(value, line_no)?),
             "profile" => config.profile = Some(parse_string(value, line_no)?),
             "poll_ms" => config.poll_ms = Some(parse_u64(value, line_no)?),
@@ -290,9 +305,13 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
             "health_method" => config.health_method = Some(parse_string(value, line_no)?),
             "health_timeout_ms" => config.health_timeout_ms = Some(parse_u64(value, line_no)?),
             "health_retries" => {
-                config.health_retries = Some(parse_u64(value, line_no)?.try_into().map_err(
-                    |_| ConfigError::new("invalid-value", format!("line {line_no}: retries is out of range")),
-                )?)
+                config.health_retries =
+                    Some(parse_u64(value, line_no)?.try_into().map_err(|_| {
+                        ConfigError::new(
+                            "invalid-value",
+                            format!("line {line_no}: retries is out of range"),
+                        )
+                    })?)
             }
             "canary" => config.canary = Some(parse_bool(value, line_no)?),
             "max_generations" => config.max_generations = Some(parse_u64(value, line_no)?),
@@ -506,7 +525,11 @@ open = false
         assert_eq!(parse("[other]\n").unwrap_err().kind, "unknown-section");
         assert_eq!(parse("port = \"x\"\n").unwrap_err().kind, "invalid-value");
         assert_eq!(
-            parse("manifest = \"Cargo.toml\"\n").unwrap().validate().unwrap_err().kind,
+            parse("manifest = \"Cargo.toml\"\n")
+                .unwrap()
+                .validate()
+                .unwrap_err()
+                .kind,
             "missing-package"
         );
         assert_eq!(
@@ -553,8 +576,8 @@ open = false
 
     #[test]
     fn build_command_requires_library_and_paths_resolve_relative_to_config() {
-        let config = parse("library = \"target/worker.dll\"\nbuild_command = \"cargo build\"\n")
-            .unwrap();
+        let config =
+            parse("library = \"target/worker.dll\"\nbuild_command = \"cargo build\"\n").unwrap();
         config.validate().unwrap();
         assert_eq!(
             Config::resolve(Path::new("project"), "target/worker.dll"),
