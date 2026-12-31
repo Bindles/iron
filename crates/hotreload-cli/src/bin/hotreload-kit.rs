@@ -163,7 +163,11 @@ fn run(options: &Options) -> Result<bool, Box<dyn Error>> {
     let metadata = match std::fs::metadata(&options.artifact) {
         Ok(metadata) => metadata,
         Err(error) => {
-            return Err(format!("could not read artifact {}: {error}", options.artifact.display()).into());
+            return Err(format!(
+                "could not read artifact {}: {error}",
+                options.artifact.display()
+            )
+            .into());
         }
     };
     let size = metadata.len();
@@ -173,7 +177,10 @@ fn run(options: &Options) -> Result<bool, Box<dyn Error>> {
         Ok(reloader) => reloader,
         Err(error) => {
             println!("worker: {}", options.label);
-            println!("artifact: {} ({size_mib:.2} MiB)", options.artifact.display());
+            println!(
+                "artifact: {} ({size_mib:.2} MiB)",
+                options.artifact.display()
+            );
             report.fail("load/ABI", error.to_string());
             report.print();
             return Ok(false);
@@ -193,7 +200,10 @@ fn run(options: &Options) -> Result<bool, Box<dyn Error>> {
     };
 
     println!("worker: {label}");
-    println!("artifact: {} ({size_mib:.2} MiB)", options.artifact.display());
+    println!(
+        "artifact: {} ({size_mib:.2} MiB)",
+        options.artifact.display()
+    );
     println!("host protocol: {MIN_PROTOCOL_VERSION}..={PROTOCOL_VERSION}");
     println!(
         "worker protocol: {protocol}; ABI {abi:#018x}; features: {}",
@@ -212,7 +222,9 @@ fn run(options: &Options) -> Result<bool, Box<dyn Error>> {
     if (MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&protocol) {
         report.pass(
             "protocol version",
-            format!("v{protocol} is accepted by host v{MIN_PROTOCOL_VERSION}..=v{PROTOCOL_VERSION}"),
+            format!(
+                "v{protocol} is accepted by host v{MIN_PROTOCOL_VERSION}..=v{PROTOCOL_VERSION}"
+            ),
         );
     } else {
         report.fail(
@@ -294,11 +306,7 @@ fn feature_list(generation: &hotreload::Generation) -> String {
     }
 }
 
-fn check_manifest(
-    reloader: &Reloader,
-    generation: &hotreload::Generation,
-    report: &mut Report,
-) {
+fn check_manifest(reloader: &Reloader, generation: &hotreload::Generation, report: &mut Report) {
     let Some(manifest) = generation.manifest() else {
         report.skip("manifest", "no hot_reload_manifest export (optional)");
         return;
@@ -319,7 +327,10 @@ fn check_manifest(
     );
     let unknown = manifest.unknown_capabilities();
     if !unknown.is_empty() {
-        report.skip("manifest capabilities", format!("unknown capabilities: {}", unknown.join(", ")));
+        report.skip(
+            "manifest capabilities",
+            format!("unknown capabilities: {}", unknown.join(", ")),
+        );
     }
     if let Some(request) = manifest.health_request() {
         match reloader.handle(request) {
@@ -335,12 +346,12 @@ fn check_manifest(
     }
 }
 
-fn check_lifecycle(
-    reloader: &Reloader,
-    generation: &hotreload::Generation,
-    report: &mut Report,
-) {
-    let warm = if generation.has_shutdown() { "warm/shutdown" } else { "warm" };
+fn check_lifecycle(reloader: &Reloader, generation: &hotreload::Generation, report: &mut Report) {
+    let warm = if generation.has_shutdown() {
+        "warm/shutdown"
+    } else {
+        "warm"
+    };
     report.pass(
         "load lifecycle",
         format!(
@@ -412,7 +423,10 @@ fn check_echo(reloader: &Reloader, report: &mut Report) {
     request.body = body.as_bytes().to_vec();
     match reloader.handle(request) {
         Ok(response) if response.status == 200 && response.body == body.as_bytes() => {
-            report.pass("echo POST /echo", format!("HTTP 200, {} bytes match", body.len()));
+            report.pass(
+                "echo POST /echo",
+                format!("HTTP 200, {} bytes match", body.len()),
+            );
         }
         Ok(response) => report.fail(
             "echo POST /echo",
@@ -435,7 +449,10 @@ fn check_error_mapping(reloader: &Reloader, report: &mut Report) {
             } else {
                 report.pass(
                     "error mapping",
-                    format!("missing route handled with defined HTTP {}", response.status),
+                    format!(
+                        "missing route handled with defined HTTP {}",
+                        response.status
+                    ),
                 );
             }
         }
@@ -458,7 +475,10 @@ fn check_streams(
         return;
     }
     if !generation.supports_streaming() {
-        report.skip("stream", "worker does not export a stream symbol (optional)");
+        report.skip(
+            "stream",
+            "worker does not export a stream symbol (optional)",
+        );
         return;
     }
     let request = probe_request(options);
@@ -502,17 +522,21 @@ fn check_streams(
     }
 
     let mut saw_head = false;
-    let early = reloader.dispatch_stream_cancel(request.clone(), CancellationToken::new(), |event| {
-        if matches!(event, StreamEvent::Head(_)) {
-            saw_head = true;
-            true
-        } else {
-            false
-        }
-    });
+    let early =
+        reloader.dispatch_stream_cancel(request.clone(), CancellationToken::new(), |event| {
+            if matches!(event, StreamEvent::Head(_)) {
+                saw_head = true;
+                true
+            } else {
+                false
+            }
+        });
     match early {
         Ok(()) | Err(HandleError::Cancelled) | Err(HandleError::Guest(_)) if saw_head => {
-            report.pass("stream early drop", "client closed after the head; worker stopped");
+            report.pass(
+                "stream early drop",
+                "client closed after the head; worker stopped",
+            );
         }
         Ok(()) | Err(HandleError::Cancelled) | Err(HandleError::Guest(_)) => {
             report.fail("stream early drop", "no response head was observed");
@@ -524,7 +548,10 @@ fn check_streams(
     cancelled.cancel();
     match reloader.dispatch_stream_cancel(request, cancelled, |_| true) {
         Err(HandleError::Cancelled) => {
-            report.pass("stream cancel", "pre-cancelled token -> HandleError::Cancelled");
+            report.pass(
+                "stream cancel",
+                "pre-cancelled token -> HandleError::Cancelled",
+            );
         }
         Err(error) => report.fail("stream cancel", format!("unexpected error: {error}")),
         Ok(()) => report.fail("stream cancel", "a cancelled stream returned success"),
@@ -609,8 +636,8 @@ mod tests {
 
     #[test]
     fn missing_artifact_returns_an_error() {
-        let options = Options::parse(["missing.dll"].into_iter().map(String::from))
-            .expect("options parse");
+        let options =
+            Options::parse(["missing.dll"].into_iter().map(String::from)).expect("options parse");
         assert!(run(&options).is_err());
     }
 }

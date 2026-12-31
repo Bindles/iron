@@ -239,7 +239,10 @@ fn streamed_request_body_arrives_in_bounded_chunks() {
         )
         .expect("streamed body call succeeds");
     assert!(head, "the response head arrived");
-    assert_eq!(echoed, body, "every streamed request body byte was echoed back");
+    assert_eq!(
+        echoed, body,
+        "every streamed request body byte was echoed back"
+    );
     assert_eq!(reloader.in_flight(), 0);
 }
 
@@ -264,27 +267,41 @@ fn full_duplex_websocket_exchange_and_close_handshake() {
 
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while reloader.in_flight() == 0 {
-        assert!(std::time::Instant::now() < deadline, "websocket did not start");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "websocket did not start"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 
     bus.send(WebSocketFrame::text("hello"));
-    let first = frames_rx.recv_timeout(Duration::from_secs(2)).expect("text echo");
+    let first = frames_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("text echo");
     assert_eq!(first, WebSocketFrame::text("hello"));
 
     bus.send(WebSocketFrame::binary(vec![1, 2, 3, 4]));
-    let second = frames_rx.recv_timeout(Duration::from_secs(2)).expect("binary echo");
+    let second = frames_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("binary echo");
     assert_eq!(second, WebSocketFrame::binary(vec![1, 2, 3, 4]));
 
     bus.send(WebSocketFrame::ping(vec![9]));
-    let third = frames_rx.recv_timeout(Duration::from_secs(2)).expect("ping echo");
+    let third = frames_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("ping echo");
     assert_eq!(third, WebSocketFrame::ping(vec![9]));
 
     bus.send(WebSocketFrame::close());
-    let close = frames_rx.recv_timeout(Duration::from_secs(2)).expect("close echo");
+    let close = frames_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("close echo");
     assert_eq!(close, WebSocketFrame::close());
 
-    session.join().expect("session thread finished").expect("session closes cleanly");
+    session
+        .join()
+        .expect("session thread finished")
+        .expect("session closes cleanly");
     assert_eq!(reloader.in_flight(), 0, "socket pin released on close");
     assert_eq!(bus.pending(), 0);
 }
@@ -304,22 +321,26 @@ fn dropped_client_and_drain_timeout_release_the_pin() {
         },
     );
     assert!(matches!(result, Err(hotreload::HandleError::Guest(5))));
-    assert_eq!(events.load(std::sync::atomic::Ordering::SeqCst), 1, "client stopped at the head");
+    assert_eq!(
+        events.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "client stopped at the head"
+    );
     assert_eq!(reloader.in_flight(), 0, "dropped client released the pin");
 
     let token = CancellationToken::new();
     let worker_token = token.clone();
     let worker_reloader = Arc::clone(&reloader);
     let call = std::thread::spawn(move || {
-        worker_reloader.dispatch_stream_cancel(
-            Request::new("GET", "/stream"),
-            worker_token,
-            |_| true,
-        )
+        worker_reloader
+            .dispatch_stream_cancel(Request::new("GET", "/stream"), worker_token, |_| true)
     });
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while reloader.in_flight() == 0 {
-        assert!(std::time::Instant::now() < deadline, "drain test stream did not start");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "drain test stream did not start"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     let mut drain = DrainTracker::new(10, 100);
@@ -328,6 +349,10 @@ fn dropped_client_and_drain_timeout_release_the_pin() {
     token.cancel();
     let result = call.join().expect("drain call finished");
     assert!(matches!(result, Err(hotreload::HandleError::Cancelled)));
-    assert_eq!(reloader.in_flight(), 0, "drain timeout/cancel released the pin");
+    assert_eq!(
+        reloader.in_flight(),
+        0,
+        "drain timeout/cancel released the pin"
+    );
     assert_eq!(drain.check(200, reloader.in_flight()), DrainAction::Clear);
 }
