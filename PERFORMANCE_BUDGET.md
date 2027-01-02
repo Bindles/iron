@@ -1,5 +1,15 @@
 # Performance budget
 
+## Review summary: hot reload (`perf/single-identity-hash`)
+
+- **What changed**: one fixed content identity hash per staged reload; Windows change-time check without a data-access open; one bounded background warm worker; read-only DLLs staged as copies; background hash while a path-changing candidate loads; a real 10-swap demo and bad-input tests.
+- **Measured gains**: cold first swap 239.7 ms -> 21.6 ms with a 300 ms warm head start (5-run means, 20 MB demo DLL); real 10-swap demo mean 34.6 ms -> 10.8 ms and first swap 257.8 ms -> 20.1 ms; steady 10-swap mean 8.64 ms -> 7.94 ms.
+- **Risks**:
+  - First-swap gain depends on the 300 ms head start; less time gives less gain.
+  - Background hash overlap applies only when the target path changes; same-path reloads hash first.
+  - The fixed 64-bit identity hash is a change detector, not a security token.
+  - Read-only DLLs are copied instead of hard-linked, so each stage costs one file copy.
+
 The budget is a regression guard, not a capacity claim. It runs on the CI host
 and on a developer machine, and it compares one build with the next on the same
 host. The numbers are machine-dependent.
