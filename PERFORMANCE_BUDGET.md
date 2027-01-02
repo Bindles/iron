@@ -877,6 +877,19 @@ second no-warm series mean 234.4 ms (240.6, 243.4, 224.9, 242.2, 220.7 ms).
 With the watcher's warm step started right after the copy and given 300 ms
 head start, the first swap mean was 21.6 ms (20.4, 18.6, 24.7, 24.7, 19.6 ms).
 
+The real swap demo (`cargo run -p hotreload-cabi --example warm_demo
+--all-features`) builds the example Hyper guest twice, loads the first build
+cold, then performs 10 swaps between the two builds:
+
+- without warm: 257.8, 11.7, 9.8, 8.8, 9.3, 9.2, 9.7, 9.4, 9.6, 10.1 ms
+  (mean 34.6 ms);
+- with warm: 20.1, 11.6, 9.4, 11.0, 9.0, 9.1, 9.8, 9.2, 9.3, 9.3 ms
+  (mean 10.8 ms).
+
+The first swap gain depends on how early the changed DLL is seen: the demo
+gives the warm step a 300 ms head start after the plugin copy before starting
+the reload. With less head start, the first swap gain is smaller.
+
 ## Override
 
 A reviewed regression can be accepted for one CI run with a reason:
