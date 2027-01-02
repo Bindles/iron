@@ -89,6 +89,15 @@ pub fn emit_iron(program: &Program) -> Result<String, ParseError> {
         "const CORE_REVISION: &str = {};\n\n",
         rust_string(&revision)
     ));
+    if program
+        .units
+        .iter()
+        .any(|unit| !unit.model.filters.is_empty() || !unit.model.sorts.is_empty())
+    {
+        out.push_str(
+            "type ParsedQuery = std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String>;\n\n",
+        );
+    }
 
     // Shared store, lock and response helpers.
     out.push_str("struct Store<T> {\n    records: Vec<T>,\n    next_id: i64,\n    path: Option<std::path::PathBuf>,\n    load_error: Option<String>,\n}\n\n");
@@ -483,10 +492,17 @@ fn html_show_lines(
     ));
     lines.push("                    body.push_str(\"<dl>\\n\");\n".to_string());
     for field in &model.fields {
-        lines.push(format!(
-            "                    body.push_str(&format!(\"<dt>{}</dt><dd>{{}}</dd>\\n\", core_escape(&format!(\"{{}}\", record.{}))));\n",
-            field.name, field.name
-        ));
+        if field.ty == FieldType::String {
+            lines.push(format!(
+                "                    body.push_str(&format!(\"<dt>{}</dt><dd>{{}}</dd>\\n\", core_escape(&record.{})));\n",
+                field.name, field.name
+            ));
+        } else {
+            lines.push(format!(
+                "                    body.push_str(&format!(\"<dt>{}</dt><dd>{{}}</dd>\\n\", core_escape(&format!(\"{{}}\", record.{}))));\n",
+                field.name, field.name
+            ));
+        }
     }
     lines.push(format!(
         "                    body.push_str(&format!(\"<p><a href=\\\"/{segment}/{{}}/edit\\\">Edit</a></p>\\n\", record.id));\n"
@@ -583,7 +599,7 @@ fn emit_unit(
         .as_ref()
         .map(|relation| {
             format!(
-                " if nested_parent.map_or(true, |parent| record.{} == parent)",
+                " if nested_parent.is_none_or(|parent| record.{} == parent)",
                 relation.field
             )
         })
@@ -593,7 +609,7 @@ fn emit_unit(
         .as_ref()
         .map(|relation| {
             format!(
-                " && nested_parent.map_or(true, |parent| record.{} == parent)",
+                " && nested_parent.is_none_or(|parent| record.{} == parent)",
                 relation.field
             )
         })
@@ -603,7 +619,7 @@ fn emit_unit(
         .as_ref()
         .map(|relation| {
             format!(
-                " && nested_parent.map_or(true, |parent| item.{} == parent)",
+                " && nested_parent.is_none_or(|parent| item.{} == parent)",
                 relation.field
             )
         })
@@ -1014,7 +1030,7 @@ fn emit_unit(
         "fn {helper}_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<{model_name}>, String> {{\n"
     ));
     out.push_str(&format!(
-        "    conn.query_row(\"SELECT {sql_fields} FROM {segment} WHERE id = ?1\", params![id], |row| {helper}_sql_from_row(row))\n"
+        "    conn.query_row(\"SELECT {sql_fields} FROM {segment} WHERE id = ?1\", params![id], {helper}_sql_from_row)\n"
     ));
     out.push_str(
         "        .optional()\n        .map_err(|error| format!(\"sqlite: {error}\"))\n}\n\n",
@@ -1078,7 +1094,7 @@ fn emit_unit(
         "fn {helper}_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<{model_name}>, String> {{\n"
     ));
     out.push_str(&format!(
-        "    let mut statement = conn.prepare(sql).map_err(|error| format!(\"sqlite: {{error}}\"))?;\n    let rows = statement\n        .query_map(params_from_iter(bindings.iter()), |row| {helper}_sql_from_row(row))\n        .map_err(|error| format!(\"sqlite: {{error}}\"))?;\n    let mut records = Vec::new();\n    for row in rows {{\n        records.push(row.map_err(|error| format!(\"sqlite: {{error}}\"))?);\n    }}\n    Ok(records)\n}}\n\n"
+        "    let mut statement = conn.prepare(sql).map_err(|error| format!(\"sqlite: {{error}}\"))?;\n    let rows = statement\n        .query_map(params_from_iter(bindings.iter()), {helper}_sql_from_row)\n        .map_err(|error| format!(\"sqlite: {{error}}\"))?;\n    let mut records = Vec::new();\n    for row in rows {{\n        records.push(row.map_err(|error| format!(\"sqlite: {{error}}\"))?);\n    }}\n    Ok(records)\n}}\n\n"
     ));
     if has_unique {
         let unique_field = model
@@ -1248,7 +1264,7 @@ fn emit_unit(
     // Query parsing for filters and sorts (or the fixed parser otherwise).
     if !model.filters.is_empty() || !model.sorts.is_empty() {
         out.push_str(&format!(
-            "fn {helper}_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {{\n"
+            "fn {helper}_parse_query(query: &str) -> ParsedQuery {{\n"
         ));
         out.push_str("    let mut limit: u32 = 100;\n    let mut offset: u64 = 0;\n    let mut filters: Vec<(String, String)> = Vec::new();\n    let mut sort: Option<String> = None;\n    let mut descending = false;\n    let mut seen_order = false;\n    let mut seen: Vec<String> = Vec::new();\n    if !query.is_empty() {\n        for part in query.split('&') {\n            let (key, raw) = part\n                .split_once('=')\n                .ok_or_else(|| format!(\"`{part}` is not a key=value pair\"))?;\n            let key = core_percent_decode(key);\n            let value = core_percent_decode(raw);\n            if seen.contains(&key) {\n                return Err(format!(\"duplicate `{key}` parameter\"));\n            }\n            seen.push(key.clone());\n            match key.as_str() {\n");
         out.push_str("                \"limit\" => {\n                    limit = match value.parse::<u32>() {\n                        Ok(number) if (1..=100).contains(&number) => number,\n                        _ => return Err(\"`limit` must be an integer from 1 to 100\".to_string()),\n                    };\n                }\n                \"offset\" => {\n                    offset = match value.parse::<u64>() {\n                        Ok(number) => number,\n                        Err(_) => return Err(\"`offset` must be a non-negative integer\".to_string()),\n                    };\n                }\n");

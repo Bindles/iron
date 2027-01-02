@@ -192,10 +192,9 @@ mod tests {
             .unwrap();
         assert!(user.confirmed);
 
-        let (auth, mut session, signed_in) =
-            app.signed_in("ada@example.com", PASSWORD).await.unwrap();
+        let (auth, session, signed_in) = app.signed_in("ada@example.com", PASSWORD).await.unwrap();
         assert_eq!(signed_in.id, user.id);
-        let current = auth.current_user(&mut session).await.unwrap().unwrap();
+        let current = auth.current_user(&session).await.unwrap().unwrap();
         assert_eq!(current.email, "ada@example.com");
     }
 
