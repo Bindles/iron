@@ -42,6 +42,7 @@
 //! are left alone.
 //!
 //! The CSP policy record and its edit rules live in the pure `hotreload-csp`
+//! crate, and the host status transitions live in the pure `hotreload-plan`
 //! crate; bounded Kani harnesses live in `verification/kani`.
 
 use std::convert::Infallible;
@@ -63,6 +64,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
 use hotreload_csp::{connect_sources, hash_source, Policy, EVENTS_PATH, REPORT_PATH, STATUS_PATH};
+use hotreload_plan::{step, Change, Mode, Status as PlanStatus, Transition};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
@@ -75,7 +77,6 @@ const STATE_PATH: &str = "/__hotreload/state";
 const TRACE_PATH: &str = "/__hotreload/trace";
 const SCRIPT_PATH: &str = "/__hotreload.js";
 const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
-const MAX_ERROR_BYTES: usize = 16 * 1024;
 const MAX_REPORT_BYTES: usize = 1024;
 const DEFAULT_HEARTBEAT: Duration = Duration::from_secs(10);
 
@@ -124,48 +125,6 @@ fn client_style_hash() -> &'static str {
     })
 }
 
-/// Why the generation changed: a full page reload or a stylesheet swap.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Mode {
-    #[default]
-    Reload,
-    Styles,
-}
-
-impl Mode {
-    fn as_str(self) -> &'static str {
-        match self {
-            Mode::Reload => "reload",
-            Mode::Styles => "styles",
-        }
-    }
-}
-
-/// What changed for a reload generation. `Markup` may patch in place;
-/// `Asset` and `Build` replace the document and run its scripts again;
-/// `Style` swaps stylesheet links.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Change {
-    #[default]
-    Build,
-    Asset,
-    Markup,
-    MarkupStyle,
-    Style,
-}
-
-impl Change {
-    fn as_str(self) -> &'static str {
-        match self {
-            Change::Build => "build",
-            Change::Asset => "asset",
-            Change::Markup => "markup",
-            Change::MarkupStyle => "markup-style",
-            Change::Style => "style",
-        }
-    }
-}
-
 /// The last full-reload reason reported by a browser client.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReloadReport {
@@ -200,6 +159,36 @@ struct Status {
     trace_reload_id: u64,
     /// Tag of the newest trace event; carried by every status stream frame.
     trace_tag: Option<String>,
+}
+
+impl Status {
+    /// The transition-owned fields as the pure `hotreload-plan` snapshot.
+    fn plan(&self) -> PlanStatus {
+        PlanStatus {
+            generation: self.generation,
+            building: self.building,
+            error: self.error.clone(),
+            runtime_error: self.runtime_error.clone(),
+            last_build_ms: self.last_build_ms,
+            mode: self.mode,
+            change: self.change,
+            paths: self.paths.clone(),
+            trace_reload_id: self.trace_reload_id,
+        }
+    }
+
+    /// Copy the transition-owned fields back from a pure plan snapshot.
+    fn apply_plan(&mut self, next: PlanStatus) {
+        self.generation = next.generation;
+        self.building = next.building;
+        self.error = next.error;
+        self.runtime_error = next.runtime_error;
+        self.last_build_ms = next.last_build_ms;
+        self.mode = next.mode;
+        self.change = next.change;
+        self.paths = next.paths;
+        self.trace_reload_id = next.trace_reload_id;
+    }
 }
 
 #[derive(Clone)]
@@ -451,8 +440,8 @@ impl LiveReload {
     /// Mark a build as started and clear the previous error.
     pub fn begin(&self) {
         let mut status = self.lock();
-        status.building = true;
-        status.error = None;
+        let next = step(&status.plan(), Transition::Begin);
+        status.apply_plan(next.status);
         self.publish(&mut status, "begin", "status");
     }
 
@@ -466,16 +455,16 @@ impl LiveReload {
             .as_ref()
             .map(|provider| sanitize_paths(provider.paths()))
             .unwrap_or_default();
+        let last_build_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
         let mut status = self.lock();
-        status.building = false;
-        status.error = None;
-        status.runtime_error = None;
-        status.mode = Mode::Reload;
-        status.change = Change::Build;
-        status.paths = scoped_paths;
-        status.generation = status.generation.saturating_add(1);
-        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
-        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        let next = step(
+            &status.plan(),
+            Transition::Success {
+                last_build_ms,
+                paths: scoped_paths,
+            },
+        );
+        status.apply_plan(next.status);
         self.publish(&mut status, "success", "change");
     }
 
@@ -483,10 +472,10 @@ impl LiveReload {
     /// generation. Canary mode uses this so the browser stops showing the
     /// building state while the primary page stays untouched.
     pub fn canary_loaded(&self, duration: Duration) {
+        let last_build_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
         let mut status = self.lock();
-        status.building = false;
-        status.error = None;
-        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        let next = step(&status.plan(), Transition::CanaryLoaded { last_build_ms });
+        status.apply_plan(next.status);
         self.publish(&mut status, "canary-loaded", "status");
     }
 
@@ -496,10 +485,13 @@ impl LiveReload {
     /// stops showing the building state without refreshing. The elapsed time
     /// is still recorded for the status view.
     pub fn artifact_unchanged(&self, duration: Duration) {
+        let last_build_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
         let mut status = self.lock();
-        status.building = false;
-        status.error = None;
-        status.last_build_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        let next = step(
+            &status.plan(),
+            Transition::ArtifactUnchanged { last_build_ms },
+        );
+        status.apply_plan(next.status);
         self.publish(&mut status, "unchanged", "status");
     }
 
@@ -509,8 +501,8 @@ impl LiveReload {
     /// error is pushed to the overlay.
     pub fn failure(&self, error: String) {
         let mut status = self.lock();
-        status.building = false;
-        status.error = Some(truncate_error(error));
+        let next = step(&status.plan(), Transition::Failure { error });
+        status.apply_plan(next.status);
         self.publish(&mut status, "failure", "status");
     }
 
@@ -521,12 +513,12 @@ impl LiveReload {
     /// message is not pushed again, so a panic in a hot loop does not flood
     /// the stream. The next successful build clears it.
     pub fn runtime_error(&self, message: String) {
-        let message = truncate_error(message);
         let mut status = self.lock();
-        if status.runtime_error.as_deref() == Some(message.as_str()) {
+        let next = step(&status.plan(), Transition::RuntimeError { message });
+        if !next.applied {
             return;
         }
-        status.runtime_error = Some(message);
+        status.apply_plan(next.status);
         self.publish(&mut status, "runtime-error", "status");
     }
 
@@ -538,14 +530,11 @@ impl LiveReload {
     /// once, not twice.
     pub fn bump(&self) {
         let mut status = self.lock();
-        if status.building {
+        let next = step(&status.plan(), Transition::Bump);
+        if !next.applied {
             return;
         }
-        status.mode = Mode::Reload;
-        status.change = Change::Asset;
-        status.paths.clear();
-        status.generation = status.generation.saturating_add(1);
-        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        status.apply_plan(next.status);
         self.publish(&mut status, "asset", "change");
     }
 
@@ -573,15 +562,13 @@ impl LiveReload {
         } else {
             paths
         };
+        let paths = sanitize_paths(paths);
         let mut status = self.lock();
-        if status.building {
+        let next = step(&status.plan(), Transition::Markup { paths });
+        if !next.applied {
             return;
         }
-        status.mode = Mode::Reload;
-        status.change = Change::Markup;
-        status.paths = sanitize_paths(paths);
-        status.generation = status.generation.saturating_add(1);
-        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        status.apply_plan(next.status);
         self.publish(&mut status, "markup", "change");
     }
 
@@ -608,15 +595,13 @@ impl LiveReload {
         } else {
             paths
         };
+        let paths = sanitize_paths(paths);
         let mut status = self.lock();
-        if status.building {
+        let next = step(&status.plan(), Transition::MarkupStyles { paths });
+        if !next.applied {
             return;
         }
-        status.mode = Mode::Reload;
-        status.change = Change::MarkupStyle;
-        status.paths = sanitize_paths(paths);
-        status.generation = status.generation.saturating_add(1);
-        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        status.apply_plan(next.status);
         self.publish(&mut status, "markup-style", "change");
     }
 
@@ -631,14 +616,11 @@ impl LiveReload {
     /// build.
     pub fn styles(&self) {
         let mut status = self.lock();
-        if status.building {
+        let next = step(&status.plan(), Transition::Styles);
+        if !next.applied {
             return;
         }
-        status.mode = Mode::Styles;
-        status.change = Change::Style;
-        status.paths.clear();
-        status.generation = status.generation.saturating_add(1);
-        status.trace_reload_id = status.trace_reload_id.saturating_add(1);
+        status.apply_plan(next.status);
         self.publish(&mut status, "style", "style-change");
     }
 
@@ -1069,21 +1051,6 @@ fn plain_status(status: StatusCode, message: &'static str) -> Response {
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
-}
-
-/// Keep the overlay useful without letting a pathological compiler log fill
-/// the status response. Truncate on a character boundary.
-fn truncate_error(mut error: String) -> String {
-    if error.len() <= MAX_ERROR_BYTES {
-        return error;
-    }
-    let mut end = MAX_ERROR_BYTES;
-    while !error.is_char_boundary(end) {
-        end -= 1;
-    }
-    error.truncate(end);
-    error.push_str("\n… (truncated)");
-    error
 }
 
 /// Skip injection for HEAD: its body is empty by definition, and the headers
@@ -1675,6 +1642,7 @@ mod tests {
     use axum::response::Html;
     use axum::routing::get;
     use axum::Router;
+    use hotreload_plan::MAX_ERROR_BYTES;
     use tower::ServiceExt;
 
     async fn body(response: Response) -> String {

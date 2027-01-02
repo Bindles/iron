@@ -234,6 +234,10 @@ name = "hotreload-csp"
 version = "1.0.0"
 
 [[package]]
+name = "hotreload-plan"
+version = "1.0.0"
+
+[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -292,6 +296,7 @@ name = "iron-kani"
 version = "0.1.0"
 dependencies = [
  "hotreload-csp",
+ "hotreload-plan",
  "iron-auth-core",
 ]
 

@@ -15,7 +15,7 @@ audit or a proof of the whole server.
 | Check | Scope | Why it is useful | Limit |
 |---|---|---|---|
 | Miri | `hotreload-cabi` protocol unit tests | Finds undefined behaviour in the pure codec: slices, pointer lengths and frame decoding. | Miri does not run the dynamic loader, networking or real `cdylib` calls. On Windows the Miri standard-library rebuild can fail with a missing sysroot path; the CI job runs on Linux. |
-| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds) and the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts). It does not cover HTTP, HTML scanning, SHA-256 or the whole server, and Kani needs Linux or WSL. |
+| Kani | `verification/kani` | Bounded proofs for the public email normalizer (idempotence and whitespace bounds), the pure hot-reload CSP kernel (policy edits add only the client or overlay-style hash and narrow connect paths, never `'unsafe-inline'`; safe hash and host sources; comma rejection and parse/render round trip) and the pure hot-reload status kernel (build gates, generation and trace increments, runtime-error dedup, error truncation on a character boundary). | Each proof is bounded to small inputs (12-byte emails, small symbolic policies and hosts, short path lists and status messages). It does not cover HTTP, HTML scanning, route sanitizing, SHA-256 or the whole server, and Kani needs Linux or WSL. |
 | cargo-fuzz | `fuzz/fuzz_targets/hotreload_protocol.rs` and `auth_parsers.rs` | Runs the untrusted-input decoders and parsers with libFuzzer. | The CI smoke run is 60 seconds per target. A clean run is not coverage of every input. |
 | Loom | Not wired | Loom is only sound on code that uses `loom` primitives. The current queues use `std`/`tokio` synchronization directly. | A future hand-written synchronization primitive should add a loom test next to it. |
 
@@ -100,3 +100,31 @@ directive has at most two sources from eight tokens, hosts are at most seven
 characters from a small alphabet, and parse inputs are at most six characters.
 They do not model HTTP, the meta-tag scanner, HTML escaping or SHA-256; those
 stay with their integration tests.
+
+## Hot-reload status tests
+
+The host status transitions live in the pure `crates/hotreload-plan` crate, not
+in the HTTP middleware. `hotreload-axum` calls `hotreload_plan::step` for each
+build or refresh event and keeps only the host fields (`session`, `last_reload`,
+`trace_tag`) outside the snapshot.
+
+- `cargo test -p hotreload-plan` runs the specification tests in `tests/spec.rs`
+  and the contract-mutation tests in `tests/contract_mutations.rs`. Each
+  mutation test gives a checker wrong transitions (no generation or trace
+  increment, a cleared error or runtime error, a missing build gate, the wrong
+  mode, change or paths, a lost runtime-error dedup, a wrong truncation
+  boundary) and requires the checker to reject them.
+- `cargo test -p hotreload-axum` still exercises the HTTP layer and the status
+  JSON, including the session id, route scope, canary load, unchanged artifact
+  and the truncated error overlay.
+- `verification/kani/src/live_plan.rs` holds bounded Kani harnesses for every
+  transition and for `truncate_error_to` on a four-character input from 1- to
+  4-byte UTF-8 characters with limits 0..=8 bytes. They run in the Linux
+  `deep-checks` job with `cargo kani --manifest-path verification/kani/Cargo.toml`.
+  Kani cannot run natively on Windows; a Windows stub compile checks only that
+  the harnesses type-check, never that a proof holds.
+
+The browser client decision tables (change plan, route match, baseline and
+response guards) live in `hotreload-axum::decisions` with the shared
+`tests/decisions_cases.json` fixture; see the CSP section above for the proof
+limits that also apply here.

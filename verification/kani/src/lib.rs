@@ -2,7 +2,8 @@
 //!
 //! Kani is not a replacement for the test suite. These proofs cover small
 //! functions with no I/O, no clock and no database. They cover the public
-//! email normalizer and the pure hot-reload CSP policy record. Run them with
+//! email normalizer, the pure hot-reload CSP policy record and the pure
+//! hot-reload host status transitions. Run them with
 //! `cargo kani --manifest-path verification/kani/Cargo.toml`.
 
 #![cfg_attr(not(kani), allow(dead_code, unused_crate_dependencies))]
@@ -10,10 +11,11 @@
 /// Keep the dependencies visible to a normal `cargo check`; Kani uses them
 /// from the proof modules below.
 #[cfg(not(kani))]
-fn _dependencies_are_used() -> (&'static str, &'static str) {
+fn _dependencies_are_used() -> (&'static str, &'static str, &'static str) {
     (
         std::any::type_name::<iron_auth_core::AuthUser>(),
         std::any::type_name::<hotreload_csp::Policy>(),
+        std::any::type_name::<hotreload_plan::Status>(),
     )
 }
 
@@ -57,3 +59,5 @@ mod proofs {
 
 #[cfg(kani)]
 mod csp_proofs;
+#[cfg(kani)]
+mod live_plan;
