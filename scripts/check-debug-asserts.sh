@@ -17,7 +17,7 @@ list_actual() {
   for dir in crates examples fuzz verification benchmarks tools; do
     [ -d "$dir" ] || continue
     grep -rlE "$pattern" "$dir" --include='*.rs' \
-      --exclude-dir=target --exclude-dir=node_modules 2>/dev/null || true
+      --exclude-dir=target --exclude-dir=node_modules --exclude-dir=vendor 2>/dev/null || true
   done | sort -u | while IFS= read -r file; do
     count="$(grep -oE "$pattern" "$file" | wc -l | tr -d ' ')"
     printf '%s\t%s\n' "$file" "$count"
