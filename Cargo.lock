@@ -2593,6 +2593,7 @@ dependencies = [
  "hotreload-axum",
  "hyper-util",
  "iron-conformance",
+ "iron-dev-plan",
  "iron-framework",
  "iron-trace",
  "iron-up",
@@ -2629,6 +2630,10 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "iron-dev-plan"
+version = "1.0.0"
 
 [[package]]
 name = "iron-flags"
