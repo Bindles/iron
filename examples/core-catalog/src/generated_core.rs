@@ -9,6 +9,8 @@ use iron::rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 const CORE_REVISION: &str = "8e610928d3f4";
 
+type ParsedQuery = std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String>;
+
 struct Store<T> {
     records: Vec<T>,
     next_id: i64,
@@ -778,8 +780,6 @@ fn post_sql_destroy(path: &std::path::Path, id: i64) -> std::result::Result<std:
         }
     }
 }
-
-type ParsedQuery = std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String>;
 
 fn post_parse_query(query: &str) -> ParsedQuery {
     let mut limit: u32 = 100;
