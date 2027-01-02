@@ -55,6 +55,8 @@ jobs:
         run: cargo install --locked kani-verifier
       - name: Set up Kani
         run: cargo kani setup
+      - name: Add 8 GB swap
+        run: sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && free -h
       - name: Run one bounded Kani harness
         run: >-
           cargo kani --manifest-path verification/kani/Cargo.toml
