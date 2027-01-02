@@ -119,14 +119,16 @@ pub fn build_with(config: Config) -> Result<Application> {
     let mut app = Application::with_config(config)?;
     routes::draw(&mut app);
     app.add_migrations(migrations::all());
-    let mut user = iron::auth::AuthConfig::default();
-    user.app_name = APP_NAME.to_string();
-    user.base_url = origin.clone();
-    user.passkey = Some(iron::auth::PasskeySettings::new(
-        rp_id,
-        origin.clone(),
-        APP_NAME,
-    ));
+    let user = iron::auth::AuthConfig {
+        app_name: APP_NAME.to_string(),
+        base_url: origin.clone(),
+        passkey: Some(iron::auth::PasskeySettings::new(
+            rp_id,
+            origin.clone(),
+            APP_NAME,
+        )),
+        ..Default::default()
+    };
     app.install_auth(user)?;
     let mut admin = iron::auth::AuthConfig::for_scope("admin")?;
     admin.app_name = APP_NAME.to_string();

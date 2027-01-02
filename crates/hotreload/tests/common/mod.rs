@@ -51,14 +51,7 @@ fn hyper_manifest() -> PathBuf {
 /// with other test processes through the on-disk cache.
 pub fn demo_guest() -> &'static Path {
     static DEMO: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-    match DEMO.get_or_init(|| {
-        build_once(
-            "demo",
-            &demo_manifest(),
-            DEMO_PACKAGE,
-            &[],
-        )
-    }) {
+    match DEMO.get_or_init(|| build_once("demo", &demo_manifest(), DEMO_PACKAGE, &[])) {
         Ok(path) => path,
         Err(error) => panic!("the demo guest fixture did not build: {error}"),
     }
@@ -271,7 +264,11 @@ fn fixture_fingerprint(
     Ok(hash)
 }
 
-fn collect_files(root: &Path, directory: &Path, files: &mut BTreeMap<PathBuf, PathBuf>) -> Result<(), String> {
+fn collect_files(
+    root: &Path,
+    directory: &Path,
+    files: &mut BTreeMap<PathBuf, PathBuf>,
+) -> Result<(), String> {
     let entries = fs::read_dir(directory).map_err(|error| {
         format!(
             "could not read fixture directory {}: {error}",

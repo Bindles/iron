@@ -288,6 +288,7 @@ async fn smtp_auth_requires_the_server_to_advertise_plain() {
 /// A self-signed certificate for `localhost` and `127.0.0.1`, with a client
 /// configuration that trusts only that certificate. The STARTTLS and
 /// implicit-TLS fake servers share it, so both prove the same trust story.
+#[allow(deprecated)]
 fn self_signed_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
     let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
     params.subject_alt_names.push(rcgen::SanType::IpAddress(

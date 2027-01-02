@@ -10,7 +10,8 @@ fn demo_files_match_canonical_printing() {
     for (language, relative) in DEMO_FILES {
         let path = root.join(relative);
         let on_disk = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()));
+            .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()))
+            .replace("\r\n", "\n");
         let expected = print(&program, *language).unwrap();
         assert_eq!(
             on_disk, expected,

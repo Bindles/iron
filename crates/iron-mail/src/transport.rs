@@ -738,11 +738,14 @@ where
 }
 
 /// The public roots used when no custom TLS configuration is supplied.
+#[allow(deprecated)]
 fn default_tls_config() -> Arc<ClientConfig> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("the ring provider supports the default TLS versions")
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )

@@ -24,9 +24,7 @@ use crate::loader::{Generation, HandleError, LoadError};
 use crate::manifest::{ManifestCapabilities, WorkerManifest};
 use crate::platform::{OsImageProbe, UnloadTracker};
 use crate::protocol::{Request, Response, StreamEvent};
-use crate::staging::{
-    ArtifactIdentity, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE,
-};
+use crate::staging::{ArtifactIdentity, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE};
 
 /// Default timeout for one health probe attempt.
 pub const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
