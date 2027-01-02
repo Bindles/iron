@@ -977,6 +977,7 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Fixed
 
+- Iron review batch (2026-12-29, `feat/iron-batch-1`): the workspace passes `clippy` with warnings as errors. `iron up` writes clippy-clean `generated_core.rs`, and the `core-catalog` `CoreQuery` alias is emitted only when filter or sort uses it. `.up` demo files are pinned to LF and the demo test rejects a carriage return. The mail TLS config uses the process crypto provider, or ring when none is set.
 - Windows CI fixes (2026-12-24, `e95df055`, `eb80fb77`): the hot-slice rustc
   worker resolves the Rust 1.101 renamed driver export
   `rustc_driver_impl::compiler_entrypoint` as well as `run_compiler`;
@@ -1022,6 +1023,12 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 
 ### Changed
 
+- Iron review batch (2026-12-29, `feat/iron-batch-1`):
+  - View helpers gain `password_field`, `email_field`, `number_field`, `url_field` and `tel_field` in `iron-view` and the `iron` mirror.
+  - i18n: `translate_in` takes a list of defaults (`default:` chain of keys or one literal) and a list of scopes (`scope:` as one key or several); notifications pass their literal default through the new signature.
+  - Mail: `Mail::with_reply_to` sets a reply-to address, and `Mailer` has a `reply_to()` method.
+  - Cable: `FileBus` detects a same-length file rotation by file identity and restarts at the start of the file.
+  - Hot reload: request, response and stream bodies use `bytes::Bytes`; the reloader prepares a staged build fully before the swap and discards the stage if adoption fails; the Windows watcher drops the file creation time stamp.
 - Session check fast path (2026-12-26, `444f324a`): the `auth.v2` session
   envelope parser scans the canonical compact JSON that `to_json` writes
   without building a `Value` tree, and falls back to a borrowed serde path
@@ -1159,6 +1166,10 @@ workspace version is 1.0.0 (2026-12-18). Changes after 1.0.0 go under
 - Docs polish: README documents the `--json` error envelope; KANBAN, the
   card-board README and `ROADMAP_2.0.md` record the 18 December 2026 closure
   and that A2-02 is shipped.
+
+### Docs
+
+- Iron review batch (2026-12-29, `feat/iron-batch-1`): README "Not implemented" list updated for i18n `scope:`/`default:` and cable same-length rotation; `HOT_RELOAD.md` updates the watcher notes and the `watch.rt` link; `docs/HANDOFF.md` records the branch list and merge order; rendered `site/public/docs/readme.html` and `hot-reload.html` pages updated.
 
 ## 1.0.0 — 2026-12-18
 
