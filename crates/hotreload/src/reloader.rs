@@ -25,7 +25,7 @@ use crate::manifest::{ManifestCapabilities, WorkerManifest};
 use crate::platform::{OsImageProbe, UnloadTracker};
 use crate::protocol::{Request, Response, StreamEvent};
 use crate::staging::{
-    ArtifactIdentity, StageError, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE,
+    ArtifactIdentity, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE,
 };
 
 /// Default timeout for one health probe attempt.
@@ -717,7 +717,7 @@ impl Reloader {
         // `Unchanged`. The staged snapshot is checked again on load.
         let staged = crate::staging::stage_snapshot_with_mode(&path, policy.staging)
             .map_err(LoadError::Stage)?;
-        let signature = crate::staging::artifact_identity(staged.path()).ok();
+        let signature = Some(staged.identity());
         let unloads = Arc::new(UnloadTracker::new());
         let mut generation =
             Generation::adopt_staged(&staged, Some(Arc::clone(&unloads)), signature)?;
@@ -1147,15 +1147,7 @@ impl Reloader {
                 return Err(error);
             }
         };
-        let signature = match crate::staging::artifact_identity(staged.path()) {
-            Ok(signature) => signature,
-            Err(error) => {
-                staged.discard();
-                let error = LoadError::Stage(StageError::Io(error));
-                self.record_failure(error.to_string());
-                return Err(error);
-            }
-        };
+        let signature = staged.identity();
         {
             let state = self
                 .state

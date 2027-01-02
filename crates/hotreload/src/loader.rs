@@ -350,7 +350,7 @@ impl Generation {
 
     pub fn load_staged(path: impl AsRef<Path>) -> Result<Generation, LoadError> {
         let staged = crate::staging::stage_snapshot(path.as_ref()).map_err(LoadError::Stage)?;
-        let expected_identity = crate::staging::artifact_identity(staged.path()).ok();
+        let expected_identity = Some(staged.identity());
         Generation::adopt_staged(&staged, None, expected_identity)
     }
 

@@ -80,6 +80,61 @@ pub fn change_time(metadata: &fs::Metadata) -> Option<i128> {
     }
 }
 
+/// The NTFS change time of a file. Windows `std` metadata does not expose it,
+/// but unlike the modification time a normal write cannot set it back. This is
+/// a cheap stat check that catches a same-size, restored-mtime rewrite.
+#[cfg(windows)]
+pub fn path_change_time(path: &Path) -> Option<i128> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[repr(C)]
+    struct FileBasicInfo {
+        creation_time: i64,
+        last_access_time: i64,
+        last_write_time: i64,
+        change_time: i64,
+        file_attributes: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(
+            file: *mut c_void,
+            file_information_class: u32,
+            file_information: *mut c_void,
+            buffer_size: u32,
+        ) -> i32;
+    }
+
+    const FILE_BASIC_INFO: u32 = 0;
+    let file = fs::File::open(path).ok()?;
+    let mut info = FileBasicInfo {
+        creation_time: 0,
+        last_access_time: 0,
+        last_write_time: 0,
+        change_time: 0,
+        file_attributes: 0,
+    };
+    // SAFETY: the handle is live and `info` is sized for FILE_BASIC_INFO.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle().cast::<c_void>(),
+            FILE_BASIC_INFO,
+            (&mut info as *mut FileBasicInfo).cast::<c_void>(),
+            std::mem::size_of::<FileBasicInfo>() as u32,
+        )
+    };
+    (ok != 0).then_some(i128::from(info.change_time))
+}
+
+/// Platforms without an NTFS change time keep no extra change field.
+#[cfg(not(windows))]
+pub fn path_change_time(path: &Path) -> Option<i128> {
+    let _ = path;
+    None
+}
+
 /// The staged file name `{stem}-{pid}-{counter}-{unix_millis}{.ext}`.
 ///
 /// The extension is taken from the artifact, so `.so`, `.dylib` and `.dll`
