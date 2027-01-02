@@ -86,6 +86,7 @@ pub fn change_time(metadata: &fs::Metadata) -> Option<i128> {
 #[cfg(windows)]
 pub fn path_change_time(path: &Path) -> Option<i128> {
     use std::ffi::c_void;
+    use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
 
     #[repr(C)]
@@ -108,7 +109,14 @@ pub fn path_change_time(path: &Path) -> Option<i128> {
     }
 
     const FILE_BASIC_INFO: u32 = 0;
-    let file = fs::File::open(path).ok()?;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    // Metadata needs only attribute access. A data-access open makes the
+    // Windows filter stack scan the whole DLL before the hash or load starts.
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .open(path)
+        .ok()?;
     let mut info = FileBasicInfo {
         creation_time: 0,
         last_access_time: 0,

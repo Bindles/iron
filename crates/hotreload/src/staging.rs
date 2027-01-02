@@ -1037,6 +1037,9 @@ mod tests {
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
         let expected = staged.identity();
         let original_modified = fs::metadata(&artifact).unwrap().modified().unwrap();
+        // NTFS change time uses the system clock. Let it tick so the rewrite
+        // gets a different change time even though size and mtime are restored.
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
         let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
