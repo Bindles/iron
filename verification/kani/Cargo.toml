@@ -14,3 +14,4 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 [dependencies]
 iron-auth-core = { path = "../../crates/iron-auth-core" }
 hotreload-csp = { path = "../../crates/hotreload-csp" }
+hotreload-html = { path = "../../crates/hotreload-html" }
