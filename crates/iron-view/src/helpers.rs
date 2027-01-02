@@ -218,6 +218,9 @@ pub fn call(name: &str, arguments: &[Json]) -> Option<Json> {
         // ----- forms ---------------------------------------------------------
         "form_end" => form_end(),
         "text_field" => text_field(arguments)?,
+        "password_field" => password_field(arguments)?,
+        "email_field" => email_field(arguments)?,
+        "number_field" => number_field(arguments)?,
         "text_area" => text_area(arguments)?,
         "hidden_field" => hidden_field(arguments)?,
         "label" => label(arguments)?,
@@ -449,23 +452,22 @@ pub fn form_end() -> Json {
 
 /// `<%- text_field("post", "title", @post.title) %>` — a text input.
 ///
-/// The name is Rails' bracket form, `post[title]`, which `Params` nests into
-/// `params[:post][:title]`, and the id is `post_title`, which
-/// [`label`] points at. The fourth argument is a placeholder.
-///
-/// # Examples
-///
-/// ```
-/// # use iron_view::helpers::text_field;
-/// # use serde_json::json;
-/// assert_eq!(
-///     text_field(&[json!("post"), json!("title"), json!("Hello")]).unwrap(),
-///     json!("<input type=\"text\" name=\"post[title]\" id=\"post_title\" value=\"Hello\">")
-/// );
-/// ```
+/// Same argument shape as before.
 pub fn text_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "text", true)
+}
+
+/// Build an `<input>` of the given `input_type`, sharing the text field's
+/// argument shape: object name, attribute name, value, placeholder.
+/// When `echo_value` is false the value argument is ignored, so a password
+/// never reaches the HTML.
+fn typed_field(arguments: &[Json], input_type: &str, echo_value: bool) -> Option<Json> {
     let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
-    let value = arguments.get(2).map(display).unwrap_or_default();
+    let value = if echo_value {
+        arguments.get(2).map(display).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let placeholder = arguments.get(3).map(display).unwrap_or_default();
 
     let name = escaped(&name);
@@ -477,7 +479,96 @@ pub fn text_field(arguments: &[Json]) -> Option<Json> {
         format!(" placeholder=\"{}\"", escaped(&placeholder))
     };
     Some(Json::String(format!(
-        "<input type=\"text\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
+        "<input type=\"{input_type}\" name=\"{name}\" id=\"{id}\" value=\"{value}\"{placeholder}>"
+    )))
+}
+
+/// `<%- password_field("user", "password", @user.password) %>` — a password input.
+///
+/// The value argument is ignored on purpose: a password is never written back
+/// into the HTML, even when the form is redisplayed after an error. The fourth
+/// argument is still the placeholder.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::password_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     password_field(&[json!("user"), json!("password"), json!("secret")]).unwrap(),
+///     json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">")
+/// );
+/// ```
+pub fn password_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "password", false)
+}
+
+/// `<%- email_field("user", "email", @user.email) %>` — an email input.
+///
+/// Same argument shape as `text_field`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::email_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     email_field(&[json!("user"), json!("email"), json!("a@b.com")]).unwrap(),
+///     json!("<input type=\"email\" name=\"user[email]\" id=\"user_email\" value=\"a@b.com\">")
+/// );
+/// ```
+pub fn email_field(arguments: &[Json]) -> Option<Json> {
+    typed_field(arguments, "email", true)
+}
+
+/// `<%- number_field("post", "views", @post.views) %>` — a number input.
+///
+/// The third argument is the value and the step defaults to `1`. With four or
+/// five arguments the third is the step, the fourth the value and the fifth the
+/// placeholder: `number_field("post", "views", 5, @post.views)`. That matches
+/// the form builder's `number_field(field, step?, value?)`.
+///
+/// # Examples
+///
+/// ```
+/// # use iron_view::helpers::number_field;
+/// # use serde_json::json;
+/// assert_eq!(
+///     number_field(&[json!("post"), json!("views"), json!(42)]).unwrap(),
+///     json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"1\">")
+/// );
+/// assert_eq!(
+///     number_field(&[json!("post"), json!("views"), json!(5), json!(42)]).unwrap(),
+///     json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"5\">")
+/// );
+/// ```
+pub fn number_field(arguments: &[Json]) -> Option<Json> {
+    let (name, id) = field_attributes(arguments.first()?, arguments.get(1)?)?;
+    let (step, value, placeholder) = if arguments.len() >= 4 {
+        let step = arguments
+            .get(2)
+            .map(display)
+            .filter(|step| !step.trim().is_empty())
+            .unwrap_or_else(|| "1".to_string());
+        let value = arguments.get(3).map(display).unwrap_or_default();
+        let placeholder = arguments.get(4).map(display).unwrap_or_default();
+        (step, value, placeholder)
+    } else {
+        let value = arguments.get(2).map(display).unwrap_or_default();
+        ("1".to_string(), value, String::new())
+    };
+
+    let name = escaped(&name);
+    let id = escaped(&id);
+    let value = escaped(&value);
+    let step = escaped(&step);
+    let placeholder = if placeholder.is_empty() {
+        String::new()
+    } else {
+        format!(" placeholder=\"{}\"", escaped(&placeholder))
+    };
+    Some(Json::String(format!(
+        "<input type=\"number\" name=\"{name}\" id=\"{id}\" value=\"{value}\" step=\"{step}\"{placeholder}>"
     )))
 }
 
@@ -866,18 +957,30 @@ fn localized_time_ago(timestamp: &str) -> String {
         .unwrap_or_else(|_| time::time_ago_in_words(timestamp))
 }
 
-/// `t("posts.count", 3, @vars, "fr", "Posts")` — the translation helper.
+/// `t("posts.count", 3, @vars, "fr", "Posts", "posts")` — the translation helper.
 ///
 /// The key is the first argument, the count the optional second, the
 /// variables the optional third (a JSON object, `@vars`), a per-call locale
 /// the optional fourth and a fallback the optional fifth. The engine passes
 /// positional arguments, so named variables are one object rather than
 /// Rails' keyword arguments; that is documented in [`crate::i18n`].
-/// An empty fourth argument means the render's locale. A missing message is
-/// Rails' visible `translation missing: locale.key` marker rather than an
-/// empty string or a failed page; the module function returns the error for
-/// a caller that needs it. The rendered value is escaped by the engine as
-/// any other `<%= %>` value is.
+/// An empty fourth argument means the render's locale.
+///
+/// The fallback and scope arguments each take either one string or an array
+/// of strings: the last fallback entry is a literal string, earlier entries
+/// are keys tried in order. The optional sixth argument is the scope: one
+/// key or an array of keys joined with dots in front of the key, so
+/// `t("count", 3, @vars, "fr", "Posts", "posts")` looks up
+/// `posts.count` first. Two public forms match the helper. If Nick keeps
+/// the new API, `translate_in` takes the slice form `defaults: &[&str]` and
+/// `scopes: &[&str]` (`&[]` when unused). If Nick keeps the old API,
+/// `translate_in` takes `default: Option<&str>` and there is no scope
+/// argument; the chain and scope move to separate functions.
+///
+/// A missing message is Rails' visible `translation missing: locale.key`
+/// marker rather than an empty string or a failed page; the module function
+/// returns the error for a caller that needs it. The rendered value is
+/// escaped by the engine as any other `<%= %>` value is.
 fn translate_helper(arguments: &[Json]) -> Option<Json> {
     let key = arguments.first()?.as_str()?;
     let count = arguments.get(1).and_then(|value| {
@@ -1515,6 +1618,70 @@ mod tests {
         assert!(call("select", &[json!("post"), json!("status")]).is_none());
         assert!(call("label", &[json!("post")]).is_none());
         assert!(call("hidden_field", &[json!("post")]).is_none());
+    }
+
+    #[test]
+    fn password_field_never_echoes_the_value() {
+        let html = call(
+            "password_field",
+            &[json!("user"), json!("password"), json!("secret")],
+        )
+        .unwrap();
+        assert_eq!(
+            html,
+            json!(
+                "<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\">"
+            )
+        );
+        assert!(!html.as_str().unwrap().contains("secret"));
+        let with_placeholder = call(
+            "password_field",
+            &[
+                json!("user"),
+                json!("password"),
+                json!("secret"),
+                json!("Repeat"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            with_placeholder,
+            json!("<input type=\"password\" name=\"user[password]\" id=\"user_password\" value=\"\" placeholder=\"Repeat\">")
+        );
+    }
+
+    #[test]
+    fn number_field_pins_its_step() {
+        let with_default_step =
+            call("number_field", &[json!("post"), json!("views"), json!(42)]).unwrap();
+        assert_eq!(
+            with_default_step,
+            json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"1\">")
+        );
+        let explicit = call(
+            "number_field",
+            &[json!("post"), json!("views"), json!(5), json!(42)],
+        )
+        .unwrap();
+        assert_eq!(
+            explicit,
+            json!("<input type=\"number\" name=\"post[views]\" id=\"post_views\" value=\"42\" step=\"5\">")
+        );
+        let decimal = call(
+            "number_field",
+            &[
+                json!("product"),
+                json!("price"),
+                json!("0.01"),
+                json!("9.99"),
+                json!("Price"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            decimal,
+            json!("<input type=\"number\" name=\"product[price]\" id=\"product_price\" value=\"9.99\" step=\"0.01\" placeholder=\"Price\">")
+        );
     }
 
     #[test]

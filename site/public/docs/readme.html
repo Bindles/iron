@@ -2317,8 +2317,7 @@ error. Locale files are JSON, not YAML — the tree is the same, and a YAML file
 converts with
 <code>ruby -ryaml -rjson -e &#39;puts JSON.pretty_generate(YAML.load_file(ARGV[0]))&#39;</code>;
 parsing YAML would be a dependency for a format the tree does not need.
-<code>scope:</code> is not implemented, and a <code>default</code> is one string rather than a chain
-of keys.</p>
+<code>scope:</code> is now supported (a string or an array of keys). <code>default:</code> is a chain of keys or a literal.</p>
 <hr>
 <h2 id="sessions-flash-csrf">Sessions, flash, CSRF</h2>
 <p>The cookie carries an opaque random session id; data stays on the server, so a
@@ -4242,7 +4241,8 @@ call <code>starttls()</code> or <code>implicit_tls()</code>.</p>
 </li>
 <li><p><strong>A broker-backed cable adapter.</strong> <code>FileBus</code> broadcasts across processes on
 one host through a shared JSON-lines file; there is no Redis or NATS
-adapter, and a same-length file rotation is not detected. The connection
+adapter. Same-length rotations (matched on byte length, mtime and creation
+time) are now detected. The connection
 authentication hook and the per-connection <code>ping</code> timer are implemented.</p>
 </li>
 <li><p><strong>Spooled uploads and per-route fallback caps.</strong> <code>multipart/form-data</code> is
@@ -4257,8 +4257,9 @@ image library ships, so the application supplies one.</p>
 </li>
 <li><p><strong>i18n beyond nine plural rules and flat JSON.</strong> English, French, Russian,
 Arabic, Japanese, Polish, Czech, Ukrainian and Chinese are implemented;
-another locale falls back to English. Locale files are JSON, not YAML, there
-is no <code>scope:</code>, and <code>default:</code> is one string rather than a chain of keys.</p>
+another locale falls back to English. Locale files are JSON, not YAML. <code>scope:</code>
+(a string or an array of keys) and <code>default:</code> (a chain of keys or a literal)
+are both supported.</p>
 </li>
 <li><p><strong>A <code>rails console</code> that evaluates application code.</strong> <code>iron console</code> is a
 typed command language (<code>routes</code>, <code>migrate</code>, <code>db</code>, <code>help</code>), not a Rust REPL.</p>

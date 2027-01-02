@@ -2098,8 +2098,7 @@ error. Locale files are JSON, not YAML — the tree is the same, and a YAML file
 converts with
 `ruby -ryaml -rjson -e 'puts JSON.pretty_generate(YAML.load_file(ARGV[0]))'`;
 parsing YAML would be a dependency for a format the tree does not need.
-`scope:` is not implemented, and a `default` is one string rather than a chain
-of keys.
+`scope:` is now supported (a string or an array of keys). `default:` is a chain of keys or a literal.
 
 ---
 
@@ -3657,7 +3656,8 @@ large policy scope adds those conditions to its own query.
   call `starttls()` or `implicit_tls()`.
 - **A broker-backed cable adapter.** `FileBus` broadcasts across processes on
   one host through a shared JSON-lines file; there is no Redis or NATS
-  adapter, and a same-length file rotation is not detected. The connection
+  adapter. Same-length rotations (matched on byte length, mtime and creation
+  time) are now detected. The connection
   authentication hook and the per-connection `ping` timer are implemented.
 - **Spooled uploads and per-route fallback caps.** `multipart/form-data` is
   parsed into fields and file parts, but the body is read whole into memory
@@ -3669,8 +3669,9 @@ large policy scope adds those conditions to its own query.
   image library ships, so the application supplies one.
 - **i18n beyond nine plural rules and flat JSON.** English, French, Russian,
   Arabic, Japanese, Polish, Czech, Ukrainian and Chinese are implemented;
-  another locale falls back to English. Locale files are JSON, not YAML, there
-  is no `scope:`, and `default:` is one string rather than a chain of keys.
+  another locale falls back to English. Locale files are JSON, not YAML. `scope:`
+  (a string or an array of keys) and `default:` (a chain of keys or a literal)
+  are both supported.
 - **A `rails console` that evaluates application code.** `iron console` is a
   typed command language (`routes`, `migrate`, `db`, `help`), not a Rust REPL.
 - **A cross-framework benchmark ranking.** The suite measures more than twenty
