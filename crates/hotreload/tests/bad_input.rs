@@ -91,7 +91,15 @@ fn truncated_dll_returns_an_error_and_keeps_serving() {
         .path()
         .join(format!("truncated{}", std::env::consts::DLL_SUFFIX));
     let bytes = fs::read(&good).expect("read good worker");
-    fs::write(&truncated, &bytes[..bytes.len() / 2]).expect("write truncated worker");
+    // Half of an ELF file can end after its loadable segments (only trailing
+    // debug sections are cut), so cut inside the first loadable segment to
+    // make the copy invalid on both Linux and Windows.
+    let cut = bytes.len().min(4096);
+    assert!(
+        cut < bytes.len(),
+        "the fixture DLL must be larger than 4096 bytes"
+    );
+    fs::write(&truncated, &bytes[..cut]).expect("write truncated worker");
     let reloader = Reloader::open(&current).expect("current loads");
     assert_eq!(body(&reloader), b"v1");
 
