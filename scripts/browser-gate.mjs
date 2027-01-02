@@ -1381,6 +1381,7 @@ async function main() {
     };
     const combinedTemplate = templateOriginal.replace(APP.copyAfter, APP.copyAfterCombined);
     const combinedCss = `${cssOriginal}\n${APP.combinedSnippet}`;
+    let combinedGeneration = 0;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       if (attempt > 1) {
         const beforeRestore = await readStatus(options);
@@ -1435,6 +1436,7 @@ async function main() {
         combinedStatus.change === "markup-style" &&
         combinedStatus.generation === before.generation + 1
       ) {
+        combinedGeneration = combinedStatus.generation;
         done();
         break;
       }
@@ -1500,7 +1502,8 @@ async function main() {
     );
     await waitForStatus(
       options,
-      (status) => status && status.change === "markup" && status.generation > combinedStatus.generation,
+      (status) =>
+        status && status.change === "markup" && status.generation > combinedGeneration,
       options.stepTimeoutMs,
       "the inline style edit did not produce a markup generation",
     );
