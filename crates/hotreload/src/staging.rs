@@ -474,7 +474,11 @@ fn stage_in(
     fs::create_dir_all(directory).map_err(StageError::Io)?;
     let before = ArtifactStamp::of(source)?;
     let staged = directory.join(staged_name(source, next_counter(), now_millis()));
-    if mode == StageMode::Copy {
+    #[cfg(windows)]
+    let read_only = fs::metadata(source).is_ok_and(|meta| meta.permissions().readonly());
+    #[cfg(not(windows))]
+    let read_only = false;
+    if mode == StageMode::Copy || read_only {
         return copy_into(source, staged, before);
     }
     match fs::hard_link(source, &staged) {
@@ -504,6 +508,7 @@ fn stage_in(
     }
 }
 
+#[allow(clippy::permissions_set_readonly_false)]
 fn copy_into(
     source: &Path,
     staged: PathBuf,
@@ -512,6 +517,17 @@ fn copy_into(
     if let Err(error) = fs::copy(source, &staged) {
         let _ = fs::remove_file(&staged);
         return Err(StageError::Io(error));
+    }
+    #[cfg(windows)]
+    if let Ok(metadata) = fs::metadata(&staged) {
+        let mut permissions = metadata.permissions();
+        if permissions.readonly() {
+            permissions.set_readonly(false);
+            if let Err(error) = fs::set_permissions(&staged, permissions) {
+                let _ = fs::remove_file(&staged);
+                return Err(StageError::Io(error));
+            }
+        }
     }
     let after = match ArtifactStamp::of(source) {
         Ok(after) => after,
@@ -1008,6 +1024,9 @@ mod tests {
         fs::write(&artifact, b"generation bytes").unwrap();
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
         let expected = artifact_identity(staged.path()).unwrap();
+        // NTFS change time uses the system clock. Let it tick so the same-size
+        // rewrite gets a different change time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
         let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
@@ -1069,6 +1088,9 @@ mod tests {
         fs::write(&artifact, b"generation bytes").unwrap();
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
         let expected = artifact_identity(staged.path()).unwrap();
+        // NTFS change time uses the system clock. Let it tick so the same-size
+        // rewrite gets a different change time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
         let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
