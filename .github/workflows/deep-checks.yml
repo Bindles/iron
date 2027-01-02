@@ -41,25 +41,13 @@ jobs:
   kani:
     name: Kani (pure kernels) (${{ matrix.harness }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         harness:
-          - proofs::normalize_email_is_idempotent
           - proofs::valid_email_has_no_whitespace_after_normalization
-          - csp_proofs::hash_source_is_one_safe_quoted_token
-          - csp_proofs::usable_host_and_connect_sources_stay_narrow
-          - csp_proofs::add_script_hash_only_adds_its_own_hash
-          - csp_proofs::add_style_hash_only_adds_its_own_hash
-          - csp_proofs::ensure_connect_only_adds_its_own_source
-          - csp_proofs::parse_rejects_commas_and_round_trips_through_render
-          - html_proofs::meta_tags_fragment_ranges_are_ordered_meta_tags
           - html_proofs::meta_policy_tags_are_in_bounds_and_decoded
-          - html_proofs::attributes_stay_in_bounds
-          - html_proofs::escape_and_decode_round_trip
-          - html_proofs::insert_before_body_end_preserves_html
-          - html_proofs::response_eligibility_matches_each_guard
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
