@@ -6,14 +6,13 @@
 
 #![cfg(all(feature = "builder", feature = "loader"))]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hotreload::{CargoBuilder, Reloader, Request};
+mod common;
 
-fn manifest() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/hyper-guest/Cargo.toml")
-}
+use common::{copy_fixture, hyper_guest};
+use hotreload::{Reloader, Request};
 
 fn temp_dir() -> PathBuf {
     let stamp = SystemTime::now()
@@ -36,18 +35,11 @@ fn a_tower_hyper_worker_builds_swaps_and_serves() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("the fixture directory");
 
-    // Build a distinct first generation. The feature changes the body, so the
-    // second build is a real artifact change, not the same bytes reloaded.
-    let first_build = CargoBuilder::new(manifest(), "hotreload-hyper-guest")
-        .features(["next"])
-        .build()
-        .expect("the Tower/Hyper worker builds");
-    let first = dir.join(format!("first{}", std::env::consts::DLL_SUFFIX));
-    std::fs::copy(&first_build, &first).expect("the first generation is copied");
-
-    let second = CargoBuilder::new(manifest(), "hotreload-hyper-guest")
-        .build()
-        .expect("the second Tower/Hyper worker builds");
+    // Two cached generations: the feature changes the body, so the second is a
+    // real artifact change, not the same bytes reloaded. Each test loads its
+    // own copies so the shared fixture is never locked while loaded.
+    let first = copy_fixture(hyper_guest(true), &dir, "first");
+    let second = copy_fixture(hyper_guest(false), &dir, "second");
 
     let reloader = Reloader::open(&first).expect("the first generation loads");
     assert_eq!(body(&reloader, "/health"), "hyper tower guest is alive");

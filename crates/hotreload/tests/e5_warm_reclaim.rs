@@ -11,9 +11,12 @@
 #![cfg(all(feature = "builder", feature = "loader"))]
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hotreload::{CargoBuilder, Generation, Request};
+mod common;
+
+use common::{copy_fixture, demo_guest};
+use hotreload::{Generation, Request};
 
 const RELOADS: usize = 20;
 const RSS_GROWTH_LIMIT: u64 = 8 * 1024 * 1024;
@@ -25,11 +28,12 @@ const THREAD_GROWTH_LIMIT: usize = 2;
 )]
 #[test]
 fn twenty_reloads_reclaim_runtime_threads_and_memory() {
-    let manifest =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/guest/Cargo.toml");
-    let dylib = CargoBuilder::new(&manifest, "hotreload-demo-guest")
-        .build()
-        .expect("the demo guest builds");
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("hotreload-e5-{}-{stamp}", std::process::id()));
+    let dylib = copy_fixture(demo_guest(), &dir, "demo");
 
     // Warm-up load, serve and drop: not counted in the baseline.
     reload_once(&dylib, "warm-up");
@@ -71,6 +75,7 @@ fn twenty_reloads_reclaim_runtime_threads_and_memory() {
         }
         _ => println!("20 reloads: thread count reader not available on this platform"),
     }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn reload_once(dylib: &Path, label: &str) {
