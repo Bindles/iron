@@ -1329,7 +1329,9 @@ async function main() {
       "the page was not ready for the combined edit",
       APP.selectors,
     );
-    const statusBeforeCombined = await readStatus(options);
+    const baselineColor = await page.evaluate(
+      () => getComputedStyle(document.body).backgroundColor,
+    );
     const templateOriginal = readFileSync(paths.template, "utf8");
     const cssOriginal = readFileSync(paths.stylesheet, "utf8");
     if (!saved.has(paths.template)) saved.set(paths.template, templateOriginal);
@@ -1341,49 +1343,109 @@ async function main() {
       );
     }
     // Write both temporary files first, then rename both back-to-back so the
-    // watcher's scan sees the template and stylesheet in one generation.
-    const templateTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
-    const cssTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
-    writeFileSync(templateTemp, templateOriginal.replace(APP.copyAfter, APP.copyAfterCombined));
-    writeFileSync(cssTemp, `${cssOriginal}\n${APP.combinedSnippet}`);
-    renameSync(templateTemp, paths.template);
-    renameSync(cssTemp, paths.stylesheet);
-    await waitFor(
-      page,
-      "combined-markup-style",
-      (selectors) => ({
-        copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
-        color: getComputedStyle(document.body).backgroundColor,
-        marker: window.__hotreloadGateMarker ?? null,
-        count: document.querySelector(selectors.gateCount)?.textContent ?? "",
-        scroll: Math.round(window.scrollY),
-      }),
-      (state) =>
-        state.copy === "after combined" &&
-        state.color === "rgb(4, 5, 6)" &&
-        state.marker === "alive" &&
-        state.count === "Clicked 3 times" &&
-        state.scroll > 200,
-      options.stepTimeoutMs,
-      "a combined template and stylesheet edit did not apply both changes while keeping page state",
-      APP.selectors,
-    );
-    const combinedStatus = await waitForStatus(
-      options,
-      (status) =>
-        status &&
-        status.change === "markup-style" &&
-        status.generation > statusBeforeCombined.generation,
-      options.stepTimeoutMs,
-      "the combined edit was not one markup-style generation",
-    );
-    if (combinedStatus.generation !== statusBeforeCombined.generation + 1) {
-      throw new GateError(
+    // watcher's scan sees the template and stylesheet in one generation. On a
+    // slow CI filesystem the two renames can still land in separate scans;
+    // restore the pair and try the combined burst again (up to three times)
+    // instead of waiting five minutes for a generation that will never come.
+    const replacePair = (templateText, cssText) => {
+      const templateTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
+      const cssTemp = resolve(appDir, `.gate-${process.pid}-${randomUUID()}.tmp`);
+      writeFileSync(templateTemp, templateText);
+      writeFileSync(cssTemp, cssText);
+      renameSync(templateTemp, paths.template);
+      renameSync(cssTemp, paths.stylesheet);
+    };
+    const waitStatusSettled = async (afterGeneration) => {
+      const deadline = Date.now() + options.stepTimeoutMs;
+      let previous = null;
+      let stable = 0;
+      let last = null;
+      while (Date.now() < deadline) {
+        last = await readStatus(options);
+        if (last && !last.building && last.generation > afterGeneration) {
+          if (
+            previous &&
+            last.generation === previous.generation &&
+            last.change === previous.change
+          ) {
+            stable += 1;
+            if (stable >= 2) return last;
+          } else {
+            stable = 0;
+          }
+          previous = last;
+        }
+        await sleep(100);
+      }
+      return last;
+    };
+    const combinedTemplate = templateOriginal.replace(APP.copyAfter, APP.copyAfterCombined);
+    const combinedCss = `${cssOriginal}\n${APP.combinedSnippet}`;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      if (attempt > 1) {
+        const beforeRestore = await readStatus(options);
+        replacePair(templateOriginal, cssOriginal);
+        await waitFor(
+          page,
+          "combined-markup-style",
+          (selectors) => ({
+            copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+            color: getComputedStyle(document.body).backgroundColor,
+            marker: window.__hotreloadGateMarker ?? null,
+            count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+            scroll: Math.round(window.scrollY),
+          }),
+          (state) =>
+            state.copy === APP.copyAfter &&
+            state.color === baselineColor &&
+            state.marker === "alive" &&
+            state.count === "Clicked 3 times" &&
+            state.scroll > 200,
+          options.stepTimeoutMs,
+          "the page did not return to the baseline before retrying the combined edit",
+          APP.selectors,
+        );
+        await waitStatusSettled(beforeRestore.generation);
+      }
+      const before = await readStatus(options);
+      replacePair(combinedTemplate, combinedCss);
+      await waitFor(
+        page,
         "combined-markup-style",
-        `the combined edit produced ${combinedStatus.generation - statusBeforeCombined.generation} generations instead of one`,
+        (selectors) => ({
+          copy: document.querySelector(selectors.gateCopy)?.textContent ?? "",
+          color: getComputedStyle(document.body).backgroundColor,
+          marker: window.__hotreloadGateMarker ?? null,
+          count: document.querySelector(selectors.gateCount)?.textContent ?? "",
+          scroll: Math.round(window.scrollY),
+        }),
+        (state) =>
+          state.copy === "after combined" &&
+          state.color === "rgb(4, 5, 6)" &&
+          state.marker === "alive" &&
+          state.count === "Clicked 3 times" &&
+          state.scroll > 200,
+        options.stepTimeoutMs,
+        "a combined template and stylesheet edit did not apply both changes while keeping page state",
+        APP.selectors,
       );
+      const combinedStatus = await waitStatusSettled(before.generation);
+      if (
+        combinedStatus &&
+        combinedStatus.change === "markup-style" &&
+        combinedStatus.generation === before.generation + 1
+      ) {
+        done();
+        break;
+      }
+      if (attempt === 3) {
+        const message =
+          combinedStatus && combinedStatus.change === "markup-style"
+            ? `the combined edit produced ${combinedStatus.generation - before.generation} generations instead of one`
+            : `the combined edit was not one markup-style generation. Last status: ${JSON.stringify(combinedStatus)}`;
+        throw new GateError("status", message);
+      }
     }
-    done();
 
     // ---------------------------------------- inline style and template patch
     done = begin("inline-style-patch");

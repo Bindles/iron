@@ -62,7 +62,9 @@ function parseArgs(argv) {
     artifactsDir: ".",
     browser: "chromium",
     port: 3101,
-    timeoutMs: 2 * 60 * 1000,
+    // Match browser-gate.mjs: the first CI boot compiles the example and its
+    // dependencies before the server can answer its first request.
+    timeoutMs: 15 * 60 * 1000,
     stepTimeoutMs: 2 * 60 * 1000,
     serverLog: null,
     keepEdits: false,
