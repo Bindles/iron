@@ -97,6 +97,15 @@ pub fn copy_fixture(shared: &Path, directory: &Path, name: &str) -> PathBuf {
             destination.display()
         )
     });
+    // A freshly copied DLL costs about 220 ms on its first read on Windows
+    // (real-time scan and cache fill), versus about 6 ms after that. Read the
+    // copy once here so the load path does not pay that cold-start spike.
+    fs::read(&destination).unwrap_or_else(|error| {
+        panic!(
+            "could not pre-read fixture copy {}: {error}",
+            destination.display()
+        )
+    });
     destination
 }
 
