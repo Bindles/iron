@@ -91,13 +91,13 @@ fn truncated_dll_returns_an_error_and_keeps_serving() {
         .path()
         .join(format!("truncated{}", std::env::consts::DLL_SUFFIX));
     let bytes = fs::read(&good).expect("read good worker");
-    // Half of an ELF file can end after its loadable segments (only trailing
-    // debug sections are cut), so cut inside the first loadable segment to
-    // make the copy invalid on both Linux and Windows.
-    let cut = bytes.len().min(4096);
+    // A cut after the loadable segments can still load on Linux, and a cut
+    // inside one can map and then SIGBUS. Cut inside the ELF/PE header so both
+    // loaders reject the file before mapping any segment.
+    let cut = bytes.len().min(64);
     assert!(
         cut < bytes.len(),
-        "the fixture DLL must be larger than 4096 bytes"
+        "the fixture DLL must be larger than 64 bytes"
     );
     fs::write(&truncated, &bytes[..cut]).expect("write truncated worker");
     let reloader = Reloader::open(&current).expect("current loads");
