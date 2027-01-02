@@ -1,0 +1,4312 @@
+{
+  "about": "Shared exhaustive decision-table fixture for crates/hotreload-axum/src/live.js changePlan and verification/antt/src/ChangePlan.antt. The Bun test validates every case against the real live.js function and against the AnTT table evaluated from its source. Update the expected cases and source pins together when the table changes.",
+  "source": {
+    "liveJs": "crates/hotreload-axum/src/live.js",
+    "liveJsFunction": "changePlan",
+    "liveJsChangePlanSha256": "82d09b44e221643f2e842feebc1a677d1fc47f14a693bd86ddbe209117d9a6ca",
+    "liveJsMirroredFrom": "feat/iron-core-roundtrip 9b4052c (live.js last changed at f034d2ce58c6d091cd741f9139381be03eae2626)",
+    "antt": "verification/antt/src/ChangePlan.antt",
+    "anttSha256": "54b83946074f8b7a27d7b63b811eee9574dfb2e015c0120523dc3ba07f3443f9"
+  },
+  "axes": {
+    "changes": [
+      "style",
+      "markup-style",
+      "markup",
+      "build",
+      "asset",
+      "other"
+    ],
+    "styleSwappable": [
+      false,
+      true
+    ],
+    "routeSkipped": [
+      false,
+      true
+    ],
+    "hasDom": [
+      false,
+      true
+    ],
+    "hasBaseline": [
+      false,
+      true
+    ],
+    "baselineReason": [
+      null,
+      "no-baseline-stamp",
+      "baseline-race"
+    ]
+  },
+  "cases": [
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "markup",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "change": "build",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "asset",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    },
+    {
+      "change": "other",
+      "options": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    }
+  ],
+  "defaultingCases": [
+    {
+      "name": "missing options uses defaults for style",
+      "change": "style",
+      "omitOptions": true,
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "name": "null options uses defaults for markup",
+      "change": "markup",
+      "options": null,
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "falsy non-object options uses defaults for build",
+      "change": "build",
+      "options": 0,
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "empty options object uses defaults for markup-style",
+      "change": "markup-style",
+      "options": {},
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "styleSwappable 0 is not false",
+      "change": "style",
+      "options": {
+        "styleSwappable": 0
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "name": "styleSwappable null is not false",
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": null
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "styleSwappable string false is not false",
+      "change": "style",
+      "options": {
+        "styleSwappable": "false"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "name": "styleSwappable false blocks style",
+      "change": "style",
+      "options": {
+        "styleSwappable": false
+      },
+      "normalized": {
+        "styleSwappable": false,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "name": "hasDom 0 is not false",
+      "change": "markup",
+      "options": {
+        "hasDom": 0
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "hasDom null is not false",
+      "change": "markup-style",
+      "options": {
+        "hasDom": null
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "hasDom empty string is not false",
+      "change": "markup",
+      "options": {
+        "hasDom": ""
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "hasDom false blocks markup",
+      "change": "markup",
+      "options": {
+        "hasDom": false
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": false,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-dom"
+      }
+    },
+    {
+      "name": "hasBaseline 0 is not false",
+      "change": "markup",
+      "options": {
+        "hasBaseline": 0
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "hasBaseline null is not false",
+      "change": "build",
+      "options": {
+        "hasBaseline": null
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "hasBaseline empty string is not false",
+      "change": "markup-style",
+      "options": {
+        "hasBaseline": ""
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "hasBaseline false blocks markup",
+      "change": "build",
+      "options": {
+        "hasBaseline": false
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "name": "truthy number routeSkipped skips markup",
+      "change": "markup",
+      "options": {
+        "routeSkipped": 1
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "name": "truthy string routeSkipped swaps markup-style styles",
+      "change": "markup-style",
+      "options": {
+        "routeSkipped": "yes"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "name": "truthy object routeSkipped counts",
+      "change": "markup",
+      "options": {
+        "routeSkipped": {}
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "skip"
+      }
+    },
+    {
+      "name": "routeSkipped is ignored for build",
+      "change": "build",
+      "options": {
+        "routeSkipped": "yes"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "falsy 0 routeSkipped does not skip",
+      "change": "markup",
+      "options": {
+        "routeSkipped": 0
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "falsy empty string routeSkipped does not skip",
+      "change": "markup",
+      "options": {
+        "routeSkipped": ""
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup"
+      }
+    },
+    {
+      "name": "falsy null routeSkipped does not skip",
+      "change": "markup-style",
+      "options": {
+        "routeSkipped": null
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "truthy baselineReason reloads with baseline-race",
+      "change": "markup",
+      "options": {
+        "baselineReason": "baseline-race"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "baseline-race"
+      }
+    },
+    {
+      "name": "truthy baselineReason reloads with no-baseline-stamp",
+      "change": "markup-style",
+      "options": {
+        "baselineReason": "no-baseline-stamp"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "no-baseline-stamp"
+      },
+      "expected": {
+        "reload": "no-baseline-stamp"
+      }
+    },
+    {
+      "name": "baselineReason is ignored for style",
+      "change": "style",
+      "options": {
+        "baselineReason": "baseline-race"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "action": "styles"
+      }
+    },
+    {
+      "name": "baselineReason is ignored for asset",
+      "change": "asset",
+      "options": {
+        "baselineReason": "baseline-race"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "asset"
+      }
+    },
+    {
+      "name": "no-baseline wins before baselineReason",
+      "change": "build",
+      "options": {
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": false,
+        "baselineReason": "baseline-race"
+      },
+      "expected": {
+        "reload": "no-baseline"
+      }
+    },
+    {
+      "name": "style-unavailable wins before routeSkipped",
+      "change": "markup-style",
+      "options": {
+        "styleSwappable": false,
+        "routeSkipped": "yes"
+      },
+      "normalized": {
+        "styleSwappable": false,
+        "routeSkipped": true,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "style-unavailable"
+      }
+    },
+    {
+      "name": "mixed defaults and truthy options for markup-style",
+      "change": "markup-style",
+      "options": {
+        "routeSkipped": 0,
+        "hasDom": null,
+        "hasBaseline": 0,
+        "baselineReason": null
+      },
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "action": "markup-style"
+      }
+    },
+    {
+      "name": "missing options for an unknown change",
+      "change": "mystery",
+      "omitOptions": true,
+      "normalized": {
+        "styleSwappable": true,
+        "routeSkipped": false,
+        "hasDom": true,
+        "hasBaseline": true,
+        "baselineReason": null
+      },
+      "expected": {
+        "reload": "unknown-change"
+      }
+    }
+  ]
+}

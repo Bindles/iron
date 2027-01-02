@@ -34,8 +34,17 @@
 //!     Decision::Deny { retry_after } => return Err(retry_after.into()),
 //! }
 //! ```
+//!
+//! ## Contracts
+//!
+//! Fallible and stateful operations list **Requires**, **Ensures**,
+//! **Panics**, **Effects** and **Termination** sections. The [`spec`] module
+//! holds total, panic-free views and decision helpers that tests and Kani
+//! harnesses use to check these claims.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+pub mod spec;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -45,7 +54,6 @@ use std::time::{Duration, Instant};
 const DEFAULT_MAX_KEYS: usize = 10_000;
 const DEFAULT_MAX_IDEMPOTENCY_ENTRIES: usize = 10_000;
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
-const MIN_REFILL_PER_SECOND: f64 = 1e-9;
 
 /// A token-bucket limit.
 ///
@@ -66,14 +74,35 @@ impl Limit {
     /// `1e-9` tokens per second. The small minimum keeps a retry-after hint
     /// inside the range of [`Duration`].
     ///
+    /// # Requires
+    ///
+    /// None. Values outside the documented range return
+    /// [`Error::InvalidLimit`].
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok(limit)` exactly when `capacity >= 1` and
+    /// `refill_per_second` is finite and at least
+    /// [`spec::MIN_REFILL_PER_SECOND`]; the limit reports those same values.
+    /// Otherwise returns [`Error::InvalidLimit`].
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidLimit`] when either value is outside its range.
     pub fn new(capacity: u32, refill_per_second: f64) -> Result<Self, Error> {
-        if capacity == 0
-            || !refill_per_second.is_finite()
-            || refill_per_second < MIN_REFILL_PER_SECOND
-        {
+        if !spec::valid_limit(capacity, refill_per_second) {
             return Err(Error::InvalidLimit);
         }
         Ok(Limit {
@@ -86,6 +115,28 @@ impl Limit {
     /// burst capacity.
     ///
     /// This is a convenience for a simple "N requests per second" rule.
+    ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok(limit)` exactly when `capacity >= 1`, with
+    /// `limit.capacity() == capacity` and `limit.refill_per_second() ==
+    /// f64::from(capacity)`. Returns [`Error::InvalidLimit`] for zero.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
     ///
     /// # Errors
     ///
@@ -235,6 +286,28 @@ impl RateLimiter {
 
     /// Build a limiter with an explicit key bound.
     ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok(limiter)` exactly when `max_keys >= 1`, with no tracked
+    /// buckets and the given limit and key cap. Returns
+    /// [`Error::InvalidMaxKeys`] for zero.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidMaxKeys`] when `max_keys` is zero.
@@ -266,6 +339,40 @@ impl RateLimiter {
     /// the bucket is empty, the error includes a lower-bound wait based on the
     /// current refill rate.
     ///
+    /// # Requires
+    ///
+    /// `now` should come from a monotonic clock. A `now` earlier than a key's
+    /// last check counts as zero elapsed time. The limit is valid because it
+    /// is checked on construction.
+    ///
+    /// # Ensures
+    ///
+    /// A missing key starts full (`capacity` tokens) at `now`. For an existing
+    /// key, `elapsed = now - last_seen` (saturating at zero); tokens become
+    /// `min(capacity, tokens + elapsed_secs * refill_per_second)` and
+    /// `last_seen` becomes `now`. If the refilled count is at least 1, the
+    /// result is `Allow { remaining }` where `remaining = floor(tokens - 1)`
+    /// and the stored count is `tokens - 1`, so `remaining <= capacity - 1`.
+    /// Otherwise the result is `Deny { retry_after }` where `retry_after =
+    /// max(1 ms, (1 - tokens) / refill_per_second)` and waiting that long
+    /// refills at least one token. Only the checked key is updated; when a new
+    /// key arrives at `max_keys`, exactly the bucket with the oldest
+    /// `last_seen` is evicted and other buckets are unchanged. The tracked key
+    /// count never exceeds `max_keys`.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory bucket map only; no clock reads and no IO.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in expected constant time, plus one scan of the buckets
+    /// when a new key evicts the oldest one.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Poisoned`] if another thread panicked while holding the
@@ -286,18 +393,20 @@ impl RateLimiter {
         };
 
         let elapsed = now.saturating_duration_since(bucket.last_seen);
-        let refill = elapsed.as_secs_f64() * self.limit.refill_per_second;
-        bucket.tokens = (bucket.tokens + refill).min(f64::from(self.limit.capacity));
+        bucket.tokens = spec::refill_tokens(
+            bucket.tokens,
+            self.limit.capacity,
+            self.limit.refill_per_second,
+            elapsed.as_secs_f64(),
+        );
         bucket.last_seen = now;
 
-        let decision = if bucket.tokens >= 1.0 {
+        let decision = if spec::allows(bucket.tokens) {
+            let remaining = spec::remaining_after_allow(bucket.tokens);
             bucket.tokens -= 1.0;
-            Decision::Allow {
-                remaining: bucket.tokens.floor() as u32,
-            }
+            Decision::Allow { remaining }
         } else {
-            let needed = 1.0 - bucket.tokens;
-            let seconds = (needed / self.limit.refill_per_second).max(0.001);
+            let seconds = spec::retry_after_seconds(bucket.tokens, self.limit.refill_per_second);
             Decision::Deny {
                 retry_after: Duration::from_secs_f64(seconds),
             }
@@ -316,6 +425,24 @@ impl RateLimiter {
     /// Returns the number removed. A zero idle removes every bucket, including
     /// one checked at `now`. This is an explicit cleanup call; normal checks do
     /// not scan the whole map.
+    ///
+    /// # Ensures
+    ///
+    /// Removes exactly the buckets whose idle time `now - last_seen` is at
+    /// least `idle` and returns how many were removed; every other bucket is
+    /// unchanged. A zero `idle` removes every bucket.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory bucket map only.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in time linear in the number of tracked keys.
     ///
     /// # Errors
     ///
@@ -367,7 +494,7 @@ impl Entry {
             Entry::InFlight { started } => *started,
             Entry::Complete { at, .. } => *at,
         };
-        matches!(now.checked_duration_since(then), Some(elapsed) if elapsed >= ttl)
+        spec::is_expired(now.checked_duration_since(then), ttl)
     }
 }
 
@@ -412,6 +539,29 @@ impl IdempotencyStore {
     /// evicts an in-flight request. Expired entries are cleaned lazily before
     /// the capacity check, so a full store can still accept a key after its
     /// old entries expire.
+    ///
+    /// # Requires
+    ///
+    /// None. Zero values return the matching error.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok(store)` exactly when `ttl > 0`, `max_entries >= 1` and
+    /// `max_response_bytes >= 1`; the store is empty and reports those values.
+    /// Otherwise returns [`Error::InvalidTtl`], [`Error::InvalidMaxEntries`] or
+    /// [`Error::InvalidMaxResponse`], checked in that order.
+    ///
+    /// # Panics
+    ///
+    /// Never panics.
+    ///
+    /// # Effects
+    ///
+    /// None.
+    ///
+    /// # Termination
+    ///
+    /// Always terminates in constant time.
     ///
     /// # Errors
     ///
@@ -462,24 +612,68 @@ impl IdempotencyStore {
     /// returns a clone of its stored response. A new key is inserted only when
     /// this call returns [`Begin::New`].
     ///
+    /// # Requires
+    ///
+    /// `now` should come from a monotonic clock.
+    ///
+    /// # Ensures
+    ///
+    /// Let the key state be Missing, InFlight or Complete and let `expired`
+    /// mean `now - recorded_at >= ttl` (saturating; the exact TTL counts as
+    /// expired). [`spec::begin_action`] fixes the result:
+    /// - Missing, or InFlight/Complete with `expired`: remove the old entry for
+    ///   `key` and purge expired entries when the map is at its cap. Insert
+    ///   `InFlight { started: now }` and return `New` when the map has room;
+    ///   otherwise return [`Error::Capacity`] without inserting and without
+    ///   evicting any live entry. Expired entries may already be gone.
+    /// - Live in-flight: return [`Begin::InFlight`].
+    /// - Live complete: return [`Begin::Replay`] with a clone of the response.
+    ///
+    /// The map length never exceeds `max_entries`; live entries for other keys
+    /// are unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory map only; no clock reads and no IO.
+    ///
+    /// # Termination
+    ///
+    /// Expected constant-time map work, plus one scan of the entries when the
+    /// map is at its cap and expired entries are purged.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Poisoned`] if another thread panicked while holding the
     /// store lock.
     pub fn begin(&self, key: &str, now: Instant) -> Result<Begin, Error> {
         let mut entries = lock(&self.entries)?;
-        if let Some(entry) = entries.get(key) {
-            if !entry.is_expired(now, self.ttl) {
-                return Ok(match entry {
-                    Entry::InFlight { .. } => Begin::InFlight,
-                    Entry::Complete { response, .. } => Begin::Replay(response.clone()),
-                });
+        let (state, expired) = match entries.get(key) {
+            Some(entry) => {
+                let state = match entry {
+                    Entry::InFlight { .. } => spec::EntryState::InFlight,
+                    Entry::Complete { .. } => spec::EntryState::Complete,
+                };
+                (state, entry.is_expired(now, self.ttl))
             }
+            None => (spec::EntryState::Missing, false),
+        };
+        match spec::begin_action(state, expired) {
+            spec::BeginAction::InFlight => return Ok(Begin::InFlight),
+            spec::BeginAction::Replay => {
+                if let Some(Entry::Complete { response, .. }) = entries.get(key) {
+                    return Ok(Begin::Replay(response.clone()));
+                }
+            }
+            spec::BeginAction::New => {}
         }
         entries.remove(key);
-        if entries.len() >= self.max_entries {
+        if !spec::can_insert(entries.len(), self.max_entries) {
             entries.retain(|_, entry| !entry.is_expired(now, self.ttl));
-            if entries.len() >= self.max_entries {
+            if !spec::can_insert(entries.len(), self.max_entries) {
                 return Err(Error::Capacity);
             }
         }
@@ -488,6 +682,32 @@ impl IdempotencyStore {
     }
 
     /// Store the completed response for an in-flight key.
+    ///
+    /// # Requires
+    ///
+    /// `now` should come from a monotonic clock.
+    ///
+    /// # Ensures
+    ///
+    /// If `response.body.len() > max_response_bytes`, returns
+    /// [`Error::ResponseTooLarge`] before changing anything. Otherwise, if the
+    /// key is absent, already Complete, or InFlight and expired
+    /// (`now - started >= ttl`), returns [`Error::NotInFlight`]; an expired
+    /// in-flight entry is removed and other entries are unchanged. On `Ok(())`,
+    /// the key's entry becomes `Complete { at: now, response }`; its body fits
+    /// the cap and the entry stays live until `now' - now >= ttl`.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory map only; the response is moved into the entry.
+    ///
+    /// # Termination
+    ///
+    /// Expected constant-time map work.
     ///
     /// # Errors
     ///
@@ -503,7 +723,8 @@ impl IdempotencyStore {
         let mut entries = lock(&self.entries)?;
         let valid = matches!(
             entries.get(key),
-            Some(Entry::InFlight { started }) if !is_expired(*started, now, self.ttl)
+            Some(Entry::InFlight { started })
+                if !spec::is_expired(now.checked_duration_since(*started), self.ttl)
         );
         if !valid {
             if matches!(entries.get(key), Some(Entry::InFlight { .. })) {
@@ -519,6 +740,28 @@ impl IdempotencyStore {
     ///
     /// The next [`begin`](Self::begin) returns [`Begin::New`], so the work can
     /// run again. A completed entry is not released.
+    ///
+    /// # Requires
+    ///
+    /// None.
+    ///
+    /// # Ensures
+    ///
+    /// Returns `Ok(())` exactly when the key is currently InFlight; that entry
+    /// is removed so the next `begin` returns `New`. A missing or Complete key
+    /// is unchanged and returns [`Error::NotInFlight`].
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory map only.
+    ///
+    /// # Termination
+    ///
+    /// Expected constant-time map work.
     ///
     /// # Errors
     ///
@@ -537,6 +780,23 @@ impl IdempotencyStore {
     }
 
     /// Remove expired entries and return how many were removed.
+    ///
+    /// # Ensures
+    ///
+    /// Removes exactly the entries for which `now - recorded_at >= ttl` and
+    /// returns how many were removed; every live entry is unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Never panics. A poisoned lock returns [`Error::Poisoned`].
+    ///
+    /// # Effects
+    ///
+    /// Mutates the in-memory map only.
+    ///
+    /// # Termination
+    ///
+    /// Terminates in time linear in the number of stored entries.
     ///
     /// # Errors
     ///
@@ -569,10 +829,6 @@ impl IdempotencyStore {
     pub fn is_empty(&self) -> Result<bool, Error> {
         self.len().map(|len| len == 0)
     }
-}
-
-fn is_expired(then: Instant, now: Instant, ttl: Duration) -> bool {
-    matches!(now.checked_duration_since(then), Some(elapsed) if elapsed >= ttl)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, Error> {

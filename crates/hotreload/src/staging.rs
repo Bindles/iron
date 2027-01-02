@@ -441,6 +441,33 @@ pub fn stage_snapshot_with_mode(
 /// load. [`stage_snapshot`] returns the snapshot and is used by the loader and
 /// reloader. A changed source is reported as an `InvalidData` I/O error whose
 /// message names `artifact-changed-in-place`.
+///
+/// # Requires
+///
+/// `source` is a readable artifact file, and the caller permits the host to
+/// create files next to it or in the system temp directory.
+///
+/// # Ensures
+///
+/// On `Ok(staged)`, `staged` is a new file with the bytes of `source` and a
+/// name that follows `{stem}-{pid}-{counter}-{unix_millis}{.ext}` for this
+/// process. The file is a hard link when the filesystem supports one next to
+/// the artifact; otherwise it is a copy in the local staging directory or the
+/// system temp directory. On `Err`, no partially copied staged file remains.
+///
+/// # Panics
+///
+/// Never panics.
+///
+/// # Effects
+///
+/// Creates staging directories, creates a hard link or writes a copy of
+/// `source`, and reads the source bytes for a copy.
+///
+/// # Termination
+///
+/// Returns after one link attempt and at most one local and one fallback
+/// attempt.
 pub fn stage(source: &Path) -> std::io::Result<PathBuf> {
     stage_snapshot(source)
         .map(|staged| staged.path().to_path_buf())
@@ -558,8 +585,34 @@ pub fn artifact_identity(path: &Path) -> std::io::Result<ArtifactIdentity> {
     })
 }
 
-/// The length and fixed content hash of an artifact, for the unchanged-artifact
-/// skip. Kept as a pair for callers of the older API.
+/// The content hash and byte length of an artifact, for the unchanged-artifact
+/// skip.
+///
+/// The pair is the guard: two files with the same length and the same 64-bit
+/// hash are treated as the same build. A hash alone could collide; a length
+/// alone is far weaker. The value is a change detector, not a security token.
+///
+/// # Requires
+///
+/// `path` is a readable file.
+///
+/// # Ensures
+///
+/// On `Ok((hash, len))`, `len` is the number of bytes read and `hash` is the
+/// fixed content hasher over all those bytes in order. Equal bytes give an
+/// equal pair. On `Err`, the read failed and no partial pair is returned.
+///
+/// # Panics
+///
+/// Never panics for a readable or unreadable path; read errors are returned.
+///
+/// # Effects
+///
+/// Opens and reads `path`. The file is not modified.
+///
+/// # Termination
+///
+/// Returns after one full read or the first read error.
 pub fn artifact_signature(path: &Path) -> std::io::Result<(u64, u64)> {
     artifact_identity(path).map(|identity| (identity.hash(), identity.len()))
 }
@@ -569,11 +622,65 @@ pub fn artifact_signature(path: &Path) -> std::io::Result<(u64, u64)> {
 /// A missing directory is not an error: a host that has never staged anything
 /// has nothing to sweep. A file that cannot be removed (for example, a loaded
 /// DLL on Windows) is counted as kept; the sweep never fails a startup.
+///
+/// # Requires
+///
+/// The caller permits the process to delete files in [`directory()`].
+///
+/// # Ensures
+///
+/// Equivalent to `sweep_stale_in(&directory(), older_than)`. Only well-formed
+/// staged names that pass [`spec::should_sweep`](crate::spec::should_sweep)
+/// are removed. A missing directory returns an empty report.
+///
+/// # Panics
+///
+/// Never panics; directory read errors return `Err`.
+///
+/// # Effects
+///
+/// May delete stale staged files in the system temp staging directory.
+///
+/// # Termination
+///
+/// Scans each directory entry once.
 pub fn sweep_stale(older_than: Duration) -> std::io::Result<SweepReport> {
     sweep_stale_in(&directory(), older_than)
 }
 
 /// Remove abandoned staged links in `root` older than `older_than`.
+///
+/// # Requires
+///
+/// `root` is a directory the caller permits the process to read and modify,
+/// or does not exist yet.
+///
+/// # Ensures
+///
+/// A missing `root` returns an empty report. For each directory entry, only a
+/// regular file whose name passes
+/// [`spec::parse_staged_name`](crate::spec::parse_staged_name) is a candidate.
+/// A candidate is removed when
+/// [`spec::should_sweep`](crate::spec::should_sweep) holds for its parsed
+/// name, the current time in Unix milliseconds, `older_than` in milliseconds
+/// and this process id, and the delete succeeds. Removed files count in
+/// `removed` and add their metadata length to `bytes`. Every other candidate
+/// (young, own pid, delete failure) counts in `kept`. Regular files whose name
+/// does not parse count in `kept`, and an entry whose file type cannot be read
+/// also counts in `kept`; directories and links are ignored and not counted.
+/// One delete failure never fails the sweep.
+///
+/// # Panics
+///
+/// Never panics; a directory read error other than `NotFound` returns `Err`.
+///
+/// # Effects
+///
+/// Reads `root` and deletes stale staged regular files in it.
+///
+/// # Termination
+///
+/// Scans each directory entry once.
 pub fn sweep_stale_in(root: &Path, older_than: Duration) -> std::io::Result<SweepReport> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
@@ -597,11 +704,15 @@ pub fn sweep_stale_in(root: &Path, older_than: Duration) -> std::io::Result<Swee
         if !file_type.is_file() {
             continue;
         }
-        let Some(parsed) = entry.file_name().to_str().and_then(parse_staged_name) else {
+        let Some(parsed) = entry
+            .file_name()
+            .to_str()
+            .and_then(crate::spec::parse_staged_name)
+        else {
             report.kept += 1;
             continue;
         };
-        if parsed.pid == ours || now.saturating_sub(parsed.millis) < threshold {
+        if !crate::spec::should_sweep(parsed, now, threshold, ours) {
             report.kept += 1;
             continue;
         }
@@ -633,6 +744,30 @@ pub(crate) fn sweep_once() -> Option<std::io::Result<SweepReport>> {
 /// A host that stages next to the artifact leaves old links there after a
 /// crash. This is the same age and pid rule as [`sweep_stale`], applied to the
 /// local directory.
+///
+/// # Requires
+///
+/// The caller permits the process to read and modify the staging directory
+/// next to `source`, or it does not exist yet.
+///
+/// # Ensures
+///
+/// Equivalent to `sweep_stale_in(&staging_directory(source), older_than)`:
+/// only regular files that pass
+/// [`spec::should_sweep`](crate::spec::should_sweep) are removed, and a
+/// missing directory returns an empty report.
+///
+/// # Panics
+///
+/// Never panics; a directory read error other than `NotFound` returns `Err`.
+///
+/// # Effects
+///
+/// May delete stale staged files next to `source`.
+///
+/// # Termination
+///
+/// Scans each directory entry once.
 pub fn sweep_next_to(source: &Path, older_than: Duration) -> std::io::Result<SweepReport> {
     sweep_stale_in(&staging_directory(source), older_than)
 }
@@ -640,42 +775,6 @@ pub fn sweep_next_to(source: &Path, older_than: Duration) -> std::io::Result<Swe
 /// The staged file name for a source artifact.
 fn staged_name(source: &Path, counter: u64, millis: u128) -> std::ffi::OsString {
     staged_name_for(source, std::process::id(), counter, millis)
-}
-
-/// The parts of a staged name that the sweep needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct StagedName {
-    pid: u32,
-    millis: u128,
-}
-
-/// Parse `{stem}-{pid}-{counter}-{unix_millis}{.ext}` from the right.
-///
-/// The stem may itself contain hyphens, so only the last three fields are
-/// positional. A name that does not fit the pattern is not a staged file.
-fn parse_staged_name(name: &str) -> Option<StagedName> {
-    let mut fields = name.rsplit('-');
-    let time_and_extension = fields.next()?;
-    let counter = fields.next()?;
-    let pid = fields.next()?;
-    let stem = fields.next()?;
-    if stem.is_empty()
-        || fields.next().is_some_and(|rest| rest.is_empty())
-        || !counter.bytes().all(|byte| byte.is_ascii_digit())
-        || !pid.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    let time = time_and_extension
-        .split_once('.')
-        .map_or(time_and_extension, |(time, _)| time);
-    if time.is_empty() || !time.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    Some(StagedName {
-        pid: pid.parse().ok()?,
-        millis: time.parse().ok()?,
-    })
 }
 
 fn now_millis() -> u128 {
@@ -688,6 +787,7 @@ fn now_millis() -> u128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::{parse_staged_name, StagedName};
     use std::io::{Seek, SeekFrom, Write};
 
     struct Planted {

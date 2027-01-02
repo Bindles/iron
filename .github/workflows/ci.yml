@@ -95,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Run the refresh client DOM patch tests
+      - name: Run the refresh client decision table and DOM patch tests
         run: bun test crates/hotreload-axum/tests/live_client.test.mjs crates/hotreload-axum/tests/decisions.test.mjs
 
   docs:
@@ -119,6 +119,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Run the agent safety tests
         run: bun test scripts/agents.test.mjs
+      - name: Check debug assertions
+        run: bash scripts/check-debug-asserts.sh
 
   release-scripts:
     name: Release scripts

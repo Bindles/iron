@@ -1,0 +1,47 @@
+-- One AnTT lemma for the money-allocation correction step.
+--
+-- iron-money's largest-remainder allocation computes floor shares, then moves
+-- one unit into (or out of) the first k parts to remove the left-over amount k.
+-- This file models only the positive left-over step over natural numbers:
+-- boost k adds one to each of the first k parts.  Floor division, sorting by
+-- remainder, signed correction and integer overflow stay outside this model.
+
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌≤◌
+from std.Path use refl, ◌≡◌
+
+data Parts : Type 0 where
+  no-parts : Parts
+  part : ℕ → Parts → Parts
+
+total : Parts → ℕ
+total no-parts = 0
+total (part x xs) = x + total xs
+
+count : Parts → ℕ
+count no-parts = 0
+count (part x xs) = suc (count xs)
+
+-- Add one unit to each of the first k parts.  If k exceeds the number of
+-- parts, the remaining units are dropped; the lemma below assumes k is in
+-- range.
+boost : ℕ → Parts → Parts
+boost zero xs = xs
+boost (suc k) no-parts = no-parts
+boost (suc k) (part x xs) = part (suc x) (boost k xs)
+
+-- The correction step increases the sum by exactly k, when k ≤ count xs.
+-- Thus, if the floor shares sum to total - k, the corrected shares sum to total.
+boost-total :
+    (k : ℕ) (xs : Parts) → k ≤ count xs → total (boost k xs) ≡ total xs + k
+unfolding boost total count
+boost-total zero xs h = omega
+boost-total (suc k) no-parts h = absurd omega
+boost-total (suc k) (part x xs) h =
+  let ih = boost-total k xs (omega h) in
+  rw ih omega
+
+-- Smoke test: 100 units split three ways give floor shares 33 + 33 + 33 = 99
+-- and a left-over of 1; boosting one part restores the total 100.
+smoke-100 : total (boost 1 (part 33 (part 33 (part 33 no-parts)))) ≡ 100
+unfolding boost total
+smoke-100 = refl

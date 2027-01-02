@@ -230,6 +230,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotreload-cabi"
+version = "1.0.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hotreload-csp"
 version = "1.0.0"
 
@@ -280,6 +289,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-guard"
+version = "1.0.0"
+
+[[package]]
 name = "iron-i18n"
 version = "1.0.0"
 dependencies = [
@@ -291,9 +304,22 @@ dependencies = [
 name = "iron-kani"
 version = "0.1.0"
 dependencies = [
+ "hotreload-cabi",
  "hotreload-csp",
  "iron-auth-core",
+ "iron-guard",
+ "iron-i18n",
+ "iron-money",
+ "iron-state",
 ]
+
+[[package]]
+name = "iron-money"
+version = "1.0.0"
+
+[[package]]
+name = "iron-state"
+version = "1.0.0"
 
 [[package]]
 name = "itoa"
