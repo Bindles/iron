@@ -167,6 +167,60 @@ struct Cache {
     computed: Vec<u64>,
     sweep: u64,
     last_hashed: usize,
+    warmed: HashMap<PathBuf, (Stamp, u64)>,
+}
+
+/// Start a best-effort background read of a dynamic library.
+///
+/// The watcher calls this when a watched DLL changes. The caller returns at
+/// once: a detached thread opens the file with read/write/delete sharing, reads
+/// it once, and drops the handle. Errors are ignored because this only warms
+/// the OS cache and filter scan; the reload path still reads and verifies the
+/// bytes it loads.
+pub fn warm_artifact(path: impl AsRef<Path>) {
+    let path = path.as_ref().to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("hotreload-warm".into())
+        .spawn(move || warm_file(&path));
+}
+
+fn warm_file(path: &Path) {
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_WRITE: u32 = 0x2;
+        const FILE_SHARE_DELETE: u32 = 0x4;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(path)
+    };
+    #[cfg(not(windows))]
+    let file = std::fs::File::open(path);
+    let Ok(mut file) = file else {
+        return;
+    };
+    let mut buffer = vec![0u8; READ_CHUNK];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    drop(file);
+}
+
+fn is_dynamic_library(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("dll")
+                || extension.eq_ignore_ascii_case("so")
+                || extension.eq_ignore_ascii_case("dylib")
+        })
 }
 
 /// Hash one path and its bytes with a fixed seed.
@@ -466,6 +520,7 @@ impl Watcher {
             computed,
             sweep,
             last_hashed,
+            warmed,
         } = &mut *cache;
         *sweep = sweep.wrapping_add(1);
         let sweep_now = *sweep;
@@ -494,7 +549,21 @@ impl Watcher {
         hashes.resize(listing.len(), 0);
         selected.clear();
         let mut matched = 0;
+        let mut warm_paths = Vec::new();
         for (index, (path, stamp)) in listing.iter().enumerate() {
+            if let Some(stamp) = stamp {
+                if is_dynamic_library(path) {
+                    let changed = entries.get(path).map(|entry| entry.stamp) != Some(*stamp);
+                    if changed
+                        && warmed.get(path).map(|(warmed_stamp, _)| *warmed_stamp) != Some(*stamp)
+                    {
+                        warmed.insert(path.clone(), (*stamp, sweep_now));
+                        warm_paths.push(path.clone());
+                    } else if let Some((_, seen)) = warmed.get_mut(path) {
+                        *seen = sweep_now;
+                    }
+                }
+            }
             let reusable = match (stamp, entries.get_mut(path)) {
                 (Some(stamp), Some(entry)) if entry.stamp == *stamp && !stamp.is_recent(now) => {
                     entry.seen = sweep_now;
@@ -511,6 +580,9 @@ impl Watcher {
             }
         }
 
+        for path in warm_paths {
+            warm_artifact(path);
+        }
         hash_selected(listing, selected, computed);
         for (slot, index) in selected.iter().enumerate() {
             let hash = computed[slot];
@@ -533,6 +605,7 @@ impl Watcher {
         if matched != listing.len() || entries.len() != listing.len() {
             entries.retain(|_, entry| entry.seen == sweep_now);
         }
+        warmed.retain(|_, (_, seen)| *seen == sweep_now);
         // A tree that shrinks should not pin the old tree's path buffers for
         // the rest of the session. Keep a bounded spare set and release the
         // rest; the next scan allocates only what the new tree needs.
