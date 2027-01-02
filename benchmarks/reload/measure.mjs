@@ -549,12 +549,22 @@ async function checkOldGenerationServes(port, logs, timeoutMs, oldEdition, newEd
       const at = Date.now();
       try {
         const response = await httpGet(port, "/", { timeoutMs: 1000 });
+        // Record when the answer arrived, not when the request started: a
+        // request that starts before the build ends but finishes after the
+        // swap legitimately serves the new generation.
+        const answeredAt = Date.now();
         let edition = null;
         if (response.body.includes(newEdition)) edition = newEdition;
         else if (response.body.includes(oldEdition)) edition = oldEdition;
-        polled.push({ at, status: response.status, edition });
+        polled.push({ at, answeredAt, status: response.status, edition });
       } catch (error) {
-        polled.push({ at, status: null, edition: null, error: error.message });
+        polled.push({
+          at,
+          answeredAt: Date.now(),
+          status: null,
+          edition: null,
+          error: error.message,
+        });
       }
       await sleep(3);
     }
@@ -570,17 +580,18 @@ async function checkOldGenerationServes(port, logs, timeoutMs, oldEdition, newEd
   await pollPromise;
 
   const failures = polled.filter((entry) => entry.status !== 200 || entry.edition === null);
-  const beforeBuilt = polled.filter((entry) => entry.at <= reload.built.at);
+  const answered = (entry) => entry.answeredAt;
+  const beforeBuilt = polled.filter((entry) => answered(entry) <= reload.built.at);
   const wrongBeforeBuilt = beforeBuilt.filter((entry) => entry.edition !== oldEdition);
   const prematureNew = beforeBuilt.filter((entry) => entry.edition === newEdition);
   const oldDuringBuild = polled.filter(
     (entry) =>
-      entry.at >= reload.detected.at &&
-      entry.at <= reload.built.at &&
+      answered(entry) >= reload.detected.at &&
+      answered(entry) <= reload.built.at &&
       entry.edition === oldEdition,
   );
   const newAfterReady = polled.filter(
-    (entry) => entry.at >= reload.ready.at && entry.edition === newEdition,
+    (entry) => answered(entry) >= reload.ready.at && entry.edition === newEdition,
   );
   const detail = {
     passed: false,
@@ -588,7 +599,7 @@ async function checkOldGenerationServes(port, logs, timeoutMs, oldEdition, newEd
     new_edition: newEdition,
     requests_during_check: polled.length,
     requests_during_build: polled.filter(
-      (entry) => entry.at >= reload.detected.at && entry.at <= reload.built.at,
+      (entry) => answered(entry) >= reload.detected.at && answered(entry) <= reload.built.at,
     ).length,
     old_generation_200_during_build: oldDuringBuild.length,
     new_generation_200_after_ready: newAfterReady.length,
