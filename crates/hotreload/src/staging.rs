@@ -246,7 +246,7 @@ impl ArtifactStamp {
             Ok(ArtifactStamp {
                 len: metadata.len(),
                 modified,
-                changed: None,
+                changed: crate::platform::path_change_time(path),
                 created: Some(metadata.creation_time()),
             })
         }
@@ -299,6 +299,10 @@ impl ArtifactStamp {
             return "change time changed".into();
         }
         #[cfg(windows)]
+        if self.changed != after.changed {
+            return "change time changed".into();
+        }
+        #[cfg(windows)]
         if self.created != after.created {
             return "creation time changed".into();
         }
@@ -323,6 +327,8 @@ pub struct StagedArtifact {
     path: PathBuf,
     source: PathBuf,
     stamp: ArtifactStamp,
+    staged_stamp: ArtifactStamp,
+    identity: Option<ArtifactIdentity>,
     by: StagedBy,
 }
 
@@ -330,6 +336,16 @@ impl StagedArtifact {
     /// The unique staged path.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The content identity computed once when the snapshot was staged.
+    pub fn identity(&self) -> ArtifactIdentity {
+        self.identity
+            .expect("staged artifact identity has not been computed")
+    }
+
+    pub(crate) fn set_identity(&mut self, identity: ArtifactIdentity) {
+        self.identity = Some(identity);
     }
 
     /// Whether staging copied the bytes instead of hard-linking them.
@@ -363,30 +379,38 @@ impl StagedArtifact {
         Ok(())
     }
 
-    /// Check that the staged bytes still match a recorded identity.
+    /// Check that a recorded identity is the snapshot's identity and that the
+    /// cheap metadata snapshots of the source and staged path still match.
     ///
-    /// The Windows metadata snapshot has clock-resolution granularity and no
-    /// change time, so a same-size rewrite inside one tick can keep the size,
-    /// mtime and creation time. This hash check closes that gap on load. On
-    /// mismatch the staged name is removed and the named
-    /// `artifact-changed-in-place` error is returned.
+    /// The identity hash is computed once when the snapshot is staged. Repeated
+    /// checks reuse that result instead of hashing the whole library again.
+    /// The Windows change time catches a same-size, restored-mtime rewrite that
+    /// the size, mtime and creation time fields cannot see. On mismatch the
+    /// staged name is removed and the named `artifact-changed-in-place` error is
+    /// returned.
     pub fn verify_identity(&self, expected: ArtifactIdentity) -> Result<(), StageError> {
-        let actual = match artifact_identity(&self.path) {
-            Ok(identity) => identity,
-            Err(error) => {
-                let _ = remove_library_file(&self.path);
-                return Err(StageError::ArtifactChangedInPlace {
-                    path: self.source.clone(),
-                    detail: format!("staged bytes could not be read: {error}"),
-                });
-            }
-        };
-        if actual != expected {
+        if self.identity != Some(expected) {
             let _ = remove_library_file(&self.path);
             return Err(StageError::ArtifactChangedInPlace {
                 path: self.source.clone(),
                 detail: "staged bytes changed".into(),
             });
+        }
+        self.verify()?;
+        let after = match ArtifactStamp::of(&self.path) {
+            Ok(stamp) => stamp,
+            Err(StageError::Io(error)) => {
+                let _ = remove_library_file(&self.path);
+                return Err(StageError::ArtifactChangedInPlace {
+                    path: self.source.clone(),
+                    detail: format!("staged metadata could not be read: {error}"),
+                });
+            }
+            Err(other) => return Err(other),
+        };
+        if after != self.staged_stamp {
+            let _ = remove_library_file(&self.path);
+            return Err(changed_in_place(&self.source, &self.staged_stamp, &after));
         }
         Ok(())
     }
@@ -422,7 +446,25 @@ pub fn stage_snapshot_with_mode(
     source: &Path,
     mode: StageMode,
 ) -> Result<StagedArtifact, StageError> {
-    match stage_in(&staging_directory(source), source, mode) {
+    stage_snapshot_inner(source, mode, true)
+}
+
+/// Stage without computing the identity hash yet, for the reloader's
+/// background hash step. The caller must set the identity before any
+/// identity check.
+pub(crate) fn stage_snapshot_for_reload(
+    source: &Path,
+    mode: StageMode,
+) -> Result<StagedArtifact, StageError> {
+    stage_snapshot_inner(source, mode, false)
+}
+
+fn stage_snapshot_inner(
+    source: &Path,
+    mode: StageMode,
+    compute_identity: bool,
+) -> Result<StagedArtifact, StageError> {
+    match stage_in(&staging_directory(source), source, mode, compute_identity) {
         Ok(staged) => Ok(staged),
         Err(error @ StageError::ArtifactChangedInPlace { .. }) => Err(error),
         Err(StageError::Io(_local_error)) => {
@@ -430,7 +472,7 @@ pub fn stage_snapshot_with_mode(
             // is the fallback; a cross-volume link falls back to a copy.
             let fallback = directory();
             fs::create_dir_all(&fallback).map_err(StageError::Io)?;
-            stage_in(&fallback, source, mode)
+            stage_in(&fallback, source, mode, compute_identity)
         }
     }
 }
@@ -451,12 +493,17 @@ fn stage_in(
     directory: &Path,
     source: &Path,
     mode: StageMode,
+    compute_identity: bool,
 ) -> Result<StagedArtifact, StageError> {
     fs::create_dir_all(directory).map_err(StageError::Io)?;
     let before = ArtifactStamp::of(source)?;
     let staged = directory.join(staged_name(source, next_counter(), now_millis()));
-    if mode == StageMode::Copy {
-        return copy_into(source, staged, before);
+    #[cfg(windows)]
+    let read_only = fs::metadata(source).is_ok_and(|meta| meta.permissions().readonly());
+    #[cfg(not(windows))]
+    let read_only = false;
+    if mode == StageMode::Copy || read_only {
+        return copy_into(source, staged, before, compute_identity);
     }
     match fs::hard_link(source, &staged) {
         Ok(()) => {
@@ -471,18 +518,13 @@ fn stage_in(
                 let _ = fs::remove_file(&staged);
                 return Err(changed_in_place(source, &before, &after));
             }
-            Ok(StagedArtifact {
-                path: staged,
-                source: source.to_path_buf(),
-                stamp: after,
-                by: StagedBy::Link,
-            })
+            finish_staged(source, staged, after, StagedBy::Link, compute_identity)
         }
         Err(error) if link_fallback(&error) => {
             // FAT, exFAT or a cross-volume temp path. The fallback is still
             // complete before the load starts, and the copy has its own bytes
             // so a later builder rewrite cannot change the staged image.
-            copy_into(source, staged, before)
+            copy_into(source, staged, before, compute_identity)
         }
         // A permission or name error is not a reason to copy. The caller can
         // try the temp directory, and that failure stays visible.
@@ -490,14 +532,27 @@ fn stage_in(
     }
 }
 
+#[allow(clippy::permissions_set_readonly_false)]
 fn copy_into(
     source: &Path,
     staged: PathBuf,
     before: ArtifactStamp,
+    compute_identity: bool,
 ) -> Result<StagedArtifact, StageError> {
     if let Err(error) = fs::copy(source, &staged) {
         let _ = fs::remove_file(&staged);
         return Err(StageError::Io(error));
+    }
+    #[cfg(windows)]
+    if let Ok(metadata) = fs::metadata(&staged) {
+        let mut permissions = metadata.permissions();
+        if permissions.readonly() {
+            permissions.set_readonly(false);
+            if let Err(error) = fs::set_permissions(&staged, permissions) {
+                let _ = fs::remove_file(&staged);
+                return Err(StageError::Io(error));
+            }
+        }
     }
     let after = match ArtifactStamp::of(source) {
         Ok(after) => after,
@@ -510,11 +565,47 @@ fn copy_into(
         let _ = fs::remove_file(&staged);
         return Err(changed_in_place(source, &before, &after));
     }
+    finish_staged(source, staged, after, StagedBy::Copy, compute_identity)
+}
+
+/// Record the staged metadata snapshot and optionally compute the content
+/// identity once.
+///
+/// This is the only full read of the artifact during a reload. Later
+/// `verify_identity` calls compare against this result and recheck the cheap
+/// metadata snapshots of the source and staged path.
+fn finish_staged(
+    source: &Path,
+    path: PathBuf,
+    stamp: ArtifactStamp,
+    by: StagedBy,
+    compute_identity: bool,
+) -> Result<StagedArtifact, StageError> {
+    let staged_stamp = match ArtifactStamp::of(&path) {
+        Ok(stamp) => stamp,
+        Err(error) => {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+    };
+    let identity = if compute_identity {
+        match artifact_identity(&path) {
+            Ok(identity) => Some(identity),
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                return Err(StageError::Io(error));
+            }
+        }
+    } else {
+        None
+    };
     Ok(StagedArtifact {
-        path: staged,
+        path,
         source: source.to_path_buf(),
-        stamp: after,
-        by: StagedBy::Copy,
+        stamp,
+        staged_stamp,
+        identity,
+        by,
     })
 }
 
@@ -751,8 +842,13 @@ mod tests {
         let root = unique_dir("public-link");
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
-        let probe = stage_in(&staging_directory(&artifact), &artifact, StageMode::Link)
-            .expect("stage kind");
+        let probe = stage_in(
+            &staging_directory(&artifact),
+            &artifact,
+            StageMode::Link,
+            true,
+        )
+        .expect("stage kind");
         let kind = probe.by;
         let probe_path = probe.path().to_path_buf();
         let _ = fs::remove_file(probe_path);
@@ -822,8 +918,13 @@ mod tests {
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
 
-        let staged =
-            stage_in(&staging_directory(&artifact), &artifact, StageMode::Link).expect("stage");
+        let staged = stage_in(
+            &staging_directory(&artifact),
+            &artifact,
+            StageMode::Link,
+            true,
+        )
+        .expect("stage");
         assert_eq!(
             staged.by,
             StagedBy::Link,
@@ -964,6 +1065,9 @@ mod tests {
         fs::write(&artifact, b"generation bytes").unwrap();
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
         let expected = artifact_identity(staged.path()).unwrap();
+        // NTFS change time uses the system clock. Let it tick so the same-size
+        // rewrite gets a different change time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
         let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
@@ -986,12 +1090,48 @@ mod tests {
     }
 
     #[test]
+    fn a_same_size_same_mtime_rewrite_is_rejected() {
+        let root = unique_dir("same-size-same-mtime");
+        let artifact = root.join("libworker.dll");
+        fs::write(&artifact, b"generation bytes").unwrap();
+        let staged = stage_snapshot(&artifact).expect("stage snapshot");
+        let expected = staged.identity();
+        let original_modified = fs::metadata(&artifact).unwrap().modified().unwrap();
+        // NTFS change time uses the system clock. Let it tick so the rewrite
+        // gets a different change time even though size and mtime are restored.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.write_all(b"different bytes!").unwrap();
+        file.flush().unwrap();
+        file.set_modified(original_modified).unwrap();
+        drop(file);
+        let metadata = fs::metadata(&artifact).unwrap();
+        assert_eq!(metadata.len(), b"generation bytes".len() as u64);
+        assert_eq!(metadata.modified().unwrap(), original_modified);
+
+        let error = staged
+            .verify_identity(expected)
+            .expect_err("a same-size, same-mtime rewrite must be rejected");
+        assert!(
+            error.to_string().starts_with("artifact-changed-in-place"),
+            "{error}"
+        );
+        assert!(!staged.path().exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn an_identity_mismatch_in_staged_bytes_is_named() {
         let root = unique_dir("identity-mismatch");
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
         let staged = stage_snapshot(&artifact).expect("stage snapshot");
         let expected = artifact_identity(staged.path()).unwrap();
+        // NTFS change time uses the system clock. Let it tick so the same-size
+        // rewrite gets a different change time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
         let mut file = fs::OpenOptions::new().write(true).open(&artifact).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
@@ -1081,7 +1221,7 @@ mod tests {
         let directory = staging_directory(&artifact);
         fs::create_dir_all(&directory).unwrap();
         let copied_path = directory.join(staged_name(&artifact, next_counter(), now_millis()));
-        let staged = copy_into(&artifact, copied_path, before).expect("copy stage");
+        let staged = copy_into(&artifact, copied_path, before, true).expect("copy stage");
         assert!(staged.is_copy());
         assert_eq!(fs::read(staged.path()).unwrap(), b"generation bytes");
 

@@ -416,8 +416,9 @@ fn a_view_round_trip_keeps_the_emitted_iron() {
 
 #[test]
 fn refusals_carry_the_source_line() {
-    let ruby =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.rb")).unwrap();
+    let ruby = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.rb"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let broken = ruby.replace(
         "  def index(limit = 100, offset = 0)\n",
         "  def index(limit = 100, offset = 0)\n    eval(\"1\")\n",
@@ -431,7 +432,9 @@ fn refusals_carry_the_source_line() {
         + 1;
     assert_eq!(error.line(), Some(line));
 
-    let up = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.up")).unwrap();
+    let up = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.up"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let broken = up.replace("    list\n", "    list\n    extra\n");
     let error = iron_up::parse(Language::Up, &broken).unwrap_err();
     assert!(error.to_string().starts_with("Rust-only"));
@@ -442,8 +445,9 @@ fn refusals_carry_the_source_line() {
         + 1;
     assert_eq!(error.line(), Some(line));
 
-    let python =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.py")).unwrap();
+    let python = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/demo/blog.py"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let index_line =
         "        return {\"status\": 200, \"body\": self.records[offset:offset + limit]}";
     let broken = python.replace(index_line, &format!("        eval(\"1\")\n{index_line}"));
@@ -621,6 +625,7 @@ fn support_names_of_the_emitter_are_refused_in_every_form_and_by_the_emitter() {
             let source =
                 std::fs::read_to_string(format!("{}/demo/{file}", env!("CARGO_MANIFEST_DIR")))
                     .unwrap()
+                    .replace("\r\n", "\n")
                     .replace("PostsController", &controller)
                     .replace("Post", name);
             let error = iron_up::parse(language, &source)

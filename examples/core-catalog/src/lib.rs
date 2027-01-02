@@ -1,3 +1,10 @@
+#![allow(
+    clippy::redundant_closure,
+    clippy::type_complexity,
+    clippy::unnecessary_map_or,
+    clippy::useless_format
+)]
+
 //! Core Catalog: the Iron core integration example.
 //!
 //! `core/app.up` declares related units with filters, sorts, unique and range

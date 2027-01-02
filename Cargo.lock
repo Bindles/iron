@@ -2000,6 +2000,7 @@ dependencies = [
  "futures-util",
  "hotreload-cabi",
  "hotreload-csp",
+ "hotreload-html",
  "hotreload-testkit",
  "http-body-util",
  "hyper",
@@ -2056,6 +2057,10 @@ dependencies = [
  "hotreload-cabi",
  "tokio",
 ]
+
+[[package]]
+name = "hotreload-html"
+version = "1.0.0"
 
 [[package]]
 name = "hotreload-hyper-guest"

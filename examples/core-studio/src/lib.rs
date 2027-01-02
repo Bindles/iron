@@ -1,3 +1,5 @@
+#![allow(clippy::redundant_closure)]
+
 //! Core Studio: the Iron core vertical slice.
 //!
 //! `core/app.up` is the canonical app. `core/views/blog.rb` is an editable

@@ -38,7 +38,8 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 /// Initial state for FNV-style mixing; it is a seed, not a persisted contract.
@@ -53,6 +54,14 @@ const MAX_WORKERS: usize = 12;
 /// memory once and then read it back to hash it; a 128 KiB block stays in L2.
 /// The boundary is fixed, so the fingerprint does not depend on partial reads.
 const READ_CHUNK: usize = 128 * 1024;
+/// At most this many warm requests wait for the single warm worker. When the
+/// queue is full, a new best-effort warm request is dropped without blocking.
+const WARM_QUEUE_LIMIT: usize = 16;
+
+#[cfg(test)]
+static WARM_REQUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static WARM_THREAD_SPAWNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// A file modified this recently is hashed again even when its stamp matches.
 ///
 /// This covers a same-size rewrite inside one filesystem clock tick, and it is
@@ -167,6 +176,84 @@ struct Cache {
     computed: Vec<u64>,
     sweep: u64,
     last_hashed: usize,
+    warmed: HashMap<PathBuf, (Stamp, u64)>,
+}
+
+/// Start a best-effort background read of a dynamic library.
+///
+/// The watcher calls this when a watched DLL changes. The caller returns at
+/// once: one shared worker thread opens the file with read/write/delete
+/// sharing, reads it once, and drops the handle. The request queue is bounded;
+/// when it is full the warm request is dropped instead of blocking. Errors are
+/// ignored because this only warms the OS cache and filter scan; the reload
+/// path still reads and verifies the bytes it loads.
+pub fn warm_artifact(path: impl AsRef<Path>) {
+    let sender = warm_queue();
+    if sender.try_send(path.as_ref().to_path_buf()).is_ok() {
+        #[cfg(test)]
+        WARM_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+fn warm_queue() -> &'static SyncSender<PathBuf> {
+    static QUEUE: OnceLock<SyncSender<PathBuf>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (sender, receiver) = mpsc::sync_channel::<PathBuf>(WARM_QUEUE_LIMIT);
+        let _ = std::thread::Builder::new()
+            .name("hotreload-warm".into())
+            .spawn(move || {
+                #[cfg(test)]
+                WARM_THREAD_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                while let Ok(path) = receiver.recv() {
+                    warm_file(&path);
+                }
+            });
+        sender
+    })
+}
+
+fn open_warm(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_WRITE: u32 = 0x2;
+        const FILE_SHARE_DELETE: u32 = 0x4;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path)
+    }
+}
+
+fn warm_file(path: &Path) {
+    let Ok(mut file) = open_warm(path) else {
+        return;
+    };
+    let mut buffer = vec![0u8; READ_CHUNK];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    drop(file);
+}
+
+fn is_dynamic_library(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("dll")
+                || extension.eq_ignore_ascii_case("so")
+                || extension.eq_ignore_ascii_case("dylib")
+        })
 }
 
 /// Hash one path and its bytes with a fixed seed.
@@ -466,6 +553,7 @@ impl Watcher {
             computed,
             sweep,
             last_hashed,
+            warmed,
         } = &mut *cache;
         *sweep = sweep.wrapping_add(1);
         let sweep_now = *sweep;
@@ -494,7 +582,21 @@ impl Watcher {
         hashes.resize(listing.len(), 0);
         selected.clear();
         let mut matched = 0;
+        let mut warm_paths = Vec::new();
         for (index, (path, stamp)) in listing.iter().enumerate() {
+            if let Some(stamp) = stamp {
+                if is_dynamic_library(path) {
+                    let changed = entries.get(path).map(|entry| entry.stamp) != Some(*stamp);
+                    if changed
+                        && warmed.get(path).map(|(warmed_stamp, _)| *warmed_stamp) != Some(*stamp)
+                    {
+                        warmed.insert(path.clone(), (*stamp, sweep_now));
+                        warm_paths.push(path.clone());
+                    } else if let Some((_, seen)) = warmed.get_mut(path) {
+                        *seen = sweep_now;
+                    }
+                }
+            }
             let reusable = match (stamp, entries.get_mut(path)) {
                 (Some(stamp), Some(entry)) if entry.stamp == *stamp && !stamp.is_recent(now) => {
                     entry.seen = sweep_now;
@@ -511,6 +613,9 @@ impl Watcher {
             }
         }
 
+        for path in warm_paths {
+            warm_artifact(path);
+        }
         hash_selected(listing, selected, computed);
         for (slot, index) in selected.iter().enumerate() {
             let hash = computed[slot];
@@ -533,6 +638,7 @@ impl Watcher {
         if matched != listing.len() || entries.len() != listing.len() {
             entries.retain(|_, entry| entry.seen == sweep_now);
         }
+        warmed.retain(|_, (_, seen)| *seen == sweep_now);
         // A tree that shrinks should not pin the old tree's path buffers for
         // the rest of the session. Keep a bounded spare set and release the
         // rest; the next scan allocates only what the new tree needs.
@@ -1231,5 +1337,172 @@ mod tests {
         std::fs::rename(&b, &c).unwrap();
         let after2 = watcher.scan();
         assert_ne!(after, after2, "a move changes the path set");
+    }
+
+    static WARM_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(feature = "loader")]
+    fn compile_warm_worker(
+        temp: &hotreload_testkit::TempProject,
+        name: &str,
+        body_b64: &str,
+    ) -> PathBuf {
+        let source = format!(
+            r##"
+#[repr(C)]
+pub struct Buffer {{
+    ptr: *mut u8,
+    len: usize,
+    cap: usize,
+    status: i32,
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_abi() -> u64 {{
+    {abi:#x}u64
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_protocol() -> u32 {{
+    1
+}}
+
+#[no_mangle]
+pub extern "C" fn hot_reload_dispatch(_request: *const u8, _len: usize) -> Buffer {{
+    let mut bytes = br#"{{"status":200,"headers":[],"body":"{body_b64}"}}"#.to_vec();
+    let ptr = bytes.as_mut_ptr();
+    let len = bytes.len();
+    let cap = bytes.capacity();
+    std::mem::forget(bytes);
+    Buffer {{ ptr, len, cap, status: 0 }}
+}}
+
+#[no_mangle]
+pub unsafe extern "C" fn hot_reload_free(buffer: Buffer) {{
+    if !buffer.ptr.is_null() {{
+        let _ = Vec::from_raw_parts(buffer.ptr, buffer.len, buffer.cap);
+    }}
+}}
+"##,
+            abi = crate::ABI_FINGERPRINT
+        );
+        temp.compile_cdylib(name, &source)
+            .unwrap_or_else(|error| panic!("fixture `{name}` did not compile:\n{error}"))
+    }
+
+    #[cfg(feature = "loader")]
+    fn warm_test_body(reloader: &crate::Reloader) -> Vec<u8> {
+        reloader
+            .handle(crate::Request::new("GET", "/"))
+            .expect("request succeeds")
+            .body
+    }
+
+    #[cfg(feature = "loader")]
+    #[test]
+    fn warm_handle_allows_overwrite_and_delete_then_reloads_new_bytes() {
+        let temp = hotreload_testkit::TempProject::new("warm-share");
+        let v1 = compile_warm_worker(&temp, "warm_share_v1", "djE=");
+        let v2 = compile_warm_worker(&temp, "warm_share_v2", "djI=");
+        let suffix = std::env::consts::DLL_SUFFIX;
+        let current = temp.path().join(format!("current{suffix}"));
+        let cold = temp.path().join(format!("cold{suffix}"));
+        std::fs::copy(&v1, &current).expect("current copy");
+        std::fs::copy(&v1, &cold).expect("cold copy");
+        let reloader = crate::Reloader::open(&current).expect("current generation loads");
+        assert_eq!(warm_test_body(&reloader), b"v1");
+
+        let warm_handle = open_warm(&cold).expect("warm opens the cold library");
+        let v2_bytes = std::fs::read(&v2).expect("read v2");
+        std::fs::write(&cold, &v2_bytes)
+            .expect("a build can overwrite while the warm handle is open");
+        std::fs::remove_file(&cold).expect("a build can delete while the warm handle is open");
+        drop(warm_handle);
+
+        std::fs::write(&cold, &v2_bytes).expect("write the new library");
+        let outcome = reloader
+            .reload_from_outcome(&cold)
+            .expect("reload after overwrite succeeds");
+        assert!(matches!(outcome, crate::Reloaded::Swapped(_)));
+        assert_eq!(warm_test_body(&reloader), b"v2");
+        drop(reloader);
+    }
+
+    #[test]
+    fn repeated_scans_do_not_start_more_than_one_warm_thread() {
+        use std::sync::atomic::Ordering;
+        let _guard = WARM_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        WARM_REQUESTS.store(0, Ordering::Relaxed);
+
+        let temp = Temp::new("warm-repeated");
+        let file = temp.write("libworker.dll", "version one");
+        let watcher = Watcher::new([file.clone()]);
+        for _ in 0..10 {
+            watcher.scan();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while WARM_THREAD_SPAWNS.load(Ordering::Relaxed) == 0
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            WARM_REQUESTS.load(Ordering::Relaxed),
+            1,
+            "repeated scans of one changed path queue one warm request"
+        );
+        assert_eq!(
+            WARM_THREAD_SPAWNS.load(Ordering::Relaxed),
+            1,
+            "only one warm worker thread starts"
+        );
+
+        std::fs::write(&file, "a longer version two").unwrap();
+        watcher.scan();
+        assert_eq!(
+            WARM_REQUESTS.load(Ordering::Relaxed),
+            2,
+            "a new change queues one new warm request"
+        );
+        assert_eq!(
+            WARM_THREAD_SPAWNS.load(Ordering::Relaxed),
+            1,
+            "the worker thread is reused"
+        );
+    }
+
+    #[test]
+    fn many_changed_dlls_share_one_bounded_warm_worker() {
+        use std::sync::atomic::Ordering;
+        let _guard = WARM_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        WARM_REQUESTS.store(0, Ordering::Relaxed);
+
+        let temp = Temp::new("warm-many");
+        for index in 0..24 {
+            temp.write(&format!("lib{index:02}.dll"), &format!("bytes {index}"));
+        }
+        let watcher = Watcher::new([temp.0.clone()]);
+        for _ in 0..5 {
+            watcher.scan();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while WARM_THREAD_SPAWNS.load(Ordering::Relaxed) == 0
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            WARM_THREAD_SPAWNS.load(Ordering::Relaxed),
+            1,
+            "many changed DLLs still start only one warm worker thread"
+        );
+        assert!(
+            WARM_REQUESTS.load(Ordering::Relaxed) <= 24,
+            "each changed DLL queues at most one warm request"
+        );
     }
 }

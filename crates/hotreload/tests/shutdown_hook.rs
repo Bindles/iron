@@ -8,17 +8,24 @@
 
 #![cfg(all(feature = "builder", feature = "loader"))]
 
-use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use hotreload::{CargoBuilder, Generation, Request};
+mod common;
+
+use common::{copy_fixture, demo_guest};
+use hotreload::{Generation, Request};
 
 #[test]
 fn the_demo_guest_reclaims_its_state_before_unload() {
-    let manifest =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hot-reload/guest/Cargo.toml");
-    let dylib = CargoBuilder::new(&manifest, "hotreload-demo-guest")
-        .build()
-        .expect("the demo guest builds");
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hotreload-shutdown-hook-{}-{stamp}",
+        std::process::id()
+    ));
+    let dylib = copy_fixture(demo_guest(), &dir, "demo");
     let generation = Generation::load_staged(&dylib).expect("the demo guest loads");
 
     assert!(
@@ -33,4 +40,5 @@ fn the_demo_guest_reclaims_its_state_before_unload() {
     // Dropping the last handle calls the hook and stops the worker runtime.
     // A wrong signature would crash the test process here.
     drop(generation);
+    let _ = std::fs::remove_dir_all(&dir);
 }
