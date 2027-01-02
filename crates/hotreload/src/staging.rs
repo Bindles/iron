@@ -328,7 +328,7 @@ pub struct StagedArtifact {
     source: PathBuf,
     stamp: ArtifactStamp,
     staged_stamp: ArtifactStamp,
-    identity: ArtifactIdentity,
+    identity: Option<ArtifactIdentity>,
     by: StagedBy,
 }
 
@@ -341,6 +341,11 @@ impl StagedArtifact {
     /// The content identity computed once when the snapshot was staged.
     pub fn identity(&self) -> ArtifactIdentity {
         self.identity
+            .expect("staged artifact identity has not been computed")
+    }
+
+    pub(crate) fn set_identity(&mut self, identity: ArtifactIdentity) {
+        self.identity = Some(identity);
     }
 
     /// Whether staging copied the bytes instead of hard-linking them.
@@ -384,7 +389,7 @@ impl StagedArtifact {
     /// staged name is removed and the named `artifact-changed-in-place` error is
     /// returned.
     pub fn verify_identity(&self, expected: ArtifactIdentity) -> Result<(), StageError> {
-        if self.identity != expected {
+        if self.identity != Some(expected) {
             let _ = remove_library_file(&self.path);
             return Err(StageError::ArtifactChangedInPlace {
                 path: self.source.clone(),
@@ -441,7 +446,25 @@ pub fn stage_snapshot_with_mode(
     source: &Path,
     mode: StageMode,
 ) -> Result<StagedArtifact, StageError> {
-    match stage_in(&staging_directory(source), source, mode) {
+    stage_snapshot_inner(source, mode, true)
+}
+
+/// Stage without computing the identity hash yet, for the reloader's
+/// background hash step. The caller must set the identity before any
+/// identity check.
+pub(crate) fn stage_snapshot_for_reload(
+    source: &Path,
+    mode: StageMode,
+) -> Result<StagedArtifact, StageError> {
+    stage_snapshot_inner(source, mode, false)
+}
+
+fn stage_snapshot_inner(
+    source: &Path,
+    mode: StageMode,
+    compute_identity: bool,
+) -> Result<StagedArtifact, StageError> {
+    match stage_in(&staging_directory(source), source, mode, compute_identity) {
         Ok(staged) => Ok(staged),
         Err(error @ StageError::ArtifactChangedInPlace { .. }) => Err(error),
         Err(StageError::Io(_local_error)) => {
@@ -449,7 +472,7 @@ pub fn stage_snapshot_with_mode(
             // is the fallback; a cross-volume link falls back to a copy.
             let fallback = directory();
             fs::create_dir_all(&fallback).map_err(StageError::Io)?;
-            stage_in(&fallback, source, mode)
+            stage_in(&fallback, source, mode, compute_identity)
         }
     }
 }
@@ -470,6 +493,7 @@ fn stage_in(
     directory: &Path,
     source: &Path,
     mode: StageMode,
+    compute_identity: bool,
 ) -> Result<StagedArtifact, StageError> {
     fs::create_dir_all(directory).map_err(StageError::Io)?;
     let before = ArtifactStamp::of(source)?;
@@ -479,7 +503,7 @@ fn stage_in(
     #[cfg(not(windows))]
     let read_only = false;
     if mode == StageMode::Copy || read_only {
-        return copy_into(source, staged, before);
+        return copy_into(source, staged, before, compute_identity);
     }
     match fs::hard_link(source, &staged) {
         Ok(()) => {
@@ -494,13 +518,13 @@ fn stage_in(
                 let _ = fs::remove_file(&staged);
                 return Err(changed_in_place(source, &before, &after));
             }
-            finish_staged(source, staged, after, StagedBy::Link)
+            finish_staged(source, staged, after, StagedBy::Link, compute_identity)
         }
         Err(error) if link_fallback(&error) => {
             // FAT, exFAT or a cross-volume temp path. The fallback is still
             // complete before the load starts, and the copy has its own bytes
             // so a later builder rewrite cannot change the staged image.
-            copy_into(source, staged, before)
+            copy_into(source, staged, before, compute_identity)
         }
         // A permission or name error is not a reason to copy. The caller can
         // try the temp directory, and that failure stays visible.
@@ -513,6 +537,7 @@ fn copy_into(
     source: &Path,
     staged: PathBuf,
     before: ArtifactStamp,
+    compute_identity: bool,
 ) -> Result<StagedArtifact, StageError> {
     if let Err(error) = fs::copy(source, &staged) {
         let _ = fs::remove_file(&staged);
@@ -540,10 +565,11 @@ fn copy_into(
         let _ = fs::remove_file(&staged);
         return Err(changed_in_place(source, &before, &after));
     }
-    finish_staged(source, staged, after, StagedBy::Copy)
+    finish_staged(source, staged, after, StagedBy::Copy, compute_identity)
 }
 
-/// Record the staged metadata snapshot and compute the content identity once.
+/// Record the staged metadata snapshot and optionally compute the content
+/// identity once.
 ///
 /// This is the only full read of the artifact during a reload. Later
 /// `verify_identity` calls compare against this result and recheck the cheap
@@ -553,6 +579,7 @@ fn finish_staged(
     path: PathBuf,
     stamp: ArtifactStamp,
     by: StagedBy,
+    compute_identity: bool,
 ) -> Result<StagedArtifact, StageError> {
     let staged_stamp = match ArtifactStamp::of(&path) {
         Ok(stamp) => stamp,
@@ -561,12 +588,16 @@ fn finish_staged(
             return Err(error);
         }
     };
-    let identity = match artifact_identity(&path) {
-        Ok(identity) => identity,
-        Err(error) => {
-            let _ = fs::remove_file(&path);
-            return Err(StageError::Io(error));
+    let identity = if compute_identity {
+        match artifact_identity(&path) {
+            Ok(identity) => Some(identity),
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                return Err(StageError::Io(error));
+            }
         }
+    } else {
+        None
     };
     Ok(StagedArtifact {
         path,
@@ -811,8 +842,13 @@ mod tests {
         let root = unique_dir("public-link");
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
-        let probe = stage_in(&staging_directory(&artifact), &artifact, StageMode::Link)
-            .expect("stage kind");
+        let probe = stage_in(
+            &staging_directory(&artifact),
+            &artifact,
+            StageMode::Link,
+            true,
+        )
+        .expect("stage kind");
         let kind = probe.by;
         let probe_path = probe.path().to_path_buf();
         let _ = fs::remove_file(probe_path);
@@ -882,8 +918,13 @@ mod tests {
         let artifact = root.join("libworker.dll");
         fs::write(&artifact, b"generation bytes").unwrap();
 
-        let staged =
-            stage_in(&staging_directory(&artifact), &artifact, StageMode::Link).expect("stage");
+        let staged = stage_in(
+            &staging_directory(&artifact),
+            &artifact,
+            StageMode::Link,
+            true,
+        )
+        .expect("stage");
         assert_eq!(
             staged.by,
             StagedBy::Link,
@@ -1180,7 +1221,7 @@ mod tests {
         let directory = staging_directory(&artifact);
         fs::create_dir_all(&directory).unwrap();
         let copied_path = directory.join(staged_name(&artifact, next_counter(), now_millis()));
-        let staged = copy_into(&artifact, copied_path, before).expect("copy stage");
+        let staged = copy_into(&artifact, copied_path, before, true).expect("copy stage");
         assert!(staged.is_copy());
         assert_eq!(fs::read(staged.path()).unwrap(), b"generation bytes");
 

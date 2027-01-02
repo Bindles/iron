@@ -13,10 +13,12 @@
 //! serving.
 
 use std::collections::VecDeque;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::journal::{ReloadEvent, ReloadJournal, JOURNAL_HISTORY_LIMIT, JOURNAL_SCHEMA_VERSION};
@@ -25,6 +27,38 @@ use crate::manifest::{ManifestCapabilities, WorkerManifest};
 use crate::platform::{OsImageProbe, UnloadTracker};
 use crate::protocol::{Request, Response, StreamEvent};
 use crate::staging::{ArtifactIdentity, StageMode, ARTIFACT_HASH_ALGORITHM, DEFAULT_SWEEP_AGE};
+
+/// A background identity hash for a staged artifact.
+enum IdentityJob {
+    Thread(JoinHandle<io::Result<ArtifactIdentity>>),
+    Finished(io::Result<ArtifactIdentity>),
+}
+
+impl IdentityJob {
+    fn spawn(path: PathBuf) -> IdentityJob {
+        let fallback = path.clone();
+        match std::thread::Builder::new()
+            .name("hotreload-hash".into())
+            .spawn(move || crate::staging::artifact_identity(&path))
+        {
+            Ok(handle) => IdentityJob::Thread(handle),
+            Err(_) => IdentityJob::Finished(crate::staging::artifact_identity(&fallback)),
+        }
+    }
+
+    fn join(self) -> io::Result<ArtifactIdentity> {
+        match self {
+            IdentityJob::Thread(handle) => handle
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("identity hash thread panicked"))),
+            IdentityJob::Finished(result) => result,
+        }
+    }
+}
+
+fn finish_identity_job(job: &mut Option<IdentityJob>) -> Option<io::Result<ArtifactIdentity>> {
+    job.take().map(IdentityJob::join)
+}
 
 /// Default timeout for one health probe attempt.
 pub const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -1137,7 +1171,8 @@ impl Reloader {
         // Stage first, then hash the exact bytes that would be mapped. Hashing
         // the source path can describe bytes that a concurrent write replaced.
         // The snapshot is checked again before the load opens the file.
-        let staged = match crate::staging::stage_snapshot_with_mode(&path, self.policy.staging) {
+        let mut staged = match crate::staging::stage_snapshot_for_reload(&path, self.policy.staging)
+        {
             Ok(staged) => staged,
             Err(error) => {
                 let error = LoadError::Stage(error);
@@ -1145,13 +1180,39 @@ impl Reloader {
                 return Err(error);
             }
         };
-        let signature = staged.identity();
-        {
+        let path_differs = {
             let state = self
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if state.path == path && state.signature == Some(signature) {
+            state.path != path
+        };
+        // A different path cannot produce `Unchanged`, so hash the staged
+        // bytes on one background thread while the candidate loads. A
+        // same-path reload hashes first so unchanged bytes skip the load.
+        let mut hash_job = if path_differs {
+            Some(IdentityJob::spawn(staged.path().to_path_buf()))
+        } else {
+            None
+        };
+        let mut signature = None;
+        if !path_differs {
+            let identity = match crate::staging::artifact_identity(staged.path()) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    staged.discard();
+                    let error = LoadError::Stage(crate::staging::StageError::Io(error));
+                    self.record_failure(error.to_string());
+                    return Err(error);
+                }
+            };
+            staged.set_identity(identity);
+            signature = Some(identity);
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.path == path && state.signature == Some(identity) {
                 staged.discard();
                 let mut journal = self
                     .journal
@@ -1165,6 +1226,7 @@ impl Reloader {
             }
         }
         if let Err(still) = self.unloads.check(&OsImageProbe) {
+            let _ = finish_identity_job(&mut hash_job);
             staged.discard();
             let error = LoadError::StillMapped { path: still.path };
             self.record_failure(error.to_string());
@@ -1173,6 +1235,7 @@ impl Reloader {
         let limit = self.policy.max_generations;
         let loaded = self.loaded_generations.load(Ordering::Relaxed);
         if limit > 0 && loaded >= limit {
+            let _ = finish_identity_job(&mut hash_job);
             staged.discard();
             let error = LoadError::GenerationLimit { loaded, limit };
             let message = error.to_string();
@@ -1197,17 +1260,66 @@ impl Reloader {
             journal.state = "loading".into();
         }
         self.loaded_generations.fetch_add(1, Ordering::Relaxed);
-        let mut generation = match Generation::adopt_staged(
-            &staged,
-            Some(Arc::clone(&self.unloads)),
-            Some(signature),
-        ) {
-            Ok(generation) => generation,
-            Err(error) => {
+        let mut generation = if path_differs {
+            let generation =
+                match Generation::adopt_staged(&staged, Some(Arc::clone(&self.unloads)), None) {
+                    Ok(generation) => generation,
+                    Err(error) => {
+                        let _ = finish_identity_job(&mut hash_job);
+                        self.record_failure(error.to_string());
+                        return Err(error);
+                    }
+                };
+            let identity = match finish_identity_job(&mut hash_job).expect("hash job is running") {
+                Ok(identity) => identity,
+                Err(error) => {
+                    drop(generation);
+                    let error = LoadError::Stage(crate::staging::StageError::Io(error));
+                    self.record_failure(error.to_string());
+                    return Err(error);
+                }
+            };
+            staged.set_identity(identity);
+            let now_unchanged = {
+                let state = self
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.path == path && state.signature == Some(identity)
+            };
+            if now_unchanged {
+                drop(generation);
+                let mut journal = self
+                    .journal
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if journal.state == "building" || journal.state == "loading" {
+                    journal.state = "serving".into();
+                    journal.failure_reason = None;
+                }
+                return Ok(Reloaded::Unchanged);
+            }
+            #[cfg(windows)]
+            if let Err(error) = staged.verify_identity(identity) {
+                drop(generation);
+                let error = LoadError::Stage(error);
                 self.record_failure(error.to_string());
                 return Err(error);
             }
+            signature = Some(identity);
+            generation
+        } else {
+            let expected = signature.expect("same-path stage has its identity");
+            match Generation::adopt_staged(&staged, Some(Arc::clone(&self.unloads)), Some(expected))
+            {
+                Ok(generation) => generation,
+                Err(error) => {
+                    self.record_failure(error.to_string());
+                    return Err(error);
+                }
+            }
         };
+        let signature = signature.expect("signature is set before publish");
         generation.track_live(Arc::clone(&self.live_generations));
         let generation = Arc::new(generation);
         self.pending.fetch_add(1, Ordering::Relaxed);

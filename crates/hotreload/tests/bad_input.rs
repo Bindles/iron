@@ -284,3 +284,33 @@ fn swap_while_warm_thread_reads_old_file_is_correct() {
 fn body_text(reloader: &Reloader) -> String {
     String::from_utf8(body(reloader)).expect("fixture body is UTF-8")
 }
+
+#[test]
+fn one_changed_byte_in_middle_of_dll_is_caught_by_identity() {
+    let temp = TempProject::new("bad-middle-byte");
+    let worker = compile_worker(&temp, "v1", "djE=");
+    let copy = copy_worker(&temp, &worker, "candidate");
+    let before = hotreload::staging::artifact_identity(&copy).expect("identity before change");
+    let mut bytes = fs::read(&copy).expect("read candidate DLL");
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0x01;
+    fs::write(&copy, &bytes).expect("write changed candidate DLL");
+    let after = hotreload::staging::artifact_identity(&copy).expect("identity after change");
+    assert_eq!(before.len(), after.len());
+    assert_ne!(
+        before, after,
+        "one changed byte in the middle of the DLL must change the identity"
+    );
+
+    // Stage the changed DLL, then check it against the pre-change identity.
+    // The strict identity check must reject it, not treat it as unchanged.
+    let staged = hotreload::staging::stage_snapshot(&copy).expect("changed DLL stages");
+    let error = staged
+        .verify_identity(before)
+        .expect_err("a changed middle byte must be caught by the identity check");
+    assert!(
+        error.to_string().starts_with("artifact-changed-in-place"),
+        "{error}"
+    );
+    assert!(!staged.path().exists());
+}
