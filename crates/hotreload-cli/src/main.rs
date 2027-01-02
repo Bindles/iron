@@ -2075,6 +2075,8 @@ mod tests {
         watcher: Watcher,
         poll: Duration,
         quiet: Duration,
+        written: Arc<std::sync::atomic::AtomicUsize>,
+        total: usize,
         builds: usize,
         loaded: Vec<PathBuf>,
         failures: Vec<String>,
@@ -2086,6 +2088,15 @@ mod tests {
         fn detect(&mut self) -> Option<Fingerprint> {
             if !self.loaded.is_empty() {
                 return None;
+            }
+            // Wait for the writer's burst to finish before taking the settled
+            // fingerprint. A slow runner can spread ten writes past the quiet
+            // window; settling early would see a partial burst and force a
+            // second build. The wait is on the written count, not a fixed sleep.
+            let written = &self.written;
+            let total = self.total;
+            while written.load(std::sync::atomic::Ordering::Acquire) < total {
+                std::thread::yield_now();
             }
             let fingerprint = self.watcher.wait_settled(self.poll, self.quiet);
             self.detected_files = Some(fingerprint.files());
@@ -2135,15 +2146,21 @@ mod tests {
         assert_eq!(start.files(), 10);
 
         // The editor writes all ten files in one save burst.
+        let total = files.len();
+        let written = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let writer_written = Arc::clone(&written);
         let writer = std::thread::spawn(move || {
             for (index, path) in files.iter().enumerate() {
                 std::fs::write(path, format!("pub const V{index}: u8 = 1;\n")).unwrap();
+                writer_written.fetch_add(1, std::sync::atomic::Ordering::Release);
             }
         });
         let mut host = RealBurstHost {
             watcher,
             poll: Duration::from_millis(16),
             quiet: Duration::from_millis(50),
+            written,
+            total,
             builds: 0,
             loaded: Vec::new(),
             failures: Vec::new(),

@@ -2,3 +2,7 @@ site/public/docs/*.html text eol=lf
 examples/core-studio/** text eol=lf
 examples/core-catalog/** text eol=lf
 examples/hello-hot-reload/** text eol=lf
+site/public/**/*.html text eol=lf
+site/public/robots.txt text eol=lf
+site/public/sitemap.xml text eol=lf
+site/public/llms.txt text eol=lf
