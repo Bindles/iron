@@ -858,6 +858,25 @@ bun benchmarks/reload/measure.mjs --playwright-dir /path/to/gate-tools \
 
 The harness is a baseline; the CI job `reload` gates both the latest recorded clean run and a fresh live run through `bun benchmarks/reload/gate.mjs --run --playwright-dir DIR` on `windows-latest` with the Windows GNU toolchain.
 
+## Hot reload cold DLL warm step (2027-01-02, `perf/single-identity-hash`)
+
+The cold-open cause is the first data-access open of a freshly built DLL on
+Windows. The OS filter/antivirus scan and cache fill take about 210-250 ms in
+that open; reading and hashing the 20 MB fixture after the open takes about
+6 ms. An attributes-only open takes 0.04 ms and does not trigger the scan.
+The hot reload watcher therefore starts a best-effort background warm read
+when a watched DLL changes: one bounded worker thread opens the file with
+read/write/delete sharing, reads it once, and closes the handle. The reload
+path never joins or locks on it.
+
+Measured on the Windows reference host with a fresh copy of the 20 MB demo
+fixture (5 runs per series): first data-access open mean 232.1 ms (212.0-253.6
+ms); identity hash mean 223.3 ms; raw `LoadLibrary` mean 235.5 ms; first swap
+without warm mean 239.7 ms (runs 229.8, 251.9, 232.2, 237.0, 247.8 ms) and a
+second no-warm series mean 234.4 ms (240.6, 243.4, 224.9, 242.2, 220.7 ms).
+With the watcher's warm step started right after the copy and given 300 ms
+head start, the first swap mean was 21.6 ms (20.4, 18.6, 24.7, 24.7, 19.6 ms).
+
 ## Override
 
 A reviewed regression can be accepted for one CI run with a reason:
