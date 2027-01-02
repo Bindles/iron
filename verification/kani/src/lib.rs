@@ -45,7 +45,7 @@ mod proofs {
     /// The input is limited to 5 bytes, the shortest length that can hold
     /// `a@b.c`, so the proof is bounded but still covers a valid address.
     #[kani::proof]
-    #[kani::unwind(8)]
+    #[kani::unwind(7)]
     fn valid_email_has_no_whitespace_after_normalization() {
         let bytes: [u8; 5] = kani::any();
         let Ok(text) = std::str::from_utf8(&bytes) else {
