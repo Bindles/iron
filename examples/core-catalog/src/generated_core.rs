@@ -613,7 +613,7 @@ fn post_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Post> 
 }
 
 fn post_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Post>, String> {
-    conn.query_row("SELECT id, title, published, views FROM posts WHERE id = ?1", params![id], |row| post_sql_from_row(row))
+    conn.query_row("SELECT id, title, published, views FROM posts WHERE id = ?1", params![id], post_sql_from_row)
         .optional()
         .map_err(|error| format!("sqlite: {error}"))
 }
@@ -651,7 +651,7 @@ fn post_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
 fn post_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Post>, String> {
     let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| post_sql_from_row(row))
+        .query_map(params_from_iter(bindings.iter()), post_sql_from_row)
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -779,7 +779,9 @@ fn post_sql_destroy(path: &std::path::Path, id: i64) -> std::result::Result<std:
     }
 }
 
-fn post_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+type ParsedQuery = std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String>;
+
+fn post_parse_query(query: &str) -> ParsedQuery {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -1019,7 +1021,7 @@ impl PostsController {
                     let mut body = format!("<h1>Post {}</h1>\n", record.id);
                     body.push_str("<dl>\n");
                     body.push_str(&format!("<dt>id</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.id))));
-                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.title))));
+                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&record.title)));
                     body.push_str(&format!("<dt>published</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.published))));
                     body.push_str(&format!("<dt>views</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.views))));
                     body.push_str(&format!("<p><a href=\"/posts/{}/edit\">Edit</a></p>\n", record.id));
@@ -1047,7 +1049,7 @@ impl PostsController {
                     let mut body = format!("<h1>Post {}</h1>\n", record.id);
                     body.push_str("<dl>\n");
                     body.push_str(&format!("<dt>id</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.id))));
-                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.title))));
+                    body.push_str(&format!("<dt>title</dt><dd>{}</dd>\n", core_escape(&record.title)));
                     body.push_str(&format!("<dt>published</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.published))));
                     body.push_str(&format!("<dt>views</dt><dd>{}</dd>\n", core_escape(&format!("{}", record.views))));
                     body.push_str(&format!("<p><a href=\"/posts/{}/edit\">Edit</a></p>\n", record.id));
@@ -1665,7 +1667,7 @@ fn comment_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Com
 }
 
 fn comment_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Comment>, String> {
-    conn.query_row("SELECT id, body, pinned, post_id FROM comments WHERE id = ?1", params![id], |row| comment_sql_from_row(row))
+    conn.query_row("SELECT id, body, pinned, post_id FROM comments WHERE id = ?1", params![id], comment_sql_from_row)
         .optional()
         .map_err(|error| format!("sqlite: {error}"))
 }
@@ -1697,7 +1699,7 @@ fn comment_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), Str
 fn comment_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Comment>, String> {
     let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| comment_sql_from_row(row))
+        .query_map(params_from_iter(bindings.iter()), comment_sql_from_row)
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -1820,7 +1822,7 @@ fn comment_sql_destroy(path: &std::path::Path, id: i64, nested_parent: Option<i6
     }
 }
 
-fn comment_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+fn comment_parse_query(query: &str) -> ParsedQuery {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -1989,7 +1991,7 @@ impl CommentsController {
                 Err(message) => return core_store_error(&message),
             };
             match comment_sql_find(&conn, id) {
-                Ok(Some(record)) if nested_parent.map_or(true, |parent| record.post_id == parent) => {
+                Ok(Some(record)) if nested_parent.is_none_or(|parent| record.post_id == parent) => {
                     return core_json(200, &comment_to_json(&record));
                 }
                 Ok(_) => return core_error(404, "Comment not found"),
@@ -2000,7 +2002,7 @@ impl CommentsController {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        match store.records.iter().find(|record| record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)) {
+        match store.records.iter().find(|record| record.id == id && nested_parent.is_none_or(|parent| record.post_id == parent)) {
             Some(record) => core_json(200, &comment_to_json(record)),
             None => core_error(404, "Comment not found"),
         }
@@ -2123,7 +2125,7 @@ impl CommentsController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.is_none_or(|parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Comment not found"),
         };
@@ -2189,7 +2191,7 @@ impl CommentsController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.is_none_or(|parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Comment not found"),
         };
@@ -2498,7 +2500,7 @@ fn note_sql_from_row(row: &iron::rusqlite::Row) -> iron::rusqlite::Result<Note> 
 }
 
 fn note_sql_find(conn: &Connection, id: i64) -> std::result::Result<Option<Note>, String> {
-    conn.query_row("SELECT id, text, archived, post_id FROM notes WHERE id = ?1", params![id], |row| note_sql_from_row(row))
+    conn.query_row("SELECT id, text, archived, post_id FROM notes WHERE id = ?1", params![id], note_sql_from_row)
         .optional()
         .map_err(|error| format!("sqlite: {error}"))
 }
@@ -2530,7 +2532,7 @@ fn note_sql_delete(conn: &Connection, id: i64) -> std::result::Result<(), String
 fn note_sql_query(conn: &Connection, sql: &str, bindings: &[SqlValue]) -> std::result::Result<Vec<Note>, String> {
     let mut statement = conn.prepare(sql).map_err(|error| format!("sqlite: {error}"))?;
     let rows = statement
-        .query_map(params_from_iter(bindings.iter()), |row| note_sql_from_row(row))
+        .query_map(params_from_iter(bindings.iter()), note_sql_from_row)
         .map_err(|error| format!("sqlite: {error}"))?;
     let mut records = Vec::new();
     for row in rows {
@@ -2650,7 +2652,7 @@ fn note_sql_destroy(path: &std::path::Path, id: i64, nested_parent: Option<i64>)
     }
 }
 
-fn note_parse_query(query: &str) -> std::result::Result<(u32, u64, Vec<(String, String)>, Option<(String, bool)>), String> {
+fn note_parse_query(query: &str) -> ParsedQuery {
     let mut limit: u32 = 100;
     let mut offset: u64 = 0;
     let mut filters: Vec<(String, String)> = Vec::new();
@@ -2811,7 +2813,7 @@ impl NotesController {
                 Err(message) => return core_store_error(&message),
             };
             match note_sql_find(&conn, id) {
-                Ok(Some(record)) if nested_parent.map_or(true, |parent| record.post_id == parent) => {
+                Ok(Some(record)) if nested_parent.is_none_or(|parent| record.post_id == parent) => {
                     return core_json(200, &note_to_json(&record));
                 }
                 Ok(_) => return core_error(404, "Note not found"),
@@ -2822,7 +2824,7 @@ impl NotesController {
             Ok(store) => store,
             Err(message) => return core_store_error(&message),
         };
-        match store.records.iter().find(|record| record.id == id && nested_parent.map_or(true, |parent| record.post_id == parent)) {
+        match store.records.iter().find(|record| record.id == id && nested_parent.is_none_or(|parent| record.post_id == parent)) {
             Some(record) => core_json(200, &note_to_json(record)),
             None => core_error(404, "Note not found"),
         }
@@ -2945,7 +2947,7 @@ impl NotesController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.is_none_or(|parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Note not found"),
         };
@@ -3008,7 +3010,7 @@ impl NotesController {
             Ok(lock) => lock,
             Err(message) => return core_store_error(&message),
         };
-        let position = match store.records.iter().position(|item| item.id == id && nested_parent.map_or(true, |parent| item.post_id == parent)) {
+        let position = match store.records.iter().position(|item| item.id == id && nested_parent.is_none_or(|parent| item.post_id == parent)) {
             Some(position) => position,
             None => return core_error(404, "Note not found"),
         };

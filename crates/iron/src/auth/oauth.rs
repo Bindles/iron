@@ -348,6 +348,18 @@ fn microsoft_profile_from_json(profile: &serde_json::Value) -> OAuthProfile {
     }
 }
 
+#[async_trait]
+impl OAuthApi for OAuthHttp {
+    async fn profile(&self, code: &str, verifier: &str) -> Result<OAuthProfile, CoreAuthError> {
+        let access_token = self.token(code, verifier).await?;
+        match self.provider {
+            OAuthProvider::Google => self.google_profile(&access_token).await,
+            OAuthProvider::GitHub => self.github_profile(&access_token).await,
+            OAuthProvider::Microsoft => self.microsoft_profile(&access_token).await,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,17 +386,5 @@ mod tests {
             "email_verified": false
         }));
         assert!(!explicit_false.email_verified);
-    }
-}
-
-#[async_trait]
-impl OAuthApi for OAuthHttp {
-    async fn profile(&self, code: &str, verifier: &str) -> Result<OAuthProfile, CoreAuthError> {
-        let access_token = self.token(code, verifier).await?;
-        match self.provider {
-            OAuthProvider::Google => self.google_profile(&access_token).await,
-            OAuthProvider::GitHub => self.github_profile(&access_token).await,
-            OAuthProvider::Microsoft => self.microsoft_profile(&access_token).await,
-        }
     }
 }

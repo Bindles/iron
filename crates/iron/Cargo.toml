@@ -38,7 +38,8 @@ passkey = ["auth", "dep:iron-auth-passkey"]
 # supplies the exporter; no OTel crate is linked by default or by this feature.
 metrics-otel = []
 # Benchmark-only allocator choices. They are never enabled in a normal build.
-# The two choices are mutually exclusive; `benches/load.rs` rejects both.
+# The two choices are mutually exclusive; if both are enabled (for example by
+# `--all-features`), `benches/load.rs` uses jemalloc.
 bench-jemalloc = ["dep:tikv-jemallocator"]
 bench-mimalloc = ["dep:mimalloc"]
 

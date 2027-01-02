@@ -298,14 +298,22 @@ fn self_signed_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
     let cert_der = CertificateDer::from(certificate.der().to_vec());
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
 
-    let server = ServerConfig::builder()
+    // rustls deprecates the ring provider for lacking post-quantum algorithms,
+    // but this crate enables only the ring feature.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(vec![cert_der.clone()], key_der)
         .unwrap();
 
     let mut roots = RootCertStore::empty();
     roots.add(cert_der).unwrap();
-    let client = ClientConfig::builder()
+    let client = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
     (Arc::new(client), Arc::new(server))

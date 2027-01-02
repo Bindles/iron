@@ -62,14 +62,11 @@ use std::time::{Duration, Instant};
 
 use iron::prelude::*;
 
-#[cfg(all(feature = "bench-jemalloc", feature = "bench-mimalloc"))]
-compile_error!("enable at most one benchmark allocator");
-
 #[cfg(feature = "bench-jemalloc")]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[cfg(feature = "bench-mimalloc")]
+#[cfg(all(feature = "bench-mimalloc", not(feature = "bench-jemalloc")))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -78,7 +75,7 @@ const fn allocator_name() -> &'static str {
     {
         "jemalloc"
     }
-    #[cfg(feature = "bench-mimalloc")]
+    #[cfg(all(feature = "bench-mimalloc", not(feature = "bench-jemalloc")))]
     {
         "mimalloc"
     }
