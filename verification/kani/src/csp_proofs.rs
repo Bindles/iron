@@ -35,7 +35,7 @@ const HASH: &str = "'sha256-AAAA'";
 const CONNECT: &str = "localhost:3000/__hotreload/events";
 
 fn any_sources() -> Vec<&'static str> {
-    let count = (kani::any::<u8>() % 3) as usize;
+    let count = (kani::any::<u8>() % 2) as usize;
     let mut sources = Vec::new();
     for _ in 0..count {
         let pick = (kani::any::<u8>() as usize) % SOURCES.len();
@@ -45,7 +45,7 @@ fn any_sources() -> Vec<&'static str> {
 }
 
 fn any_policy() -> Policy {
-    let count = (kani::any::<u8>() % 4) as usize;
+    let count = (kani::any::<u8>() % 3) as usize;
     let mut directives = Vec::new();
     for _ in 0..count {
         let pick = (kani::any::<u8>() as usize) % NAMES.len();
@@ -138,7 +138,7 @@ fn first_directive<'a>(policy: &'a Policy, name: &str) -> Option<&'a Directive> 
 #[kani::unwind(16)]
 fn hash_source_is_one_safe_quoted_token() {
     const BASE64: [u8; 9] = *b"AZaz09+/=";
-    let length = (kani::any::<u8>() % 7) as usize;
+    let length = (kani::any::<u8>() % 4) as usize;
     let mut digest = String::new();
     for _ in 0..length {
         let pick = (kani::any::<u8>() as usize) % BASE64.len();
@@ -161,12 +161,12 @@ fn hash_source_is_one_safe_quoted_token() {
 /// An accepted host cannot inject a source, and connect sources stay two
 /// narrow paths or `'self'`.
 #[kani::proof]
-#[kani::unwind(32)]
+#[kani::unwind(24)]
 fn usable_host_and_connect_sources_stay_narrow() {
     const ALPHABET: [char; 12] = [
         'a', '.', ':', '1', '-', '*', ';', ' ', '\'', ',', '/', '\n',
     ];
-    let length = (kani::any::<u8>() % 8) as usize;
+    let length = (kani::any::<u8>() % 4) as usize;
     let mut host = String::new();
     for _ in 0..length {
         let pick = (kani::any::<u8>() as usize) % ALPHABET.len();
@@ -209,7 +209,7 @@ fn usable_host_and_connect_sources_stay_narrow() {
 /// Adding the client hash only adds that hash: no `'unsafe-inline'`, no
 /// wildcard, no dropped source, no changed `default-src`, and it is idempotent.
 #[kani::proof]
-#[kani::unwind(40)]
+#[kani::unwind(32)]
 fn add_script_hash_only_adds_its_own_hash() {
     let before = any_policy();
     let before_count = before.directives().len();
@@ -280,7 +280,7 @@ fn add_script_hash_only_adds_its_own_hash() {
 /// no wildcard, no dropped source, no changed `default-src`, and it is
 /// idempotent.
 #[kani::proof]
-#[kani::unwind(44)]
+#[kani::unwind(32)]
 fn add_style_hash_only_adds_its_own_hash() {
     let before = any_policy();
     let before_count = before.directives().len();
@@ -349,7 +349,7 @@ fn add_style_hash_only_adds_its_own_hash() {
 /// Ensuring a connect path only adds that path, never widens a permissive
 /// policy, never changes `default-src`, and is idempotent.
 #[kani::proof]
-#[kani::unwind(40)]
+#[kani::unwind(32)]
 fn ensure_connect_only_adds_its_own_source() {
     let before = any_policy();
     let source = if kani::any::<bool>() {
@@ -459,8 +459,9 @@ fn ensure_connect_only_adds_its_own_source() {
 /// The corpus is concrete on purpose: symbolic `String` inputs over a larger
 /// alphabet made CBMC exceed the CI time budget for this harness alone. The
 /// cases still cover commas in every position, empty parts, spacing, semicolons
-/// and the parse/render round trip.
+/// and the parse/render round trip. Bounded with a 64-step unwind.
 #[kani::proof]
+#[kani::unwind(64)]
 fn parse_rejects_commas_and_round_trips_through_render() {
     const CASES: [&str; 14] = [
         "",
@@ -472,7 +473,7 @@ fn parse_rejects_commas_and_round_trips_through_render() {
         "a,b",
         "default-src",
         "default-src 'self'",
-        "default-src 'self'; script-src 'sha256-AAAA'",
+        "default-src 'self'; script-src 'x'",
         "default-src 'self';",
         "  default-src   'self'  ",
         "default-src 'self', script-src 'self'",

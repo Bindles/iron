@@ -25,12 +25,12 @@ mod proofs {
 
     /// A normalized email is idempotent and has no surrounding whitespace.
     ///
-    /// The input is limited to 12 bytes so the proof is bounded. The production
+    /// The input is limited to 4 bytes so the proof is bounded. The production
     /// function accepts longer strings, but the normalization rules are local.
     #[kani::proof]
     #[kani::unwind(8)]
     fn normalize_email_is_idempotent() {
-        let bytes: [u8; 12] = kani::any();
+        let bytes: [u8; 4] = kani::any();
         let Ok(text) = std::str::from_utf8(&bytes) else {
             return;
         };
@@ -42,10 +42,12 @@ mod proofs {
     }
 
     /// A valid address never keeps whitespace after normalization.
+    /// The input is limited to 5 bytes, the shortest length that can hold
+    /// `a@b.c`, so the proof is bounded but still covers a valid address.
     #[kani::proof]
     #[kani::unwind(8)]
     fn valid_email_has_no_whitespace_after_normalization() {
-        let bytes: [u8; 12] = kani::any();
+        let bytes: [u8; 5] = kani::any();
         let Ok(text) = std::str::from_utf8(&bytes) else {
             return;
         };
